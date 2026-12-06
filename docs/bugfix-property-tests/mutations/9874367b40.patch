@@ -1,0 +1,13 @@
+diff --git a/internal/runtime/local_launch.go b/internal/runtime/local_launch.go
+index 029db70d..7c981628 100644
+--- a/internal/runtime/local_launch.go
++++ b/internal/runtime/local_launch.go
+@@ -398,7 +398,7 @@ func (runtime *LocalRuntime) Launch(ctx context.Context, request LocalLaunch) (L
+ 			command = append([]string{"env", piHardwareCursor}, command...)
+ 		}
+ 		if request.Agent == "claude" {
+-			command = append([]string{"env", claudeNativeCursor, claudeInline}, command...)
++			command = append([]string{"env", claudeNativeCursor}, command...)
+ 		}
+ 		if request.NativeLogin {
+ 			if err := setup.PrepareNativeLogin(ctx, runtime.Home, setup.NativeLogin{ID: request.ID, Agent: request.Agent}); err != nil {

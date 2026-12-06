@@ -1,0 +1,16 @@
+diff --git a/internal/runtime/chatgpt_config.go b/internal/runtime/chatgpt_config.go
+index 2dd4b054..93d18ef4 100644
+--- a/internal/runtime/chatgpt_config.go
++++ b/internal/runtime/chatgpt_config.go
+@@ -67,11 +67,6 @@ func syncChatGPTConfig(path, gatewayPath string, catalog func() string) error {
+ 			delete(config, key)
+ 		}
+ 	}
+-	if _, named := gateway["model_catalog_json"]; !named && catalog != nil && magpieProvider(gateway) {
+-		if catalogPath := catalog(); catalogPath != "" {
+-			config["model_catalog_json"] = catalogPath
+-		}
+-	}
+ 	dropMCPServers(config, func(command string) bool {
+ 		if desktopOnlyCommand(command) {
+ 			return true

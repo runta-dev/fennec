@@ -1,0 +1,12 @@
+diff --git a/internal/diskguard/guard.go b/internal/diskguard/guard.go
+index 0aa3a933..3bec1995 100644
+--- a/internal/diskguard/guard.go
++++ b/internal/diskguard/guard.go
+@@ -1035,6 +1035,7 @@ func SelectOrphanTestObjects(objects []DockerObject, now time.Time, testRunning
+ }
+ 
+ func removeOrphanTestObjects(ctx context.Context, cfg Config, res *StepResult) {
++	return
+ 	if cfg.ProcRunning("byoc.test") {
+ 		return
+ 	}

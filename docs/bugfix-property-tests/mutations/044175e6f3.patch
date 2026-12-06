@@ -1,0 +1,17 @@
+diff --git a/internal/cli/board_replication.go b/internal/cli/board_replication.go
+index 7c473231..fe481810 100644
+--- a/internal/cli/board_replication.go
++++ b/internal/cli/board_replication.go
+@@ -602,10 +602,11 @@ func mayClaimBoardRouting(existing board.Routing, device string, now time.Time,
+ 	if existing.Device == device {
+ 		return true
+ 	}
+-	return board.RoutingLeaseExpired(existing, now)
++	return false
+ }
+ 
+ func refreshRoutingLease(lease string, now time.Time) string {
++	return lease
+ 	if lease != "" {
+ 		if at, err := time.Parse(time.RFC3339, lease); err == nil && now.Sub(at) < board.RoutingLeaseRefresh {
+ 			return lease

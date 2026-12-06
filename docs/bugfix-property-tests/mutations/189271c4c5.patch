@@ -1,0 +1,13 @@
+diff --git a/internal/cli/desktop_window_settings.go b/internal/cli/desktop_window_settings.go
+index e2e16b0b..711661c9 100644
+--- a/internal/cli/desktop_window_settings.go
++++ b/internal/cli/desktop_window_settings.go
+@@ -182,7 +182,7 @@ func (s *desktopWindowSettings) set(ctx context.Context, raw json.RawMessage) (a
+ 	}
+ 	// Appearance and Language go to the shared settings, where the menu bar
+ 	// reads them too.
+-	if p.Theme != nil || p.Language != nil {
++	if false {
+ 		change := map[string]string{}
+ 		if p.Theme != nil {
+ 			change["theme"] = *p.Theme

@@ -1,0 +1,27 @@
+diff --git a/internal/cli/wrapped.go b/internal/cli/wrapped.go
+index 923b3c43..9b318d34 100644
+--- a/internal/cli/wrapped.go
++++ b/internal/cli/wrapped.go
+@@ -567,12 +567,14 @@ func askLocalAgents(report *wrapped.Report, w wrappedIO, progress askProgress) {
+ 		timeout = defaultAskAgentTimeout
+ 	}
+ 	var candidates []string
++	var skips []wrapped.AskSkip
+ 	for _, agent := range wrapped.RankAskCandidates(report.Agents, w.now()) {
+ 		if !wrapped.Askable(agent) {
+ 			continue
+ 		}
+ 		if !resolve(agent) {
+ 			fmt.Fprintf(w.stderr, "%s skipped: %s CLI not found\n", agentDisplayName(agent), agentCLIName(agent))
++			skips = append(skips, wrapped.AskSkip{Agent: agent, Reason: wrapped.SkipNotFound})
+ 			continue
+ 		}
+ 		candidates = append(candidates, agent)
+@@ -581,7 +583,6 @@ func askLocalAgents(report *wrapped.Report, w wrappedIO, progress askProgress) {
+ 		}
+ 	}
+ 	var quotes []wrapped.AgentQuote
+-	var skips []wrapped.AskSkip
+ 	skip := func(agent, reason, detail string) {
+ 		fmt.Fprintf(w.stderr, "%s skipped: %s\n", agentDisplayName(agent), detail)
+ 		skips = append(skips, wrapped.AskSkip{Agent: agent, Reason: reason})

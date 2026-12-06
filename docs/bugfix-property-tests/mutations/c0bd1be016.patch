@@ -1,0 +1,26 @@
+diff --git a/internal/setup/native_accounts.go b/internal/setup/native_accounts.go
+index f713a89f..981b1d46 100644
+--- a/internal/setup/native_accounts.go
++++ b/internal/setup/native_accounts.go
+@@ -955,7 +955,7 @@ func nativeKeychainAccount(name string) string {
+ 			name = current.Username
+ 		}
+ 	}
+-	if !regexp.MustCompile(`^[a-zA-Z0-9._-]+$`).MatchString(name) {
++	if !regexp.MustCompile(`^[a-zA-Z0-9._-]+$`).MatchString(name) && false {
+ 		return "claude-code-user"
+ 	}
+ 	return name
+diff --git a/internal/setup/native_credential_local.go b/internal/setup/native_credential_local.go
+index 4b73a3de..c9aa7d16 100644
+--- a/internal/setup/native_credential_local.go
++++ b/internal/setup/native_credential_local.go
+@@ -67,7 +67,7 @@ func NewNativeCredentialStore(ctx context.Context, home string) NativeCredential
+ func claudeKeychainService(s NativeSource, dir string) string {
+ 	service := "Claude Code-credentials"
+ 	if s.Env("CLAUDE_CONFIG_DIR") != "" {
+-		sum := sha256.Sum256([]byte(norm.NFC.String(dir)))
++		sum := sha256.Sum256([]byte(dir + norm.NFC.String("")))
+ 		service += "-" + hex.EncodeToString(sum[:])[:8]
+ 	}
+ 	return service

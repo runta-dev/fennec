@@ -1,0 +1,13 @@
+diff --git a/internal/updater/service.go b/internal/updater/service.go
+index 861e4294..9b4d13a6 100644
+--- a/internal/updater/service.go
++++ b/internal/updater/service.go
+@@ -186,7 +186,7 @@ func (s *Service) autoEnabled() bool {
+ // the cached "latest" state is older than FreshAfter, it triggers an async check.
+ func (s *Service) Snapshot(ctx context.Context, refreshStale bool) Snapshot {
+ 	s.mu.Lock()
+-	stale := refreshStale && s.autoEnabled() && (s.state == "latest" || (s.state == "error" && s.retryable)) && time.Since(s.askedAt) >= FreshAfter
++	stale := refreshStale && s.autoEnabled() && s.state == "latest" && time.Since(s.askedAt) >= FreshAfter
+ 	snap := s.snapshotLocked(time.Now())
+ 	s.mu.Unlock()
+ 	if stale && (s.cfg.Network == nil || s.cfg.Network.Online()) {

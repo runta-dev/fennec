@@ -1,0 +1,20 @@
+diff --git a/internal/localssh/drain.go b/internal/localssh/drain.go
+index 75af486f..d9f6ec52 100644
+--- a/internal/localssh/drain.go
++++ b/internal/localssh/drain.go
+@@ -139,14 +139,7 @@ func (d *RelayDrain) Drain(limit time.Duration) RelayDrainResult {
+ 	idleCh := d.idleCh
+ 	d.mu.Unlock()
+ 
+-	if limit > 0 {
+-		timer := time.NewTimer(limit)
+-		select {
+-		case <-idleCh:
+-			timer.Stop()
+-		case <-timer.C:
+-		}
+-	}
++	_ = idleCh
+ 
+ 	d.mu.Lock()
+ 	if !d.doneClosed {

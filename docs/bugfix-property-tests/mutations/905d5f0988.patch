@@ -1,0 +1,20 @@
+diff --git a/internal/computer/web/client.js b/internal/computer/web/client.js
+index 69e62e88..829f2207 100644
+--- a/internal/computer/web/client.js
++++ b/internal/computer/web/client.js
+@@ -133,15 +133,10 @@ async function connect(resume = false, retrying = false) {
+   });
+   rfb.addEventListener('securityfailure', () => { status.hidden = false; });
+ }
+-document.addEventListener('keydown', event => {
+-  if (event.metaKey && event.code === 'KeyV') event.stopImmediatePropagation();
+-}, true);
+ document.addEventListener('paste', event => {
+   const text = event.clipboardData?.getData('text/plain');
+   if (!text || !rfb || !interactive || rfb.viewOnly) return;
+   event.preventDefault();
+-  rfb.sendKey(0xffeb, 'MetaLeft', false);
+-  rfb.sendKey(0xffec, 'MetaRight', false);
+   rfb.clipboardPasteFrom(text);
+   rfb.sendKey(0xffe3, 'ControlLeft', true);
+   rfb.sendKey(0x76, 'KeyV');

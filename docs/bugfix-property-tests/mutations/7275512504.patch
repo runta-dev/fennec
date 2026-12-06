@@ -1,0 +1,15 @@
+diff --git a/internal/setup/herdr.go b/internal/setup/herdr.go
+index cd4a7501..b416f237 100644
+--- a/internal/setup/herdr.go
++++ b/internal/setup/herdr.go
+@@ -220,8 +220,8 @@ if [ -e "$herdr_bin" ] || [ -L "$herdr_bin" ]; then
+    ;;
+   'hc '*)
+    if ! version_older "${actual#hc }" "$pinned"; then
+-    require_compatible "${actual#hc }"
+-    need_install=0
++    echo "existing Herdr Core version ${actual#hc } (Fennec pins $pinned) requires compatibility review" >&2
++    exit 69
+    fi
+    ;;
+   *)

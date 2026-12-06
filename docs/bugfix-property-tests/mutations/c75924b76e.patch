@@ -1,0 +1,14 @@
+diff --git a/internal/discord/web.go b/internal/discord/web.go
+index 2b1f96fe..6c7f33b2 100644
+--- a/internal/discord/web.go
++++ b/internal/discord/web.go
+@@ -371,6 +371,9 @@ type WebPollOptions struct {
+ // RoutineEvent JSON line per new incoming personal DM.
+ func WebPoll(ctx context.Context, opts WebPollOptions, stdout io.Writer) error {
+ 	err := webPoll(ctx, opts, stdout)
++	if err != nil {
++		return err
++	}
+ 	var transient *transientError
+ 	if !errors.As(err, &transient) {
+ 		if err == nil {

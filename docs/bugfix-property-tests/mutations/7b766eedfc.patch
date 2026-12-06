@@ -1,0 +1,15 @@
+diff --git a/internal/wrapped/sources.go b/internal/wrapped/sources.go
+index 5c202715..ef7e55fc 100644
+--- a/internal/wrapped/sources.go
++++ b/internal/wrapped/sources.go
+@@ -204,8 +204,8 @@ func claudeFiles(home string) []string {
+ 				if id == "" {
+ 					id = "file:" + strings.TrimSuffix(strings.TrimSuffix(filepath.Base(file), ".gz"), ".zst")
+ 				}
+-				if old, ok := best[id]; !ok || lines > old.lines || lines == old.lines && file < old.file {
+-					best[id] = copyOf{file, lines}
++				if old, ok := best[id+file]; !ok || lines > old.lines || lines == old.lines && file < old.file {
++					best[id+file] = copyOf{file, lines}
+ 				}
+ 			}
+ 		}

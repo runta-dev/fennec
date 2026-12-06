@@ -1,0 +1,19 @@
+diff --git a/internal/setup/native_accounts.go b/internal/setup/native_accounts.go
+index f713a89f..e8859bf0 100644
+--- a/internal/setup/native_accounts.go
++++ b/internal/setup/native_accounts.go
+@@ -106,14 +106,6 @@ func decodeNativeKeychain(service string, data []byte) ([]byte, error) {
+ 	if strings.HasPrefix(service, "cursor-") {
+ 		return data, nil
+ 	}
+-	// go-keyring (Antigravity CLI's store) writes "go-keyring-base64:<base64>".
+-	if encoded, ok := bytes.CutPrefix(data, []byte("go-keyring-base64:")); ok {
+-		decoded, err := base64.StdEncoding.DecodeString(string(encoded))
+-		if err != nil {
+-			return nil, fmt.Errorf("invalid native Keychain credential")
+-		}
+-		data = bytes.TrimSpace(decoded)
+-	}
+ 	if !json.Valid(data) {
+ 		decoded, e := hex.DecodeString(string(data))
+ 		if e != nil || !json.Valid(decoded) {

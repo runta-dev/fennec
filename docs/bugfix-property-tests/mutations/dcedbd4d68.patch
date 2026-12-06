@@ -1,0 +1,13 @@
+diff --git a/native/macos/UI/panel.js b/native/macos/UI/panel.js
+index c05beb0e..fe6177ae 100644
+--- a/native/macos/UI/panel.js
++++ b/native/macos/UI/panel.js
+@@ -1920,8 +1920,6 @@ window.renderHerdrSessions = terminals => {
+  const readableName=(value,sessionID,agent)=>{
+   if(typeof value!=='string')return '';
+   let title=value.trim();
+-  // Codex includes an animated terminal spinner before its OSC title.
+-  if(agent==='codex')title=title.replace(/^[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏](?:\s+|$)/u,'').trim();
+   if(typeof sessionID==='string' && sessionID){
+    const esc=sessionID.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+    title=title.replace(new RegExp('\\s*[|·]\\s*'+esc+'\\s*$','i'),'').trim();

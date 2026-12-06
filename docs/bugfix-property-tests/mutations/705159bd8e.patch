@@ -1,0 +1,13 @@
+diff --git a/internal/diskguard/guard.go b/internal/diskguard/guard.go
+index 0aa3a933..c26f4cd8 100644
+--- a/internal/diskguard/guard.go
++++ b/internal/diskguard/guard.go
+@@ -557,7 +557,7 @@ func TrimGoCache(ctx context.Context, cfg Config, activePaths []string, pressure
+ 	}
+ 	var files []fileEntry
+ 	var total int64
+-	shared := sharedGoCaches(cfg, cacheDir)
++	var shared []string
+ 	roots := append(append([]string{cacheDir}, shared...), customCaches...)
+ 	for i, root := range roots {
+ 		custom := i > len(shared)

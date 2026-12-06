@@ -1,0 +1,24 @@
+diff --git a/internal/setup/launch_models.go b/internal/setup/launch_models.go
+index 5f428d00..c8d52be5 100644
+--- a/internal/setup/launch_models.go
++++ b/internal/setup/launch_models.go
+@@ -38,8 +38,7 @@ func magpieKimiModels(home string) (NativeModelState, error) {
+ 		return state, err
+ 	}
+ 	var cfg struct {
+-		DefaultModel string `toml:"default_model"`
+-		Models       map[string]struct {
++		Models map[string]struct {
+ 			Name     string `toml:"display_name"`
+ 			Provider string `toml:"provider"`
+ 		} `toml:"models"`
+@@ -62,8 +61,6 @@ func magpieKimiModels(home string) (NativeModelState, error) {
+ 		}
+ 		state.Models = append(state.Models, NativeModelChoice{ID: name, Name: m.Name, Provider: m.Provider})
+ 	}
+-	if _, exists := cfg.Models[cfg.DefaultModel]; exists {
+-		state.Model = cfg.DefaultModel
+-	}
++	state.Model, _ = readConfiguredMagpieModel(home, "kimi")
+ 	return state, nil
+ }

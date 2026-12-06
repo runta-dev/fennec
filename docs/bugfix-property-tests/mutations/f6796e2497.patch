@@ -1,0 +1,20 @@
+diff --git a/internal/cli/control_settings.go b/internal/cli/control_settings.go
+index e8ce2c79..1fb46817 100644
+--- a/internal/cli/control_settings.go
++++ b/internal/cli/control_settings.go
+@@ -158,15 +158,6 @@ func newDesktopSettingsWithMagpie(home string, installed func() bool) *desktopSe
+ 			if json.Unmarshal(raw, &saved) == nil && saved.ThemeSet == nil {
+ 				value.ThemeSet = true
+ 			}
+-			if !value.FennecDesktop {
+-				var legacy struct {
+-					FennecDesktop  *bool `json:"fennec_desktop"`
+-					FennecTerminal *bool `json:"fennec_terminal"`
+-				}
+-				if json.Unmarshal(raw, &legacy) == nil && legacy.FennecDesktop == nil && legacy.FennecTerminal != nil && *legacy.FennecTerminal {
+-					value.FennecDesktop = true
+-				}
+-			}
+ 			settings.value = value
+ 		}
+ 	}

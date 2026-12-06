@@ -1,0 +1,21 @@
+diff --git a/internal/runtime/launch.go b/internal/runtime/launch.go
+index d1ca7f05..c701b422 100644
+--- a/internal/runtime/launch.go
++++ b/internal/runtime/launch.go
+@@ -250,16 +250,6 @@ func inlineArguments(agent string, arguments []string) []string {
+ 			return append([]string{"--no-alt-screen"}, quiet...)
+ 		}
+ 		return quiet
+-	case "grok":
+-		// It rejects the flag when it is given twice.
+-		if !slices.Contains(arguments, "--no-alt-screen") {
+-			return []string{"--no-alt-screen"}
+-		}
+-	case "pi":
+-		return []string{"--tui-mode", "regular"}
+-	case "agy":
+-		// A later --settings from the caller replaces this one.
+-		return []string{"--settings", `{"altScreenMode":"never"}`}
+ 	}
+ 	return nil
+ }

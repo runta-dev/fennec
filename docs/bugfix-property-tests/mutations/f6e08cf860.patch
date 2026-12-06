@@ -1,0 +1,15 @@
+diff --git a/internal/board/main_reviews.go b/internal/board/main_reviews.go
+index 243c9146..2b396d1b 100644
+--- a/internal/board/main_reviews.go
++++ b/internal/board/main_reviews.go
+@@ -419,9 +419,7 @@ func (s Store) AnchorMainItems(project string) (int, error) {
+ 	}
+ 	p, err := s.Project(project)
+ 	if err != nil {
+-		// A channel left behind by a deleted project: no threads, nothing
+-		// to anchor (LinkMainReviews skips it the same way).
+-		return 0, nil
++		return 0, err
+ 	}
+ 	acceptable := func(n int) bool {
+ 		q, err := s.Request(project, n)

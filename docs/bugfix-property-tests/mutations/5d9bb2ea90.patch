@@ -1,0 +1,17 @@
+diff --git a/internal/board/refs.go b/internal/board/refs.go
+index e34e3b87..6b3a7ee0 100644
+--- a/internal/board/refs.go
++++ b/internal/board/refs.go
+@@ -115,11 +115,7 @@ func refChain(s, key string) (refs [][3]int, used int, ok bool) {
+ 	for {
+ 		j, loose := used+1, false
+ 		if !strings.HasPrefix(s[used:], "/") {
+-			sep := refSep(s, used)
+-			if sep == 0 {
+-				break
+-			}
+-			j, loose = used+sep, true
++			break
+ 		}
+ 		start := j
+ 		if strings.HasPrefix(s[j:], key+"-") {

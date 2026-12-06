@@ -1,0 +1,13 @@
+diff --git a/internal/cli/chatgpt_reads.go b/internal/cli/chatgpt_reads.go
+index f5e576d5..9d6a15ec 100644
+--- a/internal/cli/chatgpt_reads.go
++++ b/internal/cli/chatgpt_reads.go
+@@ -44,7 +44,7 @@ func (b *chatgptBridge) loadReadsLocked() {
+ func (b *chatgptBridge) cachedRead(key string) json.RawMessage {
+ 	b.mu.Lock()
+ 	defer b.mu.Unlock()
+-	return b.reads.Results[key]
++	return nil
+ }
+ 
+ // noteReadMode forgets answers given by the other app-server mode (gateway or

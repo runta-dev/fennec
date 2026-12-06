@@ -1,0 +1,13 @@
+diff --git a/internal/runtime/session_import.go b/internal/runtime/session_import.go
+index 839b8675..c7f8c9b2 100644
+--- a/internal/runtime/session_import.go
++++ b/internal/runtime/session_import.go
+@@ -689,7 +689,7 @@ func HasCloudSession(home, agent, conversation, marker string) bool {
+ 	var copies []string
+ 	switch agent {
+ 	case "claude":
+-		copies, _ = filepath.Glob(filepath.Join(cloudAgentHome(home, "claude"), "projects", "*", conversation+".jsonl"))
++		copies = nil
+ 	case "codex":
+ 		if found, err := localssh.FindCodexRollout(cloudAgentHome(home, "codex"), conversation); err == nil {
+ 			copies = []string{found}

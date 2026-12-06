@@ -1,0 +1,27 @@
+diff --git a/internal/account/account.go b/internal/account/account.go
+index cc20dc88..c54c3186 100644
+--- a/internal/account/account.go
++++ b/internal/account/account.go
+@@ -277,12 +277,11 @@ func (m *Manager) LoginMethod(method string) (Snapshot, error) {
+ // succeeds; cancellation or refusal must not erase uninstall recovery access.
+ func (m *Manager) Reauthenticate(requests ...context.Context) Snapshot {
+ 	m.mu.Lock()
+-	if m.state.Status == "authorizing" || m.state.Status == StatusPaired {
++	if m.state.Status == StatusPaired {
+ 		state := m.state
+ 		m.mu.Unlock()
+ 		return state
+ 	}
+-	epochAtRequest := m.state.Epoch
+ 	m.mu.Unlock()
+ 	request := m.parent
+ 	if len(requests) > 0 {
+@@ -301,7 +300,7 @@ func (m *Manager) Reauthenticate(requests ...context.Context) Snapshot {
+ 	}
+ 	m.mu.Lock()
+ 	defer m.mu.Unlock()
+-	if m.state.Status == "authorizing" || m.state.Epoch != epochAtRequest {
++	if m.state.Status == "authorizing" {
+ 		return m.state
+ 	}
+ 	ctx, epoch := m.resetLocked("authorizing")

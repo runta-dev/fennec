@@ -1,0 +1,14 @@
+diff --git a/internal/computer/service_linux.go b/internal/computer/service_linux.go
+index 9f391fde..099c1b70 100644
+--- a/internal/computer/service_linux.go
++++ b/internal/computer/service_linux.go
+@@ -684,6 +684,9 @@ func (service *Service) idleLimit() time.Duration {
+ func (service *Service) viewState(record *Record, resume bool) string {
+ 	service.mu.Lock()
+ 	defer service.mu.Unlock()
++	if record.State != "" {
++		return record.State
++	}
+ 	state, err := (board.Store{Home: service.Home, Role: "cloud"}).ComputerState(record.Project, record.ID)
+ 	if err != nil {
+ 		return "closed"

@@ -1,0 +1,14 @@
+diff --git a/internal/agentpath/agentpath.go b/internal/agentpath/agentpath.go
+index a2a4a29a..b0b92cf0 100644
+--- a/internal/agentpath/agentpath.go
++++ b/internal/agentpath/agentpath.go
+@@ -293,9 +293,6 @@ func (r *Resolver) Path() (path, source string) {
+ 	for _, dir := range filepath.SplitList(probed) {
+ 		add(dir, UsableDir)
+ 	}
+-	for _, dir := range KnownDirs(r.home) {
+-		add(dir, ExistingDir)
+-	}
+ 	return strings.Join(dirs, string(os.PathListSeparator)), source
+ }
+ 

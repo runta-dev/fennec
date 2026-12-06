@@ -1,0 +1,13 @@
+diff --git a/internal/board/attachments.go b/internal/board/attachments.go
+index 468eaa3a..bbf51e35 100644
+--- a/internal/board/attachments.go
++++ b/internal/board/attachments.go
+@@ -474,7 +474,7 @@ func thumbnail(src image.Image) (string, error) {
+ 	b := src.Bounds()
+ 	crop := min(b.Dx(), b.Dy())
+ 	x0, y0 := b.Min.X+(b.Dx()-crop)/2, b.Min.Y+(b.Dy()-crop)/2
+-	side := min(crop, ThumbnailSide)
++	side := min(crop, 128)
+ 	// Area-average: each output pixel is the exact coverage-weighted mean of
+ 	// the source pixels under it, first across each row, then down columns.
+ 	weights := areaWeights(crop, side)

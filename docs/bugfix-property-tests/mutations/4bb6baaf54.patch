@@ -1,0 +1,20 @@
+diff --git a/internal/setup/gateway.go b/internal/setup/gateway.go
+index 0dec1368..2634d170 100644
+--- a/internal/setup/gateway.go
++++ b/internal/setup/gateway.go
+@@ -50,13 +50,9 @@ func gatewayRouteScript(route GatewayRoute, configurationOnly bool) (string, err
+ 			script.WriteString("\"$HOME/.local/fennec/bin/fennec-terminal\" configure-zcode-magpie " + shellQuote(route.Provider+"/"+route.Model) + "\n")
+ 			continue
+ 		}
+-		selected := magpieCLIModel(id, route.Provider+"/"+route.Model)
+ 		script.WriteString("current=$(magpie " + shellQuote(id) + " model 2>/dev/null) || current=\n")
+-		script.WriteString("current=${current#* model }\n")
+-		if id != "kimi" {
+-			script.WriteString("current=${current#magpie/}\n")
+-		}
+-		script.WriteString("if [ \"$current\" != " + shellQuote(selected) + " ]; then\nmagpie " + shellQuote(id) + " model " + shellQuote(selected) + "\nfi\n")
++		script.WriteString("current=${current#* model }\ncurrent=${current#magpie/}\n")
++		script.WriteString("if [ \"$current\" != " + shellQuote(route.Provider+"/"+route.Model) + " ]; then\nmagpie " + shellQuote(id) + " model " + shellQuote(route.Provider+"/"+route.Model) + "\nfi\n")
+ 	}
+ 	return script.String(), nil
+ }

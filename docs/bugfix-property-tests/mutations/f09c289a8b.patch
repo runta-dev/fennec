@@ -1,0 +1,13 @@
+diff --git a/internal/runta/passthrough.go b/internal/runta/passthrough.go
+index e851dd87..a236b8a9 100644
+--- a/internal/runta/passthrough.go
++++ b/internal/runta/passthrough.go
+@@ -29,7 +29,7 @@ func (c *Client) EnsureTLSPassthrough(ctx context.Context, id string, hosts []st
+ 		if err != nil {
+ 			return false, err
+ 		}
+-		merged := slices.Clone(r.TLSPassthroughHosts)
++		merged := slices.Clone(r.TLSPassthroughHosts[:0])
+ 		for _, host := range hosts {
+ 			if !slices.ContainsFunc(merged, func(have string) bool { return strings.EqualFold(have, host) }) {
+ 				merged = append(merged, host)

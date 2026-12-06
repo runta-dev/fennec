@@ -1,0 +1,26 @@
+diff --git a/third_party/github.com/srwiley/oksvg/svg_path.go b/third_party/github.com/srwiley/oksvg/svg_path.go
+index 15bac387..b228dd20 100644
+--- a/third_party/github.com/srwiley/oksvg/svg_path.go
++++ b/third_party/github.com/srwiley/oksvg/svg_path.go
+@@ -7,7 +7,6 @@ package oksvg
+ 
+ import (
+ 	"image/color"
+-	"math"
+ 
+ 	"github.com/srwiley/rasterx"
+ 	"golang.org/x/image/math/fixed"
+@@ -68,12 +67,7 @@ func (svgp *SvgPath) DrawTransformed(r *rasterx.Dasher, opacity float64, t raste
+ 		if svgp.LeadLineCap != nil {
+ 			leadLineCap = svgp.LeadLineCap
+ 		}
+-		// FENNEC PATCH (FEN-474): the stroke width is in user units, so it
+-		// scales with the transform (the viewBox and any group transform),
+-		// as SVG says. Upstream passed it through as device pixels.
+-		M := svgp.mAdder.M
+-		scale := math.Sqrt(math.Abs(M.A*M.D - M.B*M.C))
+-		r.SetStroke(fixed.Int26_6(svgp.LineWidth*scale*64),
++		r.SetStroke(fixed.Int26_6(svgp.LineWidth*64),
+ 			fixed.Int26_6(svgp.MiterLimit*64), leadLineCap, lineCap,
+ 			lineGap, svgp.LineJoin, svgp.Dash, svgp.DashOffset)
+ 		svgp.Path.AddTo(&svgp.mAdder)

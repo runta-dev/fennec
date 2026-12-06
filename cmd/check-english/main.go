@@ -48,6 +48,7 @@ var fixtures = map[string]string{
 	"internal/board/agenda_format.go":                      "the agenda's section titles in Chinese, which it writes and reads (FEN-484)",
 	"internal/agents/owner/prompt.go":                      "Existing localized examples moved from the owner system prompt (FEN-525)",
 	"desktop/src/mermaid.rs":                               "Chinese diagram labels in rendering tests (FEN-396)",
+	"internal/proptest/proptest.go":                        "multilingual and multibyte pieces for generated property-test input",
 
 	"cmd/check-english/main.go":                      "monitor terminology policy checks for zh-CN translations",
 	"cmd/record-composer/scenarios.go":               "CJK IME typing recording scenarios",

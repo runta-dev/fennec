@@ -1,0 +1,41 @@
+diff --git a/internal/board/action_entry.go b/internal/board/action_entry.go
+index 8d5d5e74..f4151d9d 100644
+--- a/internal/board/action_entry.go
++++ b/internal/board/action_entry.go
+@@ -39,9 +39,8 @@ func prepareActionEntry(body string, entry *ActionEntry) (string, error) {
+ 		if entry.ComputerMessage > 0 {
+ 			return body, nil
+ 		}
+-		return "", fmt.Errorf("%w: entry needs exactly one computer_message or URL", ErrInvalid)
+ 	}
+-	if loginAction.MatchString(body) || earlierAction.MatchString(body) {
++	if entry != nil || loginAction.MatchString(body) || earlierAction.MatchString(body) {
+ 		for _, candidate := range actionURL.FindAllString(body, -1) {
+ 			if usableActionURL(strings.TrimRight(candidate, ").,;!?")) {
+ 				return body, nil
+diff --git a/internal/board/decision.go b/internal/board/decision.go
+index 03b09240..fc986613 100644
+--- a/internal/board/decision.go
++++ b/internal/board/decision.go
+@@ -137,7 +137,7 @@ func (s Store) PostDecision(project string, n int, body string, d Decision, seen
+ 			}
+ 			if p := c.Messages[i].Proposal; p != nil && p.Decision != nil && p.Decision.Number == n && p.State == ProposalPending {
+ 				existing := &c.Messages[i]
+-				if d.Entry != nil && (d.Entry.URL != "" && existing.Computer != nil || existing.Body != body && i < len(c.Messages)-1) {
++				if d.Entry != nil && existing.Body != body && i < len(c.Messages)-1 {
+ 					break
+ 				}
+ 				pCopy := *p
+diff --git a/internal/board/forms.go b/internal/board/forms.go
+index e49dddb4..a414415a 100644
+--- a/internal/board/forms.go
++++ b/internal/board/forms.go
+@@ -212,7 +212,7 @@ func (s Store) PostForm(project, question string, form MessageForm) (MainMessage
+ 				f := channel.Messages[i].Form
+ 				if f != nil && f.Number == form.Number && f.State == "pending" {
+ 					existing := &channel.Messages[i]
+-					if form.Entry != nil && (form.Entry.URL != "" && existing.Computer != nil || existing.Body != strings.TrimSpace(question) && i < len(channel.Messages)-1) {
++					if form.Entry != nil && existing.Body != strings.TrimSpace(question) && i < len(channel.Messages)-1 {
+ 						break
+ 					}
+ 					formCopy := form

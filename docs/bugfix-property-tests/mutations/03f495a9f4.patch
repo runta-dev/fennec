@@ -1,0 +1,23 @@
+diff --git a/internal/board/running_time.go b/internal/board/running_time.go
+index 6b810d0b..1e9a8182 100644
+--- a/internal/board/running_time.go
++++ b/internal/board/running_time.go
+@@ -6,17 +6,7 @@ func (r Request) runningSince() *time.Time {
+ 	if r.Status != Working {
+ 		return nil
+ 	}
+-	at := r.Created
+-	if len(r.Runs) > 0 {
+-		if started := r.Runs[len(r.Runs)-1].Started; !started.IsZero() {
+-			at = started
+-		}
+-	}
+-	for _, message := range r.Messages {
+-		if message.FollowUp && message.At.After(at) {
+-			at = message.At
+-		}
+-	}
++	at := r.Updated
+ 	if at.IsZero() {
+ 		return nil
+ 	}

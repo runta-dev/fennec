@@ -1,0 +1,18 @@
+diff --git a/internal/controlplane/runtime.go b/internal/controlplane/runtime.go
+index d6339932..3d3d265c 100644
+--- a/internal/controlplane/runtime.go
++++ b/internal/controlplane/runtime.go
+@@ -556,7 +556,12 @@ func transientPreparationFailure(err error) bool {
+ 			return false
+ 		}
+ 	}
+-	return true
++	for _, target := range []error{io.EOF, io.ErrUnexpectedEOF, io.ErrClosedPipe, net.ErrClosed, context.DeadlineExceeded} {
++		if errors.Is(err, target) {
++			return true
++		}
++	}
++	return false
+ }
+ 
+ func (c *Controller) cancelInFlightOffline(epoch uint64) {

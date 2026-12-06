@@ -1,0 +1,26 @@
+diff --git a/cua/internal/actions/element.go b/cua/internal/actions/element.go
+index a7d84e42..27d84069 100644
+--- a/cua/internal/actions/element.go
++++ b/cua/internal/actions/element.go
+@@ -180,7 +180,7 @@ func (c *stepCtx) press(ctx context.Context) policy.Attempt {
+ 		}
+ 		// The app refused the action: a click may still work.
+ 	}
+-	x, y, ok, cover := c.reachable(ctx, e)
++	x, y, ok, _ := c.reachable(ctx, e)
+ 	if ok {
+ 		a := c.clickWindow(ctx, e.win, x, y, "left", 1, nil)
+ 		if a.Result.Status != protocol.StatusRefused {
+@@ -190,12 +190,6 @@ func (c *stepCtx) press(ctx context.Context) policy.Attempt {
+ 		return a
+ 	}
+ 	if err := c.x.B.Perform(ctx, e.h, "AXPress"); err != nil {
+-		if cover != nil && axCode(err) != AXCannotComplete {
+-			// Another process's window (a dialog it raised) sits on the
+-			// element: say so, since that window is what the agent must
+-			// deal with, not the press action.
+-			return refuse(coveredError(e, *cover, err), policy.ReasonPolicy)
+-		}
+ 		return axFailure(e, err, "the press action")
+ 	}
+ 	return confirmed("pressed " + e.describe() + " by its accessibility action")

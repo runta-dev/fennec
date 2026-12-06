@@ -1,0 +1,13 @@
+diff --git a/internal/board/main_channel.go b/internal/board/main_channel.go
+index 33c3dfba..a89a6ac6 100644
+--- a/internal/board/main_channel.go
++++ b/internal/board/main_channel.go
+@@ -322,7 +322,7 @@ func (s Store) writeMain(project string, channel *MainChannel) error {
+ 	if err := s.writeComputers(project, bare); err != nil {
+ 		return err
+ 	}
+-	if err := writeJSON(s.mainPath(project), bare); err != nil {
++	if err := writeJSON(s.mainPath(project), channel); err != nil {
+ 		return err
+ 	}
+ 	if err := writeJSON(filepath.Join(s.MainDir(project), "needs-followups.json"), bare.NeedsFollowups); err != nil {

@@ -1,0 +1,17 @@
+diff --git a/internal/account/account.go b/internal/account/account.go
+index cc20dc88..782111a3 100644
+--- a/internal/account/account.go
++++ b/internal/account/account.go
+@@ -574,12 +574,6 @@ func (m *Manager) pollTokenFrom(ctx context.Context, epoch uint64, deviceCode st
+ 			return
+ 		}
+ 		switch response.Error {
+-		case "approved_access_required", "access_approval_required":
+-			m.fail(epoch, "access_approval_required")
+-			return
+-		case "account_access_blocked":
+-			m.fail(epoch, "account_access_blocked")
+-			return
+ 		case "authorization_pending":
+ 		case "slow_down":
+ 			interval += 5 * time.Second

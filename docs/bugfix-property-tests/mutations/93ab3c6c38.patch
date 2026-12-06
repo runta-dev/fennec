@@ -1,0 +1,78 @@
+diff --git a/internal/board/ingestions.go b/internal/board/ingestions.go
+index 8a521bee..dbc3a6bb 100644
+--- a/internal/board/ingestions.go
++++ b/internal/board/ingestions.go
+@@ -383,7 +383,6 @@ func (s Store) VisibleMainPage(project string, c MainChannel, before, limit int)
+ 	}
+ 	limit = max(1, min(limit, MainPageMax))
+ 	checked := map[int]bool{}
+-	seenInRun := map[int]bool{}
+ 	rev := make([]MainMessage, 0, limit+1)
+ 	for i := len(c.Messages) - 1; i >= 0; i-- {
+ 		m := c.Messages[i]
+@@ -408,12 +407,13 @@ func (s Store) VisibleMainPage(project string, c MainChannel, before, limit int)
+ 			if isTrigger {
+ 				continue
+ 			}
+-			if seenInRun[msg.Event.Number] {
++		}
++		if msg.System && msg.Event != nil && len(rev) > 0 {
++			newer := rev[len(rev)-1]
++			if newer.System && newer.Event != nil &&
++				newer.Event.Number == msg.Event.Number && newer.Event.Status == msg.Event.Status {
+ 				continue
+ 			}
+-			seenInRun[msg.Event.Number] = true
+-		} else {
+-			clear(seenInRun)
+ 		}
+ 		rev = append(rev, msg)
+ 		if len(rev) > limit {
+diff --git a/internal/board/main_events.go b/internal/board/main_events.go
+index bc5796e5..5f26c5ab 100644
+--- a/internal/board/main_events.go
++++ b/internal/board/main_events.go
+@@ -251,33 +251,20 @@ func oneLineText(s string, n int) string {
+ 	return s
+ }
+ 
+-// collapseConsecutiveThreadEvents keeps only each thread's newest event within
+-// any contiguous run of thread-event rows (FEN-548).
++// collapseConsecutiveThreadEvents keeps only the latest event when the same
++// thread posts the same status consecutively (FEN-548).
+ func collapseConsecutiveThreadEvents(messages []MainMessage) []MainMessage {
+-	if len(messages) == 0 {
+-		return messages
+-	}
+-	keep := make([]bool, len(messages))
+-	seenInRun := map[int]bool{}
+-	kept := 0
+-	for i := len(messages) - 1; i >= 0; i-- {
+-		m := messages[i]
+-		if m.System && m.Event != nil && m.Event.Number > 0 {
+-			if seenInRun[m.Event.Number] {
++	out := make([]MainMessage, 0, len(messages))
++	for _, m := range messages {
++		if m.System && m.Event != nil && len(out) > 0 {
++			prev := out[len(out)-1]
++			if prev.System && prev.Event != nil &&
++				prev.Event.Number == m.Event.Number && prev.Event.Status == m.Event.Status {
++				out[len(out)-1] = m
+ 				continue
+ 			}
+-			seenInRun[m.Event.Number] = true
+-		} else {
+-			clear(seenInRun)
+-		}
+-		keep[i] = true
+-		kept++
+-	}
+-	out := make([]MainMessage, 0, kept)
+-	for i, m := range messages {
+-		if keep[i] {
+-			out = append(out, m)
+ 		}
++		out = append(out, m)
+ 	}
+ 	return out
+ }

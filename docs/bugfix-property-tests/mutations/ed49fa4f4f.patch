@@ -1,0 +1,13 @@
+diff --git a/internal/threadrunner/service_keeper.go b/internal/threadrunner/service_keeper.go
+index c1532277..d36a7bd6 100644
+--- a/internal/threadrunner/service_keeper.go
++++ b/internal/threadrunner/service_keeper.go
+@@ -21,7 +21,7 @@ func (k *ServiceKeeper) Ensure(ctx context.Context, home string) error {
+ 	k.mu.Lock()
+ 	defer k.mu.Unlock()
+ 	binary, err := filepath.EvalSymlinks(filepath.Join(home, ".local/fennec/bin/fennec-terminal"))
+-	if err == nil && binary == k.ensured {
++	if err == nil && k.ensured != "" {
+ 		return nil
+ 	}
+ 	ensure := k.ensure

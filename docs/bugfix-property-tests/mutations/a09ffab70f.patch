@@ -1,0 +1,40 @@
+diff --git a/internal/launcher/entry.go b/internal/launcher/entry.go
+index c00ace34..d32ab0b7 100644
+--- a/internal/launcher/entry.go
++++ b/internal/launcher/entry.go
+@@ -50,16 +50,6 @@ func installEntry(path, daemon, agent string) error {
+ 				return err
+ 			}
+ 		}
+-		if !old.Moved && (bytes.Equal(current, []byte(old.Wrapper)) || old.PendingWrapper != "" && bytes.Equal(current, []byte(old.PendingWrapper))) {
+-			if _, _, _, store := versionStore(old.Target); store {
+-				// Wrapped by an earlier Fennec: hand the entry back to the
+-				// agent's updater, at its newest installed version.
+-				if err := restoreEntry(path); err != nil {
+-					return err
+-				}
+-				return ErrSelfUpdatingEntry
+-			}
+-		}
+ 		if bytes.Equal(current, []byte(old.Wrapper)) {
+ 			if old.Wrapper != entryScript(daemon, agent, old.Target) {
+ 				return fmt.Errorf("entry points to a different daemon; restore before reinstalling")
+@@ -100,9 +90,6 @@ func installEntry(path, daemon, agent string) error {
+ 	if err != nil {
+ 		return err
+ 	}
+-	if _, _, _, store := versionStore(target); store {
+-		return ErrSelfUpdatingEntry
+-	}
+ 	for _, p := range []string{target, daemon} {
+ 		info, err := os.Stat(p)
+ 		if err != nil || !info.Mode().IsRegular() || info.Mode()&0111 == 0 {
+@@ -186,7 +173,7 @@ func restoreEntry(path string) error {
+ 	temp.Close()
+ 	os.Remove(name)
+ 	defer os.Remove(name)
+-	if err = os.Symlink(currentLink(record.Link, record.Target), name); err != nil {
++	if err = os.Symlink(record.Link, name); err != nil {
+ 		return err
+ 	}
+ 	if err = os.Rename(name, path); err != nil {

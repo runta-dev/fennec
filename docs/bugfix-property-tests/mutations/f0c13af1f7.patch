@@ -1,0 +1,13 @@
+diff --git a/internal/wrapped/models_card.go b/internal/wrapped/models_card.go
+index 2608a674..414f878e 100644
+--- a/internal/wrapped/models_card.go
++++ b/internal/wrapped/models_card.go
+@@ -162,7 +162,7 @@ func agentModelProfile(s Stats) (byMonth map[string]map[string]float64, year map
+ 			ty[model] += float64(t.Total)
+ 		}
+ 		if len(ty) > 0 && (hasNamedModel(ty) || s.Models == nil) {
+-			return distributeTokensByMonth(ty, s.Models), ty, "tokens"
++			return nil, ty, "tokens"
+ 		}
+ 	}
+ 	if s.Models == nil {

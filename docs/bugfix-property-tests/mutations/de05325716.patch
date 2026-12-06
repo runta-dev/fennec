@@ -1,0 +1,18 @@
+diff --git a/internal/board/attachments.go b/internal/board/attachments.go
+index 468eaa3a..4418fd76 100644
+--- a/internal/board/attachments.go
++++ b/internal/board/attachments.go
+@@ -363,13 +363,6 @@ func (s Store) ImportImageNamed(data []byte, name string) (Attachment, error) {
+ 	if len(data) > pasteimage.MaxBytes {
+ 		return Attachment{}, ErrTooLarge
+ 	}
+-	if isHEIFImage(data) {
+-		converted, err := ConvertImageToPNG("", data)
+-		if err != nil {
+-			return Attachment{}, err
+-		}
+-		data = converted
+-	}
+ 	data, decoded, err := pasteimage.CompressImage(data)
+ 	if err != nil {
+ 		return Attachment{}, err

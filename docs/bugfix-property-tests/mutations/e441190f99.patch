@@ -1,0 +1,13 @@
+diff --git a/internal/runta/shape.go b/internal/runta/shape.go
+index fa284c03..f6849a2e 100644
+--- a/internal/runta/shape.go
++++ b/internal/runta/shape.go
+@@ -133,7 +133,7 @@ func (c *Client) Stop(ctx context.Context, id string) error {
+ 		switch r.Status {
+ 		// Fennec's connection may start the runtime again as soon as it sees
+ 		// it stopped; a runtime already starting again was stopped too.
+-		case "shutdown", "stopped", "starting", "provisioning":
++		case "shutdown", "stopped":
+ 			return nil
+ 		case "deleted", "deleting", "failed", "error", "crashed":
+ 			return fmt.Errorf("runtime %s while stopping", r.Status)

@@ -1,0 +1,16 @@
+diff --git a/internal/board/forms.go b/internal/board/forms.go
+index e49dddb4..3140f1bc 100644
+--- a/internal/board/forms.go
++++ b/internal/board/forms.go
+@@ -505,10 +505,7 @@ func (s Store) appendFormResponse(project string, message MainMessage) error {
+ 	if request.Session != form.Session || request.Status == Resolved {
+ 		return ErrConflict
+ 	}
+-	payload, err := json.Marshal(struct {
+-		*FormResponse
+-		Fields []FormField `json:"fields,omitempty"`
+-	}{form.Response, form.Fields})
++	payload, err := json.Marshal(form.Response)
+ 	if err != nil {
+ 		return err
+ 	}

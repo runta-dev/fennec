@@ -1,0 +1,12 @@
+diff --git a/internal/board/computer.go b/internal/board/computer.go
+index 8b194cf2..aa0f98c9 100644
+--- a/internal/board/computer.go
++++ b/internal/board/computer.go
+@@ -106,7 +106,6 @@ func (s Store) PostComputerForThread(project, body, id string, number int) (Main
+ 	var message MainMessage
+ 	_, err := s.changeMain(project, func(channel *MainChannel) error {
+ 		now := s.now()
+-		retireActiveComputers(channel, 0, now)
+ 		message = MainMessage{ID: channel.Next, Author: "owner", Agent: true, Body: body, At: now, Computer: &ComputerMessage{ID: id, State: "active", Number: number}}
+ 		channel.Next++
+ 		channel.Messages = append(channel.Messages, message)

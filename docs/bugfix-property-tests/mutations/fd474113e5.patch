@@ -1,0 +1,34 @@
+diff --git a/internal/board/request_index.go b/internal/board/request_index.go
+index e672715c..691200b5 100644
+--- a/internal/board/request_index.go
++++ b/internal/board/request_index.go
+@@ -93,14 +93,7 @@ func (s Store) RequestIndex(project string, offset int, revision string, since i
+ 	// requests rewrite theirs with every bit of output, which made a client
+ 	// reading ~25 pages hit a conflict and start over again and again.
+ 	// What changed in a row comes with the next `changes` read.
+-	order := make([]struct {
+-		Number int    `json:"n"`
+-		Status string `json:"s"`
+-	}, len(list))
+-	for index, row := range list {
+-		order[index].Number, order[index].Status = row.Number, row.Status
+-	}
+-	encoded, err := json.Marshal(order)
++	encoded, err := json.Marshal(list)
+ 	if err != nil {
+ 		return RequestPage{}, err
+ 	}
+diff --git a/internal/board/runs.go b/internal/board/runs.go
+index e13f9ddf..6a30a050 100644
+--- a/internal/board/runs.go
++++ b/internal/board/runs.go
+@@ -106,9 +106,6 @@ func requestBefore(a, b Summary) bool {
+ 	if group(a.Status) != group(b.Status) {
+ 		return group(a.Status) < group(b.Status)
+ 	}
+-	if a.Status == Working && b.Status == Working && !a.Created.Equal(b.Created) {
+-		return a.Created.After(b.Created)
+-	}
+ 	if !a.Updated.Equal(b.Updated) {
+ 		return a.Updated.After(b.Updated)
+ 	}

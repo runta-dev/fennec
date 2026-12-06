@@ -1,0 +1,29 @@
+diff --git a/internal/board/store.go b/internal/board/store.go
+index 7da56d5a..45799232 100644
+--- a/internal/board/store.go
++++ b/internal/board/store.go
+@@ -1351,7 +1351,6 @@ func (s Store) Change(project string, n int, status string) (Request, error) {
+ 	if err != nil {
+ 		return r, err
+ 	}
+-	now := s.now()
+ 	switch status {
+ 	case "":
+ 		// Nothing to change: older clients still send tags here (FEN-326).
+@@ -1365,6 +1364,7 @@ func (s Store) Change(project string, n int, status string) (Request, error) {
+ 		if r.Status == Resolved {
+ 			return r, nil
+ 		}
++		now := s.now()
+ 		r.DoneAt = &now
+ 		r.Reclaim = true
+ 		r.Status = Resolved
+@@ -1378,7 +1378,7 @@ func (s Store) Change(project string, n int, status string) (Request, error) {
+ 	default:
+ 		return r, ErrInvalid
+ 	}
+-	r.Updated = now
++	r.Updated = s.now()
+ 	return r, s.commit(s.requestPath(project, n), r)
+ }
+ 

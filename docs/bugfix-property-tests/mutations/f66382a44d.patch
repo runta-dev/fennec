@@ -1,0 +1,22 @@
+diff --git a/internal/board/watchers.go b/internal/board/watchers.go
+index 5ca30e03..c7db6f78 100644
+--- a/internal/board/watchers.go
++++ b/internal/board/watchers.go
+@@ -1118,7 +1118,6 @@ func (s Store) StopWatcher(project, name, by string) error {
+ 	if err != nil || !stopped {
+ 		return err
+ 	}
+-	s.closePendingWatcherProposals(project, name)
+ 	return s.writeRejectionKnowledge(project, f.Rejected)
+ }
+ 
+@@ -1135,9 +1134,6 @@ func (s Store) RetireWatcher(project, name, why string) (bool, error) {
+ 		w.State, w.Retired, w.RetiredWhy, w.Rev, done = WatcherRetired, &now, why, w.Rev+1, true
+ 		return nil
+ 	})
+-	if err == nil && done {
+-		s.closePendingWatcherProposals(project, name)
+-	}
+ 	return done, err
+ }
+ 

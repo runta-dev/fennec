@@ -1,0 +1,20 @@
+diff --git a/internal/account/account.go b/internal/account/account.go
+index cc20dc88..2a758c66 100644
+--- a/internal/account/account.go
++++ b/internal/account/account.go
+@@ -544,13 +544,8 @@ func (m *Manager) pollTokenFrom(ctx context.Context, epoch uint64, deviceCode st
+ 				m.fail(epoch, "authorization_expired")
+ 				return
+ 			}
+-			// A dropped connection (Wi-Fi blip, waking from sleep) while the
+-			// person approves in the browser: keep the code and poll again
+-			// until it expires, instead of ending the sign-in (FEN-662).
+-			continue
+-		}
+-		if status >= 500 || status == http.StatusTooManyRequests || status == http.StatusRequestTimeout {
+-			continue
++			m.fail(epoch, "authorization_failed")
++			return
+ 		}
+ 		if status >= 200 && status < 300 && response.Token != "" {
+ 			m.credentialsMu.Lock()

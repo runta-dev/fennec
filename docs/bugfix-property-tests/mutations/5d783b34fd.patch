@@ -1,0 +1,12 @@
+diff --git a/internal/installation/seal.go b/internal/installation/seal.go
+index ffeeaa42..8f719096 100644
+--- a/internal/installation/seal.go
++++ b/internal/installation/seal.go
+@@ -223,6 +223,7 @@ func transientSealError(err error) bool {
+ // metadata keeps changing under codesign. Codesign failures, signer mismatches
+ // and material changes are returned at once.
+ func verifyTreeSettled(ctx context.Context, root string, verify func(context.Context, string) error, step string) (treeSeal, error) {
++	return verifyTree(ctx, root, verify)
+ 	for attempt := 0; ; attempt++ {
+ 		seal, err := verifyTree(ctx, root, verify)
+ 		if err == nil || !transientSealError(err) || errors.Is(err, ErrMaterialChange) {

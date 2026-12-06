@@ -1,0 +1,14 @@
+diff --git a/internal/predict/engine.go b/internal/predict/engine.go
+index 85a44cd6..4f819126 100644
+--- a/internal/predict/engine.go
++++ b/internal/predict/engine.go
+@@ -565,9 +565,6 @@ func (e *Engine) reconcile(now time.Time) {
+ 				// A key with no visible effect (Grok's Ctrl+B) resolves when
+ 				// the keys typed behind it are drawn: map those onto the
+ 				// composer it was typed into, or they would be applied twice.
+-				if e.explainedWithout(first, server) {
+-					e.confirmed = first.before
+-				}
+ 				e.mapDeferred()
+ 				continue
+ 			}

@@ -1,0 +1,23 @@
+diff --git a/cua/internal/plan/ops.go b/cua/internal/plan/ops.go
+index 2b58ebd9..82caf3a5 100644
+--- a/cua/internal/plan/ops.go
++++ b/cua/internal/plan/ops.go
+@@ -179,17 +179,7 @@ func (r *planRun) pickOption(ctx context.Context, i int, s protocol.Step, mode s
+ 	var hit *protocol.Target
+ 	// The list opens asynchronously (a macOS popup's menu appears some tens
+ 	// of milliseconds after its press): read until options show, up to 1 s.
+-	deadline := time.Now().Add(optionWait)
+-	for {
+-		options, hit = r.readOptions(ctx, e, want)
+-		if len(options) > 0 || time.Now().After(deadline) || ctx.Err() != nil {
+-			break
+-		}
+-		select {
+-		case <-time.After(optionPoll):
+-		case <-ctx.Done():
+-		}
+-	}
++	options, hit = r.readOptions(ctx, e, want)
+ 	if hit == nil && len(options) == 0 {
+ 		// No list showed: a macOS popup whose menu a synthetic press cannot
+ 		// keep open (seen live). Pick by typing, as a person can.

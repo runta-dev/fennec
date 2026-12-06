@@ -1,0 +1,13 @@
+diff --git a/internal/launcher/agentpath.go b/internal/launcher/agentpath.go
+index 58b42dc0..03d8208a 100644
+--- a/internal/launcher/agentpath.go
++++ b/internal/launcher/agentpath.go
+@@ -50,7 +50,7 @@ func (r Resolved) Env(base []string) []string {
+ func resolveWithFallback(caller, agent, home string, find func(path string) (Resolved, error)) (Resolved, error) {
+ 	resolved, err := find(os.Getenv("PATH"))
+ 	var missing originalNotFound
+-	if err == nil || !errors.As(err, &missing) {
++	if err == nil || !errors.As(err, &missing) || true {
+ 		return resolved, err
+ 	}
+ 	path, source := agentpath.New(home, os.Getenv).Path()

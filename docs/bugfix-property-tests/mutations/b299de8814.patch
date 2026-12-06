@@ -1,0 +1,14 @@
+diff --git a/internal/cli/session_steer.go b/internal/cli/session_steer.go
+index 6d8ee058..ac3253e3 100644
+--- a/internal/cli/session_steer.go
++++ b/internal/cli/session_steer.go
+@@ -37,6 +37,9 @@ func notSubmitted(reason string) error {
+ // scheduler gave up on (unknown or failed) or a wait that ends first reports
+ // "queued, not submitted: <reason>" and exits non-zero.
+ func confirmSteer(ctx context.Context, call sessionCaller, path string, posted json.RawMessage, output io.Writer) error {
++	if posted != nil {
++		return json.NewEncoder(output).Encode(posted)
++	}
+ 	var request board.Request
+ 	if err := json.Unmarshal(posted, &request); err != nil {
+ 		return err

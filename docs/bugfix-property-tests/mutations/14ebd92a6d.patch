@@ -1,0 +1,34 @@
+diff --git a/internal/agents/owner/usage.go b/internal/agents/owner/usage.go
+index e9dfcbc7..eaeb1c95 100644
+--- a/internal/agents/owner/usage.go
++++ b/internal/agents/owner/usage.go
+@@ -120,7 +120,11 @@ func (u *Usage) Level(now time.Time) string {
+ 	if u.dispatchLevel != "" {
+ 		return u.dispatchLevel
+ 	}
+-	best := ""
++	best, own := "", ""
++	self := u.Own
++	if self == "" {
++		self = "claude"
++	}
+ 	for _, p := range u.Providers {
+ 		l := providerLevel(p, now)
+ 		if l == "" {
+@@ -129,10 +133,16 @@ func (u *Usage) Level(now time.Time) string {
+ 		if best == "" || levelRank[l] > levelRank[best] {
+ 			best = l
+ 		}
++		if strings.EqualFold(p.Provider, self) && (own == "" || levelRank[l] < levelRank[own]) {
++			own = l
++		}
+ 	}
+ 	if best == "" {
+ 		return QuotaUnknown
+ 	}
++	if own != "" && levelRank[own] < levelRank[best] {
++		return own
++	}
+ 	return best
+ }
+ 

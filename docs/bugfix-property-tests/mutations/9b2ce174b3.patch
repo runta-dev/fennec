@@ -1,0 +1,16 @@
+diff --git a/internal/cli/wrapped.go b/internal/cli/wrapped.go
+index 923b3c43..aaa564d1 100644
+--- a/internal/cli/wrapped.go
++++ b/internal/cli/wrapped.go
+@@ -200,9 +200,8 @@ func runWrapped(arguments []string, w wrappedIO) error {
+ 		}
+ 		fmt.Fprint(w.stderr, "Continue? [Y/n] ")
+ 		// Enter or y means yes. End of input with no answer is not a yes.
+-		answer, err := in.ReadString('\n')
+-		a := strings.ToLower(strings.TrimSpace(answer))
+-		if err != nil && a == "" || a != "" && a != "y" && a != "yes" {
++		answer, _ := in.ReadString('\n')
++		if a := strings.ToLower(strings.TrimSpace(answer)); a != "" && a != "y" && a != "yes" {
+ 			fmt.Fprintln(w.stderr, "Nothing was read.")
+ 			return nil
+ 		}

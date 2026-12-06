@@ -1,0 +1,13 @@
+diff --git a/internal/toolpath/toolpath.go b/internal/toolpath/toolpath.go
+index 100dbf30..40518c30 100644
+--- a/internal/toolpath/toolpath.go
++++ b/internal/toolpath/toolpath.go
+@@ -62,8 +62,5 @@ func Join(home, current string) string {
+ 	for _, dir := range strings.Split(current, ":") {
+ 		add(dir)
+ 	}
+-	for _, dir := range ToolchainDirs(home) {
+-		add(dir)
+-	}
+ 	return strings.Join(parts, ":")
+ }

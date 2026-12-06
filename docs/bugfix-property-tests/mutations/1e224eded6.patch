@@ -1,0 +1,13 @@
+diff --git a/internal/threadrunner/image_paste.go b/internal/threadrunner/image_paste.go
+index c14650b3..0fd8c806 100644
+--- a/internal/threadrunner/image_paste.go
++++ b/internal/threadrunner/image_paste.go
+@@ -376,7 +376,7 @@ func confirmSubmitted(ctx context.Context, query func(context.Context, string, a
+ 		}
+ 		switch {
+ 		case screen.placeholder:
+-			if owned && presses < maxPlaceholderResubmits && now.Sub(seen) >= resubmitAfter {
++			if now.Sub(seen) >= resubmitAfter {
+ 				presses++
+ 				if err = press(); err != nil {
+ 					return err

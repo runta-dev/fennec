@@ -1,0 +1,13 @@
+diff --git a/internal/board/main_channel.go b/internal/board/main_channel.go
+index 33c3dfba..55f7b534 100644
+--- a/internal/board/main_channel.go
++++ b/internal/board/main_channel.go
+@@ -395,7 +395,7 @@ func (s Store) PostMainQuotingText(project, author, body string, agent bool, ima
+ 		c.TelemetryID = m.Trace.ProjectID
+ 		if quote > 0 {
+ 			i := sort.Search(len(c.Messages), func(i int) bool { return c.Messages[i].ID >= quote })
+-			if i == len(c.Messages) || c.Messages[i].ID != quote || c.Messages[i].Quiet {
++			if i == len(c.Messages) || c.Messages[i].ID != quote || c.Messages[i].System || c.Messages[i].Quiet {
+ 				return ErrInvalid
+ 			}
+ 			m.Quote = quoteOf(c.Messages[i])

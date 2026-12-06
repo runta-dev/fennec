@@ -1,0 +1,12 @@
+diff --git a/native/macos/UI/panel.js b/native/macos/UI/panel.js
+index c05beb0e..5b0686c1 100644
+--- a/native/macos/UI/panel.js
++++ b/native/macos/UI/panel.js
+@@ -2063,7 +2063,6 @@ function confirmChatGPT(copy, proceed) {
+     document.body.append(dialog);
+     dialog.querySelector('.confirmation-dialog-cancel').onclick = () => dialog.close();
+   }
+-  dialog.onclose = () => { if (pointer && opener && opener !== document.body) requestAnimationFrame(() => { if (document.activeElement === opener) opener.blur(); }); };
+   dialog.querySelector('#codex-desktop-dialog-title').textContent = copy.title;
+   dialog.querySelector('.confirmation-dialog-hint').textContent = copy.body;
+   const confirm = dialog.querySelector('.confirmation-dialog-confirm');

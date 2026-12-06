@@ -1,0 +1,13 @@
+diff --git a/internal/cli/prepare_runtime.go b/internal/cli/prepare_runtime.go
+index bfbbb3c4..1ce98730 100644
+--- a/internal/cli/prepare_runtime.go
++++ b/internal/cli/prepare_runtime.go
+@@ -38,7 +38,7 @@ type preparationRetainer struct {
+ func preparedAgentIDs(cloudIDs []string, installed, selected map[string]bool) []string {
+ 	var ids []string
+ 	for _, id := range cloudIDs {
+-		if len(installed) > 0 && !installed[id] && !selected[id] && id != "cursor" && id != "grok" && id != "opencode" && id != "agy" {
++		if len(installed) > 0 && !installed[id] && id != "cursor" && id != "grok" && id != "opencode" && id != "agy" {
+ 			continue
+ 		}
+ 		ids = append(ids, id)

@@ -1,0 +1,19 @@
+diff --git a/internal/runta/client.go b/internal/runta/client.go
+index e55a67ae..f3dedf83 100644
+--- a/internal/runta/client.go
++++ b/internal/runta/client.go
+@@ -136,14 +136,6 @@ func BillingRestricted(err error) bool {
+ 	if err == nil {
+ 		return false
+ 	}
+-	var apiError *APIError
+-	if errors.As(err, &apiError) {
+-		switch apiError.Code {
+-		case "balance_exhausted", "billing_restricted", "insufficient_balance", "payment_required":
+-			return true
+-		}
+-		return apiError.Status == http.StatusPaymentRequired
+-	}
+ 	return strings.Contains(err.Error(), "billing_restricted")
+ }
+ 

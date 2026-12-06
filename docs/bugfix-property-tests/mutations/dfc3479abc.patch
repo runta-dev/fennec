@@ -1,0 +1,13 @@
+diff --git a/scripts/qa/slotsweep/main.go b/scripts/qa/slotsweep/main.go
+index 248983ab..b9336ce7 100644
+--- a/scripts/qa/slotsweep/main.go
++++ b/scripts/qa/slotsweep/main.go
+@@ -141,7 +141,7 @@ func (s sweeper) sweep() error {
+ 			continue
+ 		}
+ 		ended, reason := sessionEnded(thread)
+-		if !ended {
++		if !ended || reason != "" {
+ 			continue
+ 		}
+ 		if s.dryRun {

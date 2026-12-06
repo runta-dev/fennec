@@ -1,0 +1,13 @@
+diff --git a/internal/agents/owner/usage.go b/internal/agents/owner/usage.go
+index e9dfcbc7..ff470e25 100644
+--- a/internal/agents/owner/usage.go
++++ b/internal/agents/owner/usage.go
+@@ -126,7 +126,7 @@ func (u *Usage) Level(now time.Time) string {
+ 		if l == "" {
+ 			continue
+ 		}
+-		if best == "" || levelRank[l] > levelRank[best] {
++		if best == "" || levelRank[l] < levelRank[best] {
+ 			best = l
+ 		}
+ 	}

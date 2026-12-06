@@ -1,0 +1,13 @@
+diff --git a/internal/board/main_reviews.go b/internal/board/main_reviews.go
+index 243c9146..94d0ceb4 100644
+--- a/internal/board/main_reviews.go
++++ b/internal/board/main_reviews.go
+@@ -62,7 +62,7 @@ func (r MainReply) Compose() (string, []ReviewItem, []int) {
+ 	var anchors []ReviewItem
+ 	reviews := slices.Clone(r.Reviews)
+ 	add := func(text string) bool {
+-		text = strings.TrimSpace(publicReportText(text))
++		text = strings.TrimSpace(text)
+ 		if text == "" {
+ 			return false
+ 		}

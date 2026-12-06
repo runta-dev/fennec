@@ -1,0 +1,13 @@
+diff --git a/internal/desktopactivity/activity.go b/internal/desktopactivity/activity.go
+index 453327d2..d76cf82a 100644
+--- a/internal/desktopactivity/activity.go
++++ b/internal/desktopactivity/activity.go
+@@ -141,7 +141,7 @@ func Update(in Input) Output {
+ 			m.Written = nil
+ 		}
+ 		looking := in.Looking == addr
+-		word := t.Word()
++		word := t.Status.State
+ 		if word != old.Word {
+ 			if word == "working" || word == "blocked" {
+ 				m.Seen = true

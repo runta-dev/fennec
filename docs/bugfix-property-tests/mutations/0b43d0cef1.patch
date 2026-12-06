@@ -1,0 +1,36 @@
+diff --git a/internal/board/ios_usage.go b/internal/board/ios_usage.go
+index a70ceb96..d24f1016 100644
+--- a/internal/board/ios_usage.go
++++ b/internal/board/ios_usage.go
+@@ -31,7 +31,6 @@ func (s Store) registerIOSUsageRoutes(mux *http.ServeMux, reply func(http.Respon
+ 		used := err == nil
+ 		if errors.Is(err, os.ErrNotExist) {
+ 			err = nil
+-			used = len(s.pushDevices()) > 0
+ 		}
+ 		reply(w, map[string]bool{"used": used}, err)
+ 	})
+diff --git a/internal/board/push.go b/internal/board/push.go
+index 2f644dad..607f7490 100644
+--- a/internal/board/push.go
++++ b/internal/board/push.go
+@@ -92,9 +92,6 @@ func (s Store) RegisterPushDevice(device, handle, name string) error {
+ 	if err = s.writePushDevices(list); err != nil {
+ 		return err
+ 	}
+-	if s.Role == "cloud" {
+-		_ = s.recordIOSUsage()
+-	}
+ 	return nil
+ }
+ 
+@@ -110,9 +107,6 @@ func (s Store) RemovePushDevice(device string) error {
+ 
+ func (s Store) dropPushDevice(device, handle string) error {
+ 	list := s.pushDevices()
+-	if s.Role == "cloud" && len(list) != 0 {
+-		_ = s.recordIOSUsage()
+-	}
+ 	kept := list[:0]
+ 	for _, d := range list {
+ 		if d.Device != device || (handle != "" && d.Handle != handle) {

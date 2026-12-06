@@ -1,0 +1,13 @@
+diff --git a/internal/cli/launch_broker.go b/internal/cli/launch_broker.go
+index c517d7e5..7f2ee46b 100644
+--- a/internal/cli/launch_broker.go
++++ b/internal/cli/launch_broker.go
+@@ -46,7 +46,7 @@ type brokerConfiguration struct {
+ 
+ // brokerCloudLaunch is the cloud computer's launch for a Mac run.
+ func brokerCloudLaunch(config brokerConfiguration, request launchProjectRequest, intent launcher.LaunchIntent) *cloudruntime.LocalLaunch {
+-	return &cloudruntime.LocalLaunch{ID: intent.RequestID, Agent: intent.Agent, LocalDirectory: request.Directory, Device: config.Device, Arguments: intent.Arguments, Hooks: intent.Hooks, ClaudeSettings: intent.ClaudeSettings, Background: intent.Background}
++	return &cloudruntime.LocalLaunch{ID: intent.RequestID, Agent: intent.Agent, LocalDirectory: request.Directory, Device: config.Device, Arguments: intent.Arguments, Hooks: intent.Hooks, ClaudeSettings: intent.ClaudeSettings}
+ }
+ 
+ // Roots and agent enablement arrive only from the parent-owned pipe. A local

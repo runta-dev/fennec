@@ -1,0 +1,14 @@
+diff --git a/internal/cli/board_replication.go b/internal/cli/board_replication.go
+index 7c473231..9d3ec145 100644
+--- a/internal/cli/board_replication.go
++++ b/internal/cli/board_replication.go
+@@ -447,9 +447,6 @@ func syncBoardAttachments(ctx context.Context, remote attachmentCaller, local bo
+ 			// rest comes with the next exchange. Counting it as a failure
+ 			// kept the board "Offline" and new threads out of the Sessions
+ 			// list until every image had arrived.
+-			if pulled > 0 && ctx.Err() != nil {
+-				break
+-			}
+ 			return err
+ 		}
+ 		var chunk board.AttachmentChunk

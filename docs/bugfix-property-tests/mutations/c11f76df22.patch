@@ -1,0 +1,12 @@
+diff --git a/cmd/check-english/main.go b/cmd/check-english/main.go
+index 5f4f7863..9e5406f0 100644
+--- a/cmd/check-english/main.go
++++ b/cmd/check-english/main.go
+@@ -170,7 +170,6 @@ func sourceLanguage(path string, data []byte) error {
+ 			failures = append(failures, fmt.Errorf("%s:%d: move translated copy to native/macos/UI/translations.json under a stable English ID (dynamic WebView copy as [[i18n:ui.id]], static HTML as data-i18n, native as L10n.text), move a multilingual fixture into a _test.go string literal, or write source/documentation in English (found %q)", path, index+1, cjkSnippet(string(line))))
+ 		}
+ 	}
+-	failures = append(failures, escapedCJKStrings(path, data)...)
+ 	return errors.Join(failures...)
+ }
+ 

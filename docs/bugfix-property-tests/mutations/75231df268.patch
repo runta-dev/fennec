@@ -1,0 +1,13 @@
+diff --git a/internal/controlplane/runtime_presentation.go b/internal/controlplane/runtime_presentation.go
+index 1606158c..f7b908d0 100644
+--- a/internal/controlplane/runtime_presentation.go
++++ b/internal/controlplane/runtime_presentation.go
+@@ -16,7 +16,7 @@ func runtimePreparation(state RuntimeState) map[string]string {
+ 		if result["status"] != "billing_restricted" && result["status"] != setup.HerdrUpdateRequiredStatus {
+ 			result["status"] = "runtime_preparation_failed"
+ 			if state.Retrying {
+-				result["stage"] = "setup_retrying"
++				result["stage"], result["status"] = "unreachable", "cloud_unreachable"
+ 			}
+ 		}
+ 	case "ready":

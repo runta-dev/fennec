@@ -1,0 +1,20 @@
+diff --git a/internal/runtime/local_launch.go b/internal/runtime/local_launch.go
+index 029db70d..cb263c40 100644
+--- a/internal/runtime/local_launch.go
++++ b/internal/runtime/local_launch.go
+@@ -300,15 +300,6 @@ func (runtime *LocalRuntime) Launch(ctx context.Context, request LocalLaunch) (L
+ 				return LocalTerminal{}, err
+ 			}
+ 		}
+-		if request.Agent == "claude" && !request.NativeLogin {
+-			// Fennec made this folder: trust it, as Claude Code otherwise stops
+-			// at "Quick safety check" (and, on a fresh profile, at its theme
+-			// picker) before the TUI, as Magpie does for its own launches. Commits
+-			// and pull requests carry no Claude Code attribution.
+-			if err := prepareClaudeProfile(runtime.Home, cwd); err != nil {
+-				return LocalTerminal{}, err
+-			}
+-		}
+ 		agentArguments, err := hookbridge.MaterializeClaudeSettings(runtime.Home, request.ID, request.Agent, inputArguments, request.ClaudeSettings)
+ 		if err != nil {
+ 			return LocalTerminal{}, err

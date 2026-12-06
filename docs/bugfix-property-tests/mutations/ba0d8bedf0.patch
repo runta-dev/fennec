@@ -1,0 +1,13 @@
+diff --git a/internal/agents/owner/runner.go b/internal/agents/owner/runner.go
+index 91ca7b5a..d14f484a 100644
+--- a/internal/agents/owner/runner.go
++++ b/internal/agents/owner/runner.go
+@@ -381,7 +381,7 @@ func (r Runner) noteNoModel(project string, traces []telemetry.Trace) {
+ 	if err != nil {
+ 		return
+ 	}
+-	if !board.HasPersonMessage(c.MainPending()) || noModelNoticed(c) {
++	if noModelNoticed(c) {
+ 		return
+ 	}
+ 	started := time.Now()

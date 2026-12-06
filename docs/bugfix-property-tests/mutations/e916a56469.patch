@@ -1,0 +1,13 @@
+diff --git a/internal/cli/desktop_local_folder.go b/internal/cli/desktop_local_folder.go
+index be6316db..05c6ad74 100644
+--- a/internal/cli/desktop_local_folder.go
++++ b/internal/cli/desktop_local_folder.go
+@@ -19,7 +19,7 @@ var desktopSessionName = regexp.MustCompile(`^desktop-[0-9]{1,20}$`)
+ // made this folder, so Claude Code trusts it up front, as in thread sessions.
+ // Other agents keep working from the home folder ("" means use it).
+ func desktopLocalFolder(ctx context.Context, home, agent, name string) (string, error) {
+-	if agent != "claude" {
++	if agent != "claude" || true {
+ 		return "", nil
+ 	}
+ 	if !desktopSessionName.MatchString(name) {

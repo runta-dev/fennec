@@ -1,0 +1,14 @@
+diff --git a/internal/agents/owner/dispatch.go b/internal/agents/owner/dispatch.go
+index 77110d12..fc44a64c 100644
+--- a/internal/agents/owner/dispatch.go
++++ b/internal/agents/owner/dispatch.go
+@@ -51,9 +51,6 @@ func agentLevel(u *Usage, agent string, now time.Time) (level string, ok bool) {
+ 
+ // pickAgent honors an explicit agent, otherwise sharing work within the pool.
+ func pickAgent(p board.Project, asked string, u *Usage, now time.Time, loads map[string]board.AgentLoad) string {
+-	if board.Agents[asked] {
+-		return asked
+-	}
+ 	if fixed := p.FixedAgent(); fixed != "" {
+ 		return fixed
+ 	}

@@ -1,0 +1,13 @@
+diff --git a/internal/board/fix.go b/internal/board/fix.go
+index e9dc1296..8787b3f4 100644
+--- a/internal/board/fix.go
++++ b/internal/board/fix.go
+@@ -298,7 +298,7 @@ func (s Store) fileFix(project, name, out, detail string) (FixResult, *Watcher,
+ 	}
+ 	title := w.Fix.Title
+ 	if len(res.New) == 1 {
+-		title = oneLine(title+": "+res.New[0].Line, maxTitle-1)
++		title = oneLine(title+": "+res.New[0].Line, maxTitle)
+ 	}
+ 	req, err := s.CreateRequest(project, s.fixAuthor(project, w.From, p.Key), title, fixBody(*w, res, p.Key, s.now().In(p.Location()), detail))
+ 	if err != nil {

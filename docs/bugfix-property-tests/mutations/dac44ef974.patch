@@ -1,0 +1,35 @@
+diff --git a/internal/cli/board.go b/internal/cli/board.go
+index c0ddd43f..186b6704 100644
+--- a/internal/cli/board.go
++++ b/internal/cli/board.go
+@@ -97,27 +97,9 @@ func (s *daemonServices) awaitChannel(ctx context.Context, wait time.Duration) b
+ 	if !s.signedIn() {
+ 		return false
+ 	}
+-	timer := time.NewTimer(wait)
+-	defer timer.Stop()
+-	for {
+-		s.mu.Lock()
+-		if s.channel != nil {
+-			s.mu.Unlock()
+-			return true
+-		}
+-		if s.channelSet == nil {
+-			s.channelSet = make(chan struct{})
+-		}
+-		set := s.channelSet
+-		s.mu.Unlock()
+-		select {
+-		case <-set:
+-		case <-ctx.Done():
+-			return false
+-		case <-timer.C:
+-			return false
+-		}
+-	}
++	s.mu.Lock()
++	defer s.mu.Unlock()
++	return s.channel != nil
+ }
+ 
+ // channelSetLocked wakes the calls waiting in awaitChannel. Hold s.mu.

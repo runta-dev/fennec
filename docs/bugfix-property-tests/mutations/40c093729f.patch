@@ -1,0 +1,14 @@
+diff --git a/internal/board/http.go b/internal/board/http.go
+index 7ad642f7..33c5a787 100644
+--- a/internal/board/http.go
++++ b/internal/board/http.go
+@@ -637,9 +637,6 @@ func (s Store) Handler() http.Handler {
+ 				reply(w, nil, err)
+ 				return
+ 			}
+-			if body.TelemetryPreferences != nil {
+-				_ = telemetry.SaveCloudPreferences(s.Home, *body.TelemetryPreferences)
+-			}
+ 			m, err := s.PostMainQuotingText(project, body.Author, body.Body, false, body.Attachments, body.Quote, body.QuoteText)
+ 			reply(w, m, err)
+ 		}

@@ -1,0 +1,13 @@
+diff --git a/internal/sshtransport/transport.go b/internal/sshtransport/transport.go
+index 7df3f27c..e2e8b33d 100644
+--- a/internal/sshtransport/transport.go
++++ b/internal/sshtransport/transport.go
+@@ -99,7 +99,7 @@ func dialResolved(ctx context.Context, address, mode string, config *ssh.ClientC
+ 		connect := func(ctx context.Context, addr string) (net.Conn, error) {
+ 			return dialViaProxy(ctx, addr, proxyURL, noDelay)
+ 		}
+-		return dialTransport(ctx, address, mode, config, noDelay, timeout, ProxyHostPort(proxyURL), tunnelFor, connect, tunnel)
++		return dialTransport(ctx, address, "ssh", config, noDelay, timeout, ProxyHostPort(proxyURL), tunnelFor, connect, tunnel)
+ 	}
+ 	return dialTransport(ctx, address, mode, config, noDelay, HandshakeTimeout, "", tunnelFor, direct, tunnel)
+ }

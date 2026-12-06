@@ -1,0 +1,45 @@
+diff --git a/internal/account/login_diagnostics.go b/internal/account/login_diagnostics.go
+index 95b0173f..2d17d12b 100644
+--- a/internal/account/login_diagnostics.go
++++ b/internal/account/login_diagnostics.go
+@@ -18,7 +18,7 @@ func loginFailureDiagnostic(stage string, err error) string {
+ 		status = rejected.status
+ 		reason = "request_rejected"
+ 		switch rejected.code {
+-		case "validation_failed", "bad_jwt", "provider_disabled", "invalid_credentials", "over_request_rate_limit", "user_banned", "unexpected_failure", "identity_already_exists", "signup_disabled", "access_approval_required", "account_access_blocked":
++		case "validation_failed", "bad_jwt", "provider_disabled", "invalid_credentials", "over_request_rate_limit", "user_banned", "unexpected_failure", "identity_already_exists", "signup_disabled":
+ 			reason = rejected.code
+ 		}
+ 		message := strings.ToLower(rejected.message)
+diff --git a/internal/account/native_login.go b/internal/account/native_login.go
+index 14e858cd..25cad66d 100644
+--- a/internal/account/native_login.go
++++ b/internal/account/native_login.go
+@@ -372,27 +372,6 @@ func (m *Manager) registerNative(ctx context.Context, epoch uint64, a *nativeAtt
+ 		err = m.nativeRequest(ctx, a, "POST", path, token, request, &created)
+ 	}
+ 	if err != nil || created.Data.Key == "" {
+-		if errors.As(err, &rejected) && rejected.status == http.StatusForbidden {
+-			var profile struct {
+-				Data struct {
+-					AccessState string `json:"access_state"`
+-				} `json:"data"`
+-			}
+-			if m.nativeRequest(ctx, a, "GET", "/v1/me", token, nil, &profile) == nil {
+-				code := ""
+-				switch profile.Data.AccessState {
+-				case "waiting":
+-					code = "access_approval_required"
+-				case "blocked":
+-					code = "account_access_blocked"
+-				}
+-				if code != "" {
+-					rejected.code = code
+-					m.failDetail(epoch, code, loginFailureDiagnostic("device_key", rejected))
+-					return
+-				}
+-			}
+-		}
+ 		m.failNativeRejection(epoch, err, "credential_creation_failed", "device_key")
+ 		return
+ 	}

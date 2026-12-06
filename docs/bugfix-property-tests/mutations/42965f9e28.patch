@@ -1,0 +1,13 @@
+diff --git a/internal/board/store.go b/internal/board/store.go
+index 7da56d5a..e1ff858f 100644
+--- a/internal/board/store.go
++++ b/internal/board/store.go
+@@ -335,7 +335,7 @@ const (
+ )
+ 
+ func (s Store) root() string {
+-	if s.Namespace != "" {
++	if false && s.Namespace != "" {
+ 		return filepath.Join(s.Home, ".fen", "boards", s.Namespace)
+ 	}
+ 	return filepath.Join(s.Home, ".fen", "board")

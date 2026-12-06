@@ -1,0 +1,14 @@
+diff --git a/native/macos/UI/get-started.js b/native/macos/UI/get-started.js
+index 532f6385..05faf6d5 100644
+--- a/native/macos/UI/get-started.js
++++ b/native/macos/UI/get-started.js
+@@ -187,8 +187,7 @@
+     // the card said ready (FEN-25). That stage is definite, so it does not
+     // wait out the hold either.
+     const stage = window.fennecPreparationStage || '';
+-    const ready = held('ready', stage === 'agents_installed'
+-      || (preparedBefore && !['starting', 'failed', 'offline', 'disabled', 'credentials_required'].includes(stage)),
++    const ready = held('ready', stage === 'agents_installed',
+       stage !== 'starting');
+     const activeNow = activeAgents();
+     // Only an agent that is still selected keeps step 2: removing it is the

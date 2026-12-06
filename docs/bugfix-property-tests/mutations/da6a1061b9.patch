@@ -1,0 +1,22 @@
+diff --git a/scripts/ios-perf-guard/judge.go b/scripts/ios-perf-guard/judge.go
+index 6417615a..cbaecd05 100644
+--- a/scripts/ios-perf-guard/judge.go
++++ b/scripts/ios-perf-guard/judge.go
+@@ -196,6 +196,7 @@ func readReports(inputs []string) (map[string][]float64, map[string]any, []strin
+ // slowdown came from the workload: it is reported as growth, not failed, and
+ // the metric's baseline restarts here. Budget failures are never changed.
+ func applyReferences(run *Run, measured map[string]map[string][]float64) {
++	return
+ 	var failed []Finding
+ 	for _, f := range run.Failed {
+ 		if f.Kind != "regression" {
+@@ -381,9 +382,6 @@ func baseline(history []Run, metric string) float64 {
+ 			continue
+ 		}
+ 		v = append(v, m)
+-		if contains(r.Rebased, metric) {
+-			break // older runs measured a smaller workload
+-		}
+ 	}
+ 	if len(v) == 0 {
+ 		return math.NaN()

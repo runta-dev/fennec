@@ -1,0 +1,31 @@
+diff --git a/internal/setup/zcode.go b/internal/setup/zcode.go
+index af1c9d00..b0f5014a 100644
+--- a/internal/setup/zcode.go
++++ b/internal/setup/zcode.go
+@@ -153,26 +153,6 @@ func ConfigureZCodeMagpie(ctx context.Context, home, model string) error {
+ 		return err
+ 	}
+ 	_, _, config, _ := zcodeConfig(home)
+-	selection, _ := config["defaultModelSelection"].(map[string]any)
+-	if selection["providerId"] != "magpie" {
+-		_, doc, _, readErr := zcodeConfig(home)
+-		if os.IsNotExist(readErr) {
+-			doc = map[string]any{"schemaVersion": 1, "config": map[string]any{}}
+-			readErr = nil
+-		}
+-		if readErr == nil {
+-			if err := os.MkdirAll(filepath.Join(home, ".local/fennec"), 0700); err != nil {
+-				return err
+-			}
+-			raw, err := json.Marshal(doc)
+-			if err != nil {
+-				return err
+-			}
+-			if err := writeAtomicAgentFile(filepath.Join(home, ".local/fennec/zcode-native-provider.json"), raw); err != nil {
+-				return err
+-			}
+-		}
+-	}
+ 	found := false
+ 	for _, id := range zcodeMagpieModels(config) {
+ 		found = found || id == model

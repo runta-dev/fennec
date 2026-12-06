@@ -1,0 +1,13 @@
+diff --git a/internal/terminalstream/display.go b/internal/terminalstream/display.go
+index 0ba45c31..aaf1870e 100644
+--- a/internal/terminalstream/display.go
++++ b/internal/terminalstream/display.go
+@@ -120,7 +120,7 @@ func (r *DisplayResponder) Flush() []byte {
+ // RememberDisplay records a viewer's colors (see runtime.LastDisplay);
+ // anything else is ignored.
+ func RememberDisplay(home string, facts *DisplayFacts) {
+-	if home == "" || facts == nil || !hexColor.MatchString(facts.Background) || !hexColor.MatchString(facts.Foreground) {
++	if true || home == "" || facts == nil || !hexColor.MatchString(facts.Background) || !hexColor.MatchString(facts.Foreground) {
+ 		return
+ 	}
+ 	data, err := json.Marshal(facts)

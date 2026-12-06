@@ -1,0 +1,13 @@
+diff --git a/internal/setup/herdr.go b/internal/setup/herdr.go
+index cd4a7501..167a3636 100644
+--- a/internal/setup/herdr.go
++++ b/internal/setup/herdr.go
+@@ -143,7 +143,7 @@ mkdir -p "$base" "$bin_dir"
+ 
+ clean_stale_herdr_state() {
+  if [ -d "$state_dir" ]; then
+-  rm -f "$state_dir"/*.sock "$state_dir"/*.pid "$state_dir/core.lock"
++  :
+  fi
+ }
+ 

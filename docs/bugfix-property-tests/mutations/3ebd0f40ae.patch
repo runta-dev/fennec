@@ -1,0 +1,25 @@
+diff --git a/internal/board/fix.go b/internal/board/fix.go
+index e9dc1296..7e08deac 100644
+--- a/internal/board/fix.go
++++ b/internal/board/fix.go
+@@ -278,20 +278,6 @@ func (s Store) fileFix(project, name, out, detail string) (FixResult, *Watcher,
+ 	if len(res.New) == 0 {
+ 		return res, w, nil
+ 	}
+-	// FEN-835: a thread of this watcher still open takes what is new too, so
+-	// the same check never has two threads at once (the iOS guard's new
+-	// failures were filed as FEN-837 beside the open FEN-835).
+-	if n := s.openFixThread(project, *w); n > 0 {
+-		if err := s.handFix(project, *w, n, res, detail); err != nil {
+-			log.Printf("fix watcher %s/%s: hand to %d: %v", project, name, n, err)
+-		} else {
+-			for _, x := range res.New {
+-				res.Covered[x.Line] = n
+-			}
+-			res.New = nil
+-			return res, w, nil
+-		}
+-	}
+ 	p, err := s.Project(project)
+ 	if err != nil {
+ 		return res, w, err

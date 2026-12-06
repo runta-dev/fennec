@@ -1,0 +1,86 @@
+a2462dafc2	property	scripts/tests/get-started.property.test.cjs	property: Get started never shows the cloud computer ready while Runta is starting it	a2462dafc2.patch	exact revert of the fix's source hunks: a computer prepared before counts as ready at stage starting and that stage waits out the hold
+07cc62be70	property	scripts/tests/get-started.property.test.cjs	property: a cloud computer prepared before counts as ready unless a problem is reported	07cc62be70.patch	mutation drops the prepared_before clause so step 1 waits for agents_installed again after launch
+ef0e779019	property	scripts/tests/get-started.property.test.cjs	property: any live session of a selected agent completes the last Get started step	ef0e779019.patch	exact revert of the revert's source hunks: sessions already live when step 3 begins no longer count, as 189f9d0651 had made them
+5b19b17f83	property	scripts/tests/get-started.property.test.cjs	property: re-rendering Get started with unchanged state never rebuilds the card	5b19b17f83.patch	mutation removes the shown-key check so every panel render rebuilds the card
+fe434421c3	property	scripts/tests/get-started.property.test.cjs	property: a done Get started step survives state gaps shorter than the hold	fe434421c3.patch	mutation sets the hold to zero so a step undoes itself on the first render where its condition drops
+d904523898	property	scripts/tests/providers.property.test.cjs	property: the Add panel lists only vendor and relay presets that a key alone adds	d904523898.patch	exact revert of the fix's source hunks: partner presets pass the key-preset filter again (subject to their language list) and get their own section
+f849392f0e	property	scripts/tests/providers.property.test.cjs	property: the Providers tab never shows usage rows for removed providers	f849392f0e.patch	mutation drops the configured-provider filter so cached usage rows of removed accounts are grouped and shown again
+58afd94e77	property	scripts/tests/providers.property.test.cjs	property: cancelling any step of a plugin sign-in lets sign-in start again	58afd94e77.patch	mutation restores the old behavior: a plugin method empties the sign-in box without a Cancel and a prompt's Cancel removes only its form, leaving the box that blocks a new sign-in
+74d79fce55	property	scripts/tests/panel.property.test.cjs	property: the billing footer depends on real problems and never on staleness	74d79fce55.patch	exact revert of the fix's source hunks: a stale ledger shows the footer with its Updating text and Retry again
+dcedbd4d68	property	scripts/tests/panel.property.test.cjs	property: Codex spinner frames never prefix session titles	dcedbd4d68.patch	mutation removes the Codex spinner-frame strip from readableName so the frame stays in the session name
+3f53240793	property	scripts/tests/panel.property.test.cjs	property: the agent account menu opens inside the viewport beside its button	3f53240793.patch	exact revert of the fix's source hunks: the open menu is no longer placed in viewport coordinates and stays clipped inside its card
+f55eb068a0	property	scripts/tests/panel.property.test.cjs	property: Escape closes the innermost open layer and otherwise the panel	f55eb068a0.patch	mutation restores the pre-fix key handlers: no keyboard mode, Escape handlers that never claim the key, and no Escape-closes-panel handler
+f55eb068a0	property	scripts/tests/panel.property.test.cjs	property: keyboard focus mode follows the last plain key or pointer press	f55eb068a0.patch	same mutation as the Escape property: the keydown and pointerdown listeners that set and clear keyboard mode are removed
+211146d0ca	property	scripts/tests/choice-menu.property.test.cjs	property: a choice menu keeps its right edge on the trigger after its width settles	211146d0ca.patch	exact revert of the fix's menus.js hunk: the menu is placed by a left offset from its width measured before layout, so a later width change shifts it off the trigger
+5e99a9dc59	property	scripts/tests/computer-client.property.test.cjs	property: any content block a quarter of the frame in size clears the browser spinner	5e99a9dc59.patch	exact revert of the fix's client.js hunk: the frame check samples only corners and centre (3 by 3) and misses sparse content
+587f1bc85e	property	scripts/tests/onboarding.property.test.cjs	property: the busy sign-in button never says Connecting while a code is shown	587f1bc85e.patch	exact revert of the fix's source hunks: the busy button says Connecting to Runta even while the device code is shown
+905d5f0988	property	scripts/tests/computer-client.property.test.cjs	property: a Mac paste reaches the browser as Control-V with no key left held	905d5f0988.patch	hand mutation (fix no longer reverts cleanly): drops the capture handler that withholds Command-V and the Meta key releases before the pasted Control-V
+fcd4537580	property	scripts/tests/panel.property.test.cjs	property: a pointer-opened ChatGPT dialog leaves no focus ring on close	fcd4537580.patch	hand mutation (fix no longer reverts cleanly): removes the dialog close handler that blurs a pointer opener
+27bc54ce56	skip:website				reverts marketing copy in the hero loop and architecture diagram components
+c75c358f75	skip:website				sample recap card speakers and crew agents on the Year page are static demo data
+3e33bf8b45	skip:superseded				PersonaMarquee.tsx was deleted in cf74f5c2 and replaced by YearPersonas.tsx
+a8eb0497a9	skip:superseded				PersonaMarquee.tsx was deleted in cf74f5c2 and replaced by YearPersonas.tsx
+f6d8af6a47	skip:superseded				PersonaMarquee.tsx was deleted in cf74f5c2 and replaced by YearPersonas.tsx
+969e5f62fa	skip:website				HiDPI image sizes and a notes sample card on the Year page
+248846b103	skip:superseded				PersonaMarquee.tsx was deleted in cf74f5c2 and replaced by YearPersonas.tsx
+3fed6c1ca9	skip:ui				removes the Providers header row and an unused panel link
+cdf7ae6792	skip:website				worker showcase content, diagram link and Download hover style
+44d3bab24c	skip:ui				QR size, image smoothing and control sizes in the Wrapped story template and CSS
+cfc5d7ce8e	skip:ui				gift icon SVG alignment in the Wrapped header button
+949caded38	skip:ui-copy				billing plans heading renamed to Runta saving plan
+abf66168cd	skip:ui				swaps the Wrapped gift icon once seen and drops the dot; icon markup only
+107f24f10e	skip:ui-copy				the JS change is the Checking badge wording; the offline rule is in Fennec.swift
+00ed824009	skip:integration				browser keepalive reaches CDP over the live service.sock; no pure logic to generate inputs for
+251ea8fac4	skip:website				donut icon and For agents value copy on the home page
+0d8a383b59	skip:ui				deletes the multi-cloud management UI in computers.js
+409da7345d	skip:ui				removes the iPhone row from Get started and hides the footer when signed out
+bd426952b2	skip:ui				animation timing of peak time and timeline in the Wrapped story
+95859ef84e	skip:website				removes a footer link
+9907343d28	skip:website				hero iPhone alignment
+b419974aa3	skip:website				terminal tools line layout and punctuation on the home page
+91fcd4cd8b	skip:website				hero iPhone notice padding
+423316ea3a	skip:website				hero cloud label wording
+0090c93a84	skip:website				laptop label in the hero and architecture diagram
+ae9af9c9a8	skip:website				removes the self-hosted link from the hero
+2d1f583d87	skip:website				moves the HIPAA badge from the download button to the footer
+e50efaa3a3	skip:website				reverts the hero loop redesign
+bf480dfdee	skip:website				drops the hero loop hover tooltip, keeps its screen-reader label
+18778e85e1	skip:website				static agent list order on the website and its demo bridge
+b8270d8e55	skip:website				hero loop dark mode colours
+dcb6c42304	skip:website				removes a demo task from the hero loop cloud card
+eaac2b52bc	skip:website				CTA and footer layout
+14edb4b919	skip:website				site title, social cards and footer tagline copy
+a33223be6a	skip:website				agent names and highlight in marketing diagrams
+dc6b568bc4	skip:website				hero loop cloud panel label
+c0cbf0e095	skip:website				hero loop placement on the home page
+5a00b9addd	skip:website				hero subtitle line breaks
+224809776c	skip:website				architecture diagram copy and hidden demo onboarding
+0e9b63c89e	skip:ui				fox ear animation constants shared by onboarding and the panel title
+073e1242da	skip:superseded				its ear lean direction was replaced by 0e9b63c89e, which unified the fox motion
+7174d3c4ee	skip:integration				saving the Wrapped image depends on browser blob download behaviour for file pages
+ecbc0364fd	skip:ui				marks the inkwell icon as mono so it follows the theme
+9c12bc7f80	skip:ui-copy				removes the inkwell card's model hint
+66da12a529	skip:ui				keeps two links in the worker computers card
+aa1b8384a8	skip:ui				Linux mark icon for Linux worker computers
+4d295b4a92	skip:ui				penguin icon for Linux worker computers
+967bc4b60a	skip:ui				back arrow and title combined into one button
+ffe9ad74aa	skip:ui				worker row layout and wording
+5c10cdeeaa	skip:ui				worker machines card layout with Add in its header
+ce375633e0	skip:ui-copy				worker machines naming and description
+05e56b17d7	skip:ui				Licenses list markup with upstream links replaces hardcoded text
+5a4786b612	skip:website				Self-hosted terminology across pages
+6bb95fe30f	skip:website				hides Computer Use entry points on the website
+571a8c1b02	skip:ui				hover highlight and click target for Export and Import rows
+126b345d34	skip:website				privacy policy wording
+ac072fe895	skip:website				privacy policy wording
+35db0a2d27	skip:superseded				the per-agent Magpie switch row (agent-integration-row) was removed in 0b1b4cef
+04a760b94a	skip:superseded				same diff as 35db0a2d27; the per-agent Magpie switch row was removed in 0b1b4cef
+7bd979342d	skip:ui				Get started check icon centring and close button alignment
+189f9d0651	skip:superseded				reverted by ef0e779019, whose property test asserts the restored rule
+c648f70294	skip:website				link preview icon and subtitle metadata
+dfe59786a0	skip:website				drops figure captions and recolours checks
+f42dd08181	skip:website				React demo loop and xterm canvas glyph rendering on the website
+266cea3999	skip:ui				removes a redundant row description
+f9f542a974	skip:ui				declutters the permission row and audit header markup
+7e7f3da553	skip:ui				exact permission icons and trigger icon slot rendering
+60e4853888	skip:superseded				its entity decoding was dropped in 7e7f3da553, where icons come from PERMISSION_ICONS; the locale.js part only hides a select

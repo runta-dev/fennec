@@ -1,0 +1,36 @@
+diff --git a/internal/wrapped/models_card.go b/internal/wrapped/models_card.go
+index 2608a674..ec70a57f 100644
+--- a/internal/wrapped/models_card.go
++++ b/internal/wrapped/models_card.go
+@@ -408,13 +408,13 @@ func agentModels(agent string, s Stats) (AgentModels, map[string]float64, bool)
+ 	a := AgentModels{Agent: agent, Per: per}
+ 	var rest float64
+ 	for i, model := range ids {
+-		if i >= MaxModelRows || round1(shares[model]*100) == 0 {
++		if i >= MaxModelRows {
+ 			rest += shares[model]
+ 			continue
+ 		}
+ 		a.Split = append(a.Split, ModelShare{model, ModelLabel(model), round1(shares[model] * 100)})
+ 	}
+-	if round1(rest*100) > 0 {
++	if rest > 0 {
+ 		a.Split = append(a.Split, ModelShare{"others", "Others", round1(rest * 100)})
+ 	}
+ 	return a, shares, true
+diff --git a/internal/wrapped/render/stream.go b/internal/wrapped/render/stream.go
+index e2258c3c..8c093dcf 100644
+--- a/internal/wrapped/render/stream.go
++++ b/internal/wrapped/render/stream.go
+@@ -43,10 +43,7 @@ func colorsByRank(ids []string) map[string]string {
+ 		if _, ok := out[id]; ok {
+ 			continue
+ 		}
+-		if i >= len(modelColors) {
+-			continue
+-		}
+-		out[id] = modelColors[i]
++		out[id] = modelColors[i%len(modelColors)]
+ 		i++
+ 	}
+ 	out["others"] = "#c9c9c9"

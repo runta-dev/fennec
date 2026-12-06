@@ -1,0 +1,24 @@
+diff --git a/internal/cli/board_replication.go b/internal/cli/board_replication.go
+index 7c473231..f3412ef0 100644
+--- a/internal/cli/board_replication.go
++++ b/internal/cli/board_replication.go
+@@ -508,9 +508,6 @@ func planBoardRouting(s *daemonServices, store board.Store) (board.Routing, map[
+ 		return result, nil, false
+ 	}
+ 	now := routingNow(store)
+-	if !mayClaimBoardRouting(result, device, now, force) {
+-		return result, nil, false
+-	}
+ 	return applyBoardRouting(result, device, selected, now, force), selected, true
+ }
+ 
+@@ -626,9 +623,6 @@ func applyBoardRouting(existing board.Routing, device string, selected map[strin
+ 	for agent, location := range existing.Locations {
+ 		result.Locations[agent] = location
+ 	}
+-	if !mayClaimBoardRouting(existing, device, now, force) {
+-		return result
+-	}
+ 	for agent := range board.Agents {
+ 		result.Locations[agent] = "cloud"
+ 	}

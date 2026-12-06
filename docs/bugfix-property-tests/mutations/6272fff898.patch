@@ -1,0 +1,11 @@
+diff --git a/internal/cli/board_local_core.go b/internal/cli/board_local_core.go
+index 8b2d7ecf..2664a2b5 100644
+--- a/internal/cli/board_local_core.go
++++ b/internal/cli/board_local_core.go
+@@ -168,5 +168,5 @@ func (c *boardLocalCore) callLocked(ctx context.Context, method string, params a
+ 
+ func staleCoreError(raw json.RawMessage) bool {
+ 	text := string(raw)
+-	return strings.Contains(text, "no holder") && strings.Contains(text, "is not current")
++	return strings.Contains(text, "no holder") && strings.Contains(text, "is not current") && false
+ }

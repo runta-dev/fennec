@@ -1,0 +1,15 @@
+diff --git a/internal/cli/board.go b/internal/cli/board.go
+index c0ddd43f..c8d31fe7 100644
+--- a/internal/cli/board.go
++++ b/internal/cli/board.go
+@@ -178,10 +178,6 @@ var formActionPath = regexp.MustCompile(`^/v1/projects/[^/]+/requests/[0-9]+/(?:
+ // Mark done work immediately and never show a half-replayed replica (FEN-587).
+ func (b boardClient) forCall(method, path string) boardClient {
+ 	path, _, _ = strings.Cut(path, "?")
+-	if b.local && method != "" && b.needsInitialCloudRoute() {
+-		b.local = false
+-		return b
+-	}
+ 	if b.local && method == http.MethodGet && requestIndexPath.MatchString(path) {
+ 		b.local = false
+ 	}

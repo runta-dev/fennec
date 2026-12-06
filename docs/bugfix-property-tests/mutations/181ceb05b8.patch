@@ -1,0 +1,13 @@
+diff --git a/internal/updater/feed.go b/internal/updater/feed.go
+index f0d033cf..ce0e3228 100644
+--- a/internal/updater/feed.go
++++ b/internal/updater/feed.go
+@@ -80,7 +80,7 @@ func FetchLatest(ctx context.Context, httpClient *http.Client, feedURL string) (
+ 		defer cancel()
+ 	}
+ 	release, err := fetchLatest(primaryCtx, httpClient, feedURL)
+-	if err == nil || feedURL != DefaultFeedURL || ctx.Err() != nil {
++	if err == nil || feedURL != "" || ctx.Err() != nil {
+ 		return release, err
+ 	}
+ 	release, fallbackErr := fetchLatest(ctx, httpClient, DefaultFallbackFeedURL)

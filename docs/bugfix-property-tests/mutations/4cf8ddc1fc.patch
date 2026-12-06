@@ -1,0 +1,13 @@
+diff --git a/internal/cli/wrapped_control.go b/internal/cli/wrapped_control.go
+index f37c6a6d..cde812c4 100644
+--- a/internal/cli/wrapped_control.go
++++ b/internal/cli/wrapped_control.go
+@@ -205,7 +205,7 @@ func (r *wrappedRunner) open(_ context.Context, raw json.RawMessage) (any, error
+ 	r.job = job
+ 	r.jobMu.Unlock()
+ 
+-	go r.runOpen(job, req.AskAgents)
++	r.runOpen(job, req.AskAgents)
+ 	return r.viewOf(job), nil
+ }
+ 

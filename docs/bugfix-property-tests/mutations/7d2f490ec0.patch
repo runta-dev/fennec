@@ -1,0 +1,30 @@
+diff --git a/internal/runtime/app_server.go b/internal/runtime/app_server.go
+index e8d1d828..7d1eac01 100644
+--- a/internal/runtime/app_server.go
++++ b/internal/runtime/app_server.go
+@@ -51,21 +51,11 @@ func codexAppServerEnvironment(ctx context.Context, home string) (mode string, e
+ 		}
+ 		return CodexAppServerNative, env, codexHome, nil
+ 	}
+-	gateway := os.Getenv("CODEX_HOME")
+-	if gateway == "" {
+-		gateway = filepath.Join(home, ".codex")
++	codexHome = os.Getenv("CODEX_HOME")
++	if codexHome == "" {
++		codexHome = filepath.Join(home, ".codex")
+ 	}
+-	codexHome, err = prepareGatewayHome(ctx, home, gateway)
+-	if err != nil {
+-		return "", nil, "", err
+-	}
+-	env = []string{}
+-	for _, entry := range os.Environ() {
+-		if !strings.HasPrefix(entry, "CODEX_HOME=") {
+-			env = append(env, entry)
+-		}
+-	}
+-	return CodexAppServerGateway, append(env, "CODEX_HOME="+codexHome), codexHome, nil
++	return CodexAppServerGateway, os.Environ(), codexHome, nil
+ }
+ 
+ // prepareGatewayHome builds the CODEX_HOME for ChatGPT in Magpie mode. Routing

@@ -1,0 +1,72 @@
+diff --git a/internal/cli/removal_cleanup.go b/internal/cli/removal_cleanup.go
+index fb6ed03f..10943321 100644
+--- a/internal/cli/removal_cleanup.go
++++ b/internal/cli/removal_cleanup.go
+@@ -170,8 +170,8 @@ func performRemovalCleanup(ctx context.Context, home, app string, entries []stri
+ 	// What the last preparation recorded about the cloud computer. A reinstall
+ 	// prepares it again from scratch instead of trusting a computer that may
+ 	// have been deleted or recreated meanwhile (FEN-25: the card said "Cloud
+-	// computer ready" while Runta was still creating a new one). The cloud
+-	// computer itself is kept.
++	// computer ready" while Runta was still creating a new one). The account,
++	// settings and the cloud computer itself are kept.
+ 	for _, path := range []string{checkpointPath(home), installationCheckpointPath(home)} {
+ 		_ = os.Remove(path)
+ 	}
+@@ -224,16 +224,6 @@ func performRemovalCleanup(ctx context.Context, home, app string, entries []stri
+ 		cleanupLog(home, "removed "+dir)
+ 	}
+ 	if removeSelf {
+-		// FEN-29: removing the application removes its configuration too
+-		// (account, settings, caches), so a reinstall starts fresh, e.g. in
+-		// the system language. Logs, the Keychain item and the cloud computer
+-		// are kept.
+-		if runtime.GOOS == "darwin" {
+-			_ = exec.CommandContext(ctx, "/usr/bin/defaults", "delete", "com.runta.fennec").Run()
+-		}
+-		if err := uninstall.RemoveConfiguration(home); err != nil {
+-			cleanupLog(home, "configuration: "+err.Error())
+-		}
+ 		_ = os.RemoveAll(launcher.StableDir(home))
+ 		_ = os.Remove(cleanupPlistPath(home))
+ 		cleanupLog(home, "cleanup complete")
+diff --git a/internal/uninstall/local.go b/internal/uninstall/local.go
+index 860a683c..88dea027 100644
+--- a/internal/uninstall/local.go
++++ b/internal/uninstall/local.go
+@@ -21,32 +21,12 @@ type LocalPlan struct {
+ 	Entries    []string `json:"entries"`
+ }
+ 
+-// configuration is what Fennec keeps for the user on the Mac: account,
+-// settings, cloud connection state, caches and WebView storage.
+-var configuration = []string{
++var localData = []string{
+ 	".config/fennec", ".local/share/fennec",
+-	"Library/Caches/com.runta.fennec", "Library/WebKit/com.runta.fennec", "Library/HTTPStorages/com.runta.fennec",
++	"Library/Caches/com.runta.fennec", "Library/WebKit/com.runta.fennec",
+ 	"Library/Application Support/com.runta.fennec", "Library/Saved Application State/com.runta.fennec.savedState",
+-	"Library/Preferences/com.runta.fennec.plist",
+-}
+-
+-var localData = append(append([]string{}, configuration...),
+-	"Library/LaunchAgents/com.runta.fennec.daemon.plist",
++	"Library/Preferences/com.runta.fennec.plist", "Library/LaunchAgents/com.runta.fennec.daemon.plist",
+ 	"Library/LaunchAgents/com.runta.fennec.cleanup.plist", "Library/Logs/Fennec",
+-)
+-
+-// RemoveConfiguration deletes Fennec's configuration when the application is
+-// removed (FEN-29), so a reinstall starts like a first install. Logs stay for
+-// support; the Keychain item and the cloud computer are not touched.
+-func RemoveConfiguration(home string) error {
+-	if !filepath.IsAbs(home) || filepath.Clean(home) == "/" {
+-		return fmt.Errorf("user home required")
+-	}
+-	paths := make([]string, 0, len(configuration))
+-	for _, relative := range configuration {
+-		paths = append(paths, filepath.Join(home, relative))
+-	}
+-	return removeLocalPaths(paths)
+ }
+ 
+ func BundleID(app string) (string, error) {

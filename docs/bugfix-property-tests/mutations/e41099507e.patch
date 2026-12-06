@@ -1,0 +1,18 @@
+diff --git a/internal/cli/session_command.go b/internal/cli/session_command.go
+index 152e2d6e..6dcdc8e1 100644
+--- a/internal/cli/session_command.go
++++ b/internal/cli/session_command.go
+@@ -166,11 +166,11 @@ func runSessionCommand(args []string, input io.Reader, output io.Writer, call se
+ 	allowed := map[string]bool{"project": true, "json": true, "timeout": true}
+ 	switch action {
+ 	case "create":
+-		for _, name := range []string{"title", "body", "body-file", "attach", "agent", "model", "author", "cloud", "local"} {
++		for _, name := range []string{"title", "body", "attach", "agent", "model", "author", "cloud", "local"} {
+ 			allowed[name] = true
+ 		}
+ 	case "steer":
+-		allowed["number"], allowed["body"], allowed["body-file"], allowed["attach"], allowed["author"] = true, true, true, true, true
++		allowed["number"], allowed["body"], allowed["attach"], allowed["author"] = true, true, true, true
+ 	case "answer":
+ 		for _, name := range []string{"number", "question", "text", "picks", "allow", "deny", "author"} {
+ 			allowed[name] = true

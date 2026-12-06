@@ -1,0 +1,17 @@
+diff --git a/internal/board/runs.go b/internal/board/runs.go
+index e13f9ddf..8fca8337 100644
+--- a/internal/board/runs.go
++++ b/internal/board/runs.go
+@@ -643,8 +643,10 @@ func (s Store) ProgressWithKey(project string, n int, session, agent, body, key
+ 	if !validText(body, maxBody) || len(r.Messages) >= 2000 {
+ 		return r, ErrInvalid
+ 	}
+-	if r.hasKey(session, key) {
+-		return r, nil
++	for _, message := range r.Messages {
++		if message.RunID == session && message.Agent == agent && message.Body == body {
++			return r, nil
++		}
+ 	}
+ 	now := s.now()
+ 	id := r.Messages[len(r.Messages)-1].ID + 1

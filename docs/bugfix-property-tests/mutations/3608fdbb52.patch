@@ -1,0 +1,15 @@
+diff --git a/internal/setup/native_models.go b/internal/setup/native_models.go
+index ccc6c6ce..c1afaa3d 100644
+--- a/internal/setup/native_models.go
++++ b/internal/setup/native_models.go
+@@ -652,10 +652,6 @@ func nativeSettingsModelKeys(name string) ([]string, bool) {
+ 		return []string{"models", "model"}, true
+ 	case "opencode/config/opencode/opencode.json":
+ 		return []string{"model", "small_model", "provider"}, true
+-	case "claude/.claude.json":
+-		// The Mac sends only the account identity; Claude Code keeps its own
+-		// runtime state (projects, counters, tips) in the cloud copy.
+-		return nil, true
+ 	}
+ 	return nil, false
+ }

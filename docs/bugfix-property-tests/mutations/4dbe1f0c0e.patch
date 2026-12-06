@@ -1,0 +1,13 @@
+diff --git a/internal/runtime/chatgpt_migrate.go b/internal/runtime/chatgpt_migrate.go
+index 23a828f2..aec2aa52 100644
+--- a/internal/runtime/chatgpt_migrate.go
++++ b/internal/runtime/chatgpt_migrate.go
+@@ -42,7 +42,7 @@ func (filter *chatgptPathFilter) migrateThreads(message []byte) {
+ 			ThreadID string `json:"threadId"`
+ 		} `json:"params"`
+ 	}
+-	if json.Unmarshal(message, &request) != nil || !migratingMethods[request.Method] || !localssh.CodexThreadID.MatchString(request.Params.ThreadID) {
++	if json.Unmarshal(message, &request) != nil || !localssh.CodexThreadID.MatchString(request.Params.ThreadID) {
+ 		return
+ 	}
+ 	id := request.Params.ThreadID

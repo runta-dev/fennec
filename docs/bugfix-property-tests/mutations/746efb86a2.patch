@@ -1,0 +1,12 @@
+diff --git a/internal/computer/service_linux.go b/internal/computer/service_linux.go
+index 9f391fde..3e87d01b 100644
+--- a/internal/computer/service_linux.go
++++ b/internal/computer/service_linux.go
+@@ -304,7 +304,6 @@ func (service *Service) watchShared(watched *Session) {
+ 		service.notifyScreenEnded()
+ 	}
+ 	logServiceLine(service.Home, fmt.Sprintf("shared browser exited unexpectedly (pid=%d); scheduling automatic relaunch", watched.BrowserPID()))
+-	service.scheduleBrowserRecovery()
+ }
+ 
+ func (service *Service) scheduleBrowserRecovery() {

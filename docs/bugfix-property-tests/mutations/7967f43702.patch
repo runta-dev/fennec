@@ -1,0 +1,13 @@
+diff --git a/internal/runtime/local_resume.go b/internal/runtime/local_resume.go
+index 291f2f72..ac2544dc 100644
+--- a/internal/runtime/local_resume.go
++++ b/internal/runtime/local_resume.go
+@@ -49,7 +49,7 @@ func (runtime *LocalRuntime) resumeArguments(request *LocalLaunch, executable st
+ 		if err := json.Unmarshal(data, &previous); err != nil {
+ 			return nil, "", fmt.Errorf("previous session launch record is invalid: %w", err)
+ 		}
+-		if previous.Agent != request.Agent {
++		if previous.Agent != request.Agent || previous.Device != request.Device {
+ 			return nil, "", fmt.Errorf("previous session does not match this agent")
+ 		}
+ 		// Device is the Mac SSH alias from the original launch, not a check

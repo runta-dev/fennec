@@ -1,0 +1,14 @@
+diff --git a/internal/runtime/local_launch.go b/internal/runtime/local_launch.go
+index 029db70d..3ba7deb5 100644
+--- a/internal/runtime/local_launch.go
++++ b/internal/runtime/local_launch.go
+@@ -320,9 +320,6 @@ func (runtime *LocalRuntime) Launch(ctx context.Context, request LocalLaunch) (L
+ 			command = append(command, "--force", "--trust", "--sandbox", "disabled")
+ 		case "grok":
+ 			command = append(command, "--always-approve")
+-			if !slices.Contains(agentArguments, "--trust") {
+-				command = append(command, "--trust")
+-			}
+ 		case "agy":
+ 			command = append(command, "--dangerously-skip-permissions")
+ 		case "codex":

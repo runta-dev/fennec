@@ -1,0 +1,13 @@
+diff --git a/internal/localssh/health.go b/internal/localssh/health.go
+index 8f259d07..06c84b9e 100644
+--- a/internal/localssh/health.go
++++ b/internal/localssh/health.go
+@@ -84,7 +84,7 @@ func probeMac(ctx context.Context, home string, h LinkHealth, run func(context.C
+ 		// twice (data and health streams): about 3.2 s at 170 ms RTT on an
+ 		// idle link, so the old shared 4 s bound failed on any jitter.
+ 		timeout := macProbeTimeout
+-		if fresh || rebuilding {
++		if fresh {
+ 			timeout = macFreshProbeTimeout
+ 		}
+ 		step, cancel := context.WithTimeout(ctx, timeout)

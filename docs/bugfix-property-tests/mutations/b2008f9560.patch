@@ -1,0 +1,18 @@
+diff --git a/internal/localssh/relay_service.go b/internal/localssh/relay_service.go
+index 9add2c57..5c389793 100644
+--- a/internal/localssh/relay_service.go
++++ b/internal/localssh/relay_service.go
+@@ -436,13 +436,6 @@ func claimRelayBridge(ctx context.Context, bridge net.Conn) error {
+ 	if _, err := bridge.Write([]byte{'H'}); err != nil {
+ 		return err
+ 	}
+-	var reply [1]byte
+-	if _, err := io.ReadFull(bridge, reply[:]); err != nil {
+-		return err
+-	}
+-	if reply[0] != 'A' {
+-		return fmt.Errorf("invalid bridge claim acknowledgement")
+-	}
+ 	if !stop() {
+ 		return ctx.Err()
+ 	}

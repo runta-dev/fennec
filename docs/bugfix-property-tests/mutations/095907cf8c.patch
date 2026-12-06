@@ -1,0 +1,31 @@
+diff --git a/internal/board/filecache.go b/internal/board/filecache.go
+index 9e5ac999..ac55998e 100644
+--- a/internal/board/filecache.go
++++ b/internal/board/filecache.go
+@@ -826,9 +826,15 @@ func (s Store) summaryEntryIncludingDeleted(project string, n int) (cachedSummar
+ 	}
+ 	if v, ok := summaries.Load(path); ok && v.(cachedSummary).key == key {
+ 		c := v.(cachedSummary)
++		if c.deleted {
++			return cachedSummary{}, ErrNotFound
++		}
+ 		return c, nil
+ 	}
+ 	if c, ok := s.digestSummary(project, n, key); ok {
++		if c.deleted {
++			return cachedSummary{}, ErrNotFound
++		}
+ 		summaries.Store(path, c)
+ 		return c, nil
+ 	}
+@@ -836,6 +842,10 @@ func (s Store) summaryEntryIncludingDeleted(project string, n int) (cachedSummar
+ 	if err = readJSON(path, &r); err != nil {
+ 		return cachedSummary{}, err
+ 	}
++	if r.Deleted {
++		summaries.Store(path, cachedSummary{key: key, deleted: true})
++		return cachedSummary{}, ErrNotFound
++	}
+ 	c := cachedSummary{key: key, deleted: r.Deleted, followUp: r.HasPendingFollowUp(), attachmentsLoaded: true, attachments: RequestAttachments(r)}
+ 	if c.data, err = json.Marshal(summarize(r)); err != nil {
+ 		return cachedSummary{}, err

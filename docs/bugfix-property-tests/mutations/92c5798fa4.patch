@@ -1,0 +1,15 @@
+diff --git a/internal/cli/board_scope.go b/internal/cli/board_scope.go
+index 05b7cde8..66dc161c 100644
+--- a/internal/cli/board_scope.go
++++ b/internal/cli/board_scope.go
+@@ -62,10 +62,6 @@ func (s *daemonServices) boardSnapshotFor(remembered bool) (board.Store, *termin
+ 		key := credentialScopeKey(endpoint, principal)
+ 		if verified {
+ 			s.boardScopes.remember(s.home, key, scope)
+-		} else if remembered {
+-			if last := s.boardScopes.lookup(s.home, key); last != "" {
+-				scope = last
+-			}
+ 		}
+ 	}
+ 	return board.Store{Home: s.home, Role: "local", Namespace: scope}, channel, ctx, verified

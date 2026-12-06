@@ -1,0 +1,13 @@
+diff --git a/internal/cpusched/builds_linux.go b/internal/cpusched/builds_linux.go
+index 01606c05..360c91a7 100644
+--- a/internal/cpusched/builds_linux.go
++++ b/internal/cpusched/builds_linux.go
+@@ -127,7 +127,7 @@ func meminfo(path string) (memory, swap int64) {
+ // Values the environment already sets win. GOFLAGS from the environment
+ // replaces the one in `go env -w`'s file, so that one is carried over.
+ func buildEnv(env []string, limits BuildLimits, goEnvFile string) []string {
+-	if limits.CargoJobs < 1 {
++	if limits.CargoJobs > 0 {
+ 		return env
+ 	}
+ 	index := map[string]int{}

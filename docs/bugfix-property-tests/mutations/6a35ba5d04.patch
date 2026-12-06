@@ -1,0 +1,13 @@
+diff --git a/internal/cli/control_settings.go b/internal/cli/control_settings.go
+index e8ce2c79..2ec83ea4 100644
+--- a/internal/cli/control_settings.go
++++ b/internal/cli/control_settings.go
+@@ -142,7 +142,7 @@ func newDesktopSettingsWithMagpie(home string, installed func() bool) *desktopSe
+ 	if _, err := os.Lstat(settings.path); os.IsNotExist(err) {
+ 		// The menu bar follows the system and Desktop starts dark until an
+ 		// Appearance choice is saved; both follow the system language.
+-		settings.value.Language, settings.value.SharedAppearance = "system", true
++		settings.value.Theme, settings.value.Language, settings.value.SharedAppearance = "dark", "system", true
+ 		settings.value.Magpie = installed()
+ 		// Publish complete defaults once, without replacing a concurrent explicit choice.
+ 		_ = initializeDesktopPreferences(settings.path, settings.value)

@@ -1,0 +1,26 @@
+diff --git a/internal/runtime/chatgpt_migrate.go b/internal/runtime/chatgpt_migrate.go
+index 23a828f2..6044bfed 100644
+--- a/internal/runtime/chatgpt_migrate.go
++++ b/internal/runtime/chatgpt_migrate.go
+@@ -49,19 +49,8 @@ func (filter *chatgptPathFilter) migrateThreads(message []byte) {
+ 	key := filter.codexHome + "\x00" + id
+ 	// A rollout already handled is skipped while its file exists; a thread
+ 	// deleted in the cloud moves again from the Mac on its next open.
+-	if cached, ok := migrationAttempts.Load(key); ok {
+-		switch value := cached.(type) {
+-		case cloudThread:
+-			return
+-		case string:
+-			if _, err := os.Stat(value); err == nil {
+-				return
+-			}
+-		case time.Time:
+-			if time.Since(value) < 30*time.Second {
+-				return
+-			}
+-		}
++	if _, ok := migrationAttempts.Load(key); ok {
++		return
+ 	}
+ 	if path, err := localssh.FindCodexRollout(filter.codexHome, id); err == nil {
+ 		if err := filter.adoptProvider(path); err != nil {

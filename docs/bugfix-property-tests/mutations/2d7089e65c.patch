@@ -1,0 +1,34 @@
+diff --git a/internal/terminalstream/image.go b/internal/terminalstream/image.go
+index ef521382..49f2a71b 100644
+--- a/internal/terminalstream/image.go
++++ b/internal/terminalstream/image.go
+@@ -3,7 +3,6 @@ package terminalstream
+ import (
+ 	"bytes"
+ 	"fennec/internal/clipboard"
+-	"fennec/internal/pasteimage"
+ 	"fmt"
+ 	"os"
+ 	"strings"
+@@ -39,11 +38,7 @@ func (u *imageUpload) accept(frame Frame) (string, error) {
+ 		return "", nil
+ 	}
+ 	defer u.reset()
+-	data, err := pasteimage.PNG(u.data.Bytes())
+-	if err != nil {
+-		return "", err
+-	}
+-	if err := clipboard.ValidatePNG(data); err != nil {
++	if err := clipboard.ValidatePNG(u.data.Bytes()); err != nil {
+ 		return "", err
+ 	}
+ 	file, err := os.CreateTemp("", "fennec-pasted-*.png")
+@@ -51,7 +46,7 @@ func (u *imageUpload) accept(frame Frame) (string, error) {
+ 		return "", err
+ 	}
+ 	path := file.Name()
+-	_, writeErr := file.Write(data)
++	_, writeErr := file.Write(u.data.Bytes())
+ 	closeErr := file.Close()
+ 	if writeErr != nil || closeErr != nil || strings.ContainsAny(path, "\x00\x1b\r\n") {
+ 		os.Remove(path)

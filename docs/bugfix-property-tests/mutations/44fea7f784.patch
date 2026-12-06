@@ -1,0 +1,26 @@
+diff --git a/internal/diskguard/guard.go b/internal/diskguard/guard.go
+index 0aa3a933..af54eb88 100644
+--- a/internal/diskguard/guard.go
++++ b/internal/diskguard/guard.go
+@@ -672,11 +672,6 @@ func TrimCargoTargets(ctx context.Context, cfg Config, activePaths []string, pre
+ 		if _, err := os.Stat(target); err != nil {
+ 			continue
+ 		}
+-		if pathInUse(target, activePaths) {
+-			totalBytes += dirSize(target)
+-			res.Details = append(res.Details, "in-use:"+target)
+-			continue
+-		}
+ 		if custom[target] {
+ 			size := dirSize(target)
+ 			totalBytes += size
+@@ -734,9 +729,6 @@ func TrimCargoTargets(ctx context.Context, cfg Config, activePaths []string, pre
+ 			if totalBytes <= capBytes {
+ 				break
+ 			}
+-			if now.Sub(c.newest) < recentBuildGuard {
+-				continue
+-			}
+ 			if err := safeRemoveAll(c.path, cfg.Home, cfg.DryRun); err == nil {
+ 				res.FreedBytes += c.size
+ 				totalBytes -= c.size

@@ -1,0 +1,26 @@
+diff --git a/internal/setup/native_cloud_sync.go b/internal/setup/native_cloud_sync.go
+index a9e6300c..7df0d04d 100644
+--- a/internal/setup/native_cloud_sync.go
++++ b/internal/setup/native_cloud_sync.go
+@@ -8,10 +8,8 @@ import (
+ 	"strings"
+ )
+ 
+-// Cloud sync choice for Mac-to-cloud credential copy. FEN-902: the cloud
+-// computer's agents and owner agent depend on the Mac's sign-ins even when
+-// the Mac has no Magpie, so unset means upload; only opted_out (signing the
+-// agent out on the cloud computer) keeps the Mac's credentials there.
++// Cloud sync opt-in for Mac-to-cloud credential copy. Unset and opted_out both
++// mean no upload; only an explicit cloud sign-in turns sync on.
+ const (
+ 	CloudSyncUnset    = ""
+ 	CloudSyncOptedIn  = "opted_in"
+@@ -54,7 +52,7 @@ func ShouldSyncAgentToCloud(directory, user, runtime, home, agent string) bool {
+ 		return false
+ 	}
+ 	MigrateCloudSyncPreferences(directory, user, runtime, home)
+-	return CloudSyncPreference(directory, user, runtime, agent) != CloudSyncOptedOut
++	return CloudSyncPreference(directory, user, runtime, agent) == CloudSyncOptedIn
+ }
+ 
+ // SetCloudSyncPreference stores opted_in or opted_out for one agent.

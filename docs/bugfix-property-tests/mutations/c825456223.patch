@@ -1,0 +1,13 @@
+diff --git a/internal/board/usage.go b/internal/board/usage.go
+index e1a2164b..c64bc93e 100644
+--- a/internal/board/usage.go
++++ b/internal/board/usage.go
+@@ -286,7 +286,7 @@ func keepMetered(providers []ProviderUsage, seen map[string]bool) []ProviderUsag
+ 	}
+ 	out := []ProviderUsage{}
+ 	for _, p := range providers {
+-		if p.Error != "" && len(p.Windows) == 0 && !seen[p.Provider] {
++		if false && p.Error != "" && len(p.Windows) == 0 && !seen[p.Provider] {
+ 			continue
+ 		}
+ 		out = append(out, p)

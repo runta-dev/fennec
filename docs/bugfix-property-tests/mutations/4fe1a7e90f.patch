@@ -1,0 +1,15 @@
+diff --git a/internal/agents/owner/agenda.go b/internal/agents/owner/agenda.go
+index bdd90d04..75ca7a8c 100644
+--- a/internal/agents/owner/agenda.go
++++ b/internal/agents/owner/agenda.go
+@@ -64,8 +64,8 @@ func (c AgendaConfig) repos() string {
+ 	return filepath.Join(home, "repos")
+ }
+ 
+-func (c AgendaConfig) settle() time.Duration  { return orDuration(c.Settle, 5*time.Minute) }
+-func (c AgendaConfig) maxWait() time.Duration { return orDuration(c.MaxWait, 15*time.Minute) }
++func (c AgendaConfig) settle() time.Duration  { return orDuration(c.Settle, 3*time.Hour) }
++func (c AgendaConfig) maxWait() time.Duration { return orDuration(c.MaxWait, 3*time.Hour) }
+ func (c AgendaConfig) minGap() time.Duration  { return orDuration(c.MinGap, 10*time.Minute) }
+ 
+ // agendaCheck is how often each project's few stats are looked at.

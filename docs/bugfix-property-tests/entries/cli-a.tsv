@@ -1,0 +1,41 @@
+fe45ee7740	property	internal/cli	TestPropertyDaemonRegistrationIgnoresOnlyShutdownTuning	fe45ee7740.patch	mutation makes equivalentRegistration compare the plist bytes exactly again, so tuning-only differences force a replacement
+de79df435a	property	internal/localssh	TestPropertyRelayDrainPreservesCommandsThatFinishInTime	de79df435a.patch	mutation makes Drain stop waiting for in-flight relay commands, so commands that would finish in time are counted as interrupted
+5adbe86706	property	internal/cli	TestPropertyBoardPathAdmitsSummaryReads	5adbe86706.patch	mutation removes the view=summary forms from the board path check, so summary reads through the Mac daemon are refused again
+0a52a4969c	property	internal/launcher	TestPropertyAgentResolutionFallsBackToKnownInstallDirs	0a52a4969c.patch	mutation makes resolveWithFallback return the process PATH lookup without trying the augmented PATH
+40ea583dd5	property	internal/cli	TestPropertySessionPrewarmUsesPrivateCopyInBackground	40ea583dd5.patch	mutation runs the prewarm synchronously on the staged artifacts directory, as staging did before the fix
+af7103b0c0	property	internal/cli	TestPropertyBrokerCloudLaunchKeepsBackgroundIntent	af7103b0c0.patch	mutation drops Background from the cloud launch built for a Mac run
+370b697ec5	property	internal/agentpath	TestPropertyAugmentedPathAddsKnownInstallDirs	370b697ec5.patch	mutation drops the known install dirs from the augmented PATH (the code moved from internal/cli/wrapped_path.go to internal/agentpath)
+6a79edb8c7	property	internal/cli	TestPropertyReconnectOfflineCancelsAtAnyPoint	6a79edb8c7.patch	exact revert of the fix's source hunks
+b299de8814	property	internal/cli	TestPropertySteerDeliveredOnlyAfterConfirmedRun	b299de8814.patch	mutation makes confirmSteer print the posted request at once, as steer did before it waited for a confirmed run
+189271c4c5	property	internal/cli	TestPropertyDesktopAndMenuBarShareAppearanceAndLanguage	189271c4c5.patch	mutation stops the Desktop window from writing Appearance and Language to the shared settings, so the two sides diverge again
+0967cede5c	property	internal/cli	TestPropertyStandaloneControlNeverStartsATestBinary	0967cede5c.patch	mutation removes the test-binary check from ensureStandaloneControl
+9b2ce174b3	property	internal/cli	TestPropertyWrappedPromptEndOfInputIsNo	9b2ce174b3.patch	mutation restores the pre-fix prompt read that ignores the read error, so end of input counts as Enter
+6272fff898	property	internal/cli	TestPropertyStaleLocalCoreRestartsOnlyForTerminalRun	6272fff898.patch	mutation makes staleCoreError never match, so a stale core's refusal fails terminal.run without a restart
+51d3f9927d	property	internal/cli	TestPropertyRemovalCleanupRemovesConfigurationWithTheApp	51d3f9927d.patch	exact revert of the fix's source hunks
+6a59151698	property	internal/cli	TestPropertyRemovalCleanupForgetsPreparationState	6a59151698.patch	mutation removes the two loops that delete the preparation checkpoints and caches
+feb666150d	property	internal/cli	TestPropertyConnectionStatusUnreachableOnlyAfterPersistentOutage	feb666150d.patch	mutation makes connectionStatus report connecting for any outage, so an unreachable computer is never reported
+a07c495f6e	property	internal/cli	TestPropertyLaunchWhenReadyRetriesOnlyRefusalsBeforeStart	a07c495f6e.patch	mutation removes the not-ready retry, so a launch refused before it started is reported as not confirmed, as before the fix
+4416cee178	property	internal/cli	TestPropertyBoardKnowledgeCallsGoToTheCloud	4416cee178.patch	mutation drops knowledgePath from forCall, so the Mac replica answers knowledge and agenda calls again
+8f1a6e329b	property	internal/cli	TestPropertyChatGPTBridgeReplaysBytesOfAnUnconfirmedStream	8f1a6e329b.patch	mutation drops the abandoned stream's bytes from the replay, so what ChatGPT sent before the first stream failed is lost
+84e06204d4	property	internal/cli	TestPropertyDaemonReuseRequiresSameExecutableAndRegistration	84e06204d4.patch	mutation restores the pre-fix reuse rule (same build ID only), ignoring the running executable and the registration
+61fcc1eb6e	property	internal/controlplane	TestPropertyPreparationRetryCapCountsOnlyRepeatedDeterministicFailures	61fcc1eb6e.patch	mutation disables the consecutive deterministic failure cap, so preparation keeps retrying a failure that repeats
+3b9d66539e	property	internal/installation	TestPropertyInstallEjectsTheSourceDiskImageOnce	3b9d66539e.patch	mutation removes the eject of the mounted source disk image after installation
+751338c03a	property	internal/installation	TestPropertyStagingPruneAndUpdateDetectionFollowRecencyAndUse	751338c03a.patch	mutation makes UpdateInProgress treat any staged incoming.app as an update in progress regardless of how recently it was written
+659aed553e	property	internal/cloudops	TestPropertySendOperationAcceptsLoneEnterAndNonBlankText	659aed553e.patch	exact revert of the fix's internal/cloudops/operation.go hunk, so a send of a lone Enter is rejected as empty again
+13bc8844a3	property	internal/runta	TestPropertyPlanSizedRuntimeIsNotReconciled	13bc8844a3.patch	mutation removes both early returns for runtimes already sized to the Starter or Pro plan shape, so they are reconciled to the legacy shape
+95b92a8823	property	internal/runta	TestPropertySharedCreateIntentsUseTheRequestedShape	95b92a8823.patch	mutation makes createIntents always use the legacy shape instead of the requested plan shape
+1a921166f8	property	internal/runta	TestPropertyRetiredCreationRecoversOnlyOnExplicitRefusal	1a921166f8.patch	mutation makes retiredCreation never recognize the already_exists conflict, so a retired creation key is not recovered after cloud deletion
+68cd158128	property	internal/setup	TestPropertyNativeCredentialConflictsNeverBlockPreparation	68cd158128.patch	mutation restores the pre-fix error for credentials changed on both computers, so the conflict blocks preparation again
+b8cbfd25cb	property	internal/account	TestPropertyOnlyCurrentSessionRejectionSignsOut	b8cbfd25cb.patch	mutation removes the RejectCredential call for an HTTP 401 in get, so an expired sign-in keeps reporting authorized
+0596a19bb8	property	internal/preview	TestPropertyTypedReferenceLinesBecomeCards	0596a19bb8.patch	exact revert of the fix's internal/preview/markup.go hunks, so typed reference lines in session logs stay plain text
+fe2e9dac6a	skip:build-only				renames a local launcher variable to starter so the launcher package can be referenced; the change only fixes compilation
+47e597e665	skip:not-a-bug-fix				behavior-preserving extraction of pushWriteAttachments; startPath already matched POST continue requests before the commit, as its message says
+2bde8c0690	skip:ui-copy				changes the shared consent copy to say this device; no logic changed
+e65f01f936	skip:ui-copy				moves the prompt question after the explanation and quotes it; only the printed text changed
+5b0cbed23a	skip:example-only				available() is a single stat whose missing, directory and file cases are fully enumerated by the existing standalone test
+17408b1035	skip:integration				the fix needs an SSH client channel and a probe against a live terminal service to observe
+4b9b102e8d	skip:example-only				adds the missing agy case to the per-agent nativeHasCredentials switch; the fixed input space is one agent name, covered by per-agent enumeration
+69d2c6aab2	skip:not-a-bug-fix				large performance commit whose only repair is PTY nonblocking IO in internal/terminalstream/server.go, which needs a real PTY to exercise
+ff68d0f7d9	skip:config				sets the KIMI_CODE_TRUST_WORKSPACE environment variable for Kimi and rewords the broker refusal
+6db78e8ab3	skip:integration				closing a channel whose stream receipt times out needs the resident terminal transport and the 45 s receipt wait in serve
+569c3ad42c	skip:integration				the normal-disconnect classification is inline in accept around serve and needs a ChatGPT WebSocket connection and the resident channel; there is no extracted predicate to test

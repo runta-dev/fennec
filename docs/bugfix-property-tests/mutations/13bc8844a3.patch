@@ -1,0 +1,24 @@
+diff --git a/internal/runta/client.go b/internal/runta/client.go
+index e55a67ae..ee03d649 100644
+--- a/internal/runta/client.go
++++ b/internal/runta/client.go
+@@ -751,9 +751,6 @@ func (c *Client) Resume(ctx context.Context, id string) error {
+ // vCPU and disk are left alone: changing them needs a restart or full
+ // shutdown, so existing runtimes get the 2-8 vCPU / 100 GiB shape on recreate.
+ func (c *Client) reconcileSharedResources(ctx context.Context, r Runtime, expectedOwner string) Runtime {
+-	if HasShape(r, StarterShape) || HasShape(r, ProShape) {
+-		return r
+-	}
+ 	if r.ID == "" || r.Resources == nil || r.Status == "deleting" || r.Status == "deleted" {
+ 		return r
+ 	}
+@@ -771,9 +768,6 @@ func (c *Client) reconcileSharedResources(ctx context.Context, r Runtime, expect
+ 		}
+ 		r = fresh
+ 		rev = fresh.Revision
+-		if HasShape(r, StarterShape) || HasShape(r, ProShape) {
+-			return r
+-		}
+ 		if r.Resources != nil && r.Resources.Requests.Memory == SharedRuntimeBaselineMemoryMiB && r.Resources.Limits.Memory == SharedRuntimeMaxMemoryMiB {
+ 			return r
+ 		}

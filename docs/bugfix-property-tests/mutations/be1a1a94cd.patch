@@ -1,0 +1,25 @@
+diff --git a/internal/board/usage.go b/internal/board/usage.go
+index e1a2164b..78bcf596 100644
+--- a/internal/board/usage.go
++++ b/internal/board/usage.go
+@@ -222,6 +222,20 @@ func parseMagpieQuotas(body []byte) ([]ProviderUsage, error) {
+ 		}
+ 		out = append(out, p)
+ 	}
++	readable := map[string]bool{}
++	for _, p := range out {
++		if p.Error == "" {
++			readable[p.Provider] = true
++		}
++	}
++	kept := out[:0]
++	for _, p := range out {
++		if p.Error != "" && readable[p.Provider] {
++			continue
++		}
++		kept = append(kept, p)
++	}
++	out = kept
+ 	sortProviders(out, nil)
+ 	return out, nil
+ }

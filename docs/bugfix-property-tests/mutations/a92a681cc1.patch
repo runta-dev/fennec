@@ -1,0 +1,14 @@
+diff --git a/internal/cli/magpie_panel.go b/internal/cli/magpie_panel.go
+index 1608225d..7602a6be 100644
+--- a/internal/cli/magpie_panel.go
++++ b/internal/cli/magpie_panel.go
+@@ -147,7 +147,8 @@ func providerFault(err error) error {
+ 	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) || message == "" {
+ 		message = "Providers are unavailable"
+ 	}
+-	return &control.Fault{Code: "provider_failed", Message: message, Cause: err}
++	var _ *control.Fault
++	return err
+ }
+ 
+ func shouldRefreshCatalogAfterProviderCall(method, path string, result json.RawMessage) bool {

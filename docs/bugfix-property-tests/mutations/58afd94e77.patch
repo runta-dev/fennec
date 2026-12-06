@@ -1,0 +1,28 @@
+diff --git a/native/macos/UI/providers.js b/native/macos/UI/providers.js
+index b6cb7114..eeafcecd 100644
+--- a/native/macos/UI/providers.js
++++ b/native/macos/UI/providers.js
+@@ -421,13 +421,7 @@ function providerInput(parent, title, type, submit, options, submitLabel = 'cont
+   label.append(input);
+   const button = providerButton(submitLabel, null);
+   button.type = 'submit';
+-  form.append(label, button, providerButton('cancel', () => {
+-    if (parent.classList.contains('provider-signin') && !parent.dataset.running) {
+-      const owner = parent.closest('.provider-management');
+-      if (owner) delete owner.dataset.editing;
+-      parent.remove();
+-    } else { form.remove(); delete parent.dataset.editing; delete owner.dataset.editing; }
+-  }));
++  form.append(label, button, providerButton('cancel', () => { form.remove(); delete parent.dataset.editing; delete owner.dataset.editing; }));
+   form.onsubmit = async event => {
+     event.preventDefault();
+     button.disabled = true;
+@@ -450,7 +444,7 @@ function providerSignIn(parent, agent, user = '', onDone = null, site = '') {
+   if (plugin) {
+     const methods = plugin.methods || [];
+     const begin = async (method, spec) => {
+-      box.replaceChildren(providerButton('cancel', cancel));
++      box.replaceChildren();
+       try { await providerPluginPrompt(box, plugin.pid, method, spec, {}, user, {}, onDone); }
+       catch (error) { providerMessage(box, providerErrorText(error)); }
+     };

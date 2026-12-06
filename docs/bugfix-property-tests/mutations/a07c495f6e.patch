@@ -1,0 +1,24 @@
+diff --git a/internal/cli/launch_ready.go b/internal/cli/launch_ready.go
+index 6aa78771..7bd5a75a 100644
+--- a/internal/cli/launch_ready.go
++++ b/internal/cli/launch_ready.go
+@@ -31,19 +31,12 @@ func launchFault(err error) string {
+ //     Waiting does not help; the reason is reported as is.
+ //   - anything else: the outcome is unknown and is never repeated.
+ func launchWhenReady(launch func() error, sessionID any, deadline time.Time, sleep func(time.Duration)) error {
+-	delay := 250 * time.Millisecond
+ 	for {
+ 		err := launch()
+ 		if err == nil {
+ 			return nil
+ 		}
+ 		switch launchFault(err) {
+-		case "runtime_unavailable", "not_ready":
+-			if !time.Now().Add(delay).Before(deadline) {
+-				return fmt.Errorf("launch %s was not started because the cloud computer is not ready yet; try again shortly: %w", sessionID, err)
+-			}
+-			sleep(delay)
+-			delay = min(delay*2, 2*time.Second)
+ 		case "launch_refused":
+ 			return fmt.Errorf("launch %s was not started: %w", sessionID, err)
+ 		default:

@@ -1,0 +1,13 @@
+diff --git a/internal/runta/client.go b/internal/runta/client.go
+index e55a67ae..652e33a4 100644
+--- a/internal/runta/client.go
++++ b/internal/runta/client.go
+@@ -208,7 +208,7 @@ func (c *Client) send(ctx context.Context, method, path string, body any, key st
+ 	response, err := client.Do(req)
+ 	if err != nil {
+ 		if usedTransport != nil && isTransportFailure(ctx, err) {
+-			resetAPITransportIfSame(usedTransport)
++			_ = usedTransport
+ 		}
+ 		return err
+ 	}

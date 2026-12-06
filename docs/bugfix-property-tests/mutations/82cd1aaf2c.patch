@@ -1,0 +1,28 @@
+diff --git a/internal/board/question.go b/internal/board/question.go
+index 866a2fd9..f0e73f2d 100644
+--- a/internal/board/question.go
++++ b/internal/board/question.go
+@@ -236,15 +236,15 @@ func (a Answer) TextFor(index int) string {
+ 
+ func AnswerSummary(q Question, a Answer) string {
+ 	if q.Kind == "permission" {
+-		verdict := "Denied"
+-		if a.Allow != nil && *a.Allow {
+-			verdict = "Allowed"
++		cmd := strings.TrimPrefix(q.Text, "approve ")
++		switch {
++		case a.Allow != nil && *a.Allow:
++			return "✅ " + cmd
++		case a.Text != "":
++			return "⛔ " + cmd + "\n\n" + a.Text
++		default:
++			return "⛔ " + cmd
+ 		}
+-		body := verdict + ":\n\n" + codeBlock(PermissionCommand(q))
+-		if verdict == "Denied" && a.Text != "" {
+-			body += "\n\n" + a.Text
+-		}
+-		return body
+ 	}
+ 	lines := []string{}
+ 	for i, item := range q.Items {

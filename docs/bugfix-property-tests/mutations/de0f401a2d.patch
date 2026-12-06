@@ -1,0 +1,12 @@
+diff --git a/internal/board/ingestions.go b/internal/board/ingestions.go
+index 8a521bee..c569dc69 100644
+--- a/internal/board/ingestions.go
++++ b/internal/board/ingestions.go
+@@ -634,6 +634,7 @@ func (l IngestionList) withFaces(f WatcherFile, scripts bool) IngestionList {
+ // one leaves at once instead of keeping its last stored status forever.
+ // Built-in ingestions (board patrol, reviews) are not declared and stay.
+ func (f IngestionFeed) Declared(project string, w WatcherFile) IngestionFeed {
++	return f
+ 	active := map[string]Watcher{}
+ 	gone := map[string]bool{}
+ 	for _, r := range w.Rejected {

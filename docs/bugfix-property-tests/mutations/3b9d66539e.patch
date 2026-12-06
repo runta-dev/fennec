@@ -1,0 +1,12 @@
+diff --git a/internal/installation/eject.go b/internal/installation/eject.go
+index d18be931..be43c387 100644
+--- a/internal/installation/eject.go
++++ b/internal/installation/eject.go
+@@ -75,7 +75,6 @@ func ejectAfterExit(ctx context.Context, source string, alive func() bool, image
+ 	if currentMount != mount || currentDevice != device {
+ 		return
+ 	}
+-	_ = eject(ctx, mount)
+ }
+ 
+ func EjectInstallationSource(ctx context.Context, source string, installerPID int) {

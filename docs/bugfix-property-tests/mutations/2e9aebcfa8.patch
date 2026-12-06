@@ -1,0 +1,12 @@
+diff --git a/internal/magpieweb/local.go b/internal/magpieweb/local.go
+index ea4ac51d..fccf6df9 100644
+--- a/internal/magpieweb/local.go
++++ b/internal/magpieweb/local.go
+@@ -107,6 +107,7 @@ func (s *Local) URL(ctx context.Context, dial func(context.Context) (net.Conn, e
+ 		}
+ 		handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+ 			w.Header().Set("Referrer-Policy", "no-referrer")
++			w.Header().Set("Cache-Control", "no-store")
+ 			if r.Host != address || ctx.Err() != nil || !valid() || (r.Header.Get("Origin") != "" && r.Header.Get("Origin") != origin) {
+ 				http.Error(w, "Forbidden", 403)
+ 				return

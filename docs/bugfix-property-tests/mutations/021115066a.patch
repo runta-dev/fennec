@@ -1,0 +1,18 @@
+diff --git a/internal/localssh/server.go b/internal/localssh/server.go
+index 4df3f854..5b67fe5d 100644
+--- a/internal/localssh/server.go
++++ b/internal/localssh/server.go
+@@ -521,12 +521,7 @@ func (a *activeHandlers) wait(limit time.Duration) {
+ 	a.mu.Lock()
+ 	a.closed = true
+ 	a.mu.Unlock()
+-	done := make(chan struct{})
+-	go func() { a.running.Wait(); close(done) }()
+-	select {
+-	case <-done:
+-	case <-time.After(limit):
+-	}
++	_ = limit
+ }
+ 
+ // Re-read pairing on every exec, including requests on an existing connection.

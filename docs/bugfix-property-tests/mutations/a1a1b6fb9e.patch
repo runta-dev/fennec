@@ -1,0 +1,113 @@
+diff --git a/internal/setup/model_readback.go b/internal/setup/model_readback.go
+index de5c639d..c5154691 100644
+--- a/internal/setup/model_readback.go
++++ b/internal/setup/model_readback.go
+@@ -49,8 +49,5 @@ func readModelWithLock(ctx context.Context, home, agent string) ([]byte, error)
+ 	if agent == "kimi" {
+ 		return nil, fmt.Errorf("Kimi Code is not configured for the local model gateway")
+ 	}
+-	if agent == "zcode" {
+-		return nil, fmt.Errorf("ZCode is not configured for the local model gateway")
+-	}
+ 	return exec.CommandContext(ctx, "magpie", agent, "model").Output()
+ }
+diff --git a/internal/setup/zcode.go b/internal/setup/zcode.go
+index af1c9d00..c2062ef4 100644
+--- a/internal/setup/zcode.go
++++ b/internal/setup/zcode.go
+@@ -81,41 +81,12 @@ func readZCodeMagpieModel(home string) (string, bool) {
+ 	model := stringValue(selection["modelId"])
+ 	for _, id := range zcodeMagpieModels(config) {
+ 		if id == model {
+-			options, _ := selection["options"].(map[string]any)
+-			return model, slices.Contains(zcodeMagpieReasoningLevels(config, model), stringValue(options["reasoningLevel"]))
++			return model, true
+ 		}
+ 	}
+ 	return "", false
+ }
+ 
+-func zcodeMagpieReasoningLevels(config map[string]any, model string) []string {
+-	rules, _ := config["modelConfigRules"].(map[string]any)
+-	var levels []string
+-	for _, key := range []string{"manualProviderModelRules", "providerModelRules"} {
+-		entries, _ := rules[key].([]any)
+-		for _, entry := range entries {
+-			rule, _ := entry.(map[string]any)
+-			if rule["providerId"] != "magpie" || rule["modelId"] != model {
+-				continue
+-			}
+-			settings, _ := rule["config"].(map[string]any)
+-			specs, _ := settings["optionSpecs"].(map[string]any)
+-			reasoning, _ := specs["reasoningLevel"].(map[string]any)
+-			values, ok := reasoning["values"].([]any)
+-			if !ok {
+-				continue
+-			}
+-			levels = nil
+-			for _, value := range values {
+-				if level, ok := value.(string); ok && strings.TrimSpace(level) != "" {
+-					levels = append(levels, level)
+-				}
+-			}
+-		}
+-	}
+-	return levels
+-}
+-
+ func writeZCodeModel(home, model string) error {
+ 	path, doc, config, err := zcodeConfig(home)
+ 	if err != nil {
+@@ -128,19 +99,7 @@ func writeZCodeModel(home, model string) error {
+ 	if !found {
+ 		return fmt.Errorf("selected model is not available in ZCode's Magpie provider")
+ 	}
+-	levels := zcodeMagpieReasoningLevels(config, model)
+-	if len(levels) == 0 {
+-		return fmt.Errorf("selected model's reasoning options are unavailable in ZCode's Magpie provider")
+-	}
+-	level := levels[len(levels)-1]
+-	selection, _ := config["defaultModelSelection"].(map[string]any)
+-	if selection["providerId"] == "magpie" && selection["modelId"] == model {
+-		options, _ := selection["options"].(map[string]any)
+-		if current := stringValue(options["reasoningLevel"]); slices.Contains(levels, current) {
+-			level = current
+-		}
+-	}
+-	config["defaultModelSelection"] = map[string]any{"providerId": "magpie", "modelId": model, "options": map[string]any{"reasoningLevel": level}}
++	config["defaultModelSelection"] = map[string]any{"providerId": "magpie", "modelId": model}
+ 	raw, err := json.MarshalIndent(doc, "", "  ")
+ 	if err != nil {
+ 		return err
+@@ -195,9 +154,6 @@ func PrepareZCodeRoutes(ctx context.Context, home string, routes []AgentRoute) e
+ 		if route.Agent != "zcode" {
+ 			continue
+ 		}
+-		if route.Model == "" {
+-			route.Model, _ = readZCodeMagpieModel(home)
+-		}
+ 		if route.Model == "" {
+ 			models, err := LocalGatewayModels(ctx)
+ 			if err != nil {
+@@ -223,8 +179,7 @@ func PrepareZCodeRoutes(ctx context.Context, home string, routes []AgentRoute) e
+ }
+ 
+ func ZCodeLocalEnvironment(home string) ([]string, error) {
+-	model, gateway := readZCodeMagpieModel(home)
+-	gateway = gateway || model != ""
++	_, gateway := readZCodeMagpieModel(home)
+ 	var prefs struct {
+ 		Magpie bool     `json:"magpie"`
+ 		Off    []string `json:"magpie_off_agents"`
+@@ -281,11 +236,6 @@ func ZCodeQuotaMessage(text string) string {
+ }
+ 
+ func ZCodeGatewayEnvironment(home string) ([]string, error) {
+-	if model, ready := readZCodeMagpieModel(home); model != "" && !ready {
+-		if err := ConfigureZCodeMagpie(context.Background(), home, model); err != nil {
+-			return nil, err
+-		}
+-	}
+ 	root := filepath.Join(home, ".local/fennec/magpie-credentials")
+ 	values, err := zcodeNativeEnvironment(root)
+ 	if err != nil {

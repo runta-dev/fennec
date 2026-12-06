@@ -1,0 +1,18 @@
+diff --git a/internal/installation/install.go b/internal/installation/install.go
+index f38ade7e..426aa37c 100644
+--- a/internal/installation/install.go
++++ b/internal/installation/install.go
+@@ -399,11 +399,9 @@ func (p *Prepared) Apply(ctx context.Context) (result Result, err error) {
+ 		// As after Warm, verify the changed tree again rather than fail; a
+ 		// changed or no longer verifying candidate is still rejected and the
+ 		// old UI reopened.
+-		seal, err := resealVerified(ctx, incoming, p.base, p.seal, ops.Verify, "ui shutdown")
+-		if err != nil {
+-			return result, err
++		if !p.seal.matches(incoming) {
++			return result, ErrUnverifiedApplication
+ 		}
+-		p.seal = seal
+ 		if err = ops.Publish(destination, backup); err != nil {
+ 			return result, err
+ 		}

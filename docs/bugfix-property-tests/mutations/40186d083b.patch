@@ -1,0 +1,13 @@
+diff --git a/internal/setup/native_environment.go b/internal/setup/native_environment.go
+index 05f23e1f..59303682 100644
+--- a/internal/setup/native_environment.go
++++ b/internal/setup/native_environment.go
+@@ -127,7 +127,7 @@ func nativeSourceEnvironment(ctx context.Context) map[string]string {
+ 	}
+ 	defer launchprofile.Begin("native.source_environment")()
+ 	var script strings.Builder
+-	script.WriteString("printf '\\0'; printf '%s\\0'")
++	script.WriteString("printf '%s\\0'")
+ 	for _, key := range keys {
+ 		script.WriteString(" \"")
+ 		script.WriteString(key)

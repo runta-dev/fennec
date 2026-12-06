@@ -1,0 +1,13 @@
+diff --git a/internal/board/links.go b/internal/board/links.go
+index 926e72f4..53ef02f1 100644
+--- a/internal/board/links.go
++++ b/internal/board/links.go
+@@ -192,7 +192,7 @@ func relatedFor(n int, requests map[int]Request, all []edge) []Related {
+ 		out[i].Mentions = append(out[i].Mentions, e.Sources...)
+ 	}
+ 	for _, e := range all {
+-		if e.From == n && e.Kind != "mention" {
++		if e.From == n {
+ 			add(e, e.To, false)
+ 		}
+ 	}

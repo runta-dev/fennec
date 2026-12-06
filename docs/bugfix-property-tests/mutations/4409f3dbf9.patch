@@ -1,0 +1,13 @@
+diff --git a/internal/agents/owner/tools.go b/internal/agents/owner/tools.go
+index 042700a0..e57dd612 100644
+--- a/internal/agents/owner/tools.go
++++ b/internal/agents/owner/tools.go
+@@ -164,7 +164,7 @@ func (t Tools) claim(refs []string) (numbers, events []int, refused []string) {
+ // "✓ Done", instead of dropping it). A thread back at work is refused.
+ func (t Tools) acceptable(n int) bool {
+ 	q, err := t.Store.Request(t.Project, n)
+-	return err == nil && (q.Status == board.Review || q.Status == board.Resolved)
++	return err == nil && q.Status == board.Review
+ }
+ 
+ // isDone reports whether thread n of this project is done.

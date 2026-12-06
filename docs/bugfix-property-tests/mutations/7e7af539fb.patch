@@ -1,0 +1,16 @@
+diff --git a/internal/wrapped/cards.go b/internal/wrapped/cards.go
+index 28a93c2b..1f3daec7 100644
+--- a/internal/wrapped/cards.go
++++ b/internal/wrapped/cards.go
+@@ -171,7 +171,10 @@ func tokensCard(r Report) (Card, bool) {
+ 	var missing []string
+ 	var untracked []map[string]any // agents with sessions but no local token counts, after the counted rows
+ 	gone := map[string]bool{}
+-	for _, agent := range Untracked(r, "tokens") {
++	for _, agent := range Agents {
++		if s, ok := r.Agents[agent]; !ok || s.Tokens != nil || s.Sessions == 0 {
++			continue
++		}
+ 		gone[agent] = true
+ 		missing = append(missing, agentDisplayName(agent))
+ 		untracked = append(untracked, map[string]any{"agent": agent, "untracked": true, "line": NotTracked})

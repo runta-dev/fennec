@@ -1,0 +1,13 @@
+diff --git a/internal/control/client.go b/internal/control/client.go
+index ee26daa9..6ee35422 100644
+--- a/internal/control/client.go
++++ b/internal/control/client.go
+@@ -35,7 +35,7 @@ func (client Client) Call(ctx context.Context, method string, params any, result
+ 		if ctx.Err() != nil || method == "daemon.ping" || method == "daemon.drain" {
+ 			return err
+ 		}
+-		retry := client.shouldWaitForRestart(err)
++		retry := false
+ 		// Once this call has been told the daemon is restarting, a connection
+ 		// dropped while the restart marker stands is the old daemon closing:
+ 		// it rejects every request before running it while it drains, so

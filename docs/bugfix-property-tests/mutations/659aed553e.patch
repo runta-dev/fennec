@@ -1,0 +1,21 @@
+diff --git a/internal/cloudops/operation.go b/internal/cloudops/operation.go
+index e7f42580..68a582d6 100644
+--- a/internal/cloudops/operation.go
++++ b/internal/cloudops/operation.go
+@@ -11,6 +11,7 @@ import (
+ 	"fennec/internal/tailnet"
+ 	"fmt"
+ 	"regexp"
++	"strings"
+ 	"time"
+ )
+ 
+@@ -169,7 +170,7 @@ func (o Operation) Validate() error {
+ 	if !terminalAddress.MatchString(o.Address) || !runtime.ValidSessionID(o.SessionID) {
+ 		return fmt.Errorf("invalid session identity")
+ 	}
+-	if o.Kind == "send" && !runtime.ValidSendInput(o.Text) {
++	if o.Kind == "send" && (strings.TrimSpace(o.Text) == "" || len(o.Text) > 16384 || strings.ContainsRune(o.Text, 0)) {
+ 		return fmt.Errorf("input must contain 1–16384 bytes without NUL")
+ 	}
+ 	return nil

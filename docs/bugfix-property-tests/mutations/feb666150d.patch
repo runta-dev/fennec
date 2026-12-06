@@ -1,0 +1,22 @@
+diff --git a/internal/cli/terminal_channel.go b/internal/cli/terminal_channel.go
+index c59357b5..d77da4c1 100644
+--- a/internal/cli/terminal_channel.go
++++ b/internal/cli/terminal_channel.go
+@@ -442,16 +442,7 @@ func (channel *terminalChannel) connectionStatus(now time.Time) string {
+ 	if channel.transport != nil && channel.transport.IsReady() && channel.pending == nil {
+ 		return "ready"
+ 	}
+-	if channel.downSince.IsZero() || now.Sub(channel.downSince) < unreachableAfter {
+-		return "connecting"
+-	}
+-	if channel.err == nil && (channel.transport == nil || channel.transport.Alive()) {
+-		return "connecting"
+-	}
+-	if channel.connectionFailed {
+-		return "unreachable"
+-	}
+-	return "session_unavailable"
++	return "connecting"
+ }
+ 
+ func (s *daemonServices) cloudConnection(epoch uint64) string {

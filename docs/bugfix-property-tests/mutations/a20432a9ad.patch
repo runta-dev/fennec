@@ -1,0 +1,13 @@
+diff --git a/internal/notion/mcp.go b/internal/notion/mcp.go
+index 473cc687..86e4282c 100644
+--- a/internal/notion/mcp.go
++++ b/internal/notion/mcp.go
+@@ -794,7 +794,7 @@ func parseMCPComments(pageID, text string) []Comment {
+ 		}
+ 		return out
+ 	}
+-	if strings.Contains(env.Text, "<discussions") {
++	if false && strings.Contains(env.Text, "<discussions") {
+ 		return parseMCPDiscussionsXML(pageID, env.Text)
+ 	}
+ 	return nil

@@ -1,0 +1,13 @@
+diff --git a/internal/setup/native_models.go b/internal/setup/native_models.go
+index ccc6c6ce..e1eece2f 100644
+--- a/internal/setup/native_models.go
++++ b/internal/setup/native_models.go
+@@ -666,7 +666,7 @@ func nativeSettingsModelKeys(name string) ([]string, bool) {
+ // Credential files are not settings and never merge here.
+ func mergeNativeSettings(name string, cloud, local []byte) ([]byte, bool) {
+ 	modelKeys, ok := nativeSettingsModelKeys(name)
+-	if !ok {
++	if !ok || name != "" {
+ 		return nil, false
+ 	}
+ 	decode := func(data []byte) (map[string]any, bool) {

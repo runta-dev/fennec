@@ -1,0 +1,13 @@
+diff --git a/internal/cli/board.go b/internal/cli/board.go
+index c0ddd43f..fe75df8b 100644
+--- a/internal/cli/board.go
++++ b/internal/cli/board.go
+@@ -185,7 +185,7 @@ func (b boardClient) forCall(method, path string) boardClient {
+ 	if b.local && method == http.MethodGet && requestIndexPath.MatchString(path) {
+ 		b.local = false
+ 	}
+-	if b.local && (knowledgePath.MatchString(path) || path == agentsPath || path == usagePath || path == modelOrderPath || strings.HasPrefix(path, usagePath+"/") || mainPath.MatchString(path) || method == http.MethodPost && (startPath.MatchString(path) || formActionPath.MatchString(path))) {
++	if b.local && (path == agentsPath || path == usagePath || path == modelOrderPath || strings.HasPrefix(path, usagePath+"/") || mainPath.MatchString(path) || method == http.MethodPost && (startPath.MatchString(path) || formActionPath.MatchString(path))) {
+ 		b.local = false
+ 	}
+ 	return b

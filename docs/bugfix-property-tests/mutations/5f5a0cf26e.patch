@@ -1,0 +1,28 @@
+diff --git a/internal/account/native_login.go b/internal/account/native_login.go
+index 14e858cd..1100485a 100644
+--- a/internal/account/native_login.go
++++ b/internal/account/native_login.go
+@@ -484,23 +484,6 @@ func nativeEmailRedirect(dashboard string) (string, error) {
+ // (its own name, or the name builds used before per-device names). Failures
+ // are left to key creation, which reports the conflict if one remains.
+ func (m *Manager) revokeNativeKeys(ctx context.Context, a *nativeAttempt, path, token, keyName string) {
+-	var keys struct {
+-		Data []struct {
+-			ID        string  `json:"id"`
+-			Name      string  `json:"name"`
+-			RevokedAt *string `json:"revoked_at"`
+-		} `json:"data"`
+-	}
+-	if m.nativeRequest(ctx, a, "GET", path, token, nil, &keys) != nil {
+-		return
+-	}
+-	for _, key := range keys.Data {
+-		name := strings.TrimSpace(key.Name)
+-		if key.ID == "" || key.RevokedAt != nil || !(strings.EqualFold(name, keyName) || strings.EqualFold(name, legacyNativeKeyName)) {
+-			continue
+-		}
+-		_ = m.nativeRequest(ctx, a, "DELETE", path+"/"+url.PathEscape(key.ID), token, nil, nil)
+-	}
+ }
+ 
+ func (m *Manager) failNativeRejection(epoch uint64, err error, fallback, stage string) {

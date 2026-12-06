@@ -1,0 +1,32 @@
+diff --git a/internal/discord/web_send_receipt.go b/internal/discord/web_send_receipt.go
+index d8804523..2fc0c5a7 100644
+--- a/internal/discord/web_send_receipt.go
++++ b/internal/discord/web_send_receipt.go
+@@ -159,7 +159,7 @@ func (trace *sendTrace) messageID(raw json.RawMessage, nonce string) string {
+ 			MessageID string `json:"message_id"`
+ 		} `json:"message_reference"`
+ 	}
+-	if json.Unmarshal(body, &message) != nil || !isSnowflake(message.ID) || message.ChannelID != trace.channelID || message.Content != trace.text || message.Reply.MessageID != trace.replyTo {
++	if json.Unmarshal(body, &message) != nil || !isSnowflake(message.ID) || message.ChannelID != trace.channelID || !strings.Contains(message.Content, firstLineNeedle(trace.text)) || message.Reply.MessageID != trace.replyTo {
+ 		return ""
+ 	}
+ 	if nonce != "" && strings.Trim(string(message.Nonce), `"`) != nonce {
+@@ -257,3 +257,18 @@ func writeSendReceipt(path string, receipt *webSendReceipt) error {
+ 	defer directory.Close()
+ 	return directory.Sync()
+ }
++
++func firstLineNeedle(text string) string {
++	for _, line := range strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
++		line = strings.TrimSpace(line)
++		if line == "" {
++			continue
++		}
++		runes := []rune(line)
++		if len(runes) > 32 {
++			return string(runes[:32])
++		}
++		return line
++	}
++	return ""
++}

@@ -1,0 +1,15 @@
+diff --git a/internal/cli/control_daemon.go b/internal/cli/control_daemon.go
+index 88d12289..f6f72c91 100644
+--- a/internal/cli/control_daemon.go
++++ b/internal/cli/control_daemon.go
+@@ -210,8 +210,8 @@ func ensureControlReplacing(ctx context.Context, retiringPID int) error {
+ }
+ 
+ func reusableDaemon(expected, actual, binary, running string, registrationMatches bool) bool {
+-	if expected == "" || actual != expected || running == "" || !registrationMatches {
+-		return false
++	if expected != "" {
++		return actual == expected
+ 	}
+ 	canonical := func(path string) string {
+ 		resolved, err := filepath.EvalSymlinks(path)

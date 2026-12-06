@@ -1,0 +1,43 @@
+diff --git a/internal/preview/command.go b/internal/preview/command.go
+index 71a7223f..8af7dedf 100644
+--- a/internal/preview/command.go
++++ b/internal/preview/command.go
+@@ -30,13 +30,7 @@ func Command(home string, args []string, out io.Writer) error {
+ 		return err
+ 	}
+ 	if *session == "" {
+-		// Getwd returns the physical directory on macOS, while HOME may use
+-		// an alias such as /var rather than /private/var.
+-		root, err := filepath.EvalSymlinks(filepath.Join(home, ".fen"))
+-		if err != nil {
+-			return err
+-		}
+-		relative, err := filepath.Rel(root, cwd)
++		relative, err := filepath.Rel(filepath.Join(home, ".fen"), cwd)
+ 		if err != nil || !filepath.IsLocal(relative) {
+ 			return fmt.Errorf("specify --session for the file's workspace")
+ 		}
+diff --git a/internal/preview/store.go b/internal/preview/store.go
+index 52412c93..51f5deac 100644
+--- a/internal/preview/store.go
++++ b/internal/preview/store.go
+@@ -122,18 +122,7 @@ func (s Store) Register(session, source, title string) (Metadata, error) {
+ 		source = filepath.Join(s.Home, source[2:])
+ 	}
+ 	if filepath.IsAbs(source) {
+-		// Compare physical paths so aliases of the home directory do not look
+-		// like escapes. The actual read still uses the already-open os.Root;
+-		// resolving a symlink never grants access outside that workspace.
+-		root, resolveErr := filepath.EvalSymlinks(filepath.Join(s.Home, ".fen", session))
+-		if resolveErr != nil {
+-			return Metadata{}, resolveErr
+-		}
+-		resolved, resolveErr := filepath.EvalSymlinks(source)
+-		if resolveErr != nil {
+-			return Metadata{}, resolveErr
+-		}
+-		source, err = filepath.Rel(root, resolved)
++		source, err = filepath.Rel(filepath.Join(s.Home, ".fen", session), source)
+ 		if err != nil {
+ 			return Metadata{}, err
+ 		}

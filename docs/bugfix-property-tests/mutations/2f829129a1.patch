@@ -1,0 +1,13 @@
+diff --git a/internal/account/native_login.go b/internal/account/native_login.go
+index 14e858cd..cf993876 100644
+--- a/internal/account/native_login.go
++++ b/internal/account/native_login.go
+@@ -53,7 +53,7 @@ func DeepLinkRoute(raw string) string {
+ 	if err != nil || u.Scheme != "fennec" || u.User != nil || u.Opaque != "" || u.Port() != "" {
+ 		return ""
+ 	}
+-	if u.Host == "auth" && u.EscapedPath() == "/callback" {
++	if u.Host == "auth" && u.EscapedPath() == "/callback" && !strings.Contains(raw, "#") {
+ 		q, err := url.ParseQuery(u.RawQuery)
+ 		if err != nil {
+ 			return ""

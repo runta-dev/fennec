@@ -1,0 +1,13 @@
+diff --git a/internal/board/replica.go b/internal/board/replica.go
+index 51edd7a0..655eda1c 100644
+--- a/internal/board/replica.go
++++ b/internal/board/replica.go
+@@ -650,7 +650,7 @@ func routingOriginDevices(events []Mutation) map[string]string {
+ // through replication (FEN-697). A peer may claim Device when the holder's
+ // lease is stale, or when the event marks an explicit fen takeover routing.
+ func allowCloudRoutingMutation(current Routing, originDevice map[string]string, event Mutation) bool {
+-	if current.Device == "" {
++	if current.Device == "" || event.Clock > 0 {
+ 		return true
+ 	}
+ 	evDevice, hasDevice := routingEventDevice(event)
