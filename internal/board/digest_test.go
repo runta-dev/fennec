@@ -227,3 +227,153 @@ func TestMirrorInANewProcessRewritesOnlyFilesThatChanged(t *testing.T) {
 		t.Fatal("an unchanged thread file was rewritten")
 	}
 }
+
+func TestDigestOmitsAttachmentsAndLoadsOnDemand(t *testing.T) {
+	s, p, _ := journalBoard(t)
+	data := attachmentFixture(t)
+	saved, err := s.SaveAttachment(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateRequestWithAttachments(p.ID, "you", "With image", "see screenshot", []Attachment{saved}); err != nil {
+		t.Fatal(err)
+	}
+	newProcess(t)
+	if _, err := s.Requests(p.ID); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(s.digestPath(p.ID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), saved.ID) || strings.Contains(string(raw), `"attachments"`) {
+		t.Fatalf("digest JSON still contains attachment payload: %s", raw)
+	}
+	if !strings.Contains(string(raw), `"has_attachments":true`) {
+		t.Fatalf("digest JSON missing has_attachments marker: %s", raw)
+	}
+	// Remove the attachment blob and verify MissingAttachments still detects it
+	// on demand in a fresh process that loaded summaries from the digest.
+	if err := os.Remove(s.AttachmentPath(saved)); err != nil {
+		t.Fatal(err)
+	}
+	newProcess(t)
+	missing := s.MissingAttachments()
+	if len(missing) != 1 || missing[0].Attachment.ID != saved.ID {
+		t.Fatalf("MissingAttachments = %+v, want %s", missing, saved.ID)
+	}
+	// Once restored, MissingAttachments reports none.
+	if _, err := s.SaveAttachment(data); err != nil {
+		t.Fatal(err)
+	}
+	newProcess(t)
+	if got := s.MissingAttachments(); len(got) != 0 {
+		t.Fatalf("MissingAttachments after restore = %+v, want none", got)
+	}
+}
+
+func TestDigestIncrementalDeltaAndCompaction(t *testing.T) {
+	origMaxRecs := digestDeltaMaxRecs
+	digestDeltaMaxRecs = 8
+	t.Cleanup(func() { digestDeltaMaxRecs = origMaxRecs })
+
+	s, p, _ := journalBoard(t)
+	newProcess(t)
+	viewBoard(t, s, p.ID)
+
+	basePath := s.digestPath(p.ID)
+	sumPath := summariesPath(basePath)
+	dPath := deltaPath(basePath)
+	baseIno := inode(t, basePath)
+	sumIno := inode(t, sumPath)
+	dInfo0, err := os.Stat(dPath)
+	if err != nil {
+		t.Fatal("delta file not created:", err)
+	}
+
+	// One request changes: saveDigest must append to .delta without rewriting
+	// the base .json or .summaries files.
+	r1, err := s.Request(p.ID, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Progress(p.ID, 1, r1.Session, r1.Agent, "Step 2"); err != nil {
+		t.Fatal(err)
+	}
+	newProcess(t)
+	got1 := viewBoard(t, s, p.ID)
+	if inode(t, basePath) != baseIno || inode(t, sumPath) != sumIno {
+		t.Fatal("incremental digest save rewrote base .json or .summaries")
+	}
+	dInfo1, err := os.Stat(dPath)
+	if err != nil || dInfo1.Size() <= dInfo0.Size() {
+		t.Fatalf("delta file did not grow: before=%d after=%v err=%v", dInfo0.Size(), dInfo1, err)
+	}
+
+	// Next process reads the delta and serves the updated board.
+	newProcess(t)
+	if got2 := viewBoard(t, s, p.ID); !reflect.DeepEqual(got2, got1) {
+		t.Fatalf("delta not applied in new process")
+	}
+
+	// Truncated/corrupted trailing bytes in .delta must not break reads.
+	rawDelta, _ := os.ReadFile(dPath)
+	if err := os.WriteFile(dPath, append(rawDelta, []byte("DREC\x00\x00\x00\x99bad")...), 0600); err != nil {
+		t.Fatal(err)
+	}
+	newProcess(t)
+	if got3 := viewBoard(t, s, p.ID); !reflect.DeepEqual(got3, got1) {
+		t.Fatalf("damaged trailing delta broke reads")
+	}
+
+	// Enough incremental saves trigger compaction back into base .json + .summaries.
+	r2, err := s.Request(p.ID, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	compacted := false
+	for i := range 8 {
+		if _, err := s.Progress(p.ID, 2, r2.Session, r2.Agent, strings.Repeat("x", i+1)); err != nil {
+			t.Fatal(err)
+		}
+		if inode(t, basePath) != baseIno && inode(t, sumPath) != sumIno {
+			compacted = true
+			break
+		}
+		newProcess(t)
+		viewBoard(t, s, p.ID)
+	}
+	if !compacted {
+		t.Fatal("digest did not compact after exceeding delta record limit")
+	}
+	// After compaction, the board still reads identically in a fresh process.
+	newProcess(t)
+	if got := viewBoard(t, s, p.ID); len(got.Requests) != 3 {
+		t.Fatalf("post-compaction viewBoard: %d requests", len(got.Requests))
+	}
+}
+
+func TestDigestMixedVersionCompatibility(t *testing.T) {
+	s, p, _ := journalBoard(t)
+	// Write a v1 digest (as an older build would) and ensure the new build
+	// safely ignores it and replaces it with version 2.
+	if err := os.MkdirAll(filepath.Dir(s.digestPath(p.ID)), 0700); err != nil {
+		t.Fatal(err)
+	}
+	v1 := `{"version":1,"requests":{"1":{"key":{"s":1,"m":1,"i":1},"attachments":[{"id":"old"}]}},"mirror":{}}`
+	if err := os.WriteFile(s.digestPath(p.ID), []byte(v1), 0600); err != nil {
+		t.Fatal(err)
+	}
+	newProcess(t)
+	want := viewBoard(t, s, p.ID)
+	if len(want.Requests) != 3 {
+		t.Fatalf("requests = %d, want 3", len(want.Requests))
+	}
+	var stored struct {
+		Version int `json:"version"`
+	}
+	raw, err := os.ReadFile(s.digestPath(p.ID))
+	if err != nil || json.Unmarshal(raw, &stored) != nil || stored.Version != digestVersion {
+		t.Fatalf("expected version %d digest, got %s (%v)", digestVersion, raw, err)
+	}
+}

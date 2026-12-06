@@ -53,8 +53,10 @@ func randomID() string {
 	}
 	return hex.EncodeToString(b[:])
 }
-func (s Store) replicaPath() string { return filepath.Join(s.root(), "replica.json") }
-func newer(a, b Version) bool       { return a.Clock > b.Clock || a.Clock == b.Clock && a.Origin > b.Origin }
+func (s Store) replicaPath() string      { return filepath.Join(s.root(), "replica.json") }
+func (s Store) replicaLogPath() string   { return filepath.Join(s.root(), "replica.log") }
+func (s Store) replicaIndexPath() string { return filepath.Join(s.root(), "cache", "replica.index") }
+func newer(a, b Version) bool            { return a.Clock > b.Clock || a.Clock == b.Clock && a.Origin > b.Origin }
 func validObject(object string) bool {
 	if object == "routing.json" || object == "local-control.json" {
 		return true

@@ -2,10 +2,13 @@ package board
 
 import (
 	"bytes"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"hash/crc32"
 	"io"
 	"os"
+	"path/filepath"
 	"slices"
 )
 
@@ -280,4 +283,328 @@ func stringEnd(data []byte, open int) int {
 		}
 		j++
 	}
+}
+
+// Append-only journal log (replica.log) and derived byte-offset index
+// (cache/replica.index).
+//
+// Once replica.json exceeds journalLogMinBaseBytes, commit writes append a
+// CRC-protected record to replica.log and fsync it instead of rewriting and
+// fsyncing the entire multi-megabyte replica.json. When replica.log reaches
+// journalLogMaxBytes or journalLogMaxEvents, it is compacted back into
+// replica.json (temp + fsync + rename + dir fsync) and then removed.
+//
+// replica.json remains a valid header-first JSON ReplicaState at all times,
+// so older builds can still read it without error. replica.log's header names
+// the exact base replica.json (id, count, clock, size); if an older build or
+// external tool rewrites replica.json, replica.log no longer matches and is
+// safely ignored.
+
+const (
+	journalLogMagic    = "fennec-jlog-1\n"
+	journalLogRecMagic = "JREC"
+	journalIndexMagic  = "fennec-jidx-1\n"
+)
+
+var (
+	// Package vars so tests can exercise append-only logging and compaction
+	// with small journals.
+	journalLogMinBaseBytes int64 = 64 << 10
+	journalLogMaxBytes     int64 = 2 << 20
+	journalLogMaxEvents          = 1000
+)
+
+type journalLogBase struct {
+	ID    string `json:"id"`
+	Count int    `json:"count"`
+	Clock uint64 `json:"clock"`
+	Size  int64  `json:"size"`
+}
+
+func baseOf(h replicaHeader, size int64) journalLogBase {
+	return journalLogBase{ID: h.ID, Count: h.Events, Clock: h.Clock, Size: size}
+}
+
+type journalLogRecord struct {
+	Clock  uint64            `json:"clock"`
+	Seen   map[string]uint64 `json:"seen,omitempty"`
+	Events []Mutation        `json:"events"`
+}
+
+func encodeJournalLogHeader(base journalLogBase) ([]byte, error) {
+	line, err := json.Marshal(base)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]byte, 0, len(journalLogMagic)+len(line)+1)
+	out = append(out, journalLogMagic...)
+	out = append(out, line...)
+	out = append(out, '\n')
+	return out, nil
+}
+
+func encodeJournalLogRecord(rec journalLogRecord) ([]byte, error) {
+	payload, err := json.Marshal(rec)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]byte, 12+len(payload))
+	copy(out[:4], journalLogRecMagic)
+	binary.BigEndian.PutUint32(out[4:8], uint32(len(payload)))
+	binary.BigEndian.PutUint32(out[8:12], crc32.ChecksumIEEE(payload))
+	copy(out[12:], payload)
+	return out, nil
+}
+
+// readJournalLog reads replica.log when its base header matches base.
+// Any truncated or corrupted trailing record (e.g. from an interrupted crash
+// before fsync) is ignored; validEnd is the byte offset right after the last
+// valid record.
+func readJournalLog(path string, base journalLogBase) (records []journalLogRecord, validEnd int64, fileSize int64, matched bool) {
+	data, err := os.ReadFile(path)
+	if err != nil || !bytes.HasPrefix(data, []byte(journalLogMagic)) {
+		return nil, 0, 0, false
+	}
+	fileSize = int64(len(data))
+	afterMagic := data[len(journalLogMagic):]
+	nl := bytes.IndexByte(afterMagic, '\n')
+	if nl < 0 {
+		return nil, 0, 0, false
+	}
+	var stored journalLogBase
+	if json.Unmarshal(afterMagic[:nl], &stored) != nil || stored != base {
+		return nil, 0, 0, false
+	}
+	offset := int64(len(journalLogMagic) + nl + 1)
+	validEnd = offset
+	rest := data[offset:]
+	for len(rest) >= 12 {
+		if string(rest[:4]) != journalLogRecMagic {
+			break
+		}
+		length := binary.BigEndian.Uint32(rest[4:8])
+		wantCRC := binary.BigEndian.Uint32(rest[8:12])
+		if uint64(length) > uint64(len(rest)-12) {
+			break
+		}
+		payload := rest[12 : 12+length]
+		if crc32.ChecksumIEEE(payload) != wantCRC {
+			break
+		}
+		var rec journalLogRecord
+		if json.Unmarshal(payload, &rec) != nil {
+			break
+		}
+		records = append(records, rec)
+		step := int64(12 + length)
+		validEnd += step
+		rest = rest[step:]
+	}
+	return records, validEnd, fileSize, true
+}
+
+// appendJournalLog durably appends frame to replica.log (creating it atomically
+// with base's header when logExists is false, or truncating any partial
+// unconfirmed tail before appending and fsyncing when logExists is true).
+func appendJournalLog(path string, base journalLogBase, logExists bool, validEnd int64, fileSize int64, frame []byte) (int64, error) {
+	if !logExists {
+		hdr, err := encodeJournalLogHeader(base)
+		if err != nil {
+			return 0, err
+		}
+		if err := writeFileRaw(path, hdr, frame); err != nil {
+			return 0, err
+		}
+		return int64(len(hdr) + len(frame)), nil
+	}
+	file, err := os.OpenFile(path, os.O_RDWR, 0600)
+	if err != nil {
+		return 0, err
+	}
+	if fileSize > validEnd {
+		if err := file.Truncate(validEnd); err != nil {
+			file.Close()
+			return 0, err
+		}
+	}
+	if _, err := file.Seek(validEnd, io.SeekStart); err != nil {
+		file.Close()
+		return 0, err
+	}
+	if _, err := file.Write(frame); err != nil {
+		file.Close()
+		return 0, err
+	}
+	if err := file.Sync(); err != nil {
+		file.Close()
+		return 0, err
+	}
+	if err := file.Close(); err != nil {
+		return 0, err
+	}
+	return validEnd + int64(len(frame)), nil
+}
+
+// readJournalHeadWithOffset reads the header of a header-first replica.json
+// and returns the byte offset of the first event inside "events":[...]
+// (eventsOffset < 0 when "events":null).
+func readJournalHeadWithOffset(f *os.File) (h replicaHeader, eventsOffset int64, ok bool) {
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return h, 0, false
+	}
+	buf := make([]byte, 0, 16<<10)
+	chunk := make([]byte, 16<<10)
+	for {
+		n, err := f.Read(chunk)
+		if n > 0 {
+			buf = append(buf, chunk[:n]...)
+			if parsed, parsedOK := readJournalHead(bytes.NewReader(buf)); parsedOK {
+				headBytes, herr := journalHead(parsed)
+				if herr == nil && bytes.HasPrefix(buf, headBytes) {
+					after := buf[len(headBytes):]
+					if len(after) > 0 {
+						if after[0] == '[' {
+							return parsed, int64(len(headBytes) + 1), true
+						}
+						if bytes.HasPrefix(after, []byte("null}")) && parsed.Events == 0 {
+							return parsed, -1, true
+						}
+						return h, 0, false
+					}
+				}
+			}
+		}
+		if err == io.EOF || len(buf) >= 2<<20 {
+			return h, 0, false
+		}
+		if err != nil {
+			return h, 0, false
+		}
+	}
+}
+
+// writeJournalIndex writes the derived byte-offset index for a header-first
+// replica.json so subsequent CLI processes can ReadAt only one object's events.
+func writeJournalIndex(path string, key fileKey, eventsOffset int64, eventCount int, index journalIndex) {
+	if eventsOffset < 0 || key == (fileKey{}) {
+		return
+	}
+	if os.MkdirAll(filepath.Dir(path), 0700) != nil {
+		return
+	}
+	out := make([]byte, 0, 64<<10)
+	out = append(out, journalIndexMagic...)
+	out = binary.AppendVarint(out, key.size)
+	out = binary.AppendVarint(out, key.mtime)
+	out = binary.AppendUvarint(out, key.inode)
+	out = binary.AppendUvarint(out, uint64(eventsOffset))
+	out = binary.AppendUvarint(out, uint64(eventCount))
+	var spanBuf []byte
+	for obj, spans := range index {
+		if spans == nil || len(*spans) == 0 {
+			continue
+		}
+		spanBuf = spanBuf[:0]
+		prevEnd := 0
+		for _, sp := range *spans {
+			if sp.start < prevEnd || sp.end < sp.start {
+				return
+			}
+			spanBuf = binary.AppendUvarint(spanBuf, uint64(sp.start-prevEnd))
+			spanBuf = binary.AppendUvarint(spanBuf, uint64(sp.end-sp.start))
+			prevEnd = sp.end
+		}
+		out = binary.AppendUvarint(out, uint64(len(obj)))
+		out = append(out, obj...)
+		out = binary.AppendUvarint(out, uint64(len(*spans)))
+		out = binary.AppendUvarint(out, uint64(len(spanBuf)))
+		out = append(out, spanBuf...)
+	}
+	writeDerived(path, out)
+}
+
+// lookupJournalIndex returns object's event spans from cache/replica.index when
+// the index matches replica.json's key, eventsOffset, and eventCount.
+func lookupJournalIndex(path string, key fileKey, eventsOffset int64, eventCount int, object string) (spans []eventSpan, found bool, hit bool) {
+	if eventsOffset < 0 || key == (fileKey{}) {
+		return nil, false, false
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || !bytes.HasPrefix(data, []byte(journalIndexMagic)) {
+		return nil, false, false
+	}
+	rest := data[len(journalIndexMagic):]
+	size, n := binary.Varint(rest)
+	if n <= 0 || size != key.size {
+		return nil, false, false
+	}
+	rest = rest[n:]
+	mtime, n := binary.Varint(rest)
+	if n <= 0 || mtime != key.mtime {
+		return nil, false, false
+	}
+	rest = rest[n:]
+	ino, n := binary.Uvarint(rest)
+	if n <= 0 || ino != key.inode {
+		return nil, false, false
+	}
+	rest = rest[n:]
+	off, n := binary.Uvarint(rest)
+	if n <= 0 || int64(off) != eventsOffset {
+		return nil, false, false
+	}
+	rest = rest[n:]
+	cnt, n := binary.Uvarint(rest)
+	if n <= 0 || int(cnt) != eventCount {
+		return nil, false, false
+	}
+	rest = rest[n:]
+	objBytes := []byte(object)
+	for len(rest) > 0 {
+		nameLen, n := binary.Uvarint(rest)
+		if n <= 0 || nameLen > uint64(len(rest)-n) {
+			return nil, false, false
+		}
+		rest = rest[n:]
+		name := rest[:nameLen]
+		rest = rest[nameLen:]
+		spanCount, n := binary.Uvarint(rest)
+		if n <= 0 {
+			return nil, false, false
+		}
+		rest = rest[n:]
+		spanBytesLen, n := binary.Uvarint(rest)
+		if n <= 0 || spanBytesLen > uint64(len(rest)-n) {
+			return nil, false, false
+		}
+		rest = rest[n:]
+		if !bytes.Equal(name, objBytes) {
+			rest = rest[spanBytesLen:]
+			continue
+		}
+		spanData := rest[:spanBytesLen]
+		out := make([]eventSpan, 0, spanCount)
+		prevEnd := 0
+		for range spanCount {
+			delta, n := binary.Uvarint(spanData)
+			if n <= 0 {
+				return nil, false, false
+			}
+			spanData = spanData[n:]
+			length, n := binary.Uvarint(spanData)
+			if n <= 0 {
+				return nil, false, false
+			}
+			spanData = spanData[n:]
+			start := prevEnd + int(delta)
+			end := start + int(length)
+			out = append(out, eventSpan{start: start, end: end})
+			prevEnd = end
+		}
+		if len(spanData) != 0 {
+			return nil, false, false
+		}
+		return out, true, true
+	}
+	return nil, false, true
 }

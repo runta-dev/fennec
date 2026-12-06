@@ -408,6 +408,12 @@ func writeFile(path string, data []byte) error {
 // writeFileParts is writeFile for content in pieces, written one after
 // another, so a large file need not be copied into one buffer first.
 func writeFileParts(path string, parts ...[]byte) error {
+	return writeFileRaw(path, append(parts, []byte{'\n'})...)
+}
+
+// writeFileRaw replaces path with parts durably (temp file, fsync, rename,
+// directory fsync), without adding a trailing newline.
+func writeFileRaw(path string, parts ...[]byte) error {
 	var err error
 	if err = os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return err
@@ -417,7 +423,7 @@ func writeFileParts(path string, parts ...[]byte) error {
 		return err
 	}
 	defer os.Remove(temp.Name())
-	for _, part := range append(parts, []byte{'\n'}) {
+	for _, part := range parts {
 		if _, err = temp.Write(part); err != nil {
 			temp.Close()
 			return err

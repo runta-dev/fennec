@@ -759,7 +759,7 @@ func (s Store) MissingAttachments() []MissingAttachment {
 		// are pulled before older history during background catch-up (FEN-587).
 		list, _ := s.requestEntries(p.ID)
 		for _, c := range list {
-			for _, a := range c.attachments {
+			for _, a := range s.entryAttachments(p.ID, c) {
 				if !validAttachment(a) || seen[a.ID] || s.hasAttachmentCached(a) {
 					continue
 				}
@@ -776,6 +776,26 @@ func (s Store) MissingAttachments() []MissingAttachment {
 		}
 	}
 	return out
+}
+
+// entryAttachments returns a request's attachments, loading them from the
+// request file on demand when the summary came from the digest (which omits
+// attachment lists so CLI commands don't decode them) and HasAttachments is
+// true.
+func (s Store) entryAttachments(project string, c cachedSummary) []Attachment {
+	if c.attachmentsLoaded {
+		return c.attachments
+	}
+	path := s.requestPath(project, c.head.Number)
+	r, err := s.sharedRequestAt(path, c.key)
+	if err != nil {
+		return nil
+	}
+	atts := RequestAttachments(r)
+	c.attachments = atts
+	c.attachmentsLoaded = true
+	summaries.Store(path, c)
+	return atts
 }
 
 var noMissingAttachments sync.Map // attachments dir -> attachmentState with none missing

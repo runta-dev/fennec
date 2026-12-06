@@ -336,26 +336,20 @@ func agentCommands(info fixtureInfo) []command {
 // applied, and the materialized request shows the change.
 func checkWrite(home string, info fixtureInfo, verify func(board.Request) error) error {
 	root := filepath.Join(home, ".fen", "board")
-	data, err := os.ReadFile(filepath.Join(root, "replica.json"))
+	store := board.Store{Home: home, Role: "cloud"}
+	events, err := store.Journal()
 	if err != nil {
-		return err
-	}
-	var state board.ReplicaState
-	if err := json.Unmarshal(data, &state); err != nil {
 		return fmt.Errorf("journal unreadable: %w", err)
 	}
-	if len(state.Events) <= info.Events {
-		return fmt.Errorf("journal has %d events, fixture had %d: nothing journaled", len(state.Events), info.Events)
-	}
-	if state.Seen[state.ID] != state.Clock {
-		return fmt.Errorf("journal seen %d, clock %d", state.Seen[state.ID], state.Clock)
+	if len(events) <= info.Events {
+		return fmt.Errorf("journal has %d events, fixture had %d: nothing journaled", len(events), info.Events)
 	}
 	var applied int
 	raw, err := os.ReadFile(filepath.Join(root, "replica-applied.json"))
-	if err != nil || json.Unmarshal(raw, &applied) != nil || applied != len(state.Events) {
-		return fmt.Errorf("applied %d of %d journal events", applied, len(state.Events))
+	if err != nil || json.Unmarshal(raw, &applied) != nil || applied != len(events) {
+		return fmt.Errorf("applied %d of %d journal events", applied, len(events))
 	}
-	r, err := (board.Store{Home: home, Role: "cloud"}).Request(info.Project, info.Number)
+	r, err := store.Request(info.Project, info.Number)
 	if err != nil {
 		return err
 	}

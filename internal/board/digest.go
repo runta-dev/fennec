@@ -2,10 +2,12 @@ package board
 
 import (
 	"bytes"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
+	"hash/crc32"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -30,7 +32,20 @@ import (
 // length-prefixed records (<project>.summaries) rather than in its JSON:
 // decoding them as JSON took most of the time a list spent on the digest.
 
-const digestVersion = 1
+const digestVersion = 2
+
+const (
+	digestDeltaMagic     = "fennec-delta-1\n"
+	digestDeltaHeaderLen = len(digestDeltaMagic) + 8
+	digestDeltaRecMagic  = "DREC"
+)
+
+var (
+	// Compaction thresholds for the incremental digest delta log (package
+	// vars so tests can exercise compaction without hundreds of writes).
+	digestDeltaMaxBytes int64 = 256 << 10
+	digestDeltaMaxRecs        = 200
+)
 
 type digestKey struct {
 	Size  int64  `json:"s"`
@@ -45,15 +60,17 @@ func (d digestKey) is(k fileKey) bool {
 }
 
 // requestDigest is what lists and links need from one version of a request
-// file.
+// file. Attachments are kept out of the digest (they were ~80% of the JSON on
+// large boards) and loaded on demand by MissingAttachments when HasAttachments
+// is true.
 type requestDigest struct {
 	Key  digestKey    `json:"key"`
 	Head *summaryHead `json:"head,omitempty"`
 	// Summary is the summary JSON, kept in the sidecar.
-	Summary     json.RawMessage `json:"-"`
-	Deleted     bool            `json:"deleted,omitempty"`
-	FollowUp    bool            `json:"follow_up,omitempty"`
-	Attachments []Attachment    `json:"attachments,omitempty"`
+	Summary        json.RawMessage `json:"-"`
+	Deleted        bool            `json:"deleted,omitempty"`
+	FollowUp       bool            `json:"follow_up,omitempty"`
+	HasAttachments bool            `json:"has_attachments,omitempty"`
 	// Mentions are scanMentions' references, read with project key
 	// MentionsKey ("" until scanned).
 	MentionsKey string        `json:"mentions_key,omitempty"`
@@ -74,15 +91,48 @@ type mirrorDigest struct {
 
 type projectDigest struct {
 	Version  int                       `json:"version"`
+	Gen      uint64                    `json:"gen,omitempty"`
 	Requests map[string]*requestDigest `json:"requests"`
 	Mirror   map[string]mirrorDigest   `json:"mirror"`
 }
 
+type digestDelta struct {
+	Requests       map[string]*requestDelta `json:"r,omitempty"`
+	RemovedReq     []string                 `json:"dr,omitempty"`
+	Mirrors        map[string]mirrorDigest  `json:"m,omitempty"`
+	RemovedMirrors []string                 `json:"dm,omitempty"`
+}
+
+type requestDelta struct {
+	Key            digestKey       `json:"key"`
+	HasSummary     bool            `json:"hs,omitempty"`
+	Head           *summaryHead    `json:"head,omitempty"`
+	Summary        json.RawMessage `json:"sum,omitempty"`
+	Deleted        bool            `json:"deleted,omitempty"`
+	FollowUp       bool            `json:"follow_up,omitempty"`
+	HasAttachments bool            `json:"has_attachments,omitempty"`
+	HasMentions    bool            `json:"hm,omitempty"`
+	MentionsKey    string          `json:"mk,omitempty"`
+	Mentions       []digestFound   `json:"mn,omitempty"`
+}
+
+type digestPending struct {
+	summaries      map[string]bool
+	mentions       map[string]bool
+	removedReq     map[string]bool
+	mirrors        map[string]bool
+	removedMirrors map[string]bool
+}
+
 type digestState struct {
-	mu     sync.Mutex
-	loaded bool
-	data   projectDigest
-	dirty  bool
+	mu         sync.Mutex
+	loaded     bool
+	hasBase    bool
+	deltaBytes int64
+	deltaRecs  int
+	data       projectDigest
+	dirty      bool
+	pending    digestPending
 }
 
 var digests sync.Map // digest path -> *digestState
@@ -93,6 +143,20 @@ func (s Store) digestPath(project string) string {
 
 func summariesPath(digestPath string) string {
 	return digestPath[:len(digestPath)-len(".json")] + ".summaries"
+}
+
+func deltaPath(digestPath string) string {
+	return digestPath[:len(digestPath)-len(".json")] + ".delta"
+}
+
+func randomGen() uint64 {
+	var b [8]byte
+	_, _ = rand.Read(b[:])
+	v := binary.BigEndian.Uint64(b[:])
+	if v == 0 {
+		v = 1
+	}
+	return v
 }
 
 // digest is the project's digest, read from disk once per process.
@@ -107,8 +171,20 @@ func (s Store) digest(project string) (*digestState, string) {
 			var stored projectDigest
 			if json.Unmarshal(data, &stored) == nil && stored.Version == digestVersion && stored.Requests != nil {
 				d.data = stored
+				if d.data.Mirror == nil {
+					d.data.Mirror = map[string]mirrorDigest{}
+				}
 				if data, err := os.ReadFile(summariesPath(path)); err == nil {
 					readSummaries(data, d.data.Requests)
+				}
+				if stored.Gen != 0 {
+					d.hasBase = true
+					if delta, err := os.ReadFile(deltaPath(path)); err == nil {
+						if recs, ok := readDigestDelta(delta, stored.Gen, &d.data); ok {
+							d.deltaBytes = int64(len(delta))
+							d.deltaRecs = recs
+						}
+					}
 				}
 			}
 		}
@@ -121,6 +197,95 @@ func (s Store) digest(project string) (*digestState, string) {
 	}
 	d.mu.Unlock()
 	return d, path
+}
+
+func digestDeltaHeader(gen uint64) []byte {
+	out := make([]byte, digestDeltaHeaderLen)
+	copy(out, digestDeltaMagic)
+	binary.BigEndian.PutUint64(out[len(digestDeltaMagic):], gen)
+	return out
+}
+
+func encodeDigestDeltaRecord(delta digestDelta) ([]byte, error) {
+	payload, err := json.Marshal(delta)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]byte, 12+len(payload))
+	copy(out[:4], digestDeltaRecMagic)
+	binary.BigEndian.PutUint32(out[4:8], uint32(len(payload)))
+	binary.BigEndian.PutUint32(out[8:12], crc32.ChecksumIEEE(payload))
+	copy(out[12:], payload)
+	return out, nil
+}
+
+// readDigestDelta applies every valid record in data whose generation header
+// matches gen. A truncated or corrupted trailing record stops reading without
+// discarding earlier valid records.
+func readDigestDelta(data []byte, gen uint64, dst *projectDigest) (int, bool) {
+	if len(data) < digestDeltaHeaderLen || string(data[:len(digestDeltaMagic)]) != digestDeltaMagic {
+		return 0, false
+	}
+	if binary.BigEndian.Uint64(data[len(digestDeltaMagic):digestDeltaHeaderLen]) != gen {
+		return 0, false
+	}
+	rest := data[digestDeltaHeaderLen:]
+	recs := 0
+	for len(rest) >= 12 {
+		if string(rest[:4]) != digestDeltaRecMagic {
+			break
+		}
+		length := binary.BigEndian.Uint32(rest[4:8])
+		wantCRC := binary.BigEndian.Uint32(rest[8:12])
+		if uint64(length) > uint64(len(rest)-12) {
+			break
+		}
+		payload := rest[12 : 12+length]
+		if crc32.ChecksumIEEE(payload) != wantCRC {
+			break
+		}
+		var delta digestDelta
+		if json.Unmarshal(payload, &delta) != nil {
+			break
+		}
+		applyDigestDelta(dst, delta)
+		rest = rest[12+length:]
+		recs++
+	}
+	return recs, true
+}
+
+func applyDigestDelta(dst *projectDigest, delta digestDelta) {
+	for _, name := range delta.RemovedReq {
+		delete(dst.Requests, name)
+	}
+	for name, rd := range delta.Requests {
+		if rd == nil {
+			continue
+		}
+		e := dst.Requests[name]
+		if e == nil || e.Key != rd.Key {
+			e = &requestDigest{Key: rd.Key}
+			dst.Requests[name] = e
+		}
+		if rd.HasSummary {
+			e.Head = rd.Head
+			e.Summary = rd.Summary
+			e.Deleted = rd.Deleted
+			e.FollowUp = rd.FollowUp
+			e.HasAttachments = rd.HasAttachments
+		}
+		if rd.HasMentions {
+			e.MentionsKey = rd.MentionsKey
+			e.Mentions = rd.Mentions
+		}
+	}
+	for _, name := range delta.RemovedMirrors {
+		delete(dst.Mirror, name)
+	}
+	for name, m := range delta.Mirrors {
+		dst.Mirror[name] = m
+	}
 }
 
 // summariesMagic starts the sidecar; records follow it, each the request
@@ -212,7 +377,15 @@ func (s Store) digestSummary(project string, n int, key fileKey) (cachedSummary,
 	if e == nil || !e.Key.is(key) || e.Summary == nil || e.Head == nil {
 		return cachedSummary{}, false
 	}
-	return cachedSummary{key: key, data: e.Summary, head: *e.Head, decoded: &decodedSummary{}, deleted: e.Deleted, followUp: e.FollowUp, attachments: e.Attachments}, true
+	return cachedSummary{
+		key:               key,
+		data:              e.Summary,
+		head:              *e.Head,
+		decoded:           &decodedSummary{},
+		deleted:           e.Deleted,
+		followUp:          e.FollowUp,
+		attachmentsLoaded: !e.HasAttachments,
+	}, true
 }
 
 func (s Store) recordSummary(project string, n int, c cachedSummary) {
@@ -221,9 +394,15 @@ func (s Store) recordSummary(project string, n int, c cachedSummary) {
 	}
 	d, _ := s.digest(project)
 	d.mu.Lock()
+	name := strconv.Itoa(n)
 	e := d.entry(n, c.key)
 	head := c.head
-	e.Head, e.Summary, e.Deleted, e.FollowUp, e.Attachments = &head, c.data, c.deleted, c.followUp, c.attachments
+	e.Head, e.Summary, e.Deleted, e.FollowUp, e.HasAttachments = &head, c.data, c.deleted, c.followUp, len(c.attachments) > 0
+	if d.pending.summaries == nil {
+		d.pending.summaries = map[string]bool{}
+	}
+	d.pending.summaries[name] = true
+	delete(d.pending.removedReq, name)
 	d.dirty = true
 	d.mu.Unlock()
 }
@@ -251,12 +430,18 @@ func (s Store) recordMentions(project string, n int, key fileKey, projectKey str
 	}
 	d, _ := s.digest(project)
 	d.mu.Lock()
+	name := strconv.Itoa(n)
 	e := d.entry(n, key)
 	e.MentionsKey = projectKey
 	e.Mentions = make([]digestFound, len(list))
 	for i, f := range list {
 		e.Mentions[i] = digestFound{To: f.To, Source: f.Source}
 	}
+	if d.pending.mentions == nil {
+		d.pending.mentions = map[string]bool{}
+	}
+	d.pending.mentions[name] = true
+	delete(d.pending.removedReq, name)
 	d.dirty = true
 	d.mu.Unlock()
 }
@@ -268,6 +453,12 @@ func (s Store) keepRequests(project string, numbers map[int]bool) {
 	for name := range d.data.Requests {
 		if n, err := strconv.Atoi(name); err != nil || !numbers[n] {
 			delete(d.data.Requests, name)
+			if d.pending.removedReq == nil {
+				d.pending.removedReq = map[string]bool{}
+			}
+			d.pending.removedReq[name] = true
+			delete(d.pending.summaries, name)
+			delete(d.pending.mentions, name)
 			d.dirty = true
 		}
 	}
@@ -296,6 +487,11 @@ func (s Store) recordMirror(project, name, version string, file fileKey) {
 	d, _ := s.digest(project)
 	d.mu.Lock()
 	d.data.Mirror[name] = mirrorDigest{Version: mirrorHash(version), File: digestKeyOf(file)}
+	if d.pending.mirrors == nil {
+		d.pending.mirrors = map[string]bool{}
+	}
+	d.pending.mirrors[name] = true
+	delete(d.pending.removedMirrors, name)
 	d.dirty = true
 	d.mu.Unlock()
 }
@@ -305,6 +501,11 @@ func (s Store) forgetMirror(project, name string) {
 	d.mu.Lock()
 	if _, ok := d.data.Mirror[name]; ok {
 		delete(d.data.Mirror, name)
+		if d.pending.removedMirrors == nil {
+			d.pending.removedMirrors = map[string]bool{}
+		}
+		d.pending.removedMirrors[name] = true
+		delete(d.pending.mirrors, name)
 		d.dirty = true
 	}
 	d.mu.Unlock()
@@ -318,8 +519,11 @@ func (s Store) forgetMirror(project, name string) {
 // brings the few changed entries up to date itself.
 var digestWrites atomic.Bool
 
-// saveDigest writes the project's digest when this process changed it. It
-// is derived data: no fsync, and a failure is ignored.
+// saveDigest persists changes made to the project's digest by this process.
+// When a base snapshot already exists and the delta log is within compaction
+// limits, only the changed entries are appended to <project>.delta; otherwise
+// the base snapshot (<project>.json, <project>.summaries, fresh <project>.delta)
+// is compacted. All digest files are derived: no fsync, and failures are ignored.
 func (s Store) saveDigest(project string) {
 	if !digestWrites.Load() {
 		return
@@ -330,15 +534,107 @@ func (s Store) saveDigest(project string) {
 		d.mu.Unlock()
 		return
 	}
+	// Try incremental append when we have a base snapshot and the delta log
+	// has room.
+	if d.hasBase && d.deltaBytes < digestDeltaMaxBytes && d.deltaRecs < digestDeltaMaxRecs {
+		delta := d.buildDeltaLocked()
+		rec, err := encodeDigestDeltaRecord(delta)
+		if err == nil && int64(len(rec)) <= digestDeltaMaxBytes/2 {
+			d.pending = digestPending{}
+			d.dirty = false
+			d.deltaBytes += int64(len(rec))
+			d.deltaRecs++
+			d.mu.Unlock()
+			if appendDerived(deltaPath(path), rec) {
+				return
+			}
+			// Delta file vanished or unwritable; fall through to full write
+			// on next save (or now if we re-acquire).
+			d.mu.Lock()
+			d.hasBase = false
+			d.dirty = true
+		}
+	}
+	gen := randomGen()
+	d.data.Gen = gen
 	data, err := json.Marshal(d.data)
 	summaries := appendSummaries(nil, d.data.Requests)
+	d.pending = digestPending{}
 	d.dirty = false
+	d.hasBase = true
+	d.deltaBytes = int64(digestDeltaHeaderLen)
+	d.deltaRecs = 0
 	d.mu.Unlock()
 	if err != nil || os.MkdirAll(filepath.Dir(path), 0700) != nil {
 		return
 	}
 	writeDerived(summariesPath(path), summaries)
 	writeDerived(path, data)
+	writeDerived(deltaPath(path), digestDeltaHeader(gen))
+}
+
+func (d *digestState) buildDeltaLocked() digestDelta {
+	var delta digestDelta
+	if len(d.pending.summaries) > 0 || len(d.pending.mentions) > 0 {
+		delta.Requests = map[string]*requestDelta{}
+		addReq := func(name string) *requestDelta {
+			e := d.data.Requests[name]
+			if e == nil {
+				return nil
+			}
+			rd := delta.Requests[name]
+			if rd == nil {
+				rd = &requestDelta{Key: e.Key}
+				delta.Requests[name] = rd
+			}
+			return rd
+		}
+		for name := range d.pending.summaries {
+			if rd := addReq(name); rd != nil {
+				e := d.data.Requests[name]
+				rd.HasSummary = true
+				rd.Head = e.Head
+				rd.Summary = e.Summary
+				rd.Deleted = e.Deleted
+				rd.FollowUp = e.FollowUp
+				rd.HasAttachments = e.HasAttachments
+			}
+		}
+		for name := range d.pending.mentions {
+			if rd := addReq(name); rd != nil {
+				e := d.data.Requests[name]
+				rd.HasMentions = true
+				rd.MentionsKey = e.MentionsKey
+				rd.Mentions = e.Mentions
+			}
+		}
+	}
+	for name := range d.pending.removedReq {
+		delta.RemovedReq = append(delta.RemovedReq, name)
+	}
+	if len(d.pending.mirrors) > 0 {
+		delta.Mirrors = map[string]mirrorDigest{}
+		for name := range d.pending.mirrors {
+			if m, ok := d.data.Mirror[name]; ok {
+				delta.Mirrors[name] = m
+			}
+		}
+	}
+	for name := range d.pending.removedMirrors {
+		delta.RemovedMirrors = append(delta.RemovedMirrors, name)
+	}
+	return delta
+}
+
+// appendDerived appends data to an existing derived file without fsync.
+func appendDerived(path string, data []byte) bool {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0600)
+	if err != nil {
+		return false
+	}
+	_, werr := f.Write(data)
+	cerr := f.Close()
+	return werr == nil && cerr == nil
 }
 
 // writeDerived replaces path with data, without fsync; a failure leaves the

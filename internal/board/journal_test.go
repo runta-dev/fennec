@@ -277,3 +277,347 @@ func TestFreshProcessWriteRewritesAnOldLayoutJournal(t *testing.T) {
 		t.Fatalf("touch not applied: %v %v", r.Updated, err)
 	}
 }
+
+func TestJournalAppendOnlyAndCompaction(t *testing.T) {
+	origMin, origMaxEvents := journalLogMinBaseBytes, journalLogMaxEvents
+	journalLogMinBaseBytes = 1
+	journalLogMaxEvents = 3
+	t.Cleanup(func() {
+		journalLogMinBaseBytes = origMin
+		journalLogMaxEvents = origMaxEvents
+	})
+
+	s, p, now := journalBoard(t)
+	// Compact once so we start from a clean base replica.json.
+	state0, err := s.loadReplica()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.saveReplica(state0); err != nil {
+		t.Fatal(err)
+	}
+	baseIno := inode(t, s.replicaPath())
+	baseCount := len(state0.Events)
+
+	// Two fresh-process writes should append to replica.log without rewriting
+	// replica.json, and should create/use cache/replica.index.
+	for i := 1; i <= 2; i++ {
+		newProcess(t)
+		ts := now.Add(time.Duration(i) * time.Minute)
+		s.Now = func() time.Time { return ts }
+		if _, err := s.Touch(p.ID, 1, "calm-fox"); err != nil {
+			t.Fatal(err)
+		}
+		if inode(t, s.replicaPath()) != baseIno {
+			t.Fatalf("write %d rewrote replica.json instead of appending to replica.log", i)
+		}
+		if _, err := os.Stat(s.replicaLogPath()); err != nil {
+			t.Fatalf("write %d left no replica.log: %v", i, err)
+		}
+		if _, err := os.Stat(s.replicaIndexPath()); err != nil {
+			t.Fatalf("write %d left no replica.index: %v", i, err)
+		}
+	}
+	newProcess(t)
+	loaded, err := s.loadReplica()
+	if err != nil || len(loaded.Events) != baseCount+2 {
+		t.Fatalf("loadReplica after 2 appends: %d events (want %d), err=%v", len(loaded.Events), baseCount+2, err)
+	}
+
+	// Two more writes exceed journalLogMaxEvents (3) and must compact back into
+	// replica.json and remove replica.log.
+	for i := 3; i <= 4; i++ {
+		newProcess(t)
+		ts := now.Add(time.Duration(i) * time.Minute)
+		s.Now = func() time.Time { return ts }
+		if _, err := s.Touch(p.ID, 1, "calm-fox"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if inode(t, s.replicaPath()) == baseIno {
+		t.Fatal("replica.json was not compacted after exceeding journalLogMaxEvents")
+	}
+	if _, err := os.Stat(s.replicaLogPath()); !os.IsNotExist(err) {
+		t.Fatalf("replica.log still exists after compaction: %v", err)
+	}
+	raw, err := os.ReadFile(s.replicaPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var compacted ReplicaState
+	if err := json.Unmarshal(raw, &compacted); err != nil || len(compacted.Events) != baseCount+4 {
+		t.Fatalf("compacted replica.json: %d events (want %d), err=%v", len(compacted.Events), baseCount+4, err)
+	}
+}
+
+func TestJournalCrashRecoveryAndPartialTail(t *testing.T) {
+	origMin := journalLogMinBaseBytes
+	journalLogMinBaseBytes = 1
+	t.Cleanup(func() { journalLogMinBaseBytes = origMin })
+
+	s, p, now := journalBoard(t)
+	state0, _ := s.loadReplica()
+	if err := s.saveReplica(state0); err != nil {
+		t.Fatal(err)
+	}
+	req1Before, _ := os.ReadFile(s.requestPath(p.ID, 1))
+	appliedBefore, _ := os.ReadFile(filepath.Join(s.root(), "replica-applied.json"))
+
+	// Confirmed write appended to replica.log.
+	r1, err := s.Request(p.ID, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	newProcess(t)
+	later := now.Add(time.Hour)
+	s.Now = func() time.Time { return later }
+	if _, err := s.Progress(p.ID, 1, r1.Session, r1.Agent, "Confirmed progress"); err != nil {
+		t.Fatal(err)
+	}
+
+	// Simulate crash after replica.log fsync but before request/replica-applied
+	// were written, PLUS an unconfirmed partial trailing write in replica.log.
+	if err := os.WriteFile(s.requestPath(p.ID, 1), req1Before, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(s.root(), "replica-applied.json"), appliedBefore, 0600); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.OpenFile(s.replicaLogPath(), os.O_WRONLY|os.O_APPEND, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = f.Write([]byte("JREC\x00\x00\x01\x00\xde\xad\xbe\xef{\"partial\":true"))
+	f.Close()
+
+	// Fresh process recovers the confirmed write and ignores the partial tail.
+	newProcess(t)
+	if err := s.Recover(); err != nil {
+		t.Fatal(err)
+	}
+	r, err := s.Request(p.ID, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, m := range r.Messages {
+		if m.Body == "Confirmed progress" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("confirmed write lost after crash recovery: %+v", r.Messages)
+	}
+
+	// A subsequent write truncates the partial tail and appends cleanly.
+	newProcess(t)
+	if _, err := s.Progress(p.ID, 1, r1.Session, r1.Agent, "After recovery"); err != nil {
+		t.Fatal(err)
+	}
+	newProcess(t)
+	r, err = s.Request(p.ID, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	foundAfter := false
+	for _, m := range r.Messages {
+		if m.Body == "After recovery" {
+			foundAfter = true
+		}
+	}
+	if !foundAfter {
+		t.Fatalf("post-recovery write missing: %+v", r.Messages)
+	}
+}
+
+func TestJournalMixedVersionCompatibility(t *testing.T) {
+	origMin := journalLogMinBaseBytes
+	journalLogMinBaseBytes = 1
+	t.Cleanup(func() { journalLogMinBaseBytes = origMin })
+
+	s, p, now := journalBoard(t)
+	state0, _ := s.loadReplica()
+	if err := s.saveReplica(state0); err != nil {
+		t.Fatal(err)
+	}
+	newProcess(t)
+	if _, err := s.Touch(p.ID, 1, "calm-fox"); err != nil {
+		t.Fatal(err)
+	}
+	// Old build reading replica.json still sees valid JSON without error.
+	raw, err := os.ReadFile(s.replicaPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var oldRead ReplicaState
+	if err := json.Unmarshal(raw, &oldRead); err != nil || oldRead.ID != state0.ID {
+		t.Fatalf("old build could not read replica.json: %v", err)
+	}
+
+	// Simulate an old build rewriting replica.json in the pre-header-first
+	// layout with an extra event while leaving stale replica.log behind.
+	oldRead.Clock++
+	oldRead.Seen[oldRead.ID] = oldRead.Clock
+	oldRead.Events = append(oldRead.Events, Mutation{
+		Version: Version{oldRead.Clock, oldRead.ID},
+		Object:  "projects/" + p.ID + "/requests/1.json",
+		Fields:  map[string]json.RawMessage{"title": json.RawMessage(`"Written by old build"`)},
+	})
+	events, _ := json.Marshal(oldRead.Events)
+	seen, _ := json.Marshal(oldRead.Seen)
+	oldLayout := fmt.Appendf(nil, `{"id":"%s","clock":%d,"events":%s,"seen":%s}`, oldRead.ID, oldRead.Clock, events, seen)
+	if err := writeFile(s.replicaPath(), oldLayout); err != nil {
+		t.Fatal(err)
+	}
+
+	// New build detects base mismatch, ignores stale replica.log, recovers the
+	// old build's event, and compacts to header-first on next write.
+	newProcess(t)
+	if err := s.Recover(); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := s.Request(p.ID, 1); err != nil || r.Title != "Written by old build" {
+		t.Fatalf("old build write not seen: %q %v", r.Title, err)
+	}
+	s.Now = func() time.Time { return now.Add(2 * time.Hour) }
+	if _, err := s.Touch(p.ID, 1, "calm-fox"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(s.replicaLogPath()); !os.IsNotExist(err) {
+		t.Fatalf("stale replica.log not cleaned up after rewrite: %v", err)
+	}
+}
+
+func TestJournalCacheInvalidationOnExternalLogAppend(t *testing.T) {
+	origMin := journalLogMinBaseBytes
+	journalLogMinBaseBytes = 1
+	t.Cleanup(func() { journalLogMinBaseBytes = origMin })
+
+	s, p, _ := journalBoard(t)
+	state0, _ := s.loadReplica()
+	if err := s.saveReplica(state0); err != nil {
+		t.Fatal(err)
+	}
+	newProcess(t)
+	// Warm the in-process cache.
+	h0, err := s.replicaHeader()
+	if err != nil {
+		t.Fatal(err)
+	}
+	baseInfo, err := os.Stat(s.replicaPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Externally append a valid record to replica.log (simulating another process).
+	nextClock := h0.Clock + 1
+	ev := Mutation{
+		Version: Version{nextClock, h0.ID},
+		Object:  "projects/" + p.ID + "/requests/1.json",
+		Fields:  map[string]json.RawMessage{"title": json.RawMessage(`"External log append"`)},
+	}
+	frame, err := encodeJournalLogRecord(journalLogRecord{
+		Clock:  nextClock,
+		Seen:   map[string]uint64{h0.ID: nextClock},
+		Events: []Mutation{ev},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := appendJournalLog(s.replicaLogPath(), baseOf(h0, baseInfo.Size()), false, 0, 0, frame); err != nil {
+		t.Fatal(err)
+	}
+	// Without clearing in-process caches, replicaHeader and Recover must see it.
+	h1, err := s.replicaHeader()
+	if err != nil || h1.Events != h0.Events+1 || h1.Clock != nextClock {
+		t.Fatalf("stale replicaHeader after external log append: %+v (want events=%d clock=%d), err=%v", h1, h0.Events+1, nextClock, err)
+	}
+	if err := s.Recover(); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := s.Request(p.ID, 1); err != nil || r.Title != "External log append" {
+		t.Fatalf("external log append not applied: %q %v", r.Title, err)
+	}
+}
+
+func TestJournalMultiProcessConcurrentWrites(t *testing.T) {
+	if home := os.Getenv("FENNEC_TEST_CONCURRENT_HOME"); home != "" {
+		journalLogMinBaseBytes = 1
+		journalLogMaxEvents = 5
+		digestDeltaMaxRecs = 4
+		digestWrites.Store(true)
+		project := os.Getenv("FENNEC_TEST_CONCURRENT_PROJECT")
+		worker := os.Getenv("FENNEC_TEST_CONCURRENT_WORKER")
+		s := Store{Home: home, Role: "cloud"}
+		r1, err := s.Request(project, 1)
+		if err != nil {
+			t.Fatalf("worker %s read request: %v", worker, err)
+		}
+		for i := range 5 {
+			if _, err := s.Progress(project, 1, r1.Session, r1.Agent, fmt.Sprintf("w%s-step-%d", worker, i)); err != nil {
+				t.Fatalf("worker %s step %d: %v", worker, i, err)
+			}
+		}
+		return
+	}
+
+	origMin := journalLogMinBaseBytes
+	journalLogMinBaseBytes = 1
+	t.Cleanup(func() { journalLogMinBaseBytes = origMin })
+
+	s, p, _ := journalBoard(t)
+	state0, _ := s.loadReplica()
+	if err := s.saveReplica(state0); err != nil {
+		t.Fatal(err)
+	}
+
+	const workers = 6
+	const steps = 5
+	errs := make(chan error, workers)
+	for w := range workers {
+		go func(id int) {
+			cmd := exec.Command(os.Args[0], "-test.run=^TestJournalMultiProcessConcurrentWrites$")
+			cmd.Env = append(os.Environ(),
+				"FENNEC_TEST_CONCURRENT_HOME="+s.Home,
+				"FENNEC_TEST_CONCURRENT_PROJECT="+p.ID,
+				fmt.Sprintf("FENNEC_TEST_CONCURRENT_WORKER=%d", id),
+			)
+			out, err := cmd.CombinedOutput()
+			if err != nil {
+				errs <- fmt.Errorf("worker %d: %v\n%s", id, err, out)
+				return
+			}
+			errs <- nil
+		}(w)
+	}
+	for range workers {
+		if err := <-errs; err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	newProcess(t)
+	r, err := s.Request(p.ID, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, m := range r.Messages {
+		seen[m.Body] = true
+	}
+	for w := range workers {
+		for i := range steps {
+			want := fmt.Sprintf("w%d-step-%d", w, i)
+			if !seen[want] {
+				t.Errorf("missing concurrent write %q", want)
+			}
+		}
+	}
+	loaded, err := s.loadReplica()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var applied int
+	if err := readJSON(filepath.Join(s.root(), "replica-applied.json"), &applied); err != nil || applied != len(loaded.Events) {
+		t.Fatalf("applied %d of %d events (%v)", applied, len(loaded.Events), err)
+	}
+}

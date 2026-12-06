@@ -54,14 +54,36 @@ type replicaHeader struct {
 	Events int
 }
 
-// cachedReplica is what this process knows of one version of the journal.
-// A lock needs only head; a write the events as written and the index; only
-// sync and recovery decode every event (state).
+// journalKey identifies the on-disk state of both replica.json and replica.log.
+type journalKey struct {
+	base fileKey
+	log  fileKey
+}
+
+func (s Store) journalStatKey() (journalKey, error) {
+	baseKey, err := statKey(s.replicaPath())
+	if err != nil {
+		return journalKey{}, err
+	}
+	logKey, _ := statKey(s.replicaLogPath())
+	return journalKey{base: baseKey, log: logKey}, nil
+}
+
+// cachedReplica is what this process knows of one version of the journal
+// (replica.json plus any matching replica.log). A lock needs only head; a
+// write needs the events or derived index; only sync and recovery decode
+// every event (state).
 type cachedReplica struct {
-	key  fileKey
-	head replicaHeader
+	key         journalKey
+	head        replicaHeader
+	base        journalLogBase
+	baseHeader  bool // true when replica.json is in header-first layout
+	logExists   bool
+	logValidEnd int64
+	logFileSize int64
+	logEvents   int
 	// events is the events as JSON array elements (comma separated, no
-	// brackets), as the file holds them; nil when not known.
+	// brackets), as the complete journal (base + log) holds them; nil when not known.
 	events []byte
 	// last is the newest event's version and object, when events is known.
 	last Mutation
@@ -89,19 +111,19 @@ func lastOf(events []Mutation) Mutation {
 	return Mutation{Version: events[len(events)-1].Version, Object: events[len(events)-1].Object}
 }
 
-// loadReplica returns the parsed journal, parsing replica.json only when it
-// changed since the last read. The result is shared: callers must not modify
-// it (replica() hands out a safe copy).
+// loadReplica returns the parsed journal (replica.json plus any matching
+// replica.log), parsing only when it changed since the last read. The result
+// is shared: callers must not modify it (replica() hands out a safe copy).
 func (s Store) loadReplica() (ReplicaState, error) {
 	path := s.replicaPath()
-	key, err := statKey(path)
+	jkey, err := s.journalStatKey()
 	if errors.Is(err, os.ErrNotExist) {
 		return ReplicaState{}, ErrNotFound
 	}
 	if err != nil {
 		return ReplicaState{}, err
 	}
-	if cached, ok := replicas.Load(path); ok && cached.(cachedReplica).key == key && cached.(cachedReplica).state != nil {
+	if cached, ok := replicas.Load(path); ok && cached.(cachedReplica).key == jkey && cached.(cachedReplica).state != nil {
 		return *cached.(cachedReplica).state, nil
 	}
 	data, err := readJournalFile(path)
@@ -118,9 +140,51 @@ func (s Store) loadReplica() (ReplicaState, error) {
 	if state.Seen == nil {
 		state.Seen = map[string]uint64{}
 	}
-	// Stored under the key taken before the read: if the file was replaced in
-	// between, the next stat sees the new key and reads again.
-	replicas.Store(path, cachedReplica{key: key, head: headerOf(state), events: journalEvents(data, state), last: lastOf(state.Events), state: &state})
+	baseHead := headerOf(state)
+	base := baseOf(baseHead, jkey.base.size)
+	_, _, baseHeader := splitJournal(data)
+	events := journalEvents(data, state)
+	var logExists bool
+	var logValidEnd, logFileSize int64
+	var logEvents int
+	if jkey.log != (fileKey{}) {
+		if recs, validEnd, fileSize, matched := readJournalLog(s.replicaLogPath(), base); matched {
+			logExists = true
+			logValidEnd = validEnd
+			logFileSize = fileSize
+			for _, rec := range recs {
+				state.Clock = rec.Clock
+				for k, v := range rec.Seen {
+					state.Seen[k] = v
+				}
+				state.Events = append(state.Events, rec.Events...)
+				logEvents += len(rec.Events)
+				if events != nil {
+					for _, ev := range rec.Events {
+						if events, err = appendEvent(events, ev); err != nil {
+							events = nil
+							break
+						}
+					}
+				}
+			}
+		}
+	}
+	// Stored under the key taken before the read: if either file was replaced
+	// or appended in between, the next stat sees the new key and reads again.
+	replicas.Store(path, cachedReplica{
+		key:         jkey,
+		head:        headerOf(state),
+		base:        base,
+		baseHeader:  baseHeader,
+		logExists:   logExists,
+		logValidEnd: logValidEnd,
+		logFileSize: logFileSize,
+		logEvents:   logEvents,
+		events:      events,
+		last:        lastOf(state.Events),
+		state:       &state,
+	})
 	return state, nil
 }
 
@@ -140,8 +204,9 @@ func (s Store) replica() (ReplicaState, error) {
 	return state, nil
 }
 
-// saveReplica writes the journal and keeps it as the cached copy, so the
-// next lock does not parse what this process just wrote.
+// saveReplica writes the full journal to replica.json (compacting away any
+// replica.log) and keeps it as the cached copy, so the next lock does not
+// parse what this process just wrote.
 //
 // FEN-836: encoding the whole journal (61,000 events, 26 MB) for every write
 // took most of a Mark done's ~130 ms. Events are only ever appended to the
@@ -177,8 +242,9 @@ func (s Store) saveReplica(state ReplicaState) error {
 	return s.writeJournal(path, cachedReplica{head: headerOf(state), events: events, last: lastOf(state.Events), state: &state})
 }
 
-// writeJournal writes c's header and events as the journal and caches c
-// under the file's new identity.
+// writeJournal writes c's header and events as the compacted replica.json,
+// removes any superseded replica.log, and caches c under the file's new
+// identity.
 func (s Store) writeJournal(path string, c cachedReplica) error {
 	head, err := journalHead(c.head)
 	if err != nil {
@@ -193,8 +259,19 @@ func (s Store) writeJournal(path string, c cachedReplica) error {
 		replicas.Delete(path)
 		return err
 	}
-	if c.key, err = statKey(path); err == nil {
+	_ = os.Remove(s.replicaLogPath())
+	if baseKey, err := statKey(path); err == nil {
+		c.key = journalKey{base: baseKey}
+		c.base = baseOf(c.head, baseKey.size)
+		c.baseHeader = true
+		c.logExists = false
+		c.logValidEnd = 0
+		c.logFileSize = 0
+		c.logEvents = 0
 		replicas.Store(path, c)
+		if digestWrites.Load() && c.index != nil && c.events != nil && baseKey.size >= journalLogMinBaseBytes {
+			writeJournalIndex(s.replicaIndexPath(), baseKey, int64(len(head)+1), c.head.Events, c.index)
+		}
 	} else {
 		replicas.Delete(path)
 	}
@@ -208,18 +285,18 @@ func sameMutation(a, b Mutation) bool {
 }
 
 // replicaHeader reads the replica's ID, clock, Seen and event count, from
-// the cache or else from the start of the file. Callers must not modify
-// Seen.
+// the cache or else from the start of replica.json plus any matching
+// replica.log. Callers must not modify Seen.
 func (s Store) replicaHeader() (replicaHeader, error) {
 	path := s.replicaPath()
-	key, err := statKey(path)
+	jkey, err := s.journalStatKey()
 	if errors.Is(err, os.ErrNotExist) {
 		return replicaHeader{}, ErrNotFound
 	}
 	if err != nil {
 		return replicaHeader{}, err
 	}
-	if cached, ok := replicas.Load(path); ok && cached.(cachedReplica).key == key {
+	if cached, ok := replicas.Load(path); ok && cached.(cachedReplica).key == jkey {
 		return cached.(cachedReplica).head, nil
 	}
 	file, err := os.Open(path)
@@ -238,7 +315,35 @@ func (s Store) replicaHeader() (replicaHeader, error) {
 		}
 		return headerOf(state), nil
 	}
-	replicas.Store(path, cachedReplica{key: key, head: h})
+	base := baseOf(h, jkey.base.size)
+	var logExists bool
+	var logValidEnd, logFileSize int64
+	var logEvents int
+	if jkey.log != (fileKey{}) {
+		if recs, validEnd, fileSize, matched := readJournalLog(s.replicaLogPath(), base); matched {
+			logExists = true
+			logValidEnd = validEnd
+			logFileSize = fileSize
+			for _, rec := range recs {
+				h.Clock = rec.Clock
+				for k, v := range rec.Seen {
+					h.Seen[k] = v
+				}
+				h.Events += len(rec.Events)
+				logEvents += len(rec.Events)
+			}
+		}
+	}
+	replicas.Store(path, cachedReplica{
+		key:         jkey,
+		head:        h,
+		base:        base,
+		baseHeader:  true,
+		logExists:   logExists,
+		logValidEnd: logValidEnd,
+		logFileSize: logFileSize,
+		logEvents:   logEvents,
+	})
 	return h, nil
 }
 
@@ -253,13 +358,15 @@ type journalView struct {
 	path   string
 }
 
-// journalFor reads the journal for a write to object. It decodes only that
-// object's events, found by scanning the file's bytes, unless the decoded
-// journal is already cached; a file in another layout is decoded whole.
+// journalFor reads the journal for a write to object. When cache/replica.index
+// matches replica.json, it reads only that object's byte spans via ReadAt plus
+// replica.log, avoiding reading or scanning the full replica.json. Otherwise it
+// scans replica.json (writing replica.index for subsequent commands) or falls
+// back to decoding an old-layout journal whole.
 func (s Store) journalFor(object string) (journalView, error) {
 	path := s.replicaPath()
 	view := journalView{path: path}
-	key, err := statKey(path)
+	jkey, err := s.journalStatKey()
 	if errors.Is(err, os.ErrNotExist) {
 		view.head = replicaHeader{ID: randomID(), Seen: map[string]uint64{}}
 		return view, nil
@@ -268,9 +375,13 @@ func (s Store) journalFor(object string) (journalView, error) {
 		return view, err
 	}
 	var c cachedReplica
-	if v, ok := replicas.Load(path); ok && v.(cachedReplica).key == key && (v.(cachedReplica).state != nil || v.(cachedReplica).index != nil) {
+	if v, ok := replicas.Load(path); ok && v.(cachedReplica).key == jkey && (v.(cachedReplica).state != nil || v.(cachedReplica).index != nil) {
 		c = v.(cachedReplica)
-	} else if c, err = s.scanJournal(path, key); err != nil {
+	} else if indexed, hit, err := s.journalForIndexed(path, jkey, object); err != nil {
+		return view, err
+	} else if hit {
+		return indexed, nil
+	} else if c, err = s.scanJournal(path, jkey); err != nil {
 		return view, err
 	}
 	view.cached = c
@@ -298,23 +409,123 @@ func (s Store) journalFor(object string) (journalView, error) {
 	return view, nil
 }
 
-// scanJournal reads the journal file and indexes its events without
-// decoding them, falling back to decoding it whole.
-func (s Store) scanJournal(path string, key fileKey) (cachedReplica, error) {
+// journalForIndexed answers journalFor using cache/replica.index + ReadAt on
+// replica.json + replica.log, without reading the rest of replica.json.
+func (s Store) journalForIndexed(path string, jkey journalKey, object string) (journalView, bool, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return journalView{}, false, err
+	}
+	defer f.Close()
+	baseHead, eventsOffset, ok := readJournalHeadWithOffset(f)
+	if !ok {
+		return journalView{}, false, nil
+	}
+	view := journalView{path: path}
+	if eventsOffset >= 0 {
+		spans, found, hit := lookupJournalIndex(s.replicaIndexPath(), jkey.base, eventsOffset, baseHead.Events, object)
+		if !hit {
+			return journalView{}, false, nil
+		}
+		if found {
+			view.known = true
+			var buf []byte
+			for _, sp := range spans {
+				n := sp.end - sp.start
+				if cap(buf) < n {
+					buf = make([]byte, n)
+				} else {
+					buf = buf[:n]
+				}
+				if _, err := f.ReadAt(buf, eventsOffset+int64(sp.start)); err != nil {
+					return journalView{}, false, nil
+				}
+				var ev Mutation
+				if err := json.Unmarshal(buf, &ev); err != nil {
+					return journalView{}, false, nil
+				}
+				view.object = append(view.object, ev)
+			}
+		}
+	}
+	base := baseOf(baseHead, jkey.base.size)
+	head := baseHead
+	head.Seen = maps.Clone(baseHead.Seen)
+	var logExists bool
+	var logValidEnd, logFileSize int64
+	var logEvents int
+	if jkey.log != (fileKey{}) {
+		if recs, validEnd, fileSize, matched := readJournalLog(s.replicaLogPath(), base); matched {
+			logExists = true
+			logValidEnd = validEnd
+			logFileSize = fileSize
+			for _, rec := range recs {
+				head.Clock = rec.Clock
+				for k, v := range rec.Seen {
+					head.Seen[k] = v
+				}
+				head.Events += len(rec.Events)
+				logEvents += len(rec.Events)
+				for _, ev := range rec.Events {
+					if ev.Object == object {
+						view.known = true
+						view.object = append(view.object, ev)
+					}
+				}
+			}
+		}
+	}
+	view.head = head
+	view.cached = cachedReplica{
+		key:         jkey,
+		head:        head,
+		base:        base,
+		baseHeader:  true,
+		logExists:   logExists,
+		logValidEnd: logValidEnd,
+		logFileSize: logFileSize,
+		logEvents:   logEvents,
+	}
+	return view, true, nil
+}
+
+// scanJournal reads replica.json (and any matching replica.log) and indexes
+// its events without decoding them, falling back to decoding it whole.
+func (s Store) scanJournal(path string, jkey journalKey) (cachedReplica, error) {
 	data, err := readJournalFile(path)
 	if err != nil {
 		return cachedReplica{}, err
 	}
-	if h, events, ok := splitJournal(data); ok {
-		c := cachedReplica{key: key, head: h, events: events, index: journalIndex{}}
+	if baseHead, events, ok := splitJournal(data); ok {
+		base := baseOf(baseHead, jkey.base.size)
+		c := cachedReplica{key: jkey, head: baseHead, base: base, baseHeader: true, events: events, index: journalIndex{}}
+		c.head.Seen = maps.Clone(baseHead.Seen)
 		if events == nil {
+			s.applyLogToScanned(&c, jkey)
 			replicas.Store(path, c)
 			return c, nil
 		}
-		if index, count, last, ok := scanEvents(events); ok && count == h.Events {
+		if index, count, last, ok := scanEvents(events); ok && count == baseHead.Events {
+			if count == 0 {
+				c.index = index
+				if digestWrites.Load() && jkey.base.size >= journalLogMinBaseBytes {
+					if headBytes, herr := journalHead(baseHead); herr == nil {
+						writeJournalIndex(s.replicaIndexPath(), jkey.base, int64(len(headBytes)+1), baseHead.Events, index)
+					}
+				}
+				s.applyLogToScanned(&c, jkey)
+				replicas.Store(path, c)
+				return c, nil
+			}
 			if err := json.Unmarshal(events[last.start:last.end], &c.last); err == nil {
 				c.last.Fields = nil
 				c.index = index
+				if digestWrites.Load() && jkey.base.size >= journalLogMinBaseBytes {
+					if headBytes, herr := journalHead(baseHead); herr == nil {
+						writeJournalIndex(s.replicaIndexPath(), jkey.base, int64(len(headBytes)+1), baseHead.Events, index)
+					}
+				}
+				s.applyLogToScanned(&c, jkey)
 				replicas.Store(path, c)
 				return c, nil
 			}
@@ -330,13 +541,138 @@ func (s Store) scanJournal(path string, key fileKey) (cachedReplica, error) {
 	return v.(cachedReplica), nil
 }
 
+func (s Store) applyLogToScanned(c *cachedReplica, jkey journalKey) {
+	if jkey.log == (fileKey{}) {
+		return
+	}
+	recs, validEnd, fileSize, matched := readJournalLog(s.replicaLogPath(), c.base)
+	if !matched {
+		return
+	}
+	c.logExists = true
+	c.logValidEnd = validEnd
+	c.logFileSize = fileSize
+	for _, rec := range recs {
+		c.head.Clock = rec.Clock
+		for k, v := range rec.Seen {
+			c.head.Seen[k] = v
+		}
+		c.head.Events += len(rec.Events)
+		c.logEvents += len(rec.Events)
+		if c.events == nil && len(rec.Events) > 0 {
+			c.events = []byte{}
+		}
+		for _, ev := range rec.Events {
+			start := len(c.events)
+			if start > 0 {
+				start++
+			}
+			var err error
+			if c.events, err = appendEvent(c.events, ev); err != nil {
+				return
+			}
+			if c.index != nil {
+				if spans, ok := c.index[ev.Object]; ok {
+					*spans = append(*spans, eventSpan{start, len(c.events)})
+				} else {
+					c.index[ev.Object] = &[]eventSpan{{start, len(c.events)}}
+				}
+			}
+			c.last = Mutation{Version: ev.Version, Object: ev.Object}
+		}
+	}
+}
+
 // appendJournal saves the journal view was read from with events added
 // after it (their clocks and view.head.Seen already updated by the caller).
-// The events already in the file are written as they were read.
+// For large journals in header-first layout, it appends a CRC-protected record
+// to replica.log and fsyncs it; when the log reaches compaction limits (or for
+// small/old-layout journals), it compacts into replica.json.
 func (s Store) appendJournal(view journalView, added []Mutation) error {
 	replicaSaves.Lock()
 	defer replicaSaves.Unlock()
 	c := view.cached
+	nextHead := view.head
+	nextHead.Events = c.head.Events + len(added)
+
+	// Append-only path: write and fsync only the new record to replica.log.
+	if c.baseHeader && c.base.Size >= journalLogMinBaseBytes && c.logEvents+len(added) <= journalLogMaxEvents {
+		seenDelta := map[string]uint64{nextHead.ID: nextHead.Clock}
+		frame, err := encodeJournalLogRecord(journalLogRecord{
+			Clock:  nextHead.Clock,
+			Seen:   seenDelta,
+			Events: added,
+		})
+		if err == nil && c.logValidEnd+int64(len(frame)) <= journalLogMaxBytes {
+			newEnd, err := appendJournalLog(s.replicaLogPath(), c.base, c.logExists, c.logValidEnd, c.logFileSize, frame)
+			if err != nil {
+				replicas.Delete(view.path)
+				return err
+			}
+			logKey, err := statKey(s.replicaLogPath())
+			if err != nil {
+				replicas.Delete(view.path)
+				return nil
+			}
+			next := cachedReplica{
+				key:         journalKey{base: c.key.base, log: logKey},
+				head:        nextHead,
+				base:        c.base,
+				baseHeader:  true,
+				logExists:   true,
+				logValidEnd: newEnd,
+				logFileSize: newEnd,
+				logEvents:   c.logEvents + len(added),
+				last:        c.last,
+				index:       c.index,
+			}
+			if c.events != nil || c.state != nil {
+				events := c.events
+				if events == nil && len(added) > 0 {
+					events = []byte{}
+				}
+				for _, event := range added {
+					start := len(events)
+					if start > 0 {
+						start++
+					}
+					var aerr error
+					if events, aerr = appendEvent(events, event); aerr != nil {
+						events = nil
+						next.index = nil
+						break
+					}
+					if next.index != nil {
+						if spans, ok := next.index[event.Object]; ok {
+							*spans = append(*spans, eventSpan{start, len(events)})
+						} else {
+							next.index[event.Object] = &[]eventSpan{{start, len(events)}}
+						}
+					}
+					next.last = Mutation{Version: event.Version, Object: event.Object}
+				}
+				next.events = events
+				if c.state != nil {
+					state := *c.state
+					state.Clock, state.Seen = nextHead.Clock, nextHead.Seen
+					state.Events = slices.Clip(append(slices.Clip(state.Events), added...))
+					next.state = &state
+				}
+			}
+			replicas.Store(view.path, next)
+			return nil
+		}
+	}
+
+	// Compaction / full-rewrite path: if view came from the indexed fast path,
+	// load the base + log events before compacting into replica.json.
+	if c.events == nil && c.state == nil && c.key.base != (fileKey{}) {
+		scanned, err := s.scanJournal(view.path, c.key)
+		if err != nil {
+			return err
+		}
+		c = scanned
+	}
 	events := c.events
 	if events == nil && c.state != nil && c.state.Events != nil {
 		events = []byte{}
@@ -350,8 +686,7 @@ func (s Store) appendJournal(view journalView, added []Mutation) error {
 	if events == nil && len(added) > 0 {
 		events = []byte{}
 	}
-	next := cachedReplica{head: view.head, last: c.last, index: c.index}
-	next.head.Events = c.head.Events + len(added)
+	next := cachedReplica{head: nextHead, last: c.last, index: c.index}
 	if c.index == nil && c.state == nil {
 		// No journal file yet: the added events are all there is.
 		next.index = journalIndex{}
@@ -379,7 +714,7 @@ func (s Store) appendJournal(view journalView, added []Mutation) error {
 	next.events = events
 	if c.state != nil {
 		state := *c.state
-		state.Clock, state.Seen = view.head.Clock, view.head.Seen
+		state.Clock, state.Seen = nextHead.Clock, nextHead.Seen
 		state.Events = slices.Clip(append(slices.Clip(state.Events), added...))
 		next.state = &state
 	}
@@ -392,13 +727,14 @@ func (s Store) appendJournal(view journalView, added []Mutation) error {
 // head the part of it list order, counts and the link graph read, which an
 // entry from the digest has without decoding the rest.
 type cachedSummary struct {
-	key         fileKey
-	data        []byte
-	head        summaryHead
-	decoded     *decodedSummary
-	deleted     bool
-	followUp    bool
-	attachments []Attachment
+	key               fileKey
+	data              []byte
+	head              summaryHead
+	decoded           *decodedSummary
+	deleted           bool
+	followUp          bool
+	attachmentsLoaded bool
+	attachments       []Attachment
 }
 
 type summaryHead struct {
@@ -463,7 +799,7 @@ func (s Store) summaryEntryIncludingDeleted(project string, n int) (cachedSummar
 	if err = readJSON(path, &r); err != nil {
 		return cachedSummary{}, err
 	}
-	c := cachedSummary{key: key, deleted: r.Deleted, followUp: r.HasPendingFollowUp(), attachments: RequestAttachments(r)}
+	c := cachedSummary{key: key, deleted: r.Deleted, followUp: r.HasPendingFollowUp(), attachmentsLoaded: true, attachments: RequestAttachments(r)}
 	if c.data, err = json.Marshal(summarize(r)); err != nil {
 		return cachedSummary{}, err
 	}
