@@ -287,7 +287,17 @@ impl FennecWindow {
         if view.models.is_empty() {
             // FEN-983: an empty list is not a failed read; the account has no
             // agent signed in yet, so say what to do (same copy as the channel).
-            return vec![title, detail, note(t("channel_sign_in_agent_hint").into())];
+            return vec![title, detail, card().child(
+                h_flex()
+                    .min_h(px(ROW_HEIGHT))
+                    .flex_wrap()
+                    .gap(px(8.0))
+                    .text_size(px(13.0))
+                    .text_color(c("f_muted"))
+                    .child(t("channel_sign_in_agent_hint"))
+                    .child(secondary_button("model-order-sign-in", t("channel_open_menubar"), false)
+                        .on_click(|_, _, _| super::main_channel::readiness::open_menubar_panel(None))),
+            ).into_any_element()];
         }
         let mut models = shown(view, self.model_order.pending.as_ref());
         let dragging = self.model_order.hover.clone().filter(|_| cx.has_active_drag());
