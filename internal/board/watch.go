@@ -7,11 +7,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
+	"fennec/internal/filewatch"
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"strconv"
 	"sync"
@@ -46,14 +45,22 @@ import (
 //	{"type":"thread","project":"p","number":60,"error":"not found"}
 //	{"type":"ping"}                                              every WatchPing with nothing else to say
 //
-// Only what changed is sent. Watch looks at the board's files every
-// WatchTick (a few dozen stats) and reads the board again only when one
-// changed, or every WatchRescan for state that isn't in those files. It
-// returns when ctx ends, standard input closes, or a write fails.
+// Only what changed is sent. Watch sleeps on filewatch (kernel notifications
+// with a WatchTick stat fallback) and scans only when a watched file or
+// subscription changes. It returns when ctx ends, standard input closes, or a
+// write fails.
 func Watch(ctx context.Context, home string, in io.Reader, out io.Writer) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	w := &watcher{store: Store{Home: home, Role: "cloud"}, out: out, rows: map[int]string{}}
+	watchTick, watchRescan, watchPing := WatchTick, WatchRescan, WatchPing
+	store := Store{Home: home, Role: "cloud"}
+	w := &watcher{
+		store:    store,
+		handler:  store.Handler(),
+		out:      out,
+		rows:     map[int]string{},
+		rowCache: map[int]cachedWatchRow{},
+	}
 	subs := make(chan watchSub, 1)
 	go func() {
 		defer cancel()
@@ -71,43 +78,123 @@ func Watch(ctx context.Context, home string, in io.Reader, out io.Writer) error 
 			subs <- sub
 		}
 	}()
-	tick := time.NewTicker(WatchTick)
-	defer tick.Stop()
-	var print string
-	lastScan, lastSent := time.Time{}, time.Now()
-	for {
-		changed := false
-		select {
-		case <-ctx.Done():
-			return nil
-		case sub := <-subs:
-			changed = w.subscribe(sub)
-		case <-tick.C:
+
+	var cancelWatch context.CancelFunc
+	var changes <-chan struct{}
+	armWatch := func() {
+		if cancelWatch != nil {
+			cancelWatch()
 		}
-		now := time.Now()
-		if p := w.store.fingerprint(w.sub.Project); changed || p != print || now.Sub(lastScan) >= WatchRescan {
-			print, lastScan = p, now
+		var watchCtx context.Context
+		watchCtx, cancelWatch = context.WithCancel(ctx)
+		changes = filewatch.Watch(watchCtx, w.watchPaths(), watchTick)
+	}
+	armWatch()
+	defer func() {
+		if cancelWatch != nil {
+			cancelWatch()
+		}
+	}()
+
+	ping := time.NewTimer(watchPing)
+	defer ping.Stop()
+	resetPing := func() {
+		if !ping.Stop() {
+			select {
+			case <-ping.C:
+			default:
+			}
+		}
+		ping.Reset(watchPing)
+	}
+
+	var rescanTimer *time.Timer
+	var rescanCh <-chan time.Time
+	// Role "cloud" has no wall-clock-derived fields in Watch output, so blind
+	// periodic full rescans are unnecessary once filewatch covers the board.
+	if w.store.Role != "cloud" && watchRescan > 0 {
+		rescanTimer = time.NewTimer(watchRescan)
+		rescanCh = rescanTimer.C
+		defer rescanTimer.Stop()
+	}
+	resetRescan := func() {
+		if rescanTimer == nil {
+			return
+		}
+		if !rescanTimer.Stop() {
+			select {
+			case <-rescanTimer.C:
+			default:
+			}
+		}
+		rescanTimer.Reset(watchRescan)
+	}
+
+	needScan := true
+	for {
+		if needScan {
+			// Take the in-process change signal before scanning so any write
+			// landing during scan still wakes the next select immediately.
+			signal := changedSignal()
 			sent, err := w.scan()
 			if err != nil {
 				return err
 			}
 			if sent {
-				lastSent = now
+				resetPing()
 			}
+			resetRescan()
+			needScan = false
+			select {
+			case <-ctx.Done():
+				return nil
+			case sub := <-subs:
+				if w.subscribe(sub) {
+					armWatch()
+					needScan = true
+				}
+			case <-signal:
+				needScan = true
+			case <-changes:
+				needScan = true
+			case <-rescanCh:
+				needScan = true
+			case <-ping.C:
+				if err := w.send(map[string]string{"type": "ping"}); err != nil {
+					return err
+				}
+				resetPing()
+			}
+			continue
 		}
-		if now.Sub(lastSent) >= WatchPing {
+		signal := changedSignal()
+		select {
+		case <-ctx.Done():
+			return nil
+		case sub := <-subs:
+			if w.subscribe(sub) {
+				armWatch()
+				needScan = true
+			}
+		case <-signal:
+			needScan = true
+		case <-changes:
+			needScan = true
+		case <-rescanCh:
+			needScan = true
+		case <-ping.C:
 			if err := w.send(map[string]string{"type": "ping"}); err != nil {
 				return err
 			}
-			lastSent = now
+			resetPing()
 		}
 	}
 }
 
-// How often Watch looks for changes, reads the board regardless, and pings.
+// How often Watch falls back to stat checks, rescans non-cloud stores, and pings.
 var (
-	WatchTick   = 250 * time.Millisecond
-	WatchRescan = 5 * time.Second
+	WatchTick   = 2 * time.Second
+	WatchRescan = 60 * time.Second
 	WatchPing   = 20 * time.Second
 )
 
@@ -118,8 +205,15 @@ type watchSub struct {
 	Reset   bool              `json:"reset,omitempty"`
 }
 
+type cachedWatchRow struct {
+	key          fileKey
+	latestRunRaw json.RawMessage
+	digest       string
+}
+
 type watcher struct {
 	store    Store
+	handler  http.Handler
 	out      io.Writer
 	mu       sync.Mutex
 	sub      watchSub
@@ -127,10 +221,11 @@ type watcher struct {
 	// rows are the digests of the open project's rows as last sent (or as the
 	// client says it has them), by number; order is their order. listed
 	// says the client has a list for sub.Project to apply changes to.
-	rows   map[int]string
-	order  []int
-	listed bool
-	thread []byte
+	rows     map[int]string
+	rowCache map[int]cachedWatchRow
+	order    []int
+	listed   bool
+	thread   []byte
 }
 
 // subscribe switches what is watched; true when it differs.
@@ -139,7 +234,7 @@ func (w *watcher) subscribe(sub watchSub) bool {
 		return false
 	}
 	if sub.Reset || sub.Project != w.sub.Project {
-		w.rows, w.order, w.listed = map[int]string{}, nil, false
+		w.rows, w.rowCache, w.order, w.listed = map[int]string{}, map[int]cachedWatchRow{}, nil, false
 		for key, digest := range sub.Have {
 			if n, err := strconv.Atoi(key); err == nil && n > 0 && digest != "" {
 				w.rows[n] = digest
@@ -156,6 +251,26 @@ func (w *watcher) subscribe(sub watchSub) bool {
 	}
 	w.sub = watchSub{Project: sub.Project, Thread: sub.Thread}
 	return true
+}
+
+func (w *watcher) watchPaths() []string {
+	root := w.store.root()
+	paths := []string{
+		filepath.Join(root, "replica-applied.json"),
+		filepath.Join(root, "projects-order.json"),
+		filepath.Join(root, "projects"),
+	}
+	if p := w.sub.Project; p != "" {
+		projectDir := filepath.Join(root, "projects", p)
+		paths = append(paths,
+			filepath.Join(projectDir, "project.json"),
+			filepath.Join(projectDir, "requests"),
+		)
+		if w.sub.Thread > 0 {
+			paths = append(paths, w.store.requestPath(p, w.sub.Thread))
+		}
+	}
+	return paths
 }
 
 // WatchRowDigest names one request row's contents, as board-watch sends it,
@@ -202,13 +317,11 @@ func (w *watcher) scan() (bool, error) {
 		sent = true
 	}
 	if p := w.sub.Project; p != "" {
-		if body, ok := w.get("/v1/projects/" + p + "/requests"); ok {
-			did, err := w.requests(p, body)
-			if err != nil {
-				return sent, err
-			}
-			sent = sent || did
+		did, err := w.requests(p)
+		if err != nil {
+			return sent, err
 		}
+		sent = sent || did
 		if n := w.sub.Thread; n > 0 {
 			path := "/v1/projects/" + p + "/requests/" + strconv.Itoa(n)
 			event := map[string]any{"type": "thread", "project": p, "number": n}
@@ -235,33 +348,46 @@ func (w *watcher) scan() (bool, error) {
 }
 
 // requests sends the open project's list: whole the first time, then only
-// the rows that changed and the order.
-func (w *watcher) requests(project string, body []byte) (bool, error) {
-	var list []json.RawMessage
-	if json.Unmarshal(body, &list) != nil {
+// the rows that changed and the order. Unchanged rows reuse their cached
+// latest-run JSON and digest by fileKey in O(1).
+func (w *watcher) requests(project string) (bool, error) {
+	entries, err := w.store.requestEntries(project)
+	if err != nil {
 		return false, nil
 	}
-	rows := make(map[int]string, len(list))
-	order := make([]int, 0, len(list))
-	all := make([]json.RawMessage, 0, len(list))
+	rows := make(map[int]string, len(entries))
+	order := make([]int, 0, len(entries))
+	reset := !w.listed
+	var all []json.RawMessage
+	if reset {
+		all = make([]json.RawMessage, 0, len(entries))
+	}
 	var changed []json.RawMessage
-	for _, raw := range list {
-		var head struct {
-			Number int `json:"number"`
-		}
-		if json.Unmarshal(raw, &head) != nil || head.Number < 1 {
+	nextCache := make(map[int]cachedWatchRow, len(entries))
+	for _, entry := range entries {
+		number := entry.head.Number
+		if number < 1 {
 			continue
 		}
-		raw = latestRunOnly(raw)
-		digest := WatchRowDigest(raw)
-		rows[head.Number] = digest
-		order = append(order, head.Number)
-		all = append(all, raw)
-		if w.rows[head.Number] != digest {
-			changed = append(changed, raw)
+		cached, hit := w.rowCache[number]
+		if !hit || cached.key != entry.key {
+			raw := latestRunOnly(json.RawMessage(entry.data))
+			cached = cachedWatchRow{
+				key:          entry.key,
+				latestRunRaw: raw,
+				digest:       WatchRowDigest(raw),
+			}
+		}
+		nextCache[number] = cached
+		rows[number] = cached.digest
+		order = append(order, number)
+		if reset {
+			all = append(all, cached.latestRunRaw)
+		} else if w.rows[number] != cached.digest {
+			changed = append(changed, cached.latestRunRaw)
 		}
 	}
-	reset := !w.listed
+	w.rowCache = nextCache
 	same := len(changed) == 0 && len(order) == len(w.order)
 	for i := 0; same && i < len(order); i++ {
 		same = order[i] == w.order[i]
@@ -288,7 +414,10 @@ func (w *watcher) get(path string) ([]byte, bool) {
 func (w *watcher) call(path string) ([]byte, int) {
 	r := httptest.NewRequest(http.MethodGet, "http://board.fennec"+path, nil)
 	rec := httptest.NewRecorder()
-	w.store.Handler().ServeHTTP(rec, r)
+	if w.handler == nil {
+		w.handler = w.store.Handler()
+	}
+	w.handler.ServeHTTP(rec, r)
 	return bytes.TrimSpace(rec.Body.Bytes()), rec.Code
 }
 
@@ -306,41 +435,4 @@ func (w *watcher) send(event any) error {
 		return f.Flush()
 	}
 	return nil
-}
-
-// fingerprint is a cheap summary of the files the watched views come from:
-// size and modification time of the board's own files, every project, and
-// the watched project's requests. Writes go through rename, which also
-// touches the directory, so a new or deleted request changes it too.
-func (s Store) fingerprint(project string) string {
-	var b bytes.Buffer
-	stat := func(path string) {
-		if info, err := os.Stat(path); err == nil {
-			fmt.Fprintf(&b, "%s %d %d\n", filepath.Base(path), info.Size(), info.ModTime().UnixNano())
-		}
-	}
-	dir := func(path string, files bool) {
-		stat(path)
-		if !files {
-			return
-		}
-		entries, _ := os.ReadDir(path)
-		for _, e := range entries {
-			if info, err := e.Info(); err == nil {
-				fmt.Fprintf(&b, "%s %d %d\n", e.Name(), info.Size(), info.ModTime().UnixNano())
-			}
-		}
-	}
-	root := s.root()
-	dir(root, true)
-	dir(filepath.Join(root, "deliveries"), true)
-	dir(filepath.Join(root, "session-locks"), true)
-	projects := filepath.Join(root, "projects")
-	entries, _ := os.ReadDir(projects)
-	stat(projects)
-	for _, e := range entries {
-		stat(filepath.Join(projects, e.Name(), "project.json"))
-		dir(filepath.Join(projects, e.Name(), "requests"), e.Name() == project)
-	}
-	return b.String()
 }

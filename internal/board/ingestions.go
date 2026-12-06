@@ -358,8 +358,8 @@ func (s Store) VisibleMain(project string, c MainChannel) MainChannel {
 		if m.System && m.Event != nil && m.Event.Number > 0 {
 			isTrigger, ok := checked[m.Event.Number]
 			if !ok {
-				if req, err := s.Request(project, m.Event.Number); err == nil {
-					isTrigger = req.Trigger != ""
+				if entry, err := s.summaryEntry(project, m.Event.Number); err == nil {
+					isTrigger = entry.sum().Trigger != ""
 				}
 				checked[m.Event.Number] = isTrigger
 			}
@@ -400,8 +400,8 @@ func (s Store) VisibleMainPage(project string, c MainChannel, before, limit int)
 		if msg.System && msg.Event != nil && msg.Event.Number > 0 {
 			isTrigger, ok := checked[msg.Event.Number]
 			if !ok {
-				if req, err := s.Request(project, msg.Event.Number); err == nil {
-					isTrigger = req.Trigger != ""
+				if entry, err := s.summaryEntry(project, msg.Event.Number); err == nil {
+					isTrigger = entry.sum().Trigger != ""
 				}
 				checked[msg.Event.Number] = isTrigger
 			}
