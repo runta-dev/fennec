@@ -11,6 +11,11 @@ final class PopupPanel: NSPanel {
 }
 
 final class PanelWebView: WKWebView {
+    // The panel is non-activating, so it is often visible while another app
+    // is frontmost (Sign in opens the browser). Without this the first click
+    // only made the panel key and the button under it did nothing (FEN-1062).
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
     override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
         super.willOpenMenu(menu, with: event)
         if event.modifierFlags.contains(.control) {
