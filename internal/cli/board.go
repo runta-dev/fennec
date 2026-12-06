@@ -11,11 +11,13 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	neturl "net/url"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"fennec/internal/board"
@@ -50,6 +52,18 @@ func (b boardClient) dial(ctx context.Context) (net.Conn, error) {
 		}
 		return store.Dial(ctx)
 	}
+	transport, err := b.resolveRemoteTransport(ctx)
+	if err != nil {
+		return nil, err
+	}
+	conn, err := transport.DialSocket(ctx, terminalstream.SocketBoard, "")
+	if err == nil {
+		boardTimingFrom(ctx).mark(boardPhaseSocket)
+	}
+	return conn, err
+}
+
+func (b boardClient) resolveRemoteTransport(ctx context.Context) (*terminalstream.Transport, error) {
 	if !b.s.signedIn() {
 		return nil, &control.Fault{Code: "login_required", Message: "Sign in to Fennec"}
 	}
@@ -69,16 +83,267 @@ func (b boardClient) dial(ctx context.Context) (net.Conn, error) {
 	if err = transport.Ready(ctx); err != nil {
 		return nil, err
 	}
-	timing := boardTimingFrom(ctx)
-	timing.mark(boardPhaseTransport)
+	boardTimingFrom(ctx).mark(boardPhaseTransport)
 	if !transport.Supports(terminalstream.CapabilityBoard) {
 		return nil, &control.Fault{Code: "not_ready", Message: "The cloud computer is updating", Retryable: true}
 	}
-	conn, err := transport.DialSocket(ctx, terminalstream.SocketBoard, "")
-	if err == nil {
-		timing.mark(boardPhaseSocket)
+	return transport, nil
+}
+
+const (
+	boardMaxIdleConnsPerHost = 4
+	boardIdleConnTimeout     = 30 * time.Second
+	boardPoolMaxEntries      = 64
+)
+
+type boardTransportKey struct {
+	local           bool
+	longPoll        bool
+	channel         *terminalChannel
+	streamTransport *terminalstream.Transport
+	home            string
+	role            string
+	namespace       string
+}
+
+type pooledBoardClient struct {
+	client    *http.Client
+	transport *http.Transport
+	cancel    context.CancelFunc
+	evicted   chan struct{}
+	usedAt    time.Time
+}
+
+type boardTransportPool struct {
+	mu         sync.Mutex
+	entries    map[boardTransportKey]*pooledBoardClient
+	localScope map[*daemonServices]string
+	remoteTr   map[*terminalChannel]*terminalstream.Transport
+}
+
+var boardHTTPPool = &boardTransportPool{
+	entries:    map[boardTransportKey]*pooledBoardClient{},
+	localScope: map[*daemonServices]string{},
+	remoteTr:   map[*terminalChannel]*terminalstream.Transport{},
+}
+
+func isBoardLongPoll(method, path string) bool {
+	if method != http.MethodGet {
+		return false
 	}
-	return conn, err
+	return strings.Contains(path, "/wait/") || strings.Contains(path, "wait_ms=")
+}
+
+func (p *boardTransportPool) localClient(s *daemonServices, store board.Store, explicitStore bool, longPoll bool, lifetime context.Context) *http.Client {
+	key := boardTransportKey{
+		local:     true,
+		longPoll:  longPoll,
+		home:      store.Home,
+		role:      store.Role,
+		namespace: store.Namespace,
+	}
+	now := time.Now()
+	var toClose []*http.Transport
+	p.mu.Lock()
+	if s != nil && !explicitStore {
+		if prevNS, ok := p.localScope[s]; ok && prevNS != store.Namespace {
+			for _, lp := range []bool{false, true} {
+				oldKey := boardTransportKey{local: true, longPoll: lp, home: store.Home, role: store.Role, namespace: prevNS}
+				if old := p.removeLocked(oldKey, false); old != nil {
+					toClose = append(toClose, old)
+				}
+			}
+		}
+		p.localScope[s] = store.Namespace
+	}
+	if entry, ok := p.entries[key]; ok {
+		entry.usedAt = now
+		client := entry.client
+		p.mu.Unlock()
+		closeTransports(toClose)
+		return client
+	}
+	connLife, connCancel := context.WithCancel(context.Background())
+	target := store
+	tr := &http.Transport{
+		DialContext: func(dialCtx context.Context, _, _ string) (net.Conn, error) {
+			if err := dialCtx.Err(); err != nil {
+				return nil, err
+			}
+			return target.Dial(connLife)
+		},
+		MaxIdleConns:        boardMaxIdleConnsPerHost,
+		MaxIdleConnsPerHost: boardMaxIdleConnsPerHost,
+		IdleConnTimeout:     boardIdleConnTimeout,
+		DisableCompression:  true,
+	}
+	entry := &pooledBoardClient{
+		client: &http.Client{
+			Transport:     tr,
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		},
+		transport: tr,
+		cancel:    connCancel,
+		evicted:   make(chan struct{}),
+		usedAt:    now,
+	}
+	p.entries[key] = entry
+	toClose = append(toClose, p.evictOverflowLocked(key)...)
+	p.mu.Unlock()
+	closeTransports(toClose)
+	if lifetime != nil {
+		go func() {
+			select {
+			case <-lifetime.Done():
+				p.evictIfSame(key, entry, true, s, nil)
+			case <-entry.evicted:
+			}
+		}()
+	}
+	return entry.client
+}
+
+func (p *boardTransportPool) remoteClient(channel *terminalChannel, streamTransport *terminalstream.Transport, longPoll bool, lifetime context.Context) *http.Client {
+	key := boardTransportKey{
+		local:           false,
+		longPoll:        longPoll,
+		channel:         channel,
+		streamTransport: streamTransport,
+	}
+	now := time.Now()
+	var toClose []*http.Transport
+	p.mu.Lock()
+	if prevTr, ok := p.remoteTr[channel]; ok && prevTr != streamTransport {
+		for _, lp := range []bool{false, true} {
+			oldKey := boardTransportKey{local: false, longPoll: lp, channel: channel, streamTransport: prevTr}
+			if old := p.removeLocked(oldKey, false); old != nil {
+				toClose = append(toClose, old)
+			}
+		}
+	}
+	p.remoteTr[channel] = streamTransport
+	if entry, ok := p.entries[key]; ok {
+		entry.usedAt = now
+		client := entry.client
+		p.mu.Unlock()
+		closeTransports(toClose)
+		return client
+	}
+	tr := &http.Transport{
+		DialContext: func(dialCtx context.Context, _, _ string) (net.Conn, error) {
+			conn, err := streamTransport.DialSocket(dialCtx, terminalstream.SocketBoard, "")
+			if err == nil {
+				boardTimingFrom(dialCtx).mark(boardPhaseSocket)
+			}
+			return conn, err
+		},
+		MaxIdleConns:        boardMaxIdleConnsPerHost,
+		MaxIdleConnsPerHost: boardMaxIdleConnsPerHost,
+		IdleConnTimeout:     boardIdleConnTimeout,
+		DisableCompression:  false,
+	}
+	entry := &pooledBoardClient{
+		client: &http.Client{
+			Transport:     tr,
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		},
+		transport: tr,
+		evicted:   make(chan struct{}),
+		usedAt:    now,
+	}
+	p.entries[key] = entry
+	toClose = append(toClose, p.evictOverflowLocked(key)...)
+	p.mu.Unlock()
+	closeTransports(toClose)
+	done := streamTransport.Done()
+	var lifeDone <-chan struct{}
+	if lifetime != nil {
+		lifeDone = lifetime.Done()
+	}
+	if done != nil || lifeDone != nil {
+		go func() {
+			select {
+			case <-done:
+				p.evictIfSame(key, entry, false, nil, channel)
+			case <-lifeDone:
+				p.evictIfSame(key, entry, false, nil, channel)
+			case <-entry.evicted:
+			}
+		}()
+	}
+	return entry.client
+}
+
+func (p *boardTransportPool) removeLocked(key boardTransportKey, cancelConn bool) *http.Transport {
+	entry, ok := p.entries[key]
+	if !ok {
+		return nil
+	}
+	delete(p.entries, key)
+	close(entry.evicted)
+	if cancelConn && entry.cancel != nil {
+		entry.cancel()
+	}
+	return entry.transport
+}
+
+func (p *boardTransportPool) evictIfSame(key boardTransportKey, entry *pooledBoardClient, cancelConn bool, s *daemonServices, ch *terminalChannel) {
+	p.mu.Lock()
+	var tr *http.Transport
+	if cur, ok := p.entries[key]; ok && cur == entry {
+		tr = p.removeLocked(key, cancelConn)
+	}
+	if s != nil {
+		delete(p.localScope, s)
+	}
+	if ch != nil && p.remoteTr[ch] == key.streamTransport {
+		delete(p.remoteTr, ch)
+	}
+	p.mu.Unlock()
+	if tr != nil {
+		tr.CloseIdleConnections()
+	}
+}
+
+func (p *boardTransportPool) evictOverflowLocked(keep boardTransportKey) []*http.Transport {
+	var toClose []*http.Transport
+	for len(p.entries) > boardPoolMaxEntries {
+		var oldestKey boardTransportKey
+		var oldestTime time.Time
+		found := false
+		for k, v := range p.entries {
+			if k == keep {
+				continue
+			}
+			if !found || v.usedAt.Before(oldestTime) {
+				oldestKey, oldestTime, found = k, v.usedAt, true
+			}
+		}
+		if !found {
+			break
+		}
+		if tr := p.removeLocked(oldestKey, false); tr != nil {
+			toClose = append(toClose, tr)
+		}
+	}
+	return toClose
+}
+
+func closeTransports(list []*http.Transport) {
+	for _, tr := range list {
+		tr.CloseIdleConnections()
+	}
+}
+
+func boardCallFault(err error) error {
+	if fault, ok := err.(*control.Fault); ok {
+		return fault
+	}
+	var unwrapped *control.Fault
+	if errors.As(err, &unwrapped) {
+		return unwrapped
+	}
+	return &control.Fault{Code: "not_ready", Message: "Connecting to the cloud computer", Retryable: true, Cause: err}
 }
 
 // cloudChannelWait bounds how long a cloud board call waits for the cloud
@@ -239,6 +504,7 @@ func (b boardClient) do(ctx context.Context, method, path string, body any) (int
 	if b.scope != "" && b.scope != store.Namespace {
 		return 0, nil, &control.Fault{Code: "board_changed", Message: "The cloud computer changed; refresh the project", Retryable: true}
 	}
+	explicitStore := b.store != nil
 	if b.local && b.store == nil {
 		b.store = &store
 	}
@@ -256,18 +522,35 @@ func (b boardClient) do(ctx context.Context, method, path string, body any) (int
 		return 0, nil, &control.Fault{Code: "invalid_params", Message: "Invalid board request"}
 	}
 	var payload io.Reader
+	var payloadData []byte
 	if body != nil {
 		data, err := json.Marshal(body)
 		if err != nil {
 			return 0, nil, err
 		}
+		payloadData = data
 		payload = bytes.NewReader(data)
 	}
-	client := &http.Client{Transport: &http.Transport{
-		DialContext:        func(ctx context.Context, _, _ string) (net.Conn, error) { return b.dial(ctx) },
-		DisableKeepAlives:  true,
-		DisableCompression: b.local,
-	}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	longPoll := isBoardLongPoll(method, path)
+	var client *http.Client
+	if b.local {
+		client = boardHTTPPool.localClient(b.s, *b.store, explicitStore, longPoll, lifetime)
+	} else {
+		streamTransport, err := b.resolveRemoteTransport(ctx)
+		if err != nil {
+			return 0, nil, boardCallFault(err)
+		}
+		client = boardHTTPPool.remoteClient(b.channel, streamTransport, longPoll, lifetime)
+	}
+	if timing != nil {
+		ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
+			GotConn: func(info httptrace.GotConnInfo) {
+				if info.Reused {
+					timing.mark(boardPhaseSocket)
+				}
+			},
+		})
+	}
 	request, err := http.NewRequestWithContext(ctx, method, "http://board.fennec"+path, payload)
 	if err != nil {
 		return 0, nil, err
@@ -279,22 +562,14 @@ func (b boardClient) do(ctx context.Context, method, path string, body any) (int
 			var message struct {
 				ClientMessageID string `json:"client_message_id"`
 			}
-			data, _ := json.Marshal(body)
-			if json.Unmarshal(data, &message) == nil && message.ClientMessageID != "" {
+			if json.Unmarshal(payloadData, &message) == nil && message.ClientMessageID != "" {
 				request.Header.Set("Idempotency-Key", message.ClientMessageID)
 			}
 		}
 	}
 	response, err := client.Do(request)
 	if err != nil {
-		if fault, ok := err.(*control.Fault); ok {
-			return 0, nil, fault
-		}
-		var unwrapped *control.Fault
-		if errors.As(err, &unwrapped) {
-			return 0, nil, unwrapped
-		}
-		return 0, nil, &control.Fault{Code: "not_ready", Message: "Connecting to the cloud computer", Retryable: true, Cause: err}
+		return 0, nil, boardCallFault(err)
 	}
 	defer response.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(response.Body, 16<<20))

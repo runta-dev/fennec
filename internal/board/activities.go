@@ -29,7 +29,15 @@ type activityFile struct {
 	Entries []ActivityEntry `json:"entries"`
 }
 
-var activityMu sync.Mutex
+var (
+	activityMu    sync.Mutex
+	activityCache sync.Map // map[string]cachedActivities keyed by ActivityFile(mainDir)
+)
+
+type cachedActivities struct {
+	key     fileKey
+	entries []ActivityEntry // sorted newest first, UTC timestamps
+}
 
 // ActivityFile is the per-project store of owner-written Activity entries.
 func ActivityFile(mainDir string) string {
@@ -90,32 +98,96 @@ func saveActivityFile(mainDir string, f activityFile) error {
 	if err := os.WriteFile(tmp, append(data, '\n'), 0600); err != nil {
 		return err
 	}
-	return os.Rename(tmp, ActivityFile(mainDir))
+	path := ActivityFile(mainDir)
+	if err := os.Rename(tmp, path); err != nil {
+		return err
+	}
+	if key, err := statKey(path); err == nil {
+		normalized := make([]ActivityEntry, len(kept))
+		for i, e := range kept {
+			e.At = e.At.UTC()
+			normalized[i] = e
+		}
+		activityCache.Store(path, cachedActivities{key: key, entries: normalized})
+	} else {
+		activityCache.Delete(path)
+	}
+	return nil
+}
+
+func sliceActivitiesSince(entries []ActivityEntry, since time.Time) []ActivityEntry {
+	if len(entries) == 0 {
+		return nil
+	}
+	n := len(entries)
+	if !since.IsZero() {
+		n = sort.Search(len(entries), func(i int) bool {
+			return entries[i].At.Before(since)
+		})
+	}
+	if n == 0 {
+		return nil
+	}
+	out := make([]ActivityEntry, n)
+	copy(out, entries[:n])
+	return out
 }
 
 // ReadActivities returns owner-written Activity entries since the given UTC
 // time, newest first.
 func ReadActivities(mainDir string, since time.Time) []ActivityEntry {
-	activityMu.Lock()
-	defer activityMu.Unlock()
-	f, err := loadActivityFile(mainDir)
-	if err != nil || len(f.Entries) == 0 {
+	if mainDir == "" {
 		return nil
 	}
-	var out []ActivityEntry
-	for _, e := range f.Entries {
-		if since.IsZero() || !e.At.Before(since) {
-			e.At = e.At.UTC()
-			out = append(out, e)
+	path := ActivityFile(mainDir)
+	key, err := statKey(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			activityCache.Delete(path)
+		}
+		return nil
+	}
+	if v, ok := activityCache.Load(path); ok {
+		cached := v.(cachedActivities)
+		if cached.key == key {
+			return sliceActivitiesSince(cached.entries, since)
 		}
 	}
-	sort.Slice(out, func(i, j int) bool {
-		if !out[i].At.Equal(out[j].At) {
-			return out[i].At.After(out[j].At)
+	activityMu.Lock()
+	key, err = statKey(path)
+	if err != nil {
+		activityMu.Unlock()
+		if os.IsNotExist(err) {
+			activityCache.Delete(path)
 		}
-		return out[i].ID > out[j].ID
+		return nil
+	}
+	if v, ok := activityCache.Load(path); ok {
+		cached := v.(cachedActivities)
+		if cached.key == key {
+			activityMu.Unlock()
+			return sliceActivitiesSince(cached.entries, since)
+		}
+	}
+	f, err := loadActivityFile(mainDir)
+	activityMu.Unlock()
+	if err != nil || len(f.Entries) == 0 {
+		activityCache.Store(path, cachedActivities{key: key})
+		return nil
+	}
+	entries := make([]ActivityEntry, len(f.Entries))
+	for i, e := range f.Entries {
+		e.At = e.At.UTC()
+		entries[i] = e
+	}
+	sort.Slice(entries, func(i, j int) bool {
+		if !entries[i].At.Equal(entries[j].At) {
+			return entries[i].At.After(entries[j].At)
+		}
+		return entries[i].ID > entries[j].ID
 	})
-	return out
+	activityCache.Store(path, cachedActivities{key: key, entries: entries})
+	return sliceActivitiesSince(entries, since)
 }
 
 // AddActivity appends a new owner-written Activity entry.

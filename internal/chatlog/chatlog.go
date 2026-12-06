@@ -66,6 +66,7 @@ type Reader struct {
 	// the phone fetches an image with Image when it shows it.
 	LazyImages bool
 
+	local   bool
 	mu      sync.Mutex
 	paths   map[string]string    // address/session -> conversation log
 	pathsAt map[string]time.Time // when each was resolved
@@ -112,6 +113,21 @@ func (r *Reader) path(address, sessionID string) (string, error) {
 	r.mu.Unlock()
 	if !addressPattern.MatchString(address) || !sessionPattern.MatchString(sessionID) {
 		return "", errors.New("invalid terminal")
+	}
+	if r.local && localPathFunc != nil {
+		path, err := localPathFunc(address, sessionID)
+		if err != nil || path == "" {
+			return "", err
+		}
+		r.mu.Lock()
+		if r.paths == nil {
+			r.paths = map[string]string{}
+			r.pathsAt = map[string]time.Time{}
+		}
+		r.paths[key] = path
+		r.pathsAt[key] = time.Now()
+		r.mu.Unlock()
+		return path, nil
 	}
 	// The terminal and the process table in one command: one round trip.
 	raw, err := r.Run(`"$HOME/.local/bin/herdr-core" get ` + address + ` --json && echo @ps && ps -eo pid=,ppid=`)
@@ -288,6 +304,9 @@ func (r *Reader) readLimit(address, sessionID, path string, offset, limit int64)
 		result, err := json.Marshal(map[string]any{"items": []transcript.Item{}, "offset": offset, "reset": false})
 		return string(result), err
 	}
+	if r.local && localReadFunc != nil {
+		return localReadFunc(r, address, sessionID, path, offset, limit)
+	}
 	file := ShellQuote(path)
 	var command string
 	if offset < 0 {
@@ -409,6 +428,14 @@ func (r *Reader) Since(address, sessionID string, c Cursor) ([]transcript.Item, 
 		return nil, c, err
 	}
 	if c.Path == "" {
+		if r.local && localStatSizeFunc != nil {
+			size, err := localStatSizeFunc(path)
+			if err != nil {
+				r.forget(address, sessionID)
+				return nil, c, err
+			}
+			return nil, Cursor{Path: path, Offset: size}, nil
+		}
 		raw, err := r.Run(`stat -c %s ` + ShellQuote(path))
 		if err != nil {
 			r.forget(address, sessionID)
@@ -454,6 +481,14 @@ func (r *Reader) Tail(address, sessionID string, n int64) (time.Time, []byte, er
 	path, err := r.path(address, sessionID)
 	if err != nil || path == "" {
 		return time.Time{}, nil, err
+	}
+	if r.local && localTailFunc != nil {
+		modTime, tail, err := localTailFunc(path, n)
+		if err != nil {
+			r.forget(address, sessionID)
+			return time.Time{}, nil, err
+		}
+		return modTime, tail, nil
 	}
 	raw, err := r.Run(`stat -c %Y ` + ShellQuote(path) + ` && tail -c ` + strconv.FormatInt(n, 10) + ` ` + ShellQuote(path))
 	if err != nil {

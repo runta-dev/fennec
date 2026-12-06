@@ -1,0 +1,366 @@
+//go:build linux
+
+package chatlog
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"fennec/internal/transcript"
+)
+
+func writeFakeProc(t testing.TB, procRoot string, pid, ppid int, comm string, env []string, cwd string, fds map[string]string) {
+	t.Helper()
+	dir := filepath.Join(procRoot, fmt.Sprintf("%d", pid))
+	if err := os.MkdirAll(filepath.Join(dir, "fd"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	stat := fmt.Sprintf("%d (%s) S %d 1 1 0 -1 4194304 0 0 0 0 0 0 0 0 20 0 1 0 100 0 0\n", pid, comm, ppid)
+	if err := os.WriteFile(filepath.Join(dir, "stat"), []byte(stat), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if len(env) > 0 {
+		if err := os.WriteFile(filepath.Join(dir, "environ"), []byte(strings.Join(env, "\x00")+"\x00"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if cwd != "" {
+		if err := os.Symlink(cwd, filepath.Join(dir, "cwd")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for fd, target := range fds {
+		if err := os.Symlink(target, filepath.Join(dir, "fd", fd)); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestProcDescendantsHandlesParensAndSpacesInComm(t *testing.T) {
+	procRoot := t.TempDir()
+	writeFakeProc(t, procRoot, 100, 1, "bash", nil, "", nil)
+	writeFakeProc(t, procRoot, 101, 100, "node (claude) worker", nil, "", nil)
+	writeFakeProc(t, procRoot, 102, 100, "helper", nil, "", nil)
+	writeFakeProc(t, procRoot, 103, 101, "child ) 2", nil, "", nil)
+	writeFakeProc(t, procRoot, 200, 1, "unrelated", nil, "", nil)
+
+	got := procDescendants(procRoot, 100)
+	want := []int{100, 101, 102, 103}
+	if !slices.Equal(got, want) {
+		t.Fatalf("procDescendants = %v, want %v", got, want)
+	}
+}
+
+func TestResolveLocalTranscriptPreservesPrecedenceAndAgents(t *testing.T) {
+	home := t.TempDir()
+	procRoot := t.TempDir()
+	workDir := filepath.Join(home, "repo")
+	if err := os.MkdirAll(workDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Claude session record beats Codex open rollout log when both exist.
+	claudeCfg := filepath.Join(home, "custom-claude")
+	if err := os.MkdirAll(filepath.Join(claudeCfg, "sessions"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(claudeCfg, "sessions", "101.json"),
+		[]byte(`{"sessionId":"abc123","cwd":"/work/repo"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	codexLog := filepath.Join(home, "rollout-2026-12-06.jsonl")
+	writeFakeProc(t, procRoot, 100, 1, "sh", nil, workDir, map[string]string{"3": codexLog})
+	writeFakeProc(t, procRoot, 101, 100, "claude", []string{"CLAUDE_CONFIG_DIR=" + claudeCfg}, workDir, nil)
+
+	got := resolveLocalTranscript(procRoot, home, "claude", workDir, []int{100, 101})
+	wantClaude := claudeCfg + "/projects/-work-repo/abc123.jsonl"
+	if got != wantClaude {
+		t.Fatalf("Claude precedence: got %q, want %q", got, wantClaude)
+	}
+
+	// 2. Without Claude session record, Codex open rollout log wins (ignoring deleted fds).
+	procRoot2 := t.TempDir()
+	writeFakeProc(t, procRoot2, 200, 1, "codex", nil, workDir, map[string]string{
+		"3": codexLog + " (deleted)",
+		"4": codexLog,
+	})
+	got = resolveLocalTranscript(procRoot2, home, "codex", workDir, []int{200})
+	if got != codexLog {
+		t.Fatalf("Codex open log: got %q, want %q", got, codexLog)
+	}
+
+	// 3. Kimi resolves latest matching workDir from KIMI_CODE_HOME/session_index.jsonl.
+	kimiHome := filepath.Join(home, "kimi-home")
+	if err := os.MkdirAll(kimiHome, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	kimiIndex := fmt.Sprintf(`{"workDir":%q,"sessionDir":"/tmp/kimi-old"}`+"\n"+`{"workDir":"/other","sessionDir":"/tmp/kimi-other"}`+"\n"+`{"workDir":%q,"sessionDir":"/tmp/kimi-new"}`+"\n", workDir, workDir)
+	if err := os.WriteFile(filepath.Join(kimiHome, "session_index.jsonl"), []byte(kimiIndex), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	procRoot3 := t.TempDir()
+	writeFakeProc(t, procRoot3, 300, 1, "kimi", []string{"KIMI_CODE_HOME=" + kimiHome}, workDir, nil)
+	got = resolveLocalTranscript(procRoot3, home, "kimi", workDir, []int{300})
+	if got != "/tmp/kimi-new/agents/main/wire.jsonl" {
+		t.Fatalf("Kimi log: got %q", got)
+	}
+
+	// 4. Cursor resolves newest nested agent-transcripts/*/*.jsonl.
+	cursorData := filepath.Join(home, "cursor-data")
+	chatA := filepath.Join(cursorData, "projects", CursorProject(workDir), "agent-transcripts", "chat-a")
+	chatB := filepath.Join(cursorData, "projects", CursorProject(workDir), "agent-transcripts", "chat-b")
+	_ = os.MkdirAll(chatA, 0o700)
+	_ = os.MkdirAll(chatB, 0o700)
+	oldCursor := filepath.Join(chatA, "chat-a.jsonl")
+	newCursor := filepath.Join(chatB, "chat-b.jsonl")
+	_ = os.WriteFile(oldCursor, []byte("{}\n"), 0o600)
+	_ = os.WriteFile(newCursor, []byte("{}\n"), 0o600)
+	oldTime := time.Now().Add(-time.Hour)
+	_ = os.Chtimes(oldCursor, oldTime, oldTime)
+	procRoot4 := t.TempDir()
+	writeFakeProc(t, procRoot4, 400, 1, "cursor", []string{"CURSOR_DATA_DIR=" + cursorData}, workDir, nil)
+	got = resolveLocalTranscript(procRoot4, home, "cursor", workDir, []int{400})
+	if got != newCursor {
+		t.Fatalf("Cursor log: got %q, want %q", got, newCursor)
+	}
+
+	// 5. Pi resolves newest *.jsonl in PiSessions dir.
+	piDir := filepath.Join(home, "pi-agent")
+	piSessionsDir := PiSessions("pi " + piDir + " " + workDir + "\n")
+	_ = os.MkdirAll(piSessionsDir, 0o700)
+	oldPi := filepath.Join(piSessionsDir, "1_old.jsonl")
+	newPi := filepath.Join(piSessionsDir, "2_new.jsonl")
+	_ = os.WriteFile(oldPi, []byte("{}\n"), 0o600)
+	_ = os.WriteFile(newPi, []byte("{}\n"), 0o600)
+	_ = os.Chtimes(oldPi, oldTime, oldTime)
+	procRoot5 := t.TempDir()
+	writeFakeProc(t, procRoot5, 500, 1, "pi", []string{"PI_CODING_AGENT_DIR=" + piDir}, workDir, nil)
+	got = resolveLocalTranscript(procRoot5, home, "pi", workDir, []int{500})
+	if got != newPi {
+		t.Fatalf("Pi log: got %q, want %q", got, newPi)
+	}
+}
+
+func TestLocalReaderUsesZeroShellCallsOnLinux(t *testing.T) {
+	dir := t.TempDir()
+	logPath := filepath.Join(dir, "session.jsonl")
+	lines := []string{
+		`{"type":"user","timestamp":"2026-12-06T10:00:00Z","message":{"role":"user","content":"hello"}}`,
+		`{"type":"user","timestamp":"2026-12-06T10:00:01Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"1","content":"huge noisy output"}]}}`,
+		`{"type":"user","timestamp":"2026-12-06T10:00:02Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"2","content":"The user sent a new message while you were working: steer me"}]}}`,
+		`{"type":"assistant","timestamp":"2026-12-06T10:00:03Z","message":{"content":[{"type":"text","text":"Got it."}]}}`,
+	}
+	content := strings.Join(lines, "\n") + "\n" + `{"type":"user","message":{"role":"user","content":"incomplete`
+	if err := os.WriteFile(logPath, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	r := Local()
+	// Fail immediately if the native Linux fast path ever falls back to shell Run.
+	r.Run = func(command string) ([]byte, error) {
+		return nil, fmt.Errorf("unexpected shell fallback: %s", command)
+	}
+
+	// Compare native Linux Local() output against the shell Run implementation.
+	shellReader := &Reader{Run: Local().Run}
+	rawLocal, err := r.ReadPath("t1", "abc-def", logPath, -1)
+	if err != nil {
+		t.Fatalf("local ReadPath failed: %v", err)
+	}
+	rawShell, err := shellReader.ReadPath("t1", "abc-def", logPath, -1)
+	if err != nil {
+		t.Fatalf("shell ReadPath failed: %v", err)
+	}
+	if rawLocal != rawShell {
+		t.Fatalf("native Linux ReadPath differs from shell ReadPath:\nlocal: %s\nshell: %s", rawLocal, rawShell)
+	}
+
+	var chunk struct {
+		Items  []transcript.Item `json:"items"`
+		Offset int64             `json:"offset"`
+		Reset  bool              `json:"reset"`
+	}
+	if err := json.Unmarshal([]byte(rawLocal), &chunk); err != nil {
+		t.Fatal(err)
+	}
+	if !chunk.Reset || len(chunk.Items) < 2 {
+		t.Fatalf("unexpected chunk: %+v", chunk)
+	}
+
+	// Append the rest of the incomplete line and read incrementally.
+	f, err := os.OpenFile(logPath, os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = f.WriteString(` message"}}` + "\n")
+	_ = f.Close()
+
+	incLocal, err := r.ReadPath("t1", "abc-def", logPath, chunk.Offset)
+	if err != nil {
+		t.Fatalf("local incremental ReadPath failed: %v", err)
+	}
+	incShell, err := shellReader.ReadPath("t1", "abc-def", logPath, chunk.Offset)
+	if err != nil {
+		t.Fatalf("shell incremental ReadPath failed: %v", err)
+	}
+	if incLocal != incShell {
+		t.Fatalf("incremental ReadPath mismatch:\nlocal: %s\nshell: %s", incLocal, incShell)
+	}
+
+	// Missing file returns pending response without error.
+	pendingRaw, err := r.ReadPath("t1", "abc-def", filepath.Join(dir, "missing.jsonl"), 42)
+	if err != nil {
+		t.Fatalf("missing file failed: %v", err)
+	}
+	if !strings.Contains(pendingRaw, `"offset":42`) || strings.Contains(pendingRaw, `"path"`) {
+		t.Fatalf("unexpected pending response: %s", pendingRaw)
+	}
+
+	// Tail works natively without shell.
+	key := "t1/abc-def"
+	r.paths, r.pathsAt = map[string]string{key: logPath}, map[string]time.Time{key: time.Now()}
+	modTime, tail, err := r.Tail("t1", "abc-def", 32)
+	if err != nil || modTime.IsZero() || len(tail) != 32 {
+		t.Fatalf("local Tail failed: modTime=%v len=%d err=%v", modTime, len(tail), err)
+	}
+
+	// localPath uses localHerdrGet + /proc without shell.
+	procRoot := t.TempDir()
+	home := t.TempDir()
+	writeFakeProc(t, procRoot, 777, 1, "codex", nil, dir, map[string]string{"5": filepath.Join(dir, "rollout-1.jsonl")})
+	oldProc, oldHerdr := localProcRoot, localHerdrGet
+	localProcRoot = procRoot
+	localHerdrGet = func(_, addr string) (localTerminalInfo, error) {
+		if addr != "t7" {
+			return localTerminalInfo{}, errors.New("unexpected addr")
+		}
+		return localTerminalInfo{PID: 777, Cwd: dir, Labels: map[string]string{"fennec.session": "abc-def", "fennec.agent": "codex"}}, nil
+	}
+	t.Setenv("HOME", home)
+	defer func() { localProcRoot, localHerdrGet = oldProc, oldHerdr }()
+
+	resolved, err := r.path("t7", "abc-def")
+	if err != nil || resolved != filepath.Join(dir, "rollout-1.jsonl") {
+		t.Fatalf("local path resolution failed: %q %v", resolved, err)
+	}
+}
+
+func seedChatlogBenchFile(b *testing.B) string {
+	b.Helper()
+	dir := b.TempDir()
+	path := filepath.Join(dir, "transcript.jsonl")
+	var sb strings.Builder
+	// ~1 MB mixed transcript (tool_result heavy, like a real agent session).
+	toolBlob := strings.Repeat("output line with file contents ", 40)
+	for i := 0; i < 600; i++ {
+		if i%5 == 0 {
+			fmt.Fprintf(&sb, `{"type":"user","timestamp":"2026-12-06T10:00:00Z","message":{"role":"user","content":"step %d"}}`+"\n", i)
+		} else if i%5 == 1 {
+			fmt.Fprintf(&sb, `{"type":"assistant","timestamp":"2026-12-06T10:00:01Z","message":{"content":[{"type":"text","text":"Working on step %d."}]}}`+"\n", i)
+		} else {
+			fmt.Fprintf(&sb, `{"type":"user","timestamp":"2026-12-06T10:00:02Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t%d","content":"%s"}]}}`+"\n", i, toolBlob)
+		}
+	}
+	if err := os.WriteFile(path, []byte(sb.String()), 0o600); err != nil {
+		b.Fatal(err)
+	}
+	return path
+}
+
+func BenchmarkChatlogLocalReadPath(b *testing.B) {
+	path := seedChatlogBenchFile(b)
+	r := Local()
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, err := r.ReadPath("t1", "abc-def", path, -1); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkChatlogShellReadPath(b *testing.B) {
+	path := seedChatlogBenchFile(b)
+	r := &Reader{Run: Local().Run}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, err := r.ReadPath("t1", "abc-def", path, -1); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkChatlogLocalPathResolve(b *testing.B) {
+	home := b.TempDir()
+	procRoot := b.TempDir()
+	workDir := filepath.Join(home, "work")
+	_ = os.MkdirAll(workDir, 0o700)
+	codexLog := filepath.Join(home, "rollout-2026-12-06.jsonl")
+
+	// Build a 10-PID process tree plus 40 unrelated processes.
+	writeFakeProc(b, procRoot, 1000, 1, "bash", nil, workDir, nil)
+	for i := 1; i <= 9; i++ {
+		fds := map[string]string{}
+		if i == 9 {
+			fds["7"] = codexLog
+		}
+		writeFakeProc(b, procRoot, 1000+i, 1000+(i-1)/2, "node", []string{"PATH=/usr/bin", "HOME=" + home}, workDir, fds)
+	}
+	for i := 2000; i < 2040; i++ {
+		writeFakeProc(b, procRoot, i, 1, "daemon", nil, "/", nil)
+	}
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		pids := procDescendants(procRoot, 1000)
+		if got := resolveLocalTranscript(procRoot, home, "codex", workDir, pids); got != codexLog {
+			b.Fatalf("got %q, want %q", got, codexLog)
+		}
+	}
+}
+
+func BenchmarkChatlogShellPathResolve(b *testing.B) {
+	home := b.TempDir()
+	procRoot := b.TempDir()
+	workDir := filepath.Join(home, "work")
+	_ = os.MkdirAll(workDir, 0o700)
+	codexLog := filepath.Join(home, "rollout-2026-12-06.jsonl")
+
+	writeFakeProc(b, procRoot, 1000, 1, "bash", nil, workDir, nil)
+	pids := []int{1000}
+	for i := 1; i <= 9; i++ {
+		fds := map[string]string{}
+		if i == 9 {
+			fds["7"] = codexLog
+		}
+		writeFakeProc(b, procRoot, 1000+i, 1000+(i-1)/2, "node", []string{"PATH=/usr/bin", "HOME=" + home}, workDir, fds)
+		pids = append(pids, 1000+i)
+	}
+	var script strings.Builder
+	for _, pid := range pids {
+		p := fmt.Sprintf("%d", pid)
+		fmt.Fprintf(&script, `echo "@%s"; d=$(tr '\0' '\n' < %s/%s/environ 2>/dev/null | sed -n 's/^CLAUDE_CONFIG_DIR=//p'); d=${d:-%s/.claude}; [ -f "$d/sessions/%s.json" ] && { printf 'claude %%s ' "$d"; tr -d '\n' < "$d/sessions/%s.json"; echo; }; ls -l %s/%s/fd 2>/dev/null | sed -n 's/.* -> \(.*rollout-.*\.jsonl\)$/open \1/p'; `, p, procRoot, p, home, p, p, procRoot, p)
+	}
+	cmd := script.String()
+	run := Local().Run
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		out, err := run(cmd)
+		if err != nil {
+			b.Fatal(err)
+		}
+		if got := PickTranscript(string(out)); got != codexLog {
+			b.Fatalf("got %q, want %q", got, codexLog)
+		}
+	}
+}
