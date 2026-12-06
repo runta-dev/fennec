@@ -997,31 +997,33 @@ func (s Store) UpdateProject(id string, change json.RawMessage) (Project, error)
 // ---------- requests ----------
 
 func (s Store) Requests(project string) ([]Summary, error) {
-	if _, err := s.Project(project); err != nil {
-		return nil, err
-	}
-	entries, err := os.ReadDir(filepath.Join(s.projectDir(project), "requests"))
-	if errors.Is(err, os.ErrNotExist) {
-		return []Summary{}, nil
-	}
+	list, err := s.requestList(project)
 	if err != nil {
 		return nil, err
 	}
-	list := []Summary{}
-	for _, entry := range entries {
-		n, err := strconv.Atoi(strings.TrimSuffix(entry.Name(), ".json"))
-		if err != nil || !strings.HasSuffix(entry.Name(), ".json") {
-			continue
-		}
-		sum, _, err := s.summary(project, n)
-		if err != nil {
-			continue
-		}
-		list = append(list, sum)
+	return cloneSummaries(list.summaries()), nil
+}
+
+func (s Store) maxRequestNumber(project string) (int, error) {
+	entries, err := os.ReadDir(filepath.Join(s.projectDir(project), "requests"))
+	if errors.Is(err, os.ErrNotExist) {
+		return 0, nil
 	}
-	s.saveDigest(project)
-	sortRequests(list)
-	return list, nil
+	if err != nil {
+		return 0, err
+	}
+	highest := 0
+	for _, entry := range entries {
+		name := entry.Name()
+		if !strings.HasSuffix(name, ".json") {
+			continue
+		}
+		n, err := strconv.Atoi(name[:len(name)-len(".json")])
+		if err == nil && n > highest {
+			highest = n
+		}
+	}
+	return highest, nil
 }
 
 func summarize(r Request) Summary {
@@ -1257,14 +1259,12 @@ func (s Store) createRequest(project, author, title string, body string, images 
 	}
 	now := s.now()
 	if s.Role != "" {
-		list, err := s.Requests(project)
+		highest, err := s.maxRequestNumber(project)
 		if err != nil {
 			return Request{}, err
 		}
-		for _, item := range list {
-			if item.Number >= p.Next {
-				p.Next = item.Number + 1
-			}
+		if highest >= p.Next {
+			p.Next = highest + 1
 		}
 		// The cloud computer gives out every number (FEN-332: the Mac sends
 		// each write that creates a request there), so it counts on by one

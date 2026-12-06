@@ -1,6 +1,7 @@
 package board
 
 import (
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -134,8 +135,12 @@ func edgesWith(p Project, requests map[int]Request, scan func(int, Request) []fo
 		}
 	}
 	for _, n := range numbers {
+		found := scan(n, requests[n])
+		if len(found) == 0 {
+			continue
+		}
 		index := map[int]int{}
-		for _, f := range scan(n, requests[n]) {
+		for _, f := range found {
 			to := f.To
 			if _, ok := requests[to]; !ok || to == n || explicit[[2]int{n, to}] {
 				continue
@@ -160,6 +165,27 @@ func sortedNumbers(requests map[int]Request) []int {
 	return numbers
 }
 
+type edgeIndex struct {
+	outgoing map[int][]edge // explicit (non-"mention") edges by From
+	incoming map[int][]edge // all edges by To
+}
+
+func indexEdges(all []edge) edgeIndex {
+	idx := edgeIndex{
+		outgoing: make(map[int][]edge),
+		incoming: make(map[int][]edge),
+	}
+	for _, e := range all {
+		if e.Kind != "mention" {
+			idx.outgoing[e.From] = append(idx.outgoing[e.From], e)
+		}
+		idx.incoming[e.To] = append(idx.incoming[e.To], e)
+	}
+	return idx
+}
+
+var linkKindRank = map[string]int{LinkDuplicate: 2, LinkRelated: 1}
+
 // relatedFor is what request n's thread shows: its explicit links, then
 // every request linking to or mentioning it. Each other request is one row
 // (THI-191): an explicit link and a mention between the same two requests
@@ -168,31 +194,37 @@ func sortedNumbers(requests map[int]Request) []int {
 // on a tie) and every place the other request mentions n. The requests n
 // itself mentions are links in its own text.
 func relatedFor(n int, requests map[int]Request, all []edge) []Related {
-	out := []Related{}
-	row := map[int]int{}
-	rank := map[string]int{LinkDuplicate: 2, LinkRelated: 1}
+	return relatedForIndexed(n, requests, indexEdges(all))
+}
+
+func relatedForIndexed(n int, requests map[int]Request, idx edgeIndex) []Related {
+	outgoing := idx.outgoing[n]
+	incoming := idx.incoming[n]
+	if len(outgoing) == 0 && len(incoming) == 0 {
+		return []Related{}
+	}
+	out := make([]Related, 0, len(outgoing)+len(incoming))
+	row := make(map[int]int, len(outgoing)+len(incoming))
 	add := func(e edge, other int, incoming bool) {
 		i, ok := row[other]
 		if !ok {
 			r := requests[other]
 			row[other] = len(out)
-			out = append(out, Related{Number: other, Title: r.Title, Status: r.Status, Kind: e.Kind, Incoming: incoming, Mentions: e.Sources})
+			out = append(out, Related{Number: other, Title: r.Title, Status: r.Status, Kind: e.Kind, Incoming: incoming, Mentions: slices.Clone(e.Sources)})
 			return
 		}
-		if rank[e.Kind] > rank[out[i].Kind] {
+		if linkKindRank[e.Kind] > linkKindRank[out[i].Kind] {
 			out[i].Kind, out[i].Incoming = e.Kind, incoming
 		}
-		out[i].Mentions = append(out[i].Mentions, e.Sources...)
-	}
-	for _, e := range all {
-		if e.From == n && e.Kind != "mention" {
-			add(e, e.To, false)
+		if len(e.Sources) > 0 {
+			out[i].Mentions = append(out[i].Mentions, e.Sources...)
 		}
 	}
-	for _, e := range all {
-		if e.To == n {
-			add(e, e.From, true)
-		}
+	for _, e := range outgoing {
+		add(e, e.To, false)
+	}
+	for _, e := range incoming {
+		add(e, e.From, true)
 	}
 	return out
 }

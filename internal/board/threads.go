@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -50,6 +49,7 @@ func (s Store) MirrorThreads(project string) error {
 	}
 	defer s.saveDigest(project)
 	all := edgesWith(p, requests, s.mentionsOf(project, p, keys))
+	edgeIdx := indexEdges(all)
 	dir := s.threadsDir(project)
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
@@ -95,7 +95,7 @@ func (s Store) MirrorThreads(project string) error {
 		keep[name] = true
 		fmt.Fprintf(&index, "- %s-%d [%s] %s\n", p.Key, r.Number, r.Status, r.Title)
 		path := filepath.Join(dir, name)
-		related := relatedFor(r.Number, requests, all)
+		related := relatedForIndexed(r.Number, requests, edgeIdx)
 		version := threadVersion(p, keys[r.Number], related)
 		if upToDate(name, path, version) {
 			continue
@@ -209,11 +209,41 @@ var mirrored sync.Map // thread file -> threadVersion it holds
 // and time zone, the request file's version and its links.
 func threadVersion(p Project, key fileKey, related []Related) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s|%s|%s|%d.%d.%d", p.Name, p.Key, p.TimeZone, key.size, key.mtime, key.inode)
+	b.Grow(64 + len(related)*96)
+	var scratch [256]byte
+	b.WriteString(p.Name)
+	b.WriteByte('|')
+	b.WriteString(p.Key)
+	b.WriteByte('|')
+	b.WriteString(p.TimeZone)
+	b.WriteByte('|')
+	b.Write(strconv.AppendInt(scratch[:0], key.size, 10))
+	b.WriteByte('.')
+	b.Write(strconv.AppendInt(scratch[:0], key.mtime, 10))
+	b.WriteByte('.')
+	b.Write(strconv.AppendUint(scratch[:0], key.inode, 10))
 	for _, r := range related {
-		fmt.Fprintf(&b, "|%d %q %s %s %t", r.Number, r.Title, r.Status, r.Kind, r.Incoming)
+		b.WriteByte('|')
+		b.Write(strconv.AppendInt(scratch[:0], int64(r.Number), 10))
+		b.WriteByte(' ')
+		b.Write(strconv.AppendQuote(scratch[:0], r.Title))
+		b.WriteByte(' ')
+		b.WriteString(r.Status)
+		b.WriteByte(' ')
+		b.WriteString(r.Kind)
+		b.WriteByte(' ')
+		b.Write(strconv.AppendBool(scratch[:0], r.Incoming))
 		for _, m := range r.Mentions {
-			fmt.Fprintf(&b, " %d %s %s %d %q", m.Message, m.Author, m.Agent, m.At.UnixNano(), m.Excerpt)
+			b.WriteByte(' ')
+			b.Write(strconv.AppendInt(scratch[:0], int64(m.Message), 10))
+			b.WriteByte(' ')
+			b.WriteString(m.Author)
+			b.WriteByte(' ')
+			b.WriteString(m.Agent)
+			b.WriteByte(' ')
+			b.Write(strconv.AppendInt(scratch[:0], m.At.UnixNano(), 10))
+			b.WriteByte(' ')
+			b.Write(strconv.AppendQuote(scratch[:0], m.Excerpt))
 		}
 	}
 	return b.String()
@@ -266,7 +296,7 @@ func (s Store) cachedMentions(project string, p Project, n int, key fileKey) []f
 	if v, ok := mentionLists.Load(path); ok {
 		c := v.(cachedMentionList)
 		if c.key == key && c.project == p.Key {
-			return cloneFound(c.found)
+			return c.found
 		}
 	}
 	list, ok := s.digestMentions(project, n, key, p.Key)
@@ -279,11 +309,8 @@ func (s Store) cachedMentions(project string, p Project, n int, key fileKey) []f
 		s.recordMentions(project, n, key, p.Key, list)
 	}
 	mentionLists.Store(path, cachedMentionList{key: key, project: p.Key, found: list})
-	return cloneFound(list)
+	return list
 }
-
-// cloneFound copies the list (edges append to sources built from it).
-func cloneFound(list []found) []found { return slices.Clone(list) }
 
 func writeIfChanged(path string, data []byte) error {
 	if current, err := os.ReadFile(path); err == nil && bytes.Equal(current, data) {
@@ -306,6 +333,182 @@ func writeIfChanged(path string, data []byte) error {
 	return os.Rename(temp.Name(), path)
 }
 
+// previousRequestTargets reads request n's last known explicit link and
+// mention targets from in-memory caches or the on-disk digest before a write's
+// new state overwrites them. ok is false when either links or mentions were
+// not cached previously, in which case callers fall back to a full mirror.
+func (s Store) previousRequestTargets(project, projectKey string, n int) ([]int, bool) {
+	path := s.requestPath(project, n)
+	var out []int
+	hasLinks := false
+	hasMentions := false
+	if v, ok := summaries.Load(path); ok {
+		c := v.(cachedSummary)
+		hasLinks = true
+		for _, l := range c.head.Links {
+			out = append(out, l.Number)
+		}
+	}
+	if v, ok := mentionLists.Load(path); ok {
+		c := v.(cachedMentionList)
+		if c.project == projectKey {
+			hasMentions = true
+			for _, f := range c.found {
+				out = append(out, f.To)
+			}
+		}
+	}
+	if !hasLinks || !hasMentions {
+		d, _ := s.digest(project)
+		d.mu.Lock()
+		if e := d.data.Requests[strconv.Itoa(n)]; e != nil {
+			if !hasLinks && e.Head != nil {
+				hasLinks = true
+				for _, l := range e.Head.Links {
+					out = append(out, l.Number)
+				}
+			}
+			if !hasMentions && e.MentionsKey != "" && e.MentionsKey == projectKey {
+				hasMentions = true
+				for _, f := range e.Mentions {
+					out = append(out, f.To)
+				}
+			}
+		}
+		d.mu.Unlock()
+	}
+	return out, hasLinks && hasMentions
+}
+
+// mirrorDirtyThreads incrementally updates only the threads affected by the
+// dirty request numbers (plus INDEX.md) when threads/INDEX.md already exists.
+// Falls back to full MirrorThreads when the mirror directory is missing or
+// prior targets of a dirty request are unknown.
+func (s Store) mirrorDirtyThreads(project string, dirty map[int]bool) error {
+	if len(dirty) == 0 {
+		return nil
+	}
+	dir := s.threadsDir(project)
+	indexPath := filepath.Join(dir, "INDEX.md")
+	if _, err := os.Stat(indexPath); err != nil {
+		return s.MirrorThreads(project)
+	}
+	p, err := s.Project(project)
+	if err != nil {
+		return err
+	}
+	targets := make(map[int]bool, len(dirty))
+	for n := range dirty {
+		targets[n] = true
+		prev, ok := s.previousRequestTargets(project, p.Key, n)
+		if !ok {
+			return s.MirrorThreads(project)
+		}
+		for _, to := range prev {
+			targets[to] = true
+		}
+	}
+	requests, keys, err := s.graphRequests(project)
+	if err != nil {
+		return err
+	}
+	defer s.saveDigest(project)
+	all := edgesWith(p, requests, s.mentionsOf(project, p, keys))
+	edgeIdx := indexEdges(all)
+	for _, e := range all {
+		if dirty[e.From] {
+			targets[e.To] = true
+		}
+	}
+	for _, r := range requests {
+		for _, l := range r.Links {
+			if dirty[l.Number] {
+				targets[r.Number] = true
+			}
+		}
+	}
+	upToDate := func(name, path, version string) bool {
+		key, err := statKey(path)
+		if err != nil {
+			return false
+		}
+		if v, ok := mirrored.Load(path); ok && v.(string) == version {
+			return true
+		}
+		if !s.mirroredOnDisk(project, name, version, key) {
+			return false
+		}
+		mirrored.Store(path, version)
+		return true
+	}
+	written := func(name, path, version string) {
+		mirrored.Store(path, version)
+		if key, err := statKey(path); err == nil {
+			s.recordMirror(project, name, version, key)
+		}
+	}
+	for n := range targets {
+		name := fmt.Sprintf("%s-%d.md", p.Key, n)
+		path := filepath.Join(dir, name)
+		r, alive := requests[n]
+		if !alive {
+			os.Remove(path)
+			mirrored.Delete(path)
+			s.forgetMirror(project, name)
+			continue
+		}
+		related := relatedForIndexed(r.Number, requests, edgeIdx)
+		version := threadVersion(p, keys[r.Number], related)
+		if upToDate(name, path, version) {
+			continue
+		}
+		full, err := s.sharedRequestAt(s.requestPath(project, r.Number), keys[r.Number])
+		if err != nil {
+			continue
+		}
+		if err := writeIfChanged(path, []byte(threadMarkdown(p, full, related))); err != nil {
+			return err
+		}
+		written(name, path, version)
+	}
+	var index strings.Builder
+	fmt.Fprintf(&index, "# %s threads\n\nOne line per request, newest first: reference, status, title. Each thread is in <reference>.md here.\n\n", p.Name)
+	numbers := sortedNumbers(requests)
+	for i := len(numbers) - 1; i >= 0; i-- {
+		r := requests[numbers[i]]
+		fmt.Fprintf(&index, "- %s-%d [%s] %s\n", p.Key, r.Number, r.Status, r.Title)
+	}
+	if !upToDate("INDEX.md", indexPath, index.String()) {
+		if err := writeIfChanged(indexPath, []byte(index.String())); err != nil {
+			return err
+		}
+		written("INDEX.md", indexPath, index.String())
+	}
+	// Remove any stray .md files using filenames only (no per-file stat or hash).
+	prefix := p.Key + "-"
+	if entries, err := os.ReadDir(dir); err == nil {
+		for _, entry := range entries {
+			name := entry.Name()
+			if name == "INDEX.md" || !strings.HasSuffix(name, ".md") {
+				continue
+			}
+			keep := false
+			if strings.HasPrefix(name, prefix) {
+				if n, err := strconv.Atoi(name[len(prefix) : len(name)-len(".md")]); err == nil {
+					_, keep = requests[n]
+				}
+			}
+			if !keep {
+				stalePath := filepath.Join(dir, name)
+				os.Remove(stalePath)
+				mirrored.Delete(stalePath)
+				s.forgetMirror(project, name)
+			}
+		}
+	}
+	return nil
+}
+
 // mirrorThreads runs after materialize: it refreshes the mirror of every
 // project whose requests changed, and of any project not mirrored yet. A
 // failed mirror never fails a board write.
@@ -323,11 +526,39 @@ func (s Store) mirrorThreads(objects map[string]map[string]stampedField, changed
 	mirrorMu.Lock()
 	defer mirrorMu.Unlock()
 	pending := pendingMirrors[s.root()]
-	if pending.projects == nil {
-		pending = pendingMirror{store: s, projects: map[string]bool{}}
+	if pending.fullProjects == nil {
+		pending = pendingMirror{
+			store:         s,
+			fullProjects:  map[string]bool{},
+			dirtyRequests: map[string]map[int]bool{},
+		}
+	}
+	classified := map[string]bool{}
+	for object := range objects {
+		parts := strings.Split(object, "/")
+		if len(parts) == 3 && parts[0] == "projects" && parts[2] == "project.json" {
+			if changed[parts[1]] {
+				pending.fullProjects[parts[1]] = true
+				classified[parts[1]] = true
+			}
+		} else if len(parts) == 4 && parts[0] == "projects" && parts[2] == "requests" && strings.HasSuffix(parts[3], ".json") {
+			if !changed[parts[1]] {
+				continue
+			}
+			n, err := strconv.Atoi(parts[3][:len(parts[3])-len(".json")])
+			if err == nil && n > 0 {
+				if pending.dirtyRequests[parts[1]] == nil {
+					pending.dirtyRequests[parts[1]] = map[int]bool{}
+				}
+				pending.dirtyRequests[parts[1]][n] = true
+				classified[parts[1]] = true
+			}
+		}
 	}
 	for project := range changed {
-		pending.projects[project] = true
+		if !classified[project] {
+			pending.fullProjects[project] = true
+		}
 	}
 	pendingMirrors[s.root()] = pending
 }
@@ -340,8 +571,9 @@ var (
 )
 
 type pendingMirror struct {
-	store    Store
-	projects map[string]bool
+	store         Store
+	fullProjects  map[string]bool
+	dirtyRequests map[string]map[int]bool
 }
 
 func (s Store) flushMirrors() {
@@ -358,11 +590,17 @@ func (s Store) flushMirrors() {
 	for _, entry := range entries {
 		if entry.IsDir() && projectID.MatchString(entry.Name()) {
 			if _, err := os.Stat(s.threadsDir(entry.Name())); errors.Is(err, os.ErrNotExist) {
-				pending.projects[entry.Name()] = true
+				pending.fullProjects[entry.Name()] = true
 			}
 		}
 	}
-	for project := range pending.projects {
+	for project := range pending.fullProjects {
 		_ = pending.store.MirrorThreads(project)
+	}
+	for project, dirty := range pending.dirtyRequests {
+		if pending.fullProjects[project] {
+			continue
+		}
+		_ = pending.store.mirrorDirtyThreads(project, dirty)
 	}
 }

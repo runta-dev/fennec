@@ -73,7 +73,10 @@ type FormSubmission struct {
 	Reason  string               `json:"reason,omitempty"`
 }
 
-var formID = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_-]{0,63}$`)
+var (
+	formID     = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_-]{0,63}$`)
+	formNumber = regexp.MustCompile(`^-?[0-9]+(\.[0-9]+)?$`)
+)
 
 func (form MessageForm) validate() error {
 	if form.Kind != "form" && form.Kind != "decision" && form.Kind != "task" {
@@ -330,7 +333,7 @@ func validateFormSubmission(form MessageForm, in FormSubmission) (map[string]For
 						return bad()
 					}
 				case "number":
-					if !regexp.MustCompile(`^-?[0-9]+(\.[0-9]+)?$`).MatchString(value.Text) {
+					if !formNumber.MatchString(value.Text) {
 						return bad()
 					}
 				}

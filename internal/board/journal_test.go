@@ -17,7 +17,7 @@ import (
 // `fennec-terminal thread …` process starts without it.
 func newProcess(t *testing.T) {
 	t.Helper()
-	for _, m := range []interface{ Clear() }{&replicas, &summaries, &requestLists, &counts, &attachmentsPresent, &graphs, &fullRequests, &seededDirs, &projectFiles, &threadDocs, &mirrored, &mentionLists, &digests, &noMissingAttachments} {
+	for _, m := range []interface{ Clear() }{&replicas, &summaries, &requestLists, &requestIndexes, &counts, &attachmentsPresent, &graphs, &fullRequests, &seededDirs, &projectFiles, &threadDocs, &mirrored, &mentionLists, &digests, &noMissingAttachments} {
 		m.Clear()
 	}
 	mirrorMu.Lock()
