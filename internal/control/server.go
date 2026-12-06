@@ -10,9 +10,36 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 )
+
+// CodeServerBusy is returned when the control server's RPC concurrency budget
+// for that request class is saturated; callers may safely retry.
+const CodeServerBusy = "server_busy"
+
+var (
+	shortRPCSlots = 64
+	longRPCSlots  = 128
+)
+
+func isLongControlRPC(method string, params json.RawMessage) bool {
+	switch method {
+	case "board.wait", "sessions.wait", "desktop.settings.watch",
+		"hooks.execute", "wrapped.ask", "magpie.providers":
+		return true
+	case "board.call", "board.local.call", "board.agent.call":
+		var req struct {
+			Method string `json:"method"`
+			Path   string `json:"path"`
+		}
+		if json.Unmarshal(params, &req) == nil && (req.Method == "" || req.Method == "GET") {
+			return strings.Contains(req.Path, "/wait/") || strings.Contains(req.Path, "wait_ms=")
+		}
+	}
+	return false
+}
 
 func Serve(ctx context.Context, path string, handlers map[string]Handler, ready func()) error {
 	return ServeWithDrain(ctx, nil, path, handlers, ready)
@@ -75,7 +102,11 @@ func ServeWithDrain(ctx context.Context, draining <-chan struct{}, path string, 
 	if ready != nil {
 		ready()
 	}
-	slots := make(chan struct{}, 32)
+	shortCap := max(shortRPCSlots, 1)
+	longCap := max(longRPCSlots, 1)
+	shortSlots := make(chan struct{}, shortCap)
+	longSlots := make(chan struct{}, longCap)
+	acceptSlots := make(chan struct{}, shortCap+longCap+64)
 	for {
 		connection, err := listener.AcceptUnix()
 		if err != nil {
@@ -89,13 +120,13 @@ func ServeWithDrain(ctx context.Context, draining <-chan struct{}, path string, 
 			continue
 		}
 		select {
-		case slots <- struct{}{}:
+		case acceptSlots <- struct{}{}:
 		default:
 			connection.Close()
 			continue
 		}
 		go func() {
-			defer func() { <-slots; connection.Close() }()
+			defer func() { <-acceptSlots; connection.Close() }()
 			closeOnStop := context.AfterFunc(ctx, func() { connection.Close() })
 			defer closeOnStop()
 			connection.SetReadDeadline(time.Now().Add(5 * time.Second))
@@ -115,38 +146,52 @@ func ServeWithDrain(ctx context.Context, draining <-chan struct{}, path string, 
 			case handlers[request.Method] == nil:
 				response.Error = &Fault{Code: "method_not_found", Message: "unsupported control operation"}
 			default:
-				budget := 30 * time.Second
-				switch request.Method {
-				case "board.call", "board.local.call", "board.agent.call":
-					budget = boardBudget(request.Params)
-				case "hooks.execute":
-					budget = hookbridge.MaxCallDuration
-				case "wrapped.ask":
-					// Sync ask can run up to three agent calls; SafetyCap matches the desktop ceiling.
-					budget = 15 * time.Minute
-				case "magpie.providers":
-					// A provider call waits on the cloud Magpie for up to 60s
-					// (magpieweb.Local.Call); the app waits 65s for the answer.
-					budget = 65 * time.Second
+				pool := shortSlots
+				if isLongControlRPC(request.Method, request.Params) {
+					pool = longSlots
 				}
-				operation, cancel := context.WithTimeout(ctx, budget)
-				if request.Method == "hooks.execute" {
-					connection.SetReadDeadline(time.Time{})
-					go func() { var extra any; _ = decoder.Decode(&extra); cancel() }()
-				}
-				result, err := handlers[request.Method](operation, request.Params)
-				cancel()
-				if err != nil {
-					var fault *Fault
-					if errors.As(err, &fault) {
-						response.Error = fault
-					} else {
-						response.Error = &Fault{Code: "internal", Message: "control operation failed"}
+				select {
+				case pool <- struct{}{}:
+					defer func() { <-pool }()
+					budget := 30 * time.Second
+					switch request.Method {
+					case "board.call", "board.local.call", "board.agent.call":
+						budget = boardBudget(request.Params)
+					case "hooks.execute":
+						budget = hookbridge.MaxCallDuration
+					case "wrapped.ask":
+						// Sync ask can run up to three agent calls; SafetyCap matches the desktop ceiling.
+						budget = 15 * time.Minute
+					case "magpie.providers":
+						// A provider call waits on the cloud Magpie for up to 60s
+						// (magpieweb.Local.Call); the app waits 65s for the answer.
+						budget = 65 * time.Second
 					}
-				} else {
-					response.Result, err = json.Marshal(result)
+					operation, cancel := context.WithTimeout(ctx, budget)
+					if request.Method == "hooks.execute" {
+						connection.SetReadDeadline(time.Time{})
+						go func() { var extra any; _ = decoder.Decode(&extra); cancel() }()
+					}
+					result, err := handlers[request.Method](operation, request.Params)
+					cancel()
 					if err != nil {
-						response.Error = &Fault{Code: "internal", Message: "control response encoding failed"}
+						var fault *Fault
+						if errors.As(err, &fault) {
+							response.Error = fault
+						} else {
+							response.Error = &Fault{Code: "internal", Message: "control operation failed"}
+						}
+					} else {
+						response.Result, err = json.Marshal(result)
+						if err != nil {
+							response.Error = &Fault{Code: "internal", Message: "control response encoding failed"}
+						}
+					}
+				default:
+					response.Error = &Fault{
+						Code:      CodeServerBusy,
+						Message:   "Fennec daemon is busy; try again",
+						Retryable: true,
 					}
 				}
 			}

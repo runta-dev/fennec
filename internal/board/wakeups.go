@@ -2,6 +2,7 @@ package board
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -10,6 +11,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -154,6 +156,131 @@ func isExternalIngestion(name string) bool {
 	return false
 }
 
+const (
+	wakeTailScanThreshold = 256 << 10
+	wakeTailChunkSize     = 64 << 10
+)
+
+type cachedWakeups struct {
+	wakesKey   fileKey
+	wakesExist bool
+	usageKey   fileKey
+	usageExist bool
+	startUTC   time.Time
+	records    []WakeRecord // sorted newest first (At DESC, ID DESC)
+}
+
+var wakeupsCache sync.Map // map[string]cachedWakeups keyed by mainDir
+
+func statKeyOptional(path string) (fileKey, bool) {
+	k, err := statKey(path)
+	if err != nil {
+		return fileKey{}, false
+	}
+	return k, true
+}
+
+func sliceWakesSince(records []WakeRecord, since time.Time) []WakeRecord {
+	if len(records) == 0 {
+		return nil
+	}
+	n := sort.Search(len(records), func(i int) bool {
+		return records[i].At.Before(since)
+	})
+	return records[:n]
+}
+
+func countWakesSince(records []WakeRecord, since time.Time) int {
+	return sort.Search(len(records), func(i int) bool {
+		return records[i].At.Before(since)
+	})
+}
+
+func lookupCachedWakeRecords(mainDir string, startUTC time.Time) ([]WakeRecord, bool) {
+	v, ok := wakeupsCache.Load(mainDir)
+	if !ok {
+		return nil, false
+	}
+	cached := v.(cachedWakeups)
+	if cached.startUTC.After(startUTC) {
+		return nil, false
+	}
+	wakesKey, wakesExist := statKeyOptional(WakeFile(mainDir))
+	usageKey, usageExist := statKeyOptional(filepath.Join(mainDir, "owner-usage.jsonl"))
+	if cached.wakesKey != wakesKey || cached.wakesExist != wakesExist ||
+		cached.usageKey != usageKey || cached.usageExist != usageExist {
+		return nil, false
+	}
+	return sliceWakesSince(cached.records, startUTC), true
+}
+
+func (s Store) loadWakeRecords(mainDir, project string, startUTC time.Time) []WakeRecord {
+	wakePath := WakeFile(mainDir)
+	usagePath := filepath.Join(mainDir, "owner-usage.jsonl")
+	wakesKey, wakesExist := statKeyOptional(wakePath)
+	usageKey, usageExist := statKeyOptional(usagePath)
+
+	if v, ok := wakeupsCache.Load(mainDir); ok {
+		cached := v.(cachedWakeups)
+		if !cached.startUTC.After(startUTC) &&
+			cached.wakesKey == wakesKey && cached.wakesExist == wakesExist &&
+			cached.usageKey == usageKey && cached.usageExist == usageExist {
+			return sliceWakesSince(cached.records, startUTC)
+		}
+	}
+
+	var records []WakeRecord
+	var coversStart bool
+	if wakesExist {
+		records, coversStart = readWakeLog(wakePath, startUTC)
+	}
+
+	// Backfill any earlier wakes in the 30-day window from owner-usage.jsonl so
+	// existing projects immediately show real history before owner-wakes.jsonl
+	// has accumulated a full month. Once owner-wakes.jsonl reaches startUTC,
+	// skip the legacy scan and channel.json load completely.
+	if !coversStart && usageExist {
+		if legacy := readLegacyUsageWakes(usagePath, startUTC, records, s, project); len(legacy) > 0 {
+			records = append(records, legacy...)
+		}
+	}
+
+	// Sort newest first for timeline pagination.
+	sort.Slice(records, func(i, j int) bool {
+		if !records[i].At.Equal(records[j].At) {
+			return records[i].At.After(records[j].At)
+		}
+		return records[i].ID > records[j].ID
+	})
+
+	wakeupsCache.Store(mainDir, cachedWakeups{
+		wakesKey:   wakesKey,
+		wakesExist: wakesExist,
+		usageKey:   usageKey,
+		usageExist: usageExist,
+		startUTC:   startUTC,
+		records:    records,
+	})
+	return records
+}
+
+func paginateTimeline(resp *WakeupsResponse, timeline []WakeRecord, before time.Time, limit int) {
+	for _, rec := range timeline {
+		if !before.IsZero() && !rec.At.Before(before) {
+			continue
+		}
+		if len(resp.Events) < limit {
+			resp.Events = append(resp.Events, rec)
+		} else {
+			resp.HasMore = true
+			break
+		}
+	}
+	if resp.HasMore && len(resp.Events) > 0 {
+		resp.NextBefore = fmt.Sprintf("%d", resp.Events[len(resp.Events)-1].At.UTC().UnixNano())
+	}
+}
+
 // Wakeups reads the last 30 days of owner wake records for project, builds the
 // 30x24 heatmap in the requested timezone offset (minutes east of UTC), and
 // returns a lazy-loaded page of Activities timeline events.
@@ -173,38 +300,30 @@ func (s Store) Wakeups(project string, tzOffsetMinutes int, before time.Time, li
 	nowLocal := time.Now().In(loc)
 	startLocal := time.Date(nowLocal.Year(), nowLocal.Month(), nowLocal.Day(), 0, 0, 0, 0, loc).AddDate(0, 0, -(windowDays - 1))
 	startUTC := startLocal.UTC()
+	cutoff24h := nowLocal.Add(-24 * time.Hour).UTC()
 
 	mainDir := s.MainDir(project)
-	records := readWakeLog(WakeFile(mainDir), startUTC)
-
-	// Backfill any earlier wakes in the 30-day window from owner-usage.jsonl so
-	// existing projects immediately show real history before owner-wakes.jsonl
-	// has accumulated a full month.
-	usagePath := filepath.Join(mainDir, "owner-usage.jsonl")
-	if legacy := readLegacyUsageWakes(usagePath, startUTC, records, s, project); len(legacy) > 0 {
-		records = append(records, legacy...)
-	}
-
-	// Sort newest first for timeline pagination.
-	sort.Slice(records, func(i, j int) bool {
-		if !records[i].At.Equal(records[j].At) {
-			return records[i].At.After(records[j].At)
-		}
-		return records[i].ID > records[j].ID
-	})
-
 	resp := WakeupsResponse{
 		Days:     windowDays,
 		TZOffset: tzOffsetMinutes,
 		Events:   []WakeRecord{},
 	}
 
-	cutoff24h := nowLocal.Add(-24 * time.Hour).UTC()
-	for _, rec := range records {
-		if !rec.At.Before(cutoff24h) {
-			resp.Total24h++
+	timeline := ownerActivityRecords(mainDir, startUTC)
+	if !includeHeatmap && len(timeline) > 0 {
+		if cached, ok := lookupCachedWakeRecords(mainDir, startUTC); ok {
+			resp.Total = len(cached)
+			resp.Total24h = countWakesSince(cached, cutoff24h)
+		} else {
+			resp.Total = len(timeline)
+			resp.Total24h = countWakesSince(timeline, cutoff24h)
 		}
+		paginateTimeline(&resp, timeline, before, limit)
+		return resp, nil
 	}
+
+	records := s.loadWakeRecords(mainDir, project, startUTC)
+	resp.Total24h = countWakesSince(records, cutoff24h)
 
 	if includeHeatmap {
 		heatmap := make([]WakeHeatmapDay, windowDays)
@@ -250,7 +369,6 @@ func (s Store) Wakeups(project string, tzOffsetMinutes int, before time.Time, li
 	// Timeline pagination: prefer owner-maintained Activity entries when present;
 	// fall back to substantive (non-noop) auto-generated wakes until the owner
 	// writes its first activity entry.
-	timeline := ownerActivityRecords(mainDir, startUTC)
 	if len(timeline) == 0 {
 		for _, rec := range records {
 			if rec.Noop {
@@ -259,20 +377,7 @@ func (s Store) Wakeups(project string, tzOffsetMinutes int, before time.Time, li
 			timeline = append(timeline, rec)
 		}
 	}
-	for _, rec := range timeline {
-		if !before.IsZero() && !rec.At.Before(before) {
-			continue
-		}
-		if len(resp.Events) < limit {
-			resp.Events = append(resp.Events, rec)
-		} else {
-			resp.HasMore = true
-			break
-		}
-	}
-	if resp.HasMore && len(resp.Events) > 0 {
-		resp.NextBefore = fmt.Sprintf("%d", resp.Events[len(resp.Events)-1].At.UTC().UnixNano())
-	}
+	paginateTimeline(&resp, timeline, before, limit)
 	return resp, nil
 }
 
@@ -298,28 +403,117 @@ func ownerActivityRecords(mainDir string, since time.Time) []WakeRecord {
 	return out
 }
 
-func readWakeLog(path string, since time.Time) []WakeRecord {
+func scanJSONLFromTail(f *os.File, size int64, chunkSize int, onChunk func(lines [][]byte) (stop bool)) {
+	if chunkSize <= 0 {
+		chunkSize = wakeTailChunkSize
+	}
+	buf := make([]byte, chunkSize)
+	var carry []byte
+	end := size
+	for end > 0 {
+		start := end - int64(chunkSize)
+		if start < 0 {
+			start = 0
+		}
+		n := int(end - start)
+		if _, err := f.ReadAt(buf[:n], start); err != nil && err != io.EOF {
+			break
+		}
+		chunk := buf[:n]
+		var segment []byte
+		if start > 0 {
+			firstNL := bytes.IndexByte(chunk, '\n')
+			if firstNL < 0 {
+				nextCarry := make([]byte, len(chunk)+len(carry))
+				copy(nextCarry, chunk)
+				copy(nextCarry[len(chunk):], carry)
+				carry = nextCarry
+				end = start
+				continue
+			}
+			tail := chunk[firstNL+1:]
+			if len(carry) == 0 {
+				segment = tail
+			} else {
+				segment = make([]byte, len(tail)+len(carry))
+				copy(segment, tail)
+				copy(segment[len(tail):], carry)
+			}
+			carry = append(carry[:0], chunk[:firstNL]...)
+		} else {
+			if len(carry) == 0 {
+				segment = chunk
+			} else {
+				segment = make([]byte, len(chunk)+len(carry))
+				copy(segment, chunk)
+				copy(segment[len(chunk):], carry)
+			}
+			carry = nil
+		}
+		if len(segment) > 0 {
+			lines := bytes.Split(segment, []byte{'\n'})
+			if onChunk(lines) {
+				return
+			}
+		}
+		end = start
+	}
+}
+
+func readWakeLog(path string, since time.Time) ([]WakeRecord, bool) {
 	f, err := os.Open(path)
 	if err != nil {
-		return nil
+		return nil, false
 	}
 	defer f.Close()
 	var out []WakeRecord
+	coversStart := false
+	if info, err := f.Stat(); err == nil && info.Size() > wakeTailScanThreshold {
+		scanJSONLFromTail(f, info.Size(), wakeTailChunkSize, func(lines [][]byte) bool {
+			parsed := 0
+			allOlder := true
+			for _, line := range lines {
+				if len(line) == 0 {
+					continue
+				}
+				var rec WakeRecord
+				if json.Unmarshal(line, &rec) != nil || rec.At.IsZero() {
+					continue
+				}
+				parsed++
+				rec.At = rec.At.UTC()
+				if !rec.At.After(since) {
+					coversStart = true
+				}
+				if !rec.At.Before(since) {
+					allOlder = false
+					out = append(out, rec)
+				}
+			}
+			return parsed > 0 && allOlder
+		})
+		return out, coversStart
+	}
 	reader := bufio.NewReader(f)
 	for {
 		line, err := reader.ReadBytes('\n')
 		if len(line) > 0 {
 			var rec WakeRecord
-			if json.Unmarshal(line, &rec) == nil && !rec.At.IsZero() && !rec.At.Before(since) {
+			if json.Unmarshal(line, &rec) == nil && !rec.At.IsZero() {
 				rec.At = rec.At.UTC()
-				out = append(out, rec)
+				if !rec.At.After(since) {
+					coversStart = true
+				}
+				if !rec.At.Before(since) {
+					out = append(out, rec)
+				}
 			}
 		}
 		if err != nil {
 			break
 		}
 	}
-	return out
+	return out, coversStart
 }
 
 type legacyUsageLine struct {
@@ -356,7 +550,49 @@ func readLegacyUsageWakes(path string, since time.Time, existing []WakeRecord, s
 		return idx < len(existingTimes) && existingTimes[idx] <= sec+2
 	}
 
-	// Load recent channel messages once so we can resolve thread refs and message details.
+	var matched []legacyUsageLine
+	if info, err := f.Stat(); err == nil && info.Size() > wakeTailScanThreshold {
+		scanJSONLFromTail(f, info.Size(), wakeTailChunkSize, func(lines [][]byte) bool {
+			parsed := 0
+			allOlder := true
+			for _, line := range lines {
+				if len(line) == 0 {
+					continue
+				}
+				var u legacyUsageLine
+				if json.Unmarshal(line, &u) != nil || u.At.IsZero() {
+					continue
+				}
+				parsed++
+				if !u.At.Before(since) {
+					allOlder = false
+					if !hasNear(u.At) {
+						matched = append(matched, u)
+					}
+				}
+			}
+			return parsed > 0 && allOlder
+		})
+	} else {
+		reader := bufio.NewReader(f)
+		for {
+			line, err := reader.ReadBytes('\n')
+			if len(line) > 0 {
+				var u legacyUsageLine
+				if json.Unmarshal(line, &u) == nil && !u.At.IsZero() && !u.At.Before(since) && !hasNear(u.At) {
+					matched = append(matched, u)
+				}
+			}
+			if err != nil {
+				break
+			}
+		}
+	}
+	if len(matched) == 0 {
+		return nil
+	}
+
+	// Load recent channel messages once only when legacy wakes exist to convert.
 	msgByID := map[int]MainMessage{}
 	if ch, err := s.Main(project); err == nil {
 		for _, m := range ch.Messages {
@@ -364,22 +600,9 @@ func readLegacyUsageWakes(path string, since time.Time, existing []WakeRecord, s
 		}
 	}
 
-	var out []WakeRecord
-	reader := bufio.NewReader(f)
-	for {
-		line, err := reader.ReadBytes('\n')
-		if len(line) > 0 {
-			var u legacyUsageLine
-			if json.Unmarshal(line, &u) == nil && !u.At.IsZero() && !u.At.Before(since) && !hasNear(u.At) {
-				out = append(out, legacyToWakeRecord(u, msgByID))
-			}
-		}
-		if err != nil {
-			if err != io.EOF {
-				break
-			}
-			break
-		}
+	out := make([]WakeRecord, 0, len(matched))
+	for _, u := range matched {
+		out = append(out, legacyToWakeRecord(u, msgByID))
 	}
 	return out
 }
