@@ -134,7 +134,7 @@ func (s *daemonServices) channelSetLocked() {
 	}
 }
 
-var boardPath = regexp.MustCompile(`^/v1/[A-Za-z0-9/_.-]{0,200}(\?(include_retired=1(&view=summary)?|view=summary|before=[0-9]{1,20}|tz_offset=-?[0-9]{1,4}(&limit=[0-9]{1,3})?(&before=[0-9]{1,20})?(&heatmap=[01])?))?$`)
+var boardPath = regexp.MustCompile(`^/v1/(main/heads\?since=([a-f0-9]{24})?&wait_ms=[0-9]{1,5}|[A-Za-z0-9/_.-]{0,200}(\?(include_retired=1(&view=summary)?|view=summary|before=[0-9]{1,20}|tz_offset=-?[0-9]{1,4}(&limit=[0-9]{1,3})?(&before=[0-9]{1,20})?(&heatmap=[01])?))?)$`)
 
 // knowledgePath matches a project's knowledge endpoints, the Agenda tab's
 // read (FEN-470) included. The bundle is files agents write on the cloud
