@@ -4,6 +4,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode/utf8"
 )
 
@@ -146,10 +147,17 @@ type refPattern struct {
 	head *regexp.Regexp
 }
 
+var mentionPatterns sync.Map // project key -> refPattern
+
 // mentionPattern matches where a reference to a request of the project with
 // this key starts: KEY- after a non-word character other than '-'.
 func mentionPattern(key string) refPattern {
-	return refPattern{key, regexp.MustCompile(`(?:^|[^A-Za-z0-9_-])` + regexp.QuoteMeta(key) + `-`)}
+	if v, ok := mentionPatterns.Load(key); ok {
+		return v.(refPattern)
+	}
+	p := refPattern{key, regexp.MustCompile(`(?:^|[^A-Za-z0-9_-])` + regexp.QuoteMeta(key) + `-`)}
+	actual, _ := mentionPatterns.LoadOrStore(key, p)
+	return actual.(refPattern)
 }
 
 // mentions lists the request numbers a text refers to, each once, with the

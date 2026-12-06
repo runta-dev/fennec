@@ -1,11 +1,7 @@
 package board
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
-	"os"
-	"sort"
+	"slices"
 	"time"
 )
 
@@ -58,78 +54,44 @@ func requestListSummary(summary Summary) RequestListSummary {
 
 func (s Store) RequestIndex(project string, offset int, revision string, since int64) (RequestPage, error) {
 	at := time.Now().Add(-time.Second).UnixNano()
-	summaries, err := s.Requests(project)
+	idx, err := s.requestIndexData(project)
 	if err != nil {
 		return RequestPage{}, err
 	}
-	list := make([]RequestListSummary, len(summaries))
-	for index := range summaries {
-		list[index] = requestListSummary(summaries[index])
-	}
-	group := func(status string) int {
-		switch status {
-		case NeedsYou:
-			return 0
-		case Failed:
-			return 1
-		case Review:
-			return 2
-		case "unknown":
-			return 3
-		case Working:
-			return 4
-		default:
-			return 5
-		}
-	}
-	sort.SliceStable(list, func(left, right int) bool {
-		if group(list[left].Status) != group(list[right].Status) {
-			return group(list[left].Status) < group(list[right].Status)
-		}
-		return requestBefore(list[left].Summary, list[right].Summary)
-	})
-	// FEN-693: the revision names the order (which request is at which
-	// offset), so paging stays consistent; not the rows' content. Running
-	// requests rewrite theirs with every bit of output, which made a client
-	// reading ~25 pages hit a conflict and start over again and again.
-	// What changed in a row comes with the next `changes` read.
-	order := make([]struct {
-		Number int    `json:"n"`
-		Status string `json:"s"`
-	}, len(list))
-	for index, row := range list {
-		order[index].Number, order[index].Status = row.Number, row.Status
-	}
-	encoded, err := json.Marshal(order)
-	if err != nil {
-		return RequestPage{}, err
-	}
-	digest := sha256.Sum256(encoded)
-	current := hex.EncodeToString(digest[:16])
-	page := RequestPage{Items: []RequestListSummary{}, Total: len(list), Revision: current, At: at}
+	list := idx.items
+	page := RequestPage{Items: []RequestListSummary{}, Total: len(list), Revision: idx.revision, At: at}
 	if offset < 0 || since < 0 {
 		return RequestPage{}, ErrInvalid
 	}
-	if revision != "" && revision != current {
+	if revision != "" && revision != idx.revision {
 		return RequestPage{}, ErrConflict
 	}
 	if since > 0 {
-		page.IDs = make([]int, 0, len(list))
-		for _, summary := range list {
-			page.IDs = append(page.IDs, summary.Number)
-			info, statErr := os.Stat(s.requestPath(project, summary.Number))
-			if statErr != nil || !info.ModTime().Before(time.Unix(0, since)) {
-				page.Items = append(page.Items, summary)
+		for i, mtime := range idx.mtimes {
+			if mtime >= since {
+				page.Items = append(page.Items, cloneRequestListSummary(list[i]))
 			}
 		}
 		if len(page.Items) <= RequestPageSize {
+			page.IDs = slices.Clone(idx.ids)
+			if page.IDs == nil {
+				page.IDs = []int{}
+			}
 			return page, nil
 		}
 		page.Reset, page.IDs, offset = true, nil, 0
 	}
 	offset = min(offset, len(list))
 	end := min(offset+RequestPageSize, len(list))
-	page.Items = list[offset:end]
+	if end > offset {
+		items := make([]RequestListSummary, end-offset)
+		for i := offset; i < end; i++ {
+			items[i-offset] = cloneRequestListSummary(list[i])
+		}
+		page.Items = items
+	} else {
+		page.Items = []RequestListSummary{}
+	}
 	if end < len(list) {
 		page.Next = end
 	}

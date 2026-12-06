@@ -99,8 +99,10 @@ func (s Store) PostComputer(project, body, id string) (MainMessage, error) {
 	return s.PostComputerForThread(project, body, id, 0)
 }
 
+var computerIDPattern = regexp.MustCompile(`^[a-f0-9]{32}$`)
+
 func (s Store) PostComputerForThread(project, body, id string, number int) (MainMessage, error) {
-	if !regexp.MustCompile(`^[a-f0-9]{32}$`).MatchString(id) || strings.TrimSpace(body) == "" || number < 0 {
+	if !computerIDPattern.MatchString(id) || strings.TrimSpace(body) == "" || number < 0 {
 		return MainMessage{}, errors.New("invalid computer message")
 	}
 	var message MainMessage

@@ -876,8 +876,10 @@ func (s Store) summary(project string, n int) (Summary, bool, error) {
 
 type cachedList struct {
 	key     fileKey
-	entries []cachedSummary // in list order (requestBefore)
-	sums    *listSummaries  // entries' summaries, same order; nil for no list
+	settled bool
+	entries []cachedSummary     // in list order (requestBefore)
+	sums    *listSummaries      // entries' summaries, same order; nil for no list
+	index   *cachedRequestIndex // RequestIndex projection, same key; nil for no list
 }
 
 type listSummaries struct {
@@ -955,11 +957,12 @@ func (s Store) requestList(project string) (cachedList, error) {
 		}
 		return 0
 	})
-	list := cachedList{key: key, entries: slices.Clip(out), sums: &listSummaries{}}
+	list := cachedList{key: key, entries: slices.Clip(out), sums: &listSummaries{}, index: &cachedRequestIndex{}}
 	// A write within the file system's time granularity of the read could
 	// leave the directory's time unchanged (Linux keeps coarse times), so a
 	// directory changed in the last second isn't trusted yet.
 	if time.Since(time.Unix(0, key.mtime)) > time.Second {
+		list.settled = true
 		requestLists.Store(dir, list)
 	}
 	return list, nil
@@ -1094,7 +1097,7 @@ func (s Store) hasAttachmentCached(a Attachment) bool {
 // thread rows show, valid while no request file or project.json changed.
 type cachedGraph struct {
 	signature string
-	edges     []edge
+	index     edgeIndex
 	requests  map[int]Request
 }
 
@@ -1104,13 +1107,28 @@ var graphs sync.Map // project dir -> cachedGraph
 // built from.
 func (s Store) projectSignature(project string) (string, error) {
 	dir := s.projectDir(project)
-	var b strings.Builder
 	key, err := statKey(filepath.Join(dir, "project.json"))
 	if err != nil {
 		return "", err
 	}
-	fmt.Fprintf(&b, "%v", key)
-	entries, err := os.ReadDir(filepath.Join(dir, "requests"))
+	reqDir := filepath.Join(dir, "requests")
+	reqKey, reqErr := statKey(reqDir)
+	if errors.Is(reqErr, os.ErrNotExist) {
+		return fmt.Sprintf("d:%v|none", key), nil
+	}
+	if reqErr != nil {
+		return "", reqErr
+	}
+	// Every write renames a temp file into requests/ (writeFile), which moves
+	// the directory's mtime. Once the directory has been quiet for over a
+	// second (coarse filesystem times), two stats identify the project without
+	// stat()ing every request file.
+	if time.Since(time.Unix(0, reqKey.mtime)) > time.Second {
+		return fmt.Sprintf("d:%v|%v", key, reqKey), nil
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "f:%v", key)
+	entries, err := os.ReadDir(reqDir)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return "", err
 	}
@@ -1147,7 +1165,7 @@ func (s Store) related(project string, n int) ([]Related, error) {
 		}
 		all := edgesWith(p, requests, s.mentionsOf(project, p, keys))
 		s.saveDigest(project)
-		graph = cachedGraph{signature: signature, edges: all, requests: map[int]Request{}}
+		graph = cachedGraph{signature: signature, index: indexEdges(all), requests: map[int]Request{}}
 		for number, r := range requests {
 			graph.requests[number] = Request{Number: r.Number, Title: r.Title, Status: r.Status}
 		}
@@ -1158,13 +1176,7 @@ func (s Store) related(project string, n int) ([]Related, error) {
 	if _, ok := graph.requests[n]; !ok {
 		return nil, ErrNotFound
 	}
-	// relatedFor appends to the rows' mention lists; give it its own.
-	own := make([]edge, len(graph.edges))
-	for i, e := range graph.edges {
-		e.Sources = slices.Clone(e.Sources)
-		own[i] = e
-	}
-	return relatedFor(n, graph.requests, own), nil
+	return relatedForIndexed(n, graph.requests, graph.index), nil
 }
 
 type cachedRequest struct {
