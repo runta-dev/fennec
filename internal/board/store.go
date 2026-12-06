@@ -371,11 +371,15 @@ func (s Store) lock() (func(), error) {
 		file.Close()
 		return nil, err
 	}
+	writers := lockWriterCounter(s.root())
+	writers.Add(1)
 	return func() {
 		// Thread mirrors of what this lock changed are rendered once, at
 		// the end, still under the lock (FEN-332: not between a request's
 		// write and its agent's start).
 		s.flushMirrors()
+		s.rememberRecovered()
+		writers.Add(-1)
 		syscall.Flock(int(file.Fd()), syscall.LOCK_UN)
 		file.Close()
 	}, nil

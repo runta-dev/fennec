@@ -15,10 +15,35 @@ import (
 	"time"
 )
 
+type handlerKey struct {
+	home      string
+	role      string
+	namespace string
+}
+
+var storeHandlers sync.Map // handlerKey -> http.Handler
+
 // Handler serves the board API. It has no listener of its own: it is reached
 // only through the authenticated resident `board` socket (Dial). Do not expose
 // it via ingress.
 func (s Store) Handler() http.Handler {
+	if s.Now == nil && s.RunID == nil && s.FormSecrets == nil {
+		key := handlerKey{home: s.Home, role: s.Role, namespace: s.Namespace}
+		if h, ok := storeHandlers.Load(key); ok {
+			return h.(http.Handler)
+		}
+		h := s.buildHandler()
+		actual, _ := storeHandlers.LoadOrStore(key, h)
+		return actual.(http.Handler)
+	}
+	return s.buildHandler()
+}
+
+type boardHandler struct {
+	http.Handler
+}
+
+func (s Store) buildHandler() http.Handler {
 	mux := http.NewServeMux()
 	s.registerFormRoutes(mux)
 	mux.HandleFunc("POST /v1/sync", func(w http.ResponseWriter, r *http.Request) {
@@ -793,7 +818,7 @@ func (s Store) Handler() http.Handler {
 		running, err := s.Running()
 		reply(w, running, err)
 	})
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return &boardHandler{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Add("Vary", "Accept-Encoding")
 		if r.Method != http.MethodHead && acceptsGzip(r.Header) {
 			compressed := &compressedResponse{ResponseWriter: w}
@@ -813,7 +838,7 @@ func (s Store) Handler() http.Handler {
 			return
 		}
 		mux.ServeHTTP(w, r)
-	})
+	})}
 }
 
 func writeError(w http.ResponseWriter, err error) {

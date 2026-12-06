@@ -669,3 +669,65 @@ func lookupJournalIndex(path string, key fileKey, eventsOffset int64, eventCount
 	}
 	return nil, false, true
 }
+
+// loadJournalIndexObjects returns the set of object paths recorded in
+// cache/replica.index when the index matches replica.json's key, eventsOffset,
+// and eventCount.
+func loadJournalIndexObjects(path string, key fileKey, eventsOffset int64, eventCount int) (map[string]bool, bool) {
+	if eventsOffset < 0 || key == (fileKey{}) {
+		return nil, false
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || !bytes.HasPrefix(data, []byte(journalIndexMagic)) {
+		return nil, false
+	}
+	rest := data[len(journalIndexMagic):]
+	size, n := binary.Varint(rest)
+	if n <= 0 || size != key.size {
+		return nil, false
+	}
+	rest = rest[n:]
+	mtime, n := binary.Varint(rest)
+	if n <= 0 || mtime != key.mtime {
+		return nil, false
+	}
+	rest = rest[n:]
+	ino, n := binary.Uvarint(rest)
+	if n <= 0 || ino != key.inode {
+		return nil, false
+	}
+	rest = rest[n:]
+	off, n := binary.Uvarint(rest)
+	if n <= 0 || int64(off) != eventsOffset {
+		return nil, false
+	}
+	rest = rest[n:]
+	cnt, n := binary.Uvarint(rest)
+	if n <= 0 || int(cnt) != eventCount {
+		return nil, false
+	}
+	rest = rest[n:]
+	objects := map[string]bool{}
+	for len(rest) > 0 {
+		nameLen, n := binary.Uvarint(rest)
+		if n <= 0 || nameLen > uint64(len(rest)-n) {
+			return nil, false
+		}
+		rest = rest[n:]
+		name := rest[:nameLen]
+		rest = rest[nameLen:]
+		_, n = binary.Uvarint(rest)
+		if n <= 0 {
+			return nil, false
+		}
+		rest = rest[n:]
+		spanBytesLen, n := binary.Uvarint(rest)
+		if n <= 0 || spanBytesLen > uint64(len(rest)-n) {
+			return nil, false
+		}
+		rest = rest[n:]
+		rest = rest[spanBytesLen:]
+		objects[string(name)] = true
+	}
+	return objects, true
+}
