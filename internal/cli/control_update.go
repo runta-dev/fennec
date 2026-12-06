@@ -56,7 +56,11 @@ func installUpdateControl(home, executable string, settings *desktopSettings, ne
 	activeUpdaterMu.Lock()
 	activeUpdater = svc
 	activeUpdaterMu.Unlock()
+	registerUpdateControl(svc, controller)
+	return svc
+}
 
+func registerUpdateControl(svc *updater.Service, controller *controlplane.Controller) {
 	controller.UpdateState = func() any {
 		return svc.Snapshot(context.Background(), false)
 	}
@@ -92,7 +96,6 @@ func installUpdateControl(home, executable string, settings *desktopSettings, ne
 		}
 		return snap, nil
 	}
-	return svc
 }
 
 // prepareControlUpdate copies and verifies the staged app. minimal skips

@@ -55,7 +55,10 @@ func describeControl(output io.Writer) error {
 	if err != nil {
 		return err
 	}
-	_, _, controller := newControlApplication(context.Background(), home, executable)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	services := newDaemonServices(home, nil)
+	controller := registerControlApplication(ctx, services, executable, &desktopSettings{}, audit.NewStore(home))
 	methods := []string{}
 	for method := range controller.Handlers() {
 		methods = append(methods, method)
@@ -231,6 +234,15 @@ func newControlApplication(ctx context.Context, home, executable string) (*accou
 	auditStore := audit.NewStore(home)
 	auditStore.Prune()
 	services.auditStore = auditStore
+	controller := registerControlApplication(ctx, services, executable, settings, auditStore)
+	installUpdateControl(home, executable, settings, network, controller)
+	installPlanResize(ctx, services)
+	startBoard(ctx, services)
+	return manager, services, controller
+}
+
+func registerControlApplication(ctx context.Context, services *daemonServices, executable string, settings *desktopSettings, auditStore *audit.Store) *controlplane.Controller {
+	home, manager, network := services.home, services.account, services.network
 	services.sandboxPolicy = func() sandbox.Policy {
 		prefs := settings.snapshot().(desktopPreferences)
 		return effectiveSandboxPolicy(home, prefs)
@@ -270,7 +282,6 @@ func newControlApplication(ctx context.Context, home, executable string) (*accou
 	installBrowserTerminal(ctx, services, controller)
 	installMagpiePanel(ctx, services, controller, settings)
 	installPreviewCache(ctx, services, controller)
-	installPlanResize(ctx, services)
 	installBoard(ctx, services, controller)
 	installSessionsWait(services, controller)
 	installDesktopWindowSettings(home, controller, settings)
@@ -348,10 +359,10 @@ func newControlApplication(ctx context.Context, home, executable string) (*accou
 		return value, nil
 	}
 	installUninstallControl(home, executable, manager, services, controller)
-	installUpdateControl(home, executable, settings, network, controller)
+	registerUpdateControl(nil, controller)
 	installCloudControl(home, services, controller, func(token string) cloudstate.Backend {
 		return runta.NewClient(home, token)
 	})
 	installCloudComputers(home, services, controller, nil)
-	return manager, services, controller
+	return controller
 }

@@ -405,6 +405,7 @@ func runLoadDaemon() {
 	s.mu.Unlock()
 	c := &controlplane.Controller{Additional: map[string]control.Handler{}}
 	installBoard(ctx, s, c)
+	startBoard(ctx, s)
 	handlers := map[string]control.Handler{}
 	for _, method := range []string{"board.context", "board.wait", "board.call", "board.local.call"} {
 		method, handler := method, c.Additional[method]

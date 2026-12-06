@@ -350,7 +350,7 @@ func refusedModel(data []byte) string {
 	return strings.Join(strings.Fields(answer.Error), " ")
 }
 
-func installBoard(ctx context.Context, s *daemonServices, c *controlplane.Controller) {
+func startBoard(ctx context.Context, s *daemonServices) {
 	client := boardClient{s: s}
 	go func() {
 		ticker := time.NewTicker(5 * time.Second)
@@ -375,6 +375,11 @@ func installBoard(ctx context.Context, s *daemonServices, c *controlplane.Contro
 			}
 		}
 	}()
+	startBoardReplication(ctx, s)
+}
+
+func installBoard(ctx context.Context, s *daemonServices, c *controlplane.Controller) {
+	client := boardClient{s: s}
 	c.Additional["board.context"] = func(_ context.Context, _ json.RawMessage) (any, error) {
 		return map[string]string{"scope": s.localBoard().Namespace}, nil
 	}
@@ -766,7 +771,6 @@ func installBoard(ctx context.Context, s *daemonServices, c *controlplane.Contro
 		}
 		return map[string]string{"session_id": id}, nil
 	}
-	startBoardReplication(ctx, s)
 }
 
 // boardLauncher hands waiting requests to agents: a new session through the
