@@ -30,12 +30,13 @@ import (
 
 // MainMessage is one line of the main channel.
 type MainMessage struct {
-	Trace    telemetry.Trace    `json:"trace,omitempty"`
-	Traces   []telemetry.Trace  `json:"traces,omitempty"`
-	Previews []PreviewReference `json:"previews,omitempty"`
-	Computer *ComputerMessage   `json:"computer,omitempty"`
-	ID       int                `json:"id"`
-	Author   string             `json:"author"`
+	ClientMessageID string             `json:"client_message_id,omitempty"`
+	Trace           telemetry.Trace    `json:"trace,omitempty"`
+	Traces          []telemetry.Trace  `json:"traces,omitempty"`
+	Previews        []PreviewReference `json:"previews,omitempty"`
+	Computer        *ComputerMessage   `json:"computer,omitempty"`
+	ID              int                `json:"id"`
+	Author          string             `json:"author"`
 	// Agent marks a message the owner agent wrote; the others are the
 	// person's.
 	Agent bool `json:"agent,omitempty"`
@@ -140,6 +141,7 @@ type ReviewItem struct {
 
 // MainChannel is the channel as clients read it.
 type MainChannel struct {
+	ClientMessages map[string]string        `json:"client_messages,omitempty"`
 	SignInNoticed  *bool                    `json:"sign_in_noticed,omitempty"`
 	TelemetryID    string                   `json:"telemetry_id,omitempty"`
 	Messages       []MainMessage            `json:"messages"`
@@ -333,6 +335,7 @@ func (s Store) writeMain(project string, channel *MainChannel) error {
 }
 
 func (s Store) MainForUI(channel MainChannel) MainChannel {
+	channel.ClientMessages = nil
 	channel = s.mainPreviews(channel)
 	for index := range channel.Messages {
 		for image := range channel.Messages[index].Attachments {
@@ -365,22 +368,18 @@ func (s Store) PostMainQuoting(project, author, body string, agent bool, images 
 // PostMainQuotingText is PostMainQuoting that also accepts free-form quoted
 // text (quote == 0 && quoteText != "", e.g. quoting a Roadmap item, FEN-728).
 func (s Store) PostMainQuotingText(project, author, body string, agent bool, images []Attachment, quote int, quoteText string) (MainMessage, error) {
+	return s.PostMainWithClientID(project, author, body, agent, images, quote, quoteText, "")
+}
+
+func (s Store) PostMainWithClientID(project, author, body string, agent bool, images []Attachment, quote int, quoteText, clientID string) (MainMessage, error) {
+	if len(clientID) > 128 || !utf8.ValidString(clientID) {
+		return MainMessage{}, ErrInvalid
+	}
 	body = strings.TrimSpace(body)
 	author = strings.TrimSpace(author)
 	quoteText = strings.TrimSpace(quoteText)
 	if err := checkMainProject(project); err != nil {
 		return MainMessage{}, err
-	}
-	if (body == "" && len(images) == 0) || len(body) > MainMaxBody || !utf8.ValidString(body) || len(author) > 80 || !utf8.ValidString(quoteText) {
-		return MainMessage{}, ErrInvalid
-	}
-	var attachments []Attachment
-	if len(images) > 0 {
-		valid, err := s.validateAttachments(images)
-		if err != nil {
-			return MainMessage{}, err
-		}
-		attachments = valid
 	}
 	if author == "" {
 		author = "you"
@@ -389,8 +388,43 @@ func (s Store) PostMainQuotingText(project, author, body string, agent bool, ima
 		}
 	}
 	var m MainMessage
+	replayed := errors.New("message already received")
+	digest := sha256.Sum256([]byte(fmt.Sprintf("%t\x00%s", agent, clientID)))
+	key := hex.EncodeToString(digest[:])
 	_, err := s.changeMain(project, func(c *MainChannel) error {
-		m = MainMessage{ID: c.Next, Author: author, Agent: agent, Body: body, Attachments: attachments, At: s.now()}
+		if clientID != "" {
+			if day, exists := c.ClientMessages[key]; exists {
+				for _, existing := range c.Messages {
+					if existing.ClientMessageID == clientID && existing.Agent == agent {
+						m = existing
+						return replayed
+					}
+				}
+				record, err := s.readDay(project, day)
+				if err != nil {
+					return err
+				}
+				for _, existing := range record.Messages {
+					if existing.ClientMessageID == clientID && existing.Agent == agent {
+						m = existing
+						return replayed
+					}
+				}
+				return ErrNotFound
+			}
+		}
+		if (body == "" && len(images) == 0) || len(body) > MainMaxBody || !utf8.ValidString(body) || len(author) > 80 || !utf8.ValidString(quoteText) {
+			return ErrInvalid
+		}
+		var attachments []Attachment
+		if len(images) > 0 {
+			valid, err := s.validateAttachments(images)
+			if err != nil {
+				return err
+			}
+			attachments = valid
+		}
+		m = MainMessage{ID: c.Next, ClientMessageID: clientID, Author: author, Agent: agent, Body: body, Attachments: attachments, At: s.now()}
 		m.Trace = telemetry.NewTrace(c.TelemetryID)
 		c.TelemetryID = m.Trace.ProjectID
 		if quote > 0 {
@@ -404,8 +438,17 @@ func (s Store) PostMainQuotingText(project, author, body string, agent bool, ima
 		}
 		c.Next++
 		c.Messages = append(c.Messages, m)
+		if clientID != "" {
+			if c.ClientMessages == nil {
+				c.ClientMessages = make(map[string]string)
+			}
+			c.ClientMessages[key] = dayOf(m)
+		}
 		return nil
 	})
+	if err == replayed {
+		err = nil
+	}
 	return m, err
 }
 

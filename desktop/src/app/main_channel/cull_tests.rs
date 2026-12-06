@@ -182,7 +182,7 @@ fn a_send_at_the_bottom_builds_only_the_view_and_the_bubble(cx: &mut TestAppCont
     let (_, max) = offsets(&app, cx);
     app.update(cx, |app, cx| {
         // What `send_main` does at the bottom, without a board to post to.
-        let p = super::PendingMain { token: 3, body: "Sent".into(), images: Vec::new(), floor: N + 1, sent: None, failed: None, confirmed: None, quote: None };
+        let p = super::PendingMain { client_message_id: String::new(), token: 3, body: "Sent".into(), images: Vec::new(), floor: N + 1, sent: None, failed: None, confirmed: None, quote: None };
         app.main.pending.push(p);
         app.main.follow.set(None);
         app.main.scroll.scroll_to_bottom();

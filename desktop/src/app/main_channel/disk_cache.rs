@@ -9,6 +9,53 @@
 use crate::board;
 use std::path::PathBuf;
 
+pub(super) fn new_message_id() -> anyhow::Result<String> {
+    use std::io::Read;
+    let mut bytes = [0u8; 16];
+    std::fs::File::open("/dev/urandom")?.read_exact(&mut bytes)?;
+    Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
+}
+
+fn pending_path(scope: &str, project: &str) -> Option<PathBuf> {
+    if !valid_scope(scope) || !valid_project(project) {
+        return None;
+    }
+    let home = std::env::var_os("HOME")?;
+    Some(PathBuf::from(home).join(".config/fennec/pending-messages").join(scope).join(format!("{project}.json")))
+}
+
+pub(super) fn load_pending(scope: &str, project: &str) -> Vec<super::PendingMain> {
+    if crate::shot::background() || crate::preview::active() {
+        return Vec::new();
+    }
+    pending_path(scope, project)
+        .and_then(|path| std::fs::read(path).ok())
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+
+pub(super) fn save_pending(scope: &str, project: &str, pending: &[super::PendingMain]) -> anyhow::Result<()> {
+    use std::io::Write;
+    if crate::shot::background() || crate::preview::active() {
+        return Ok(());
+    }
+    let path = pending_path(scope, project).ok_or_else(|| anyhow::anyhow!("Invalid pending message location"))?;
+    std::fs::create_dir_all(path.parent().unwrap())?;
+    let temporary = path.with_extension(format!("{}.tmp", new_message_id()?));
+    let result = (|| -> anyhow::Result<()> {
+        use std::os::unix::fs::OpenOptionsExt;
+        let mut file = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&temporary)?;
+        file.write_all(&serde_json::to_vec(pending)?)?;
+        file.sync_all()?;
+        std::fs::rename(&temporary, &path)?;
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(temporary);
+    }
+    result
+}
+
 /// Maximum number of newest messages kept on disk per project channel.
 const MAX_CACHED_MESSAGES: usize = 60;
 

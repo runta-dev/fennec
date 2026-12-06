@@ -275,7 +275,28 @@ final class ProjectStore {
         } else if let quoteText = quoteText?.trimmingCharacters(in: .whitespacesAndNewlines), !quoteText.isEmpty {
             payload["quote_text"] = quoteText
         }
+        let identity = "\(cache?.lastPathComponent ?? "demo")\u{0}\(author)\u{0}\(project)"
+        let name = SHA256.hash(data: Data(identity.utf8)).map { String(format: "%02x", $0) }.joined()
+        let directory = URL.applicationSupportDirectory.appending(path: "Fennec/PendingMessages", directoryHint: .isDirectory)
+        let pending = directory.appending(path: "\(name).json")
+        if let data = try? Data(contentsOf: pending),
+           let saved = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           saved["body"] as? String == text,
+           saved["quote"] as? Int == payload["quote"] as? Int,
+           saved["quote_text"] as? String == payload["quote_text"] as? String,
+           let key = saved["client_message_id"] as? String, !key.isEmpty {
+            payload = saved
+        } else {
+            payload["client_message_id"] = UUID().uuidString
+        }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try JSONSerialization.data(withJSONObject: payload).write(to: pending, options: .atomic)
         _ = try await call("POST", "/v1/projects/\(project)/main/messages", payload)
+        if let data = try? Data(contentsOf: pending),
+           let saved = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           saved["client_message_id"] as? String == payload["client_message_id"] as? String {
+            try? FileManager.default.removeItem(at: pending)
+        }
     }
 
     func channelThumbnails(_ project: String, message: Int) async throws -> [String: String] {

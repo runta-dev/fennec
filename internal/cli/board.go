@@ -275,6 +275,15 @@ func (b boardClient) do(ctx context.Context, method, path string, body any) (int
 	request.Host = "board.fennec"
 	if payload != nil {
 		request.Header.Set("Content-Type", "application/json")
+		if method == http.MethodPost && mainPostPath.MatchString(path) {
+			var message struct {
+				ClientMessageID string `json:"client_message_id"`
+			}
+			data, _ := json.Marshal(body)
+			if json.Unmarshal(data, &message) == nil && message.ClientMessageID != "" {
+				request.Header.Set("Idempotency-Key", message.ClientMessageID)
+			}
+		}
 	}
 	response, err := client.Do(request)
 	if err != nil {

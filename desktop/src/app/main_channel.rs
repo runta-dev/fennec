@@ -194,7 +194,10 @@ pub(crate) struct KeptChannel {
 /// and FEN-322's delta read (`after` = the newest id) would skip that gap.
 /// A failed send stays as a "Not sent" bubble with Retry and Edit, so the
 /// text and images are never lost.
+#[derive(serde::Serialize, serde::Deserialize)]
 pub(super) struct PendingMain {
+    #[serde(default)]
+    client_message_id: String,
     token: u64,
     body: String,
     images: Vec<board::Attachment>,
@@ -206,6 +209,7 @@ pub(super) struct PendingMain {
     failed: Option<String>,
     /// When the board's answer came: the faded bubble eases to solid from
     /// then (glide's fade curve and length).
+    #[serde(skip)]
     confirmed: Option<std::time::Instant>,
     /// FEN-366: the message it replies to.
     quote: Option<board::MainQuote>,
@@ -224,6 +228,9 @@ impl PendingMain {
     fn is(&self, m: &board::MainMessage) -> bool {
         if let Some(sent) = &self.sent {
             return sent.id == m.id;
+        }
+        if !self.client_message_id.is_empty() && !m.client_message_id.is_empty() {
+            return self.client_message_id == m.client_message_id;
         }
         self.failed.is_none()
             && m.id >= self.floor
@@ -420,6 +427,24 @@ impl MainState {
                     self.scroll_layout_pending.set(false);
                     self.scroll.scroll_to_bottom();
                     self.begin_wait();
+                }
+            }
+        }
+        if self.pending.is_empty() {
+            if let Some(scope) = scope {
+                self.pending = disk_cache::load_pending(&scope.0, project);
+                let restored = !self.pending.is_empty();
+                for pending in &mut self.pending {
+                    pending.token = PENDING_TOKEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    if pending.sent.is_none() {
+                        pending.failed = Some(t("main_not_sent").to_string());
+                    }
+                }
+                self.pending.retain(|pending| !self.channel.messages.iter().any(|message| pending.is(message)));
+                if restored {
+                    if let Err(error) = disk_cache::save_pending(&scope.0, project, &self.pending) {
+                        tracing::warn!("save restored pending messages: {error:#}");
+                    }
                 }
             }
         }
@@ -1100,6 +1125,13 @@ impl FennecWindow {
             }
         }
         self.main.hold_scroll = false;
+        if pending != self.main.pending.len() {
+            if let Some(project) = &self.main.project {
+                if let Err(error) = self.persist_main_pending(project) {
+                    tracing::warn!("save pending messages: {error:#}");
+                }
+            }
+        }
         if !self.main.loaded {
             // FEN-376: when the text first shows, to time a launch against.
             tracing::info!("main channel: first read shown, {} messages", channel.messages.len());
@@ -1345,11 +1377,18 @@ impl FennecWindow {
             return;
         }
         crate::interaction::action("send", &project, self.main.loaded);
+        let client_message_id = match disk_cache::new_message_id() {
+            Ok(key) => key,
+            Err(error) => {
+                self.say(error.to_string(), cx);
+                return;
+            }
+        };
         let token = PENDING_TOKEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let floor = self.main.channel.next.max(1);
         // FEN-366: a quote reply carries the message it answers.
         let quote = self.main.replying.take();
-        let p = PendingMain { token, body: text, images, floor, sent: None, failed: None, confirmed: None, quote };
+        let p = PendingMain { client_message_id, token, body: text, images, floor, sent: None, failed: None, confirmed: None, quote };
         crate::interaction::sent(p.row_key());
         // FEN-344: the bubble rises into place while the list jumps to it.
         if !ui::reduce_motion() {
@@ -1387,13 +1426,33 @@ impl FennecWindow {
         list.iter_mut().find(|p| p.token == token)
     }
 
+    fn persist_main_pending(&self, project: &str) -> anyhow::Result<()> {
+        let Some(scope) = &self.board_scope else { return Ok(()) };
+        let pending = if self.main.project.as_deref() == Some(project) {
+            &self.main.pending
+        } else if let Some(kept) = self.main.kept.get(project) {
+            &kept.pending
+        } else {
+            return Ok(());
+        };
+        disk_cache::save_pending(&scope.0, project, pending)
+    }
+
     /// Sends (or resends) a pending message (FEN-324). Success makes its
     /// bubble solid at once with the board's copy; failure keeps it as
     /// "Not sent" with Retry and Edit.
     fn post_pending(&mut self, project: String, token: u64, window: &mut Window, cx: &mut Context<Self>) {
         let Some(scope) = self.board_scope.clone() else { return };
+        if let Err(error) = self.persist_main_pending(&project) {
+            if let Some(pending) = self.pending_mut(&project, token) {
+                pending.failed = Some(error.to_string());
+            }
+            cx.notify();
+            return;
+        }
         let Some(p) = self.pending_mut(&project, token) else { return };
         p.failed = None;
+        let client_message_id = p.client_message_id.clone();
         let text = p.body.clone();
         let quote = p.quote.as_ref().map_or(0, |q| q.id);
         let quote_text = p.quote.as_ref().filter(|q| q.id == 0).map(|q| q.body.clone()).unwrap_or_default();
@@ -1403,10 +1462,11 @@ impl FennecWindow {
         let me = self.author();
         cx.notify();
         let started = std::time::Instant::now();
+        let posted_scope = scope.clone();
         self._tasks.push(cx.spawn_in(window, async move |this, cx| {
             let posting = project.clone();
             let sent = cx
-                .background_spawn(async move { scope.run(|| board::post_main(&posting, &me, &text, &ids, quote, &quote_text)) })
+                .background_spawn(async move { scope.run(|| board::post_main(&posting, &me, &text, &ids, quote, &quote_text, &client_message_id)) })
                 .await;
             tracing::info!(
                 "main channel send: board answered in {} ms ({})",
@@ -1414,11 +1474,27 @@ impl FennecWindow {
                 if sent.is_ok() { "ok" } else { "failed" }
             );
             let _ = this.update_in(cx, |this, _, cx| {
+                if this.board_scope.as_ref() != Some(&posted_scope) {
+                    return;
+                }
                 let shown = this.main.project.as_deref() == Some(project.as_str());
-                let have = |id: u64, this: &Self| shown && this.main.channel.messages.iter().any(|m| m.id == id);
+                let have = |id: u64, this: &Self| {
+                    let channel = if shown {
+                        Some(&this.main.channel)
+                    } else {
+                        this.main.kept.get(&project).map(|kept| &kept.channel)
+                    };
+                    channel.is_some_and(|channel| channel.messages.iter().any(|message| message.id == id))
+                };
                 match sent {
                     // The long-poll beat the answer: the channel shows it already.
-                    Ok(m) if have(m.id, this) => this.main.pending.retain(|p| p.token != token),
+                    Ok(m) if have(m.id, this) => {
+                        if shown {
+                            this.main.pending.retain(|pending| pending.token != token);
+                        } else if let Some(kept) = this.main.kept.get_mut(&project) {
+                            kept.pending.retain(|pending| pending.token != token);
+                        }
+                    }
                     Ok(m) => {
                         if let Some(p) = this.pending_mut(&project, token) {
                             let from = p.row_key();
@@ -1438,6 +1514,9 @@ impl FennecWindow {
                         }
                     }
                 }
+                if let Err(error) = this.persist_main_pending(&project) {
+                    tracing::warn!("save pending messages: {error:#}");
+                }
                 cx.notify();
             });
         }));
@@ -1452,6 +1531,13 @@ impl FennecWindow {
         }
         let Some(i) = self.main.pending.iter().position(|p| p.token == token && p.failed.is_some()) else { return };
         let p = self.main.pending.remove(i);
+        if let Some(project) = &self.main.project {
+            if let Err(error) = self.persist_main_pending(project) {
+                self.main.pending.insert(i, p);
+                self.say(error.to_string(), cx);
+                return;
+            }
+        }
         if self.main.replying.is_none() {
             self.main.replying = p.quote;
         }

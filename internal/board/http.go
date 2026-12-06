@@ -527,6 +527,7 @@ func (s Store) Handler() http.Handler {
 	for _, prefix := range []string{"/v1/projects/{id}/main", "/v1/projects/{id}/main/bare"} {
 		bare := strings.HasSuffix(prefix, "/bare")
 		send := func(w http.ResponseWriter, c MainChannel, err error) {
+			c.ClientMessages = nil
 			c.Messages = withoutAgendaEvents(c.Messages)
 			if bare && err == nil {
 				c = s.mainPreviews(c).Headlines()
@@ -623,6 +624,7 @@ func (s Store) Handler() http.Handler {
 	})
 	mux.HandleFunc("POST /v1/projects/{id}/main/messages", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
+			ClientMessageID      string                      `json:"client_message_id"`
 			TelemetryPreferences *telemetry.CloudPreferences `json:"telemetry_preferences"`
 			Author, Body         string
 			Attachments          []Attachment
@@ -632,6 +634,13 @@ func (s Store) Handler() http.Handler {
 			QuoteText string `json:"quote_text"`
 		}
 		if decode(w, r, &body) {
+			if key := r.Header.Get("Idempotency-Key"); key != "" {
+				if body.ClientMessageID != "" && body.ClientMessageID != key {
+					reply(w, nil, ErrInvalid)
+					return
+				}
+				body.ClientMessageID = key
+			}
 			project := r.PathValue("id")
 			if _, err := s.Project(project); err != nil {
 				reply(w, nil, err)
@@ -640,7 +649,7 @@ func (s Store) Handler() http.Handler {
 			if body.TelemetryPreferences != nil {
 				_ = telemetry.SaveCloudPreferences(s.Home, *body.TelemetryPreferences)
 			}
-			m, err := s.PostMainQuotingText(project, body.Author, body.Body, false, body.Attachments, body.Quote, body.QuoteText)
+			m, err := s.PostMainWithClientID(project, body.Author, body.Body, false, body.Attachments, body.Quote, body.QuoteText, body.ClientMessageID)
 			reply(w, m, err)
 		}
 	})

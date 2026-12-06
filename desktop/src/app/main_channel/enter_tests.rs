@@ -152,7 +152,7 @@ fn scrolled_up_a_reply_leaves_the_list_alone(cx: &mut TestAppContext) {
 fn the_stored_copy_takes_over_without_a_jump(cx: &mut TestAppContext) {
     let (app, cx) = window(cx);
     let key = app.update(cx, |app, cx| {
-        let p = PendingMain { token: 7, body: "Message 41".into(), images: Vec::new(), floor: 41, sent: None, failed: None, confirmed: None, quote: None };
+        let p = PendingMain { client_message_id: String::new(), token: 7, body: "Message 41".into(), images: Vec::new(), floor: 41, sent: None, failed: None, confirmed: None, quote: None };
         let key = p.row_key();
         let now = app.main.motion_now();
         app.main.entering.get_mut().start(key.clone(), now);
@@ -182,7 +182,7 @@ fn the_stored_copy_takes_over_without_a_jump(cx: &mut TestAppContext) {
 fn a_swap_mid_rise_carries_on(cx: &mut TestAppContext) {
     let (app, cx) = window(cx);
     app.update(cx, |app, cx| {
-        let p = PendingMain { token: 8, body: "Message 41".into(), images: Vec::new(), floor: 41, sent: None, failed: None, confirmed: None, quote: None };
+        let p = PendingMain { client_message_id: String::new(), token: 8, body: "Message 41".into(), images: Vec::new(), floor: 41, sent: None, failed: None, confirmed: None, quote: None };
         let now = app.main.motion_now();
         app.main.entering.get_mut().start(p.row_key(), now);
         app.main.pending.push(p);

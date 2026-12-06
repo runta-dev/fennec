@@ -1056,6 +1056,7 @@ pub fn local_folder(agent: &str, name: &str) -> Option<String> {
 #[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
 #[serde(default)]
 pub struct MainMessage {
+    pub client_message_id: String,
     pub trace: Option<crate::telemetry::Trace>,
     pub traces: Vec<crate::telemetry::Trace>,
     pub form: Option<MessageForm>,
@@ -1599,8 +1600,8 @@ pub fn main_page(project: &str, before: u64, limit: u64) -> Result<MainChannel> 
 /// the cloud computer before it forwards the post (FEN-294).
 /// FEN-366 / FEN-728: `quote` is the id of the message it replies to (0 for none);
 /// when `quote == 0` and `quote_text` is non-empty, quotes external text (e.g. a Roadmap item).
-pub fn post_main(project: &str, author: &str, body: &str, images: &[Attachment], quote: u64, quote_text: &str) -> Result<MainMessage> {
-    let mut payload = json!({"author": author, "body": body.trim(), "attachments": images});
+pub fn post_main(project: &str, author: &str, body: &str, images: &[Attachment], quote: u64, quote_text: &str, client_message_id: &str) -> Result<MainMessage> {
+    let mut payload = json!({"author": author, "body": body.trim(), "attachments": images, "client_message_id": client_message_id});
     if quote > 0 {
         payload["quote"] = json!(quote);
     } else if !quote_text.trim().is_empty() {
