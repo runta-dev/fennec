@@ -374,6 +374,49 @@
     }
   }
 
+  const defaultPanelHeight = 470;
+  let lastSentPanelHeight = defaultPanelHeight;
+  let panelHeightRAF = null;
+
+  function hasOpenDialog() {
+    return !!document.querySelector?.('dialog[open]');
+  }
+
+  function measureSignedOutHeight() {
+    if (typeof stage.getBoundingClientRect !== 'function') return null;
+    const h = Math.ceil(stage.getBoundingClientRect().height);
+    return h > 0 ? Math.min(defaultPanelHeight, h) : null;
+  }
+
+  function reportPanelHeight(height) {
+    if (!Number.isFinite(height) || height === lastSentPanelHeight) return;
+    lastSentPanelHeight = height;
+    send('panel-height:' + height);
+  }
+
+  function syncPanelHeight() {
+    const compactSignin = authKnown && !isAuthorized && !stage.hidden && !signinPane.hidden;
+    document.body?.classList.toggle('is-onboarding-signin', compactSignin);
+    if (!compactSignin || hasOpenDialog()) {
+      reportPanelHeight(defaultPanelHeight);
+      return;
+    }
+    const measured = measureSignedOutHeight();
+    if (measured !== null) reportPanelHeight(measured);
+  }
+
+  function schedulePanelHeightSync() {
+    if (typeof requestAnimationFrame !== 'function') {
+      syncPanelHeight();
+      return;
+    }
+    if (panelHeightRAF) return;
+    panelHeightRAF = requestAnimationFrame(() => {
+      panelHeightRAF = null;
+      syncPanelHeight();
+    });
+  }
+
   function setMainChromeHidden(hidden) {
     const wasHidden = document.body?.classList.contains('is-onboarding');
     document.body?.classList.toggle('is-onboarding', hidden);
@@ -384,6 +427,15 @@
   }
 
   function renderOnboarding() {
+    try {
+      renderOnboardingBody();
+    } finally {
+      syncPanelHeight();
+      schedulePanelHeightSync();
+    }
+  }
+
+  function renderOnboardingBody() {
     taglineEl.textContent = t('[[i18n:ui.onboarding_signin_tagline]]');
     if (alwaysOnEl) alwaysOnEl.textContent = t('[[i18n:ui.always_on]]');
     if (cloudCaptionEl) cloudCaptionEl.textContent = t('[[i18n:ui.cloud_computer]]');
@@ -694,6 +746,17 @@
       renderOnboarding();
     }
   };
+
+  if (typeof ResizeObserver === 'function') {
+    new ResizeObserver(() => {
+      if (authKnown && !isAuthorized && !stage.hidden && !signinPane.hidden) syncPanelHeight();
+    }).observe(stage);
+  }
+  if (typeof MutationObserver === 'function' && document.body) {
+    new MutationObserver(() => {
+      if (authKnown && !isAuthorized) syncPanelHeight();
+    }).observe(document.body, { attributes: true, attributeFilter: ['open'], subtree: true });
+  }
 
   renderOnboarding();
 })();

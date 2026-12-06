@@ -77,7 +77,10 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     private let licenseViewer = LicenseViewer()
     private var shownApprovalID: String?
     private var approvals: [[String:String]] = []
-    private lazy var popup = PopupPanel(contentRect: NSRect(x: 0, y: 0, width: 440, height: 470), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+    private static let defaultPopupWidth: CGFloat = 440
+    private static let defaultPopupHeight: CGFloat = 470
+    private static let minPopupHeight: CGFloat = 200
+    private lazy var popup = PopupPanel(contentRect: NSRect(x: 0, y: 0, width: Self.defaultPopupWidth, height: Self.defaultPopupHeight), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
     private var outsideMonitor: Any?
     private var popupPresentationID: UUID?
     private var pageLoaded = false
@@ -525,7 +528,8 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         let configuration = WKWebViewConfiguration()
         configuration.preferences.tabFocusesLinks = true
         configuration.userContentController.add(self, name: "fennec")
-        web = PanelWebView(frame: NSRect(x: 0, y: 0, width: 440, height: 470), configuration: configuration)
+        web = PanelWebView(frame: NSRect(x: 0, y: 0, width: Self.defaultPopupWidth, height: Self.defaultPopupHeight), configuration: configuration)
+        web.autoresizingMask = [.width, .height]
         web.navigationDelegate = self
         let controller = NSViewController()
         controller.view = web
@@ -537,8 +541,25 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         web.loadFileURL(folder.appendingPathComponent("index.html"), allowingReadAccessTo: folder)
     }
 
+    private func setPopupHeight(_ requested: CGFloat) {
+        let target = min(Self.defaultPopupHeight, max(Self.minPopupHeight, ceil(requested)))
+        guard abs(popup.frame.height - target) >= 1 else { return }
+        let size = NSSize(width: Self.defaultPopupWidth, height: target)
+        var origin = NSPoint(x: popup.frame.origin.x, y: popup.frame.maxY - target)
+        if let button = item.button, let anchorWindow = button.window,
+           anchorWindow.isVisible, let screen = anchorWindow.screen {
+            let anchor = anchorWindow.convertToScreen(button.convert(button.bounds, to: nil))
+            if let placed = PopupPlacement.origin(anchor: anchor, screen: screen.frame, visible: screen.visibleFrame, size: size, menuBarHeight: NSStatusBar.system.thickness) {
+                origin = placed
+            }
+        }
+        popup.setFrame(NSRect(origin: origin, size: size), display: popup.isVisible, animate: false)
+        if popup.isVisible { popup.invalidateShadow() }
+    }
+
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         pageLoaded = false
+        setPopupHeight(Self.defaultPopupHeight)
         if popup.isVisible { popupPresentationID = UUID(); popup.orderOut(nil) }
         closeTerminal()
         sessionReadRevision += 1
@@ -1683,6 +1704,10 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             return
         }
         if action.hasPrefix("update-open-url:"),let data=String(action.dropFirst(16)).data(using:.utf8),let params=(try? JSONSerialization.jsonObject(with:data)) as? [String:Any],let text=params["url"] as? String,let url=URL(string:text),url.scheme=="https",(url.host=="github.com" || url.host=="runfennec.com" || url.host=="runta.com" || url.host?.hasSuffix(".runta.com")==true || url.host=="runta.xyz" || url.host?.hasSuffix(".runta.xyz")==true) {NSWorkspace.shared.open(url);return}
+        if action.hasPrefix("panel-height:"), let raw = Double(action.dropFirst(13)), raw.isFinite {
+            setPopupHeight(CGFloat(raw))
+            return
+        }
         if action.hasPrefix("visible-tab:") { visibleRefreshTab = String(action.dropFirst(12)); if visibleRefreshTab == "notifications" { loadAuditLog() }; if visibleRefreshTab == "sessions" { loadRuntimes() }; if visibleRefreshTab == "computers" { loadMetrics(); loadHostMetrics(); loadTailnet(probe: true) }; pollState(); renderRefreshActivity(); return }
         if action.hasPrefix("refresh:") { visibleRefreshTab = String(action.dropFirst(8)); if visibleRefreshTab == "sessions" { loadRuntimes() } else if visibleRefreshTab == "account" { loadBilling() } else if visibleRefreshTab == "computers" { loadMetrics(); loadHostMetrics(); loadTailnet(probe: true) } else if visibleRefreshTab == "notifications" { loadAuditLog() } else { refreshAgents() }; return }
         if action.hasPrefix("toggle-takeover:") { let agent = String(action.dropFirst(16)); mutate("takeover.set",["agent":agent,"enabled":!takeoverAgents.contains(agent)]); return }
