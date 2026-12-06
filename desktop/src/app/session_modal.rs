@@ -811,6 +811,11 @@ impl FennecWindow {
                     // FEN-998: the reason is in the notice above; this says
                     // why there is no terminal under it.
                     tf("thread_failed_no_session", &[("ref", reference.as_deref().unwrap_or_default())])
+                } else if done_pending.is_some() {
+                    // FEN-1070: a done thread whose session can't be reopened
+                    // (Mark done clears a failed run's reason) says so
+                    // instead of an empty pane.
+                    tf("thread_done_no_session", &[("ref", reference.as_deref().unwrap_or_default())])
                 } else if started {
                     String::new()
                 } else {
