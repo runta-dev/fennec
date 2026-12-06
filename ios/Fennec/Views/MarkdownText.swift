@@ -432,7 +432,14 @@ private struct BlockView: View {
         case .mermaid(let source):
             MermaidBlock(source: source)
         case .table(let header, let alignments, let rows):
-            TableBlock(header: header, alignments: alignments, rows: rows)
+            // A table that fits keeps the screen's width; a wider one scrolls
+            // inside its own block instead of widening the conversation.
+            ViewThatFits(in: .horizontal) {
+                TableBlock(header: header, alignments: alignments, rows: rows)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    TableBlock(header: header, alignments: alignments, rows: rows).fixedSize(horizontal: true, vertical: false)
+                }
+            }
         case .rule:
             Rectangle().fill(Theme.line).frame(height: 1)
         }
@@ -443,19 +450,6 @@ private struct TableBlock: View {
     var header: [String]
     var alignments: [HorizontalAlignment]
     var rows: [[String]]
-    private let widths: [CGFloat]
-
-    private static let headerFont = UIFont.systemFont(ofSize: 14, weight: .semibold)
-    private static let bodyFont = UIFont.systemFont(ofSize: 14)
-    private static let maxColumnWidth: CGFloat = 240
-    private static let minColumnWidth: CGFloat = 44
-
-    init(header: [String], alignments: [HorizontalAlignment], rows: [[String]]) {
-        self.header = header
-        self.alignments = alignments
-        self.rows = rows
-        self.widths = Self.computeColumnWidths(header: header, rows: rows)
-    }
 
     private func cell(_ row: [String], _ column: Int) -> String { column < row.count ? row[column] : "" }
     private func alignment(_ column: Int) -> Alignment {
@@ -466,62 +460,31 @@ private struct TableBlock: View {
         }
     }
 
-    /// Estimates each column's width by measuring only the header and the longest
-    /// cell text per column (O(columns) CoreText calls instead of O(rows * columns)).
-    private static func computeColumnWidths(header: [String], rows: [[String]]) -> [CGFloat] {
-        var longestBody = Array(repeating: "", count: header.count)
-        var longestScore = Array(repeating: 0, count: header.count)
-        for row in rows {
-            for col in 0..<min(row.count, header.count) {
-                let text = row[col]
-                // Weight non-ASCII (e.g. CJK) characters roughly 2x ASCII for width ranking.
-                var score = 0
-                for scalar in text.unicodeScalars {
-                    score += scalar.value > 0x7F ? 2 : 1
-                }
-                if score > longestScore[col] {
-                    longestScore[col] = score
-                    longestBody[col] = text
-                }
-            }
-        }
-        return header.indices.map { col in
-            let headerW = (header[col] as NSString).size(withAttributes: [.font: Self.headerFont]).width
-            let bodyW = longestBody[col].isEmpty
-                ? 0
-                : (longestBody[col] as NSString).size(withAttributes: [.font: Self.bodyFont]).width
-            return min(Self.maxColumnWidth, max(Self.minColumnWidth, ceil(max(headerW, bodyW)) + 22))
-        }
-    }
-
     var body: some View {
-        let content = VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .top, spacing: 0) {
-                ForEach(header.indices, id: \.self) { column in
-                    MarkdownBlock.inlineText(header[column])
-                        .font(.system(size: 14, weight: .semibold))
-                        .padding(.horizontal, 10).padding(.vertical, 8)
-                        .frame(width: widths[column], alignment: alignment(column))
-                }
-            }
-            ForEach(rows.indices, id: \.self) { index in
-                Divider()
-                HStack(alignment: .top, spacing: 0) {
+        Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
+                GridRow {
                     ForEach(header.indices, id: \.self) { column in
-                        MarkdownBlock.inlineText(cell(rows[index], column))
-                            .font(.system(size: 14))
+                        MarkdownBlock.inlineText(header[column]).font(.system(size: 14, weight: .semibold))
                             .padding(.horizontal, 10).padding(.vertical, 8)
-                            .frame(width: widths[column], alignment: alignment(column))
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: column == header.count - 1 ? .infinity : nil, alignment: alignment(column))
+                            .gridColumnAlignment(column < alignments.count ? alignments[column] : .leading)
+                    }
+                }
+                ForEach(rows.indices, id: \.self) { index in
+                    Divider().gridCellUnsizedAxes(.horizontal)
+                    GridRow {
+                        ForEach(header.indices, id: \.self) { column in
+                            MarkdownBlock.inlineText(cell(rows[index], column)).font(.system(size: 14))
+                                .padding(.horizontal, 10).padding(.vertical, 8)
+                                .fixedSize(horizontal: false, vertical: true)
+                                // Columns take their content's width; the last one takes the rest.
+                                .frame(maxWidth: column == header.count - 1 ? .infinity : nil, alignment: alignment(column))
+                        }
                     }
                 }
             }
-        }
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.line))
-
-        ScrollView(.horizontal, showsIndicators: false) {
-            content
-        }
-        .scrollBounceBehavior(.basedOnSize)
     }
 }
