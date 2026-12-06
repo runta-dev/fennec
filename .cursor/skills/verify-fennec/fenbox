@@ -1,0 +1,10 @@
+#!/bin/sh
+set -eu
+dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+root=${FENBOX_ROOT:-/tmp/verify-fennec}
+mkdir -p "$root/bin"
+# go run would turn every nonzero exit into 1 and hide fen's exit codes.
+(cd "$dir" && go build -o "$root/bin/fenbox" fenbox.go)
+FENBOX_REPO=$(git -C "$dir" rev-parse --show-toplevel)
+export FENBOX_REPO
+exec "$root/bin/fenbox" "$@"
