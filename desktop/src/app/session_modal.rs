@@ -63,6 +63,9 @@ pub(crate) struct SessionModal {
     pub backdrop: Option<Arc<RenderImage>>,
     focused: bool,
     retrying: bool,
+    /// FEN-1080: the keyboard-focused event line or card that opened the
+    /// modal, to give focus back on close if it is still drawn.
+    return_focus: Option<FocusHandle>,
 }
 
 /// Each side of the window is shrunk this many times before blurring; the
@@ -134,9 +137,21 @@ impl FennecWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.open_thread_from(project, number, None, window, cx);
+    }
+
+    pub(super) fn open_thread_from(
+        &mut self,
+        project: String,
+        number: u64,
+        mut return_focus: Option<FocusHandle>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.project_id().as_deref() != Some(project.as_str())
             || !matches!(self.route, Some(Route::Project(_)))
         {
+            return_focus = None;
             self.go(Route::Project(project.clone()), window, cx);
         }
         let address = self
@@ -150,7 +165,7 @@ impl FennecWindow {
             .get(&project)
             .and_then(|list| list.iter().find(|r| r.number == number))
             .is_some_and(|r| thread_running(&r.status));
-        if self.show_modal(Some((project, number)), address, window, cx) && running {
+        if self.show_modal(Some((project, number)), address, return_focus, window, cx) && running {
             self.pick_modal_tab(ModalTab::Session, window, cx);
         }
     }
@@ -161,6 +176,7 @@ impl FennecWindow {
         &mut self,
         thread: Option<(String, u64)>,
         address: Option<String>,
+        return_focus: Option<FocusHandle>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
@@ -201,6 +217,7 @@ impl FennecWindow {
             backdrop: None,
             focused: false,
             retrying: false,
+            return_focus,
         });
         if let Some(frame) = frame {
             self._tasks.push(cx.spawn(async move |this, cx| {
@@ -351,19 +368,15 @@ impl FennecWindow {
     /// Close the modal. Its terminal stops streaming unless the window is
     /// showing that session (as when leaving a session's page, see `go`).
     pub(super) fn close_session_modal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(modal) = self.session_modal.take() else {
+        let Some(mut modal) = self.session_modal.take() else {
             return;
         };
+        let opener = modal.return_focus.take();
         // FEN-372: it fades out over 160 ms; its terminal keeps drawing
         // until then, and is let go after.
         let detach = modal.address.clone();
         self.leave(super::leaving::Ghost::Session { modal, detach }, cx);
-        // Back on a project, the cursor returns to its channel's box.
-        if let Some(Route::Project(_)) = self.route {
-            self.main.input.read(cx).focus_handle(cx).focus(window, cx);
-        } else {
-            self.focus.focus(window, cx);
-        }
+        self.restore_modal_focus(opener, window, cx);
         cx.notify();
     }
 

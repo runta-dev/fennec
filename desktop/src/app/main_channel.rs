@@ -1815,7 +1815,8 @@ impl FennecWindow {
         let live_computer_msg = super::computer::live_message_id(&visible);
         let active_computers = super::computer::active_ids(&visible);
         super::computer::retain(&active_computers);
-        for m in visible {
+        for (row_index, m) in visible.into_iter().enumerate() {
+            let tab_order = Some(-(row_index as isize));
             let row_key = m.id.to_string();
             if let Some(h) = plan.spacer(&row_key) {
                 // Only what the list's items depend on: the time and the
@@ -1843,6 +1844,7 @@ impl FennecWindow {
                     note: Some(self.event_line(&project, &key, m, cx)),
                     on_menu: Some(self.message_menu_handler(m.id, &m.body, cx)),
                     divider_spacer,
+                    tab_order,
                     ..Default::default()
                 });
                 continue;
@@ -1962,6 +1964,7 @@ impl FennecWindow {
                 caption: None,
                 spacer: None,
                 divider_spacer,
+                tab_order,
             });
         }
         drop(cache);
@@ -2683,9 +2686,10 @@ impl FennecWindow {
                         .hover(|s| s.bg(c("f_text").opacity(0.10)))
                         .active(|s| s.bg(c("f_text").opacity(0.20)))
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                        .on_click(cx.listener(move |this, _, window, cx| {
+                        .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
                             cx.stop_propagation();
-                            this.open_thread(project_for_ref.clone(), number, window, cx);
+                            let return_focus = ev.is_keyboard().then(|| this.opener_focus(window, cx)).flatten();
+                            this.open_thread_from(project_for_ref.clone(), number, return_focus, window, cx);
                         }))
                         .child(reference),
                     ui::tab_tier::CHANNEL,
@@ -2794,8 +2798,9 @@ impl FennecWindow {
             .hover(|s| s.bg(c("f_line")))
             .active(|s| s.bg(ui::press_bg()))
             .text_size(px(12.0))
-            .on_click(cx.listener(move |this, _, window, cx| {
-                this.open_thread(project.clone(), number, window, cx);
+            .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
+                let return_focus = ev.is_keyboard().then(|| this.opener_focus(window, cx)).flatten();
+                this.open_thread_from(project.clone(), number, return_focus, window, cx);
             }))
             .child(ui::status_pill(status).debug_selector(move || status_selector.clone()).flex_none())
             .child(div().flex_none().text_color(c("f_muted")).child(reference))

@@ -43,6 +43,35 @@ impl FennecWindow {
         (self.session_modal.is_some() || self.new_project.is_some()).then(|| self.overlay_focus.clone())
     }
 
+    /// FEN-1080: the keyboard-focused button or row that opened a dialog, so
+    /// closing the dialog can give focus back to it.
+    pub(super) fn opener_focus(&self, window: &Window, cx: &App) -> Option<FocusHandle> {
+        let focused = window.focused(cx)?;
+        (focused != self.focus
+            && self.focus.contains(&focused, window)
+            && focused.tab_index >= ui::tab_tier::CHANNEL
+            && focused.tab_index < ui::tab_tier::OVERLAY)
+            .then_some(focused)
+    }
+
+    /// FEN-1080: returns focus to `opener` if it is still drawn in the window,
+    /// else to the project's message box (or the window root outside a
+    /// project, preserving FEN-1066 `cf1a329d`).
+    pub(super) fn restore_modal_focus(
+        &self,
+        opener: Option<FocusHandle>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(handle) = opener.filter(|h| self.focus.contains(h, window)) {
+            handle.focus(window, cx);
+        } else if let Some(Route::Project(_)) = self.route {
+            self.main.input.read(cx).focus_handle(cx).focus(window, cx);
+        } else {
+            self.focus.focus(window, cx);
+        }
+    }
+
     /// Tab (`forward`) or ⇧Tab: the next stop in the window's order, or in
     /// the open dialog's.
     pub(super) fn step_focus(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {

@@ -72,6 +72,9 @@ pub(in crate::app) struct Row {
     /// height when last built), and the time divider before it too.
     pub spacer: Option<f32>,
     pub divider_spacer: Option<f32>,
+    /// FEN-1080: optional secondary tab-group index inside `tab_tier::CHANNEL`
+    /// so channel rows walk newest-first when Tab leaves the message box.
+    pub tab_order: Option<isize>,
 }
 
 /// FEN-452: the list's items as built: each one's key (a row's own, a
@@ -129,6 +132,7 @@ pub(in crate::app) fn bubbles_built(rows: Vec<Row>, lit: Option<(&str, f32)>) ->
             continue;
         }
         let measurement_key = row.key.clone();
+        let tab_order = row.tab_order;
         let item = match row.note {
             Some(note) => h_flex()
                 .debug_selector({ let key = row.key.clone(); move || format!("main-message-{key}") })
@@ -139,6 +143,16 @@ pub(in crate::app) fn bubbles_built(rows: Vec<Row>, lit: Option<(&str, f32)>) ->
                 .child(lowered(h_flex().w_full().min_w_0().justify_center().child(note), row.rise))
                 .into_any_element(),
             None => bubble(row, follows),
+        };
+        let item = match tab_order {
+            Some(order) => div()
+                .w_full()
+                .tab_group()
+                .tab_index(crate::ui::tab_tier::CHANNEL)
+                .tab_stop(false)
+                .child(div().w_full().tab_group().tab_index(order).tab_stop(false).child(item))
+                .into_any_element(),
+            None => item,
         };
         let item = crate::interaction::row(&measurement_key, item);
         items.push(match light {

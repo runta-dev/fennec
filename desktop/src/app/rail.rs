@@ -892,7 +892,10 @@ impl FennecWindow {
                         "projects",
                         project_count,
                         rail_group_plus("rail-new-project")
-                            .on_click(cx.listener(|this, _, window, cx| this.open_new_project(window, cx))),
+                            .on_click(cx.listener(|this, ev: &ClickEvent, window, cx| {
+                                let return_focus = ev.is_keyboard().then(|| this.opener_focus(window, cx)).flatten();
+                                this.open_new_project_from(return_focus, window, cx);
+                            })),
                     ))
                     .child(
                         v_flex()

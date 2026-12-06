@@ -96,20 +96,28 @@ fn tab_reveals_channel_events_in_both_directions(cx: &mut TestAppContext) {
     cx.run_until_parked();
     app.update(cx, |app, cx| { app.main.scroll.scroll_to_bottom(); cx.notify(); });
     cx.run_until_parked();
+    let bottom = app.read_with(cx, |app, _| app.main.scroll.offset());
     focus_box(&app, cx);
     press(cx, "tab");
     settle_focus(&app, cx);
-    let first = cx.debug_bounds("main-event-1").unwrap();
     let viewport = cx.debug_bounds("main-list").unwrap();
-    assert!(first.top() >= viewport.top() && first.bottom() <= viewport.bottom(), "{first:?} in {viewport:?}");
+    let newest = cx.debug_bounds("main-event-40").unwrap();
+    assert!(newest.top() >= viewport.top() && newest.bottom() <= viewport.bottom(), "{newest:?} in {viewport:?}");
+    app.read_with(cx, |app, _| assert_eq!(app.main.scroll.offset(), bottom, "first Tab lands on newest without jumping"));
+    press(cx, "enter");
+    app.read_with(cx, |app, _| {
+        assert_eq!(app.session_modal.as_ref().and_then(|m| m.thread.clone()), Some(("fennec".to_owned(), 40)));
+    });
+    cx.simulate_keystrokes("cmd-w");
+    app.read_with(cx, |app, _| assert!(app.session_modal.is_none()));
     for _ in 1..40 { press(cx, "tab"); }
     settle_focus(&app, cx);
-    let last = cx.debug_bounds("main-event-40").unwrap();
-    assert!(last.top() >= viewport.top() && last.bottom() <= viewport.bottom(), "{last:?} in {viewport:?}");
+    let oldest = cx.debug_bounds("main-event-1").unwrap();
+    assert!(oldest.top() >= viewport.top() && oldest.bottom() <= viewport.bottom(), "{oldest:?} in {viewport:?}");
     for _ in 1..40 { press(cx, "shift-tab"); }
     settle_focus(&app, cx);
-    let first = cx.debug_bounds("main-event-1").unwrap();
-    assert!(first.top() >= viewport.top() && first.bottom() <= viewport.bottom());
+    let newest = cx.debug_bounds("main-event-40").unwrap();
+    assert!(newest.top() >= viewport.top() && newest.bottom() <= viewport.bottom(), "{newest:?} in {viewport:?}");
 }
 
 #[gpui::test]
@@ -193,13 +201,15 @@ fn enter_on_a_project_row_opens_it_and_escape_returns_to_the_box(cx: &mut TestAp
 }
 
 /// From the channel: Tab to the event line, Enter opens its thread, and
-/// Tab stays inside the open thread. ⌘W closes it.
+/// Tab stays inside the open thread. ⌘W closes it and returns focus to the
+/// event line; Esc returns to the message box.
 #[gpui::test]
 fn a_thread_opens_from_the_channel_and_keeps_tab_inside(cx: &mut TestAppContext) {
     let (app, cx) = window(cx);
     focus_box(&app, cx);
     cx.simulate_keystrokes("tab");
     assert_eq!(focused_tier(cx), tab_tier::CHANNEL);
+    let opener = cx.update(|window, cx| window.focused(cx)).expect("event line focused");
     press(cx, "enter");
     app.read_with(cx, |app, _| {
         assert_eq!(app.session_modal.as_ref().and_then(|m| m.thread.clone()), Some(("fennec".to_owned(), 2)));
@@ -213,10 +223,64 @@ fn a_thread_opens_from_the_channel_and_keeps_tab_inside(cx: &mut TestAppContext)
     }
     cx.simulate_keystrokes("cmd-w");
     app.read_with(cx, |app, _| assert!(app.session_modal.is_none(), "⌘W closes the thread"));
-    assert!(box_focused(&app, cx), "back in the message box");
+    assert!(cx.update(|window, _| opener.is_focused(window)), "focus returns to the event line");
+    cx.simulate_keystrokes("escape");
+    assert!(box_focused(&app, cx), "Esc returns to the message box");
     // Nothing open: ⌘W leaves the project as it is.
     cx.simulate_keystrokes("cmd-w");
     app.read_with(cx, |app, _| assert!(app.route == Some(Route::Project("fennec".into()))));
+}
+
+/// FEN-1080: closing New project returns focus to the sidebar `+` when
+/// opened from it via keyboard; otherwise falls back to the message box on
+/// a project or the window root outside a project (FEN-1066).
+#[gpui::test]
+fn closing_new_project_returns_focus_to_opener_or_fallback(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    focus_box(&app, cx);
+    // 1 channel event + 7 pane stops -> next Tab lands on the rail `+` button.
+    for _ in 0..9 {
+        cx.simulate_keystrokes("tab");
+    }
+    assert_eq!(focused_tier(cx), tab_tier::RAIL);
+    let plus = cx.update(|window, cx| window.focused(cx)).expect("new project button focused");
+    press(cx, "enter");
+    app.read_with(cx, |app, _| assert!(app.new_project.is_some()));
+    cx.simulate_keystrokes("escape");
+    app.read_with(cx, |app, _| assert!(app.new_project.is_none()));
+    assert!(cx.update(|window, _| plus.is_focused(window)), "focus returns to sidebar +");
+
+    // Opened without a button (e.g. shortcut/mouse): returns to message box.
+    cx.update(|window, cx| app.update(cx, |app, cx| app.open_new_project(window, cx)));
+    cx.run_until_parked();
+    cx.simulate_keystrokes("escape");
+    assert!(box_focused(&app, cx), "fallback to message box on a project");
+
+    // Outside a project page: falls back to the window root.
+    cx.update(|window, cx| app.update(cx, |app, cx| {
+        app.open_app_settings(window, cx);
+        app.open_new_project(window, cx);
+    }));
+    cx.run_until_parked();
+    cx.simulate_keystrokes("escape");
+    assert!(cx.update(|window, cx| app.read(cx).focus.is_focused(window)), "fallback to window root");
+}
+
+/// FEN-1080: when the event line that opened a thread is no longer drawn,
+/// closing the thread falls back to the channel's message box.
+#[gpui::test]
+fn closing_thread_modal_falls_back_when_opener_is_gone(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    focus_box(&app, cx);
+    cx.simulate_keystrokes("tab");
+    press(cx, "enter");
+    app.update(cx, |app, cx| {
+        app.main.channel.messages.clear();
+        cx.notify();
+    });
+    cx.run_until_parked();
+    cx.simulate_keystrokes("cmd-w");
+    assert!(box_focused(&app, cx), "fallback to message box when opener disappeared");
 }
 
 /// From the message box: the event line, the four tabs, request 2's card

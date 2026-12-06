@@ -114,6 +114,9 @@ struct NewProject {
     /// second Enter or click is ignored (it made a second project).
     creating: bool,
     _enter: Subscription,
+    /// FEN-1080: the keyboard-focused button that opened the dialog, to give
+    /// focus back on cancel/Esc if it is still drawn.
+    return_focus: Option<FocusHandle>,
 }
 
 pub struct FennecWindow {
@@ -2397,6 +2400,15 @@ impl FennecWindow {
     }
 
     fn open_new_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_new_project_from(None, window, cx);
+    }
+
+    pub(super) fn open_new_project_from(
+        &mut self,
+        return_focus: Option<FocusHandle>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let name = cx.new(|cx| InputState::new(window, cx).placeholder(t("name_project")));
         name.read(cx).focus_handle(cx).focus(window, cx);
         let enter = cx.subscribe_in(&name, window, |this, _, ev: &InputEvent, window, cx| {
@@ -2408,6 +2420,7 @@ impl FennecWindow {
             name,
             creating: false,
             _enter: enter,
+            return_focus,
         });
         // FEN-1078: fresh readiness for the dialog's no-agent hint.
         self.refresh_agent_readiness(cx);
@@ -2445,6 +2458,9 @@ impl FennecWindow {
                 if this.board_scope.as_ref() != Some(&scope) { return; }
                 match created {
                     Ok(p) => {
+                        if let Some(np) = this.new_project.as_mut() {
+                            np.return_focus = None;
+                        }
                         this.close_new_project(window, cx);
                         *this.rail_drag.reveal.borrow_mut() = Some(p.id.clone());
                         this.projects.push(p.clone());
@@ -2461,14 +2477,14 @@ impl FennecWindow {
     /// back to the window (the channel's box on a project), as when a
     /// thread detail closes; left on the fading name field or Cancel, it
     /// went nowhere, and Tab, typing and ⌘K did nothing until a click.
+    /// FEN-1080: when opened from a keyboard-focused button that is still
+    /// drawn, focus returns to that button.
     fn close_new_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(np) = self.new_project.take() {
+        if let Some(mut np) = self.new_project.take() {
+            let opener = np.return_focus.take();
             self.leave(leaving::Ghost::NewProject(np), cx);
-            if let Some(Route::Project(_)) = self.route {
-                self.main.input.read(cx).focus_handle(cx).focus(window, cx);
-            } else {
-                self.focus.focus(window, cx);
-            }
+            self.restore_modal_focus(opener, window, cx);
+            cx.notify();
         }
     }
 
@@ -3032,8 +3048,9 @@ impl FennecWindow {
             .active(|s| s.bg(ui::press_bg()))
             .cursor_pointer()
             // FEN-316: a card opens its thread's session in the modal.
-            .on_click(cx.listener(move |this, _, window, cx| {
-                this.open_thread(open_project.clone(), n, window, cx)
+            .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
+                let return_focus = ev.is_keyboard().then(|| this.opener_focus(window, cx)).flatten();
+                this.open_thread_from(open_project.clone(), n, return_focus, window, cx);
             }));
         // FEN-5: right-click (or Control-click) a card to delete its request.
         self.context_row(card, context_menu::Target::Request { project: p.id.clone(), number: n }, cx)
