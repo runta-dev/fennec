@@ -2401,6 +2401,8 @@ impl FennecWindow {
             creating: false,
             _enter: enter,
         });
+        // FEN-1078: fresh readiness for the dialog's no-agent hint.
+        self.refresh_agent_readiness(cx);
         cx.notify();
     }
 
@@ -2467,6 +2469,18 @@ impl FennecWindow {
         let np = self.new_project.as_ref()?;
         let empty = np.name.read(cx).value().trim().is_empty();
         let creating = np.creating;
+        // FEN-1078: with no agent ready the project gets no replies yet, so
+        // the dialog says so with the channel's own hint and menu bar action.
+        // Creating is never blocked, and with an agent ready nothing shows.
+        let agent_hint = match &self.main.agent_readiness {
+            main_channel::readiness::AgentReadiness::ReadyOrUnknown => None,
+            main_channel::readiness::AgentReadiness::SignInRequired => {
+                Some((t("channel_sign_in_agent_hint"), t("channel_open_menubar"), None))
+            }
+            main_channel::readiness::AgentReadiness::ModelSelectionRequired { agent } => {
+                Some((t("channel_choose_model_hint"), t("channel_choose_model"), Some(agent.clone())))
+            }
+        };
         let card = v_flex()
             .id("new-project")
             // FEN-677: Tab cycles between the name and Cancel.
@@ -2501,6 +2515,23 @@ impl FennecWindow {
                     .text_size(px(14.0))
                     .child(Input::new(&np.name)),
             )
+            .when_some(agent_hint, |card, (hint, label, agent)| {
+                card.child(
+                    h_flex()
+                        .debug_selector(|| "np-agent-hint".into())
+                        .gap(px(10.0))
+                        .items_center()
+                        .child(div().flex_1().min_w_0().text_size(px(12.5)).text_color(c("f_muted")).child(hint))
+                        .child(
+                            ui::key_stop(secondary_button("np-open-menubar", label, false), ui::tab_tier::OVERLAY, false)
+                                .flex_none()
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    main_channel::readiness::open_menubar_panel(agent.as_deref());
+                                    this.refresh_agent_readiness(cx);
+                                })),
+                        ),
+                )
+            })
             .child(
                 h_flex()
                     .justify_end()
