@@ -64,8 +64,9 @@ Install the sweeper once on the cloud computer:
 
 ## Worker setup
 
-Install `test-slot.sh` as `~/.local/bin/fennec-test-slot` and `vm-vnc.py` as
-`~/.local/bin/fennec-vm-vnc` on Jarvis. Keys over Tart VNC (`key <slot> <combo>`):
+Install `test-slot.sh` as `~/.local/bin/fennec-test-slot` and build the VNC
+helper as `~/.local/bin/fennec-vm-vnc` on Jarvis
+(`go build -o ~/.local/bin/fennec-vm-vnc ./scripts/qa/vmvnc`). Keys over Tart VNC (`key <slot> <combo>`):
 `Alt_L` is Command, `Meta_L`/`Option` is Option; the server drops Page Up/Down,
 Home and End, so `key` posts combos with those inside the guest as CGEvents
 (FEN-1090). It retains

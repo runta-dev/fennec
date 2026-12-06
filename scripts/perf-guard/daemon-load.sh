@@ -50,28 +50,4 @@ for round in $(seq 1 "$rounds"); do
   done
   wait
 done
-python3 - "$out" "${sha[a]}" "${sha[b]}" "$rounds" <<'EOF'
-import json, sys
-out, a, b, rounds = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4])
-def runs(sha):
-    return [json.load(open(f"{out}/{sha[:8]}-r{r}.json")) for r in range(1, rounds + 1)]
-ra, rb = runs(a), runs(b)
-def median(values):
-    values = sorted(values)
-    n = len(values)
-    return values[n // 2] if n % 2 else (values[n // 2 - 1] + values[n // 2]) / 2
-rows = []
-for window in ("idle", "send"):
-    for key, label in (("daemon_calls_n", "daemon calls"), ("board_requests_n", "board requests"),
-                       ("daemon_cpu_pct", "daemon CPU % of one core"), ("board_cpu_pct", "board CPU % of one core")):
-        va, vb = median([r[window][key] for r in ra]), median([r[window][key] for r in rb])
-        rows.append((f"{window}: {label}", va, vb))
-lines = [f"| metric | {a[:8]} | {b[:8]} | change |", "| --- | ---: | ---: | ---: |"]
-for label, va, vb in rows:
-    change = f"{(vb - va) / va * 100:+.1f}%" if va else "n/a"
-    lines.append(f"| {label} | {va:.3f} | {vb:.3f} | {change} |")
-seen = lambda rs: median([r["send_seen_by_heads_ms"] or float("nan") for r in rs])
-lines.append(f"| send seen by the heads loop, ms | {seen(ra):.1f} | {seen(rb):.1f} | |")
-open(f"{out}/summary.md", "w").write("\n".join(lines) + "\n")
-print("\n".join(lines))
-EOF
+(cd "$root" && go run ./scripts/perf-guard daemon-load-summary -out "$out" -rounds "$rounds" "${sha[a]}" "${sha[b]}")

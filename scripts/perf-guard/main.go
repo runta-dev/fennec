@@ -9,6 +9,7 @@
 //	perf-guard mac -ssh ALIAS -project P -out R        Mac local + Mac→cloud network times
 //	perf-guard candidates -results DIR -source SHA R... metrics needing same-fixture A/B
 //	perf-guard judge -results DIR -source SHA R...     budgets, p95, and regression history
+//	perf-guard daemon-load-summary -out DIR -rounds N BASE SHA  daemon-load.sh table
 package main
 
 import (
@@ -24,16 +25,17 @@ func main() {
 		os.Exit(2)
 	}
 	commands := map[string]func([]string) error{
-		"fixture":      fixture,
-		"meta":         fixtureMeta,
-		"desktop":      desktop,
-		"input":        inputBench,
-		"board":        boardBench,
-		"computer-use": computerUseBench,
-		"mac":          macProbe,
-		"stability":    stabilityProbe,
-		"candidates":   candidates,
-		"judge":        judge,
+		"fixture":             fixture,
+		"meta":                fixtureMeta,
+		"desktop":             desktop,
+		"input":               inputBench,
+		"board":               boardBench,
+		"computer-use":        computerUseBench,
+		"mac":                 macProbe,
+		"stability":           stabilityProbe,
+		"candidates":          candidates,
+		"judge":               judge,
+		"daemon-load-summary": daemonLoadSummary,
 	}
 	run, ok := commands[os.Args[1]]
 	if !ok {

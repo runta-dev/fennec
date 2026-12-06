@@ -119,15 +119,4 @@ grep '^init ' "$out/inittrace.log" | awk '{print $5, $2}' | sort -gr | head -12 
 grep '^init ' "$out/inittrace.log" | awk '{t+=$5; n++} END {printf "total %.2f ms over %d packages\n", t, n}' || true
 
 echo "== pooled samples"
-python3 - "$out" <<'EOF'
-import glob, json, math, os, sys
-pool = {}
-for path in sorted(glob.glob(os.path.join(sys.argv[1], "launch-*-*.json"))):
-    for name, m in json.load(open(path))["metrics"].items():
-        pool.setdefault(name, []).extend(m["values"])
-def pct(v, p):
-    v = sorted(v); return v[max(0, min(len(v) - 1, math.ceil(len(v) * p) - 1))]
-def med(v):
-    v = sorted(v); n = len(v); return v[n // 2] if n % 2 else (v[n // 2 - 1] + v[n // 2]) / 2
-print(json.dumps({k: {"n": len(v), "median": round(med(v), 2), "p95": round(pct(v, 0.95), 2), "worst": round(max(v), 2)} for k, v in sorted(pool.items())}, indent=1))
-EOF
+(cd "$wt" && go run ./scripts/ios-perf-guard pool "$out")
