@@ -451,9 +451,15 @@ private struct ScrollingTable: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
+          if rows.count > 10 && !expanded {
+            Button("Show table (\(rows.count) rows × \(header.count) columns)") {
+                expanded = true
+            }
+            .font(.system(size: 14))
+          } else {
             ScrollView(.horizontal, showsIndicators: false) {
                 TableWidthLayout(minimumWidth: availableWidth) {
-                    TableBlock(header: header, alignments: alignments, rows: rows.count > 10 && !expanded ? Array(rows.prefix(4)) : rows)
+                    TableBlock(header: header, alignments: alignments, rows: rows)
                 }
                 .onGeometryChange(for: CGFloat.self) { proxy in
                     proxy.size.width
@@ -473,6 +479,7 @@ private struct ScrollingTable: View {
                 }
                 .font(.system(size: 14))
             }
+          }
         }
     }
 }
