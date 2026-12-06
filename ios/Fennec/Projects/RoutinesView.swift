@@ -291,7 +291,7 @@ struct RoutineChannelView: View {
     }
 
     private func merge(_ page: RoutineChannel, isOlder: Bool = false) {
-        var messages = Dictionary((channel?.messages ?? []).map { ($0.id, $0) }, uniquingKeysWith { _, newer in newer })
+        var messages = Dictionary((channel?.messages ?? []).map { ($0.id, $0) }, uniquingKeysWith: { _, newer in newer })
         for message in page.messages ?? [] { messages[message.id] = message }
         let sorted = messages.values.sorted { $0.id < $1.id }
         channel = RoutineChannel(messages: sorted, working: page.working, older: hasOlder)
