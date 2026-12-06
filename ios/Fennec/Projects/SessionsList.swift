@@ -8,13 +8,12 @@ struct SessionsList: View {
     @Environment(SessionStore.self) private var store
     @Environment(ProjectStore.self) private var projectStore
     @Binding var path: [ProjectRoute]
+    var onStartRequest: ((AgentKind) -> Void)? = nil
 
     var body: some View {
         List {
-            if store.sessions.isEmpty {
-                Text(L10n.text("ui.no_active_sessions")).font(.rowBody).foregroundStyle(Theme.fg2)
-                    .frame(maxWidth: .infinity).padding(.vertical, 40)
-                    .listRowSeparator(.hidden).listRowBackground(Theme.bg)
+            if store.loaded, store.issue == nil, store.sessions.isEmpty {
+                emptyState
             }
             ForEach(store.groups, id: \.0) { state, sessions in
                 Section {
@@ -38,6 +37,61 @@ struct SessionsList: View {
         .scrollContentBackground(.hidden)
         .animation(.snappy, value: store.sessions.map(\.id))
         .accessibilityIdentifier("sessions-list")
+    }
+
+    private var emptyState: some View {
+        let agents = store.newSessionAgents
+        let canStart = projectStore.selected != nil && !agents.isEmpty && onStartRequest != nil
+        return VStack(spacing: 6) {
+            Text(L10n.text("ios.sessions_empty_title"))
+                .font(.rowTitle)
+                .foregroundStyle(Theme.fg)
+            Text(L10n.text(canStart ? "ios.sessions_empty_detail_start" : "ios.sessions_empty_detail"))
+                .font(.rowBody)
+                .foregroundStyle(Theme.fg2)
+                .multilineTextAlignment(.center)
+            if canStart {
+                startButton(agents: agents)
+                    .padding(.top, 10)
+            }
+        }
+        .frame(maxWidth: 300)
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 24)
+        .padding(.vertical, 48)
+        .listRowInsets(EdgeInsets())
+        .listRowSeparator(.hidden)
+        .listRowBackground(Theme.bg)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("sessions-empty")
+    }
+
+    @ViewBuilder
+    private func startButton(agents: [AgentKind]) -> some View {
+        let label = Text(L10n.text("desktop.new_request"))
+            .font(.system(size: 14.5, weight: .medium))
+            .foregroundStyle(Theme.fg)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 9)
+            .background(Theme.surface, in: Capsule())
+            .contentShape(Capsule())
+        if agents.count == 1, let agent = agents.first {
+            Button { onStartRequest?(agent) } label: { label }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("sessions-empty-start")
+        } else {
+            Menu {
+                ForEach(agents) { agent in
+                    Button { onStartRequest?(agent) } label: {
+                        Label { Text(agent.displayName) } icon: { AgentIcon(agent: agent, size: 20) }
+                    }
+                    .accessibilityIdentifier("sessions-empty-agent-\(agent.rawValue)")
+                }
+            } label: { label }
+            .menuOrder(.fixed)
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("sessions-empty-start")
+        }
     }
 
     /// The request a session works on ("TASK-5"), when its project is known.

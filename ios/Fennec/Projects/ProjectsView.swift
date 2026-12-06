@@ -74,7 +74,7 @@ struct ProjectsView: View {
         NavigationStack(path: $path) {
             Group {
                 if showingSessions {
-                    if store.loaded { SessionsList(path: $path) } else { ListSkeleton() }
+                    if store.loaded { SessionsList(path: $path, onStartRequest: startRequest(with:)) } else { ListSkeleton() }
                 } else {
                     // FEN-764: reads that fail keep the skeleton while they are
                     // tried again; only after `LoadFailure.after` does the page
@@ -251,6 +251,11 @@ struct ProjectsView: View {
         }
     }
 
+    private func startRequest(with agent: AgentKind) {
+        pickAgent(agent)
+        if let project = projectStore.selected { path.append(.newRequest(project.id, agent)) }
+    }
+
     /// Bottom bar within thumb reach (FEN-184): one + button. Tapping it
     /// lists the agents ready on the cloud computer (FEN-110, FEN-73), each
     /// with its own mark and none checked; picking one opens its blank page.
@@ -260,10 +265,7 @@ struct ProjectsView: View {
             Menu {
                 let agents = store.newSessionAgents
                 ForEach(agents) { agent in
-                    Button {
-                        pickAgent(agent)
-                        if let project = projectStore.selected { path.append(.newRequest(project.id, agent)) }
-                    } label: {
+                    Button { startRequest(with: agent) } label: {
                         Label { Text(agent.displayName) } icon: { AgentIcon(agent: agent, size: 20) }
                     }
                     .accessibilityIdentifier("new-request-agent-\(agent.rawValue)")
@@ -423,7 +425,10 @@ struct ProjectsView: View {
 
     @ViewBuilder
     private var banners: some View {
-        if projectStore.unavailable, !projectStore.projects.isEmpty, let issue = store.issue {
+        if showingSessions, let issue = store.issue {
+            ConnectionIssueBanner(issue: issue, onSignIn: { auth.signOut() })
+                .padding(.horizontal, 16).padding(.bottom, 4)
+        } else if projectStore.unavailable, !projectStore.projects.isEmpty, let issue = store.issue {
             ConnectionIssueBanner(issue: issue, onSignIn: { auth.signOut() })
                 .padding(.horizontal, 16).padding(.bottom, 4)
         } else if projectStore.unavailable, unavailableLong, let project = projectStore.selected, projectStore.requests[project.id] != nil {
