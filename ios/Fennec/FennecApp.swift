@@ -11,6 +11,7 @@ struct FennecApp: App {
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
+        Task.detached(priority: .userInitiated) { _ = L10n.messages }
         let app = AppModel()
         _app = State(initialValue: app)
         BackgroundRefresh.app = app

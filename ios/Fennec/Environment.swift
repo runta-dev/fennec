@@ -64,8 +64,13 @@ final class AppModel {
     private(set) var environment: RuntaEnvironment
     private(set) var auth: RuntaAuth
     private(set) var store: SessionStore {
-        didSet { projectStore = ProjectStore.matching(store, environment: environment) }
+        didSet {
+            if !suppressStoreProjectSync {
+                projectStore = ProjectStore.matching(store, environment: environment)
+            }
+        }
     }
+    @ObservationIgnored private var suppressStoreProjectSync = false
     /// Projects (THI-124); read only while Show Projects is on.
     private(set) var projectStore: ProjectStore
     /// Example sessions instead of the cloud computer: the App Review demo
@@ -102,6 +107,9 @@ final class AppModel {
             board.attach(to: q)
             q.selectedID = board.primaryProject
             self.projectStore = q
+            if !perfSignedOut && !PerfLaunchConfig.keyboardEnabled {
+                Task { await q.refresh() }
+            }
         } else {
             self.projectStore = ProjectStore.matching(store, environment: environment)
         }
@@ -130,21 +138,24 @@ final class AppModel {
     func enterPerfFixture() {
         let board = perfBoard ?? PerfLaunchConfig.makeBoard()
         perfBoard = board
-        store.core?.close()
-        store = SessionStore.demo()
+        if let oldCore = store.core { Task.detached { oldCore.close() } }
         let q = ProjectStore(core: nil)
         board.attach(to: q)
         q.selectedID = board.primaryProject
+        suppressStoreProjectSync = true
+        store = SessionStore.demo()
+        suppressStoreProjectSync = false
         projectStore = q
         auth.showDemoProfile(true)
         preview = true
+        Task { await q.refresh() }
     }
     #endif
 
     /// Opens the App Review demo; it stays on across launches until Sign out.
     func enterReviewDemo() {
         ReviewDemo.enabled = true
-        store.core?.close()
+        if let oldCore = store.core { Task.detached { oldCore.close() } }
         store = SessionStore.demo()
         auth.showDemoProfile(true)
         preview = true

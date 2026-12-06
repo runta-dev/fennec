@@ -39,8 +39,6 @@ enum MarkdownBlock: Equatable {
         var text: String
     }
 
-    static func == (a: MarkdownBlock, b: MarkdownBlock) -> Bool { String(describing: a) == String(describing: b) }
-
     /// Parsing runs on every redraw (each poll redraws the conversation), so
     /// results are kept per text; replies don't change once written.
     @MainActor private static var inlineCache: [String: AttributedString] = [:]
@@ -59,6 +57,7 @@ enum MarkdownBlock: Equatable {
     /// autolinks, or Codex private-use markers. Plain strings (such as numeric
     /// table cells and plain labels) skip CommonMark parsing completely.
     static func needsInlineMarkdownParsing(_ text: String) -> Bool {
+        var hasColon = false
         for scalar in text.unicodeScalars {
             switch scalar.value {
             case 0x2A, // *
@@ -69,14 +68,15 @@ enum MarkdownBlock: Equatable {
                  0x7E, // ~
                  0x5C, // \
                  0x3C, // <
-                 0x3A, // : (for http://, https://, etc.)
                  0xE200...0xE2FF:
                 return true
+            case 0x3A: // : (only check for autolinks like http://, https://, mailto:)
+                hasColon = true
             default:
                 break
             }
         }
-        return false
+        return hasColon && (text.contains("://") || text.contains("mailto:"))
     }
 
     /// Inline Markdown as Text, with `**bold**` drawn at semibold like the rest of
@@ -90,23 +90,34 @@ enum MarkdownBlock: Equatable {
             return out
         }
         let value = inline(text)
-        let hasStrong = value.runs.contains { $0.inlinePresentationIntent?.contains(.stronglyEmphasized) == true }
+        let mayHaveStrong = text.contains("*") || text.contains("_")
+        let hasStrong = mayHaveStrong && value.runs.contains { $0.inlinePresentationIntent?.contains(.stronglyEmphasized) == true }
         let out: Text
         if !hasStrong {
             out = Text(value)
         } else {
-            var built = Text(verbatim: "")
-            for run in value.runs {
-                var piece = AttributedString(value[run.range])
-                guard var intent = run.inlinePresentationIntent, intent.contains(.stronglyEmphasized) else {
-                    built = Text("\(built)\(Text(piece))")
-                    continue
-                }
-                intent.remove(.stronglyEmphasized)
-                piece.inlinePresentationIntent = intent.isEmpty ? nil : intent
-                built = Text("\(built)\(Text(piece).fontWeight(.semibold))")
+            var built: Text?
+            var plainBuffer = AttributedString()
+            func flushPlain() {
+                guard !plainBuffer.characters.isEmpty else { return }
+                let part = Text(plainBuffer)
+                built = built.map { Text("\($0)\(part)") } ?? part
+                plainBuffer = AttributedString()
             }
-            out = built
+            for run in value.runs {
+                if var intent = run.inlinePresentationIntent, intent.contains(.stronglyEmphasized) {
+                    flushPlain()
+                    var piece = AttributedString(value[run.range])
+                    intent.remove(.stronglyEmphasized)
+                    piece.inlinePresentationIntent = intent.isEmpty ? nil : intent
+                    let part = Text(piece).fontWeight(.semibold)
+                    built = built.map { Text("\($0)\(part)") } ?? part
+                } else {
+                    plainBuffer.append(value[run.range])
+                }
+            }
+            flushPlain()
+            out = built ?? Text(verbatim: "")
         }
         if textCache.count > 4000 { textCache.removeAll() }
         textCache[text] = out
@@ -167,9 +178,9 @@ enum MarkdownBlock: Equatable {
     /// for a private-use character (U+E000+n) before parsing and put back after.
     /// Skipped when the text already holds such characters.
     static func maskPunctuationAtDelimiters(_ text: String) -> (String, [Character: Character]) {
-        let chars = Array(text)
-        guard chars.contains(where: isDelimiter),
+        guard text.contains("*") || text.contains("~"),
               !text.unicodeScalars.contains(where: { (0xE000...0xE0FF).contains($0.value) }) else { return (text, [:]) }
+        let chars = Array(text)
         var out = chars
         var masks: [Character: Character] = [:] // original -> mask
         func mask(_ index: Int) {
@@ -221,8 +232,55 @@ enum MarkdownBlock: Equatable {
         return value
     }
 
-    private static let listItem = /^(\s*)([-*+]|\d{1,3}[.)])\s+(.*)$/
-    private static let heading = /^(#{1,6})\s+(.*?)\s*#*$/
+    private static func parseHeading(_ trimmed: String) -> (Int, String)? {
+        guard trimmed.first == "#" else { return nil }
+        var level = 0
+        var idx = trimmed.startIndex
+        while idx < trimmed.endIndex, trimmed[idx] == "#", level < 6 {
+            level += 1
+            idx = trimmed.index(after: idx)
+        }
+        guard level > 0, idx < trimmed.endIndex, trimmed[idx].isWhitespace else { return nil }
+        while idx < trimmed.endIndex, trimmed[idx].isWhitespace { idx = trimmed.index(after: idx) }
+        var end = trimmed.endIndex
+        while end > idx, trimmed[trimmed.index(before: end)] == "#" { end = trimmed.index(before: end) }
+        while end > idx, trimmed[trimmed.index(before: end)].isWhitespace { end = trimmed.index(before: end) }
+        return (level, String(trimmed[idx..<end]))
+    }
+
+    private static func parseListItem(_ line: String) -> ListItem? {
+        var idx = line.startIndex
+        var indent = 0
+        while idx < line.endIndex, line[idx] == " " || line[idx] == "\t" {
+            indent += line[idx] == "\t" ? 2 : 1
+            idx = line.index(after: idx)
+        }
+        guard idx < line.endIndex else { return nil }
+        let ch = line[idx]
+        if ch == "-" || ch == "*" || ch == "+" {
+            let afterMarker = line.index(after: idx)
+            guard afterMarker < line.endIndex, line[afterMarker].isWhitespace else { return nil }
+            var textStart = afterMarker
+            while textStart < line.endIndex, line[textStart].isWhitespace { textStart = line.index(after: textStart) }
+            return ListItem(marker: "•", depth: min(indent / 2, 3), text: String(line[textStart...]))
+        }
+        if ch.isASCII && ch.isNumber {
+            let markerStart = idx
+            var digits = 0
+            while idx < line.endIndex, line[idx].isASCII && line[idx].isNumber, digits < 3 {
+                digits += 1
+                idx = line.index(after: idx)
+            }
+            guard digits > 0, idx < line.endIndex, line[idx] == "." || line[idx] == ")" else { return nil }
+            let markerEnd = line.index(after: idx)
+            guard markerEnd < line.endIndex, line[markerEnd].isWhitespace else { return nil }
+            var textStart = markerEnd
+            while textStart < line.endIndex, line[textStart].isWhitespace { textStart = line.index(after: textStart) }
+            let marker = String(line[markerStart..<idx]) + "."
+            return ListItem(marker: marker, depth: min(indent / 2, 3), text: String(line[textStart...]))
+        }
+        return nil
+    }
 
     static func cells(_ line: String) -> [String] {
         var row = line.trimmingCharacters(in: .whitespaces)
@@ -231,9 +289,31 @@ enum MarkdownBlock: Equatable {
         return row.split(separator: "|", omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }
     }
 
+    private static func isDividerCell(_ cell: String) -> Bool {
+        guard !cell.isEmpty else { return false }
+        var start = cell.startIndex
+        var end = cell.endIndex
+        if cell[start] == ":" { start = cell.index(after: start) }
+        if start < end, cell[cell.index(before: end)] == ":" { end = cell.index(before: end) }
+        guard start < end else { return false }
+        for c in cell[start..<end] where c != "-" { return false }
+        return true
+    }
+
     private static func isDivider(_ line: String) -> Bool {
+        guard line.contains("-") else { return false }
         let cells = cells(line)
-        return line.contains("-") && !cells.isEmpty && cells.allSatisfy { $0.range(of: #"^:?-{1,}:?$"#, options: .regularExpression) != nil }
+        return !cells.isEmpty && cells.allSatisfy(isDividerCell)
+    }
+
+    private static func isHorizontalRule(_ trimmed: String) -> Bool {
+        guard let first = trimmed.first, first == "-" || first == "*" || first == "_" else { return false }
+        var count = 0
+        for c in trimmed {
+            if c == first { count += 1 }
+            else if !c.isWhitespace { return false }
+        }
+        return count >= 3
     }
 
     static func parse(_ text: String) -> [MarkdownBlock] {
@@ -283,11 +363,11 @@ enum MarkdownBlock: Equatable {
                 continue
             }
             if trimmed.isEmpty { flush(); i += 1; continue }
-            if trimmed.range(of: #"^([-*_])\s*(\1\s*){2,}$"#, options: .regularExpression) != nil {
+            if isHorizontalRule(trimmed) {
                 flush(); blocks.append(.rule); i += 1; continue
             }
-            if let match = trimmed.wholeMatch(of: heading) {
-                flush(); blocks.append(.heading(match.1.count, String(match.2))); i += 1; continue
+            if let (level, title) = parseHeading(trimmed) {
+                flush(); blocks.append(.heading(level, title)); i += 1; continue
             }
             if trimmed.hasPrefix(">") {
                 flush()
@@ -299,12 +379,9 @@ enum MarkdownBlock: Equatable {
                 blocks.append(.quote(quote.joined(separator: "\n")))
                 continue
             }
-            if let match = line.wholeMatch(of: listItem) {
+            if let item = parseListItem(line) {
                 if !paragraph.isEmpty { blocks.append(.paragraph(paragraph.joined(separator: "\n"))); paragraph = [] }
-                let marker = String(match.2)
-                let ordered = marker.first?.isNumber == true
-                items.append(ListItem(marker: ordered ? marker.replacingOccurrences(of: ")", with: ".") : "•",
-                                      depth: min(match.1.count / 2, 3), text: String(match.3)))
+                items.append(item)
                 i += 1
                 continue
             }
@@ -355,14 +432,7 @@ private struct BlockView: View {
         case .mermaid(let source):
             MermaidBlock(source: source)
         case .table(let header, let alignments, let rows):
-            // A table that fits keeps the screen's width; a wider one scrolls
-            // inside its own block instead of widening the conversation.
-            ViewThatFits(in: .horizontal) {
-                TableBlock(header: header, alignments: alignments, rows: rows)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    TableBlock(header: header, alignments: alignments, rows: rows).fixedSize(horizontal: true, vertical: false)
-                }
-            }
+            TableBlock(header: header, alignments: alignments, rows: rows)
         case .rule:
             Rectangle().fill(Theme.line).frame(height: 1)
         }
@@ -373,6 +443,19 @@ private struct TableBlock: View {
     var header: [String]
     var alignments: [HorizontalAlignment]
     var rows: [[String]]
+    private let widths: [CGFloat]
+
+    private static let headerFont = UIFont.systemFont(ofSize: 14, weight: .semibold)
+    private static let bodyFont = UIFont.systemFont(ofSize: 14)
+    private static let maxColumnWidth: CGFloat = 240
+    private static let minColumnWidth: CGFloat = 44
+
+    init(header: [String], alignments: [HorizontalAlignment], rows: [[String]]) {
+        self.header = header
+        self.alignments = alignments
+        self.rows = rows
+        self.widths = Self.computeColumnWidths(header: header, rows: rows)
+    }
 
     private func cell(_ row: [String], _ column: Int) -> String { column < row.count ? row[column] : "" }
     private func alignment(_ column: Int) -> Alignment {
@@ -383,31 +466,62 @@ private struct TableBlock: View {
         }
     }
 
-    var body: some View {
-        Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
-                GridRow {
-                    ForEach(header.indices, id: \.self) { column in
-                        MarkdownBlock.inlineText(header[column]).font(.system(size: 14, weight: .semibold))
-                            .padding(.horizontal, 10).padding(.vertical, 8)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: column == header.count - 1 ? .infinity : nil, alignment: alignment(column))
-                            .gridColumnAlignment(column < alignments.count ? alignments[column] : .leading)
-                    }
+    /// Estimates each column's width by measuring only the header and the longest
+    /// cell text per column (O(columns) CoreText calls instead of O(rows * columns)).
+    private static func computeColumnWidths(header: [String], rows: [[String]]) -> [CGFloat] {
+        var longestBody = Array(repeating: "", count: header.count)
+        var longestScore = Array(repeating: 0, count: header.count)
+        for row in rows {
+            for col in 0..<min(row.count, header.count) {
+                let text = row[col]
+                // Weight non-ASCII (e.g. CJK) characters roughly 2x ASCII for width ranking.
+                var score = 0
+                for scalar in text.unicodeScalars {
+                    score += scalar.value > 0x7F ? 2 : 1
                 }
-                ForEach(rows.indices, id: \.self) { index in
-                    Divider().gridCellUnsizedAxes(.horizontal)
-                    GridRow {
-                        ForEach(header.indices, id: \.self) { column in
-                            MarkdownBlock.inlineText(cell(rows[index], column)).font(.system(size: 14))
-                                .padding(.horizontal, 10).padding(.vertical, 8)
-                                .fixedSize(horizontal: false, vertical: true)
-                                // Columns take their content's width; the last one takes the rest.
-                                .frame(maxWidth: column == header.count - 1 ? .infinity : nil, alignment: alignment(column))
-                        }
+                if score > longestScore[col] {
+                    longestScore[col] = score
+                    longestBody[col] = text
+                }
+            }
+        }
+        return header.indices.map { col in
+            let headerW = (header[col] as NSString).size(withAttributes: [.font: Self.headerFont]).width
+            let bodyW = longestBody[col].isEmpty
+                ? 0
+                : (longestBody[col] as NSString).size(withAttributes: [.font: Self.bodyFont]).width
+            return min(Self.maxColumnWidth, max(Self.minColumnWidth, ceil(max(headerW, bodyW)) + 22))
+        }
+    }
+
+    var body: some View {
+        let content = VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top, spacing: 0) {
+                ForEach(header.indices, id: \.self) { column in
+                    MarkdownBlock.inlineText(header[column])
+                        .font(.system(size: 14, weight: .semibold))
+                        .padding(.horizontal, 10).padding(.vertical, 8)
+                        .frame(width: widths[column], alignment: alignment(column))
+                }
+            }
+            ForEach(rows.indices, id: \.self) { index in
+                Divider()
+                HStack(alignment: .top, spacing: 0) {
+                    ForEach(header.indices, id: \.self) { column in
+                        MarkdownBlock.inlineText(cell(rows[index], column))
+                            .font(.system(size: 14))
+                            .padding(.horizontal, 10).padding(.vertical, 8)
+                            .frame(width: widths[column], alignment: alignment(column))
                     }
                 }
             }
+        }
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.line))
+
+        ScrollView(.horizontal, showsIndicators: false) {
+            content
+        }
+        .scrollBounceBehavior(.basedOnSize)
     }
 }

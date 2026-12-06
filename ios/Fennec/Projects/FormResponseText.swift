@@ -2,9 +2,10 @@ import Foundation
 
 enum FormResponseText {
     static func readable(_ body: String) -> String {
-        let trimmed = body.trimmingCharacters(in: .whitespacesAndNewlines)
         let prefix = "Form response:"
-        guard trimmed.hasPrefix(prefix) else { return body }
+        guard let start = body.firstIndex(where: { !$0.isWhitespace && !$0.isNewline }),
+              body[start...].hasPrefix(prefix) else { return body }
+        let trimmed = body[start...].trimmingCharacters(in: .whitespacesAndNewlines)
         let payload = trimmed.dropFirst(prefix.count).trimmingCharacters(in: .whitespacesAndNewlines)
         guard let line = payload.components(separatedBy: "\n").first,
               let root = (try? JSONSerialization.jsonObject(with: Data(line.utf8))) as? [String: Any] else {

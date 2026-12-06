@@ -462,9 +462,7 @@ struct RoutineReference: Decodable {
 enum RoutineTime {
     static func date(_ value: String?) -> Date? {
         guard let value, !value.hasPrefix("0001-") else { return nil }
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return formatter.date(from: value) ?? ISO8601DateFormatter().date(from: value)
+        return boardDate(value)
     }
 
     static func relative(_ value: String?) -> String {

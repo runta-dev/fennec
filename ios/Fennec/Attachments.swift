@@ -36,9 +36,20 @@ struct PreviewPart: Decodable {
     var ref: String?
     var session: String?
 
-    static func parse(_ text: String) -> [PreviewPart] {
+    @MainActor private static var parseCache: [String: [PreviewPart]] = [:]
+
+    @MainActor static func parse(_ text: String) -> [PreviewPart] {
+        guard !text.isEmpty else { return [] }
+        // internal/preview.Parse only recognizes standalone references carrying a `pv_` ref.
+        if !text.contains("pv_") {
+            return [PreviewPart(text: text)]
+        }
+        if let cached = parseCache[text] { return cached }
         let json = FennecmobilePreviewParts(text)
-        return (try? JSONDecoder().decode([Self].self, from: Data(json.utf8))) ?? []
+        let parsed = (try? JSONDecoder().decode([Self].self, from: Data(json.utf8))) ?? []
+        if parseCache.count >= 512 { parseCache.removeAll(keepingCapacity: true) }
+        parseCache[text] = parsed
+        return parsed
     }
 }
 

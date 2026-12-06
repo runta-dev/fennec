@@ -386,9 +386,9 @@ final class ProjectStore {
             } else {
                 async let projectList = loadProjectList()
                 async let early = withDeadline(Self.readDeadline) { try await self.readRequests(guess) }
-                applyProjects(try await projectList)
+                let (projectsRead, page) = try await (projectList, early)
+                applyProjects(projectsRead)
                 loaded = true
-                let page = try await early
                 if let guess, let page { applyRequestPage(guess, page) }
                 if let id = selected?.id, id != guess, selectedID == selection {
                     try await loadRequests(id)
@@ -763,9 +763,12 @@ final class ProjectStore {
             doneNext: doneNext[id],
             hasMoreDone: hasMoreDone[id]
         )
-        guard current != saved, let data = try? JSONEncoder().encode(current) else { return }
+        guard current != saved else { return }
         saved = current
-        Task.detached(priority: .utility) { try? data.write(to: cache, options: .atomic) }
+        Task.detached(priority: .utility) {
+            guard let data = try? JSONEncoder().encode(current) else { return }
+            try? data.write(to: cache, options: .atomic)
+        }
     }
 
     @ObservationIgnored private var threadLoads: [String: Task<BoardRequest, Error>] = [:]

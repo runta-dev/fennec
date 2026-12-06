@@ -1,4 +1,5 @@
 import Foundation
+import os
 import SwiftUI
 
 /// The project board as the cloud computer reports it (internal/board, read
@@ -119,10 +120,21 @@ struct BoardAttachment: Codable, Hashable, Identifiable {
         }
     }
 
+    private static let thumbnailCache: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.countLimit = 128
+        return cache
+    }()
+
     var thumbnailImage: UIImage? {
-        guard let thumbnail, let comma = thumbnail.firstIndex(of: ","),
-              let data = Data(base64Encoded: String(thumbnail[thumbnail.index(after: comma)...])) else { return nil }
-        return UIImage(data: data)
+        guard let thumbnail else { return nil }
+        let key = "\(id):\(thumbnail.count)" as NSString
+        if let cached = Self.thumbnailCache.object(forKey: key) { return cached }
+        guard let comma = thumbnail.firstIndex(of: ","),
+              let data = Data(base64Encoded: String(thumbnail[thumbnail.index(after: comma)...])),
+              let image = UIImage(data: data) else { return nil }
+        Self.thumbnailCache.setObject(image, forKey: key)
+        return image
     }
 }
 
@@ -419,16 +431,48 @@ struct AgendaSection: Codable, Hashable {
     }
 }
 
+private final class BoardDateParser: @unchecked Sendable {
+    static let shared = BoardDateParser()
+
+    private struct State {
+        let plain: ISO8601DateFormatter
+        let fractional: ISO8601DateFormatter
+        var cache: [String: Date] = [:]
+
+        init() {
+            plain = ISO8601DateFormatter()
+            fractional = ISO8601DateFormatter()
+            fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        }
+    }
+
+    private let lock = OSAllocatedUnfairLock(initialState: State())
+
+    func parse(_ text: String) -> Date? {
+        guard !text.isEmpty else { return nil }
+        return lock.withLock { state in
+            if let cached = state.cache[text] { return cached }
+            let parsed: Date?
+            if let date = state.plain.date(from: text) {
+                parsed = date
+            } else if let dot = text.firstIndex(of: "."),
+                      let end = text[dot...].firstIndex(where: { $0 == "Z" || $0 == "+" || $0 == "-" }) {
+                let digits = text[text.index(after: dot)..<end].prefix(3)
+                let trimmed = text[..<dot] + "." + digits.padding(toLength: 3, withPad: "0", startingAt: 0) + text[end...]
+                parsed = state.fractional.date(from: String(trimmed))
+            } else {
+                parsed = nil
+            }
+            if let parsed {
+                if state.cache.count >= 2048 { state.cache.removeAll(keepingCapacity: true) }
+                state.cache[text] = parsed
+            }
+            return parsed
+        }
+    }
+}
+
 /// RFC 3339 with or without fractional seconds (the board writes nanoseconds).
 func boardDate(_ text: String) -> Date? {
-    let plain = ISO8601DateFormatter()
-    if let date = plain.date(from: text) { return date }
-    // Keep three fractional digits, which ISO8601DateFormatter understands.
-    guard let dot = text.firstIndex(of: "."),
-          let end = text[dot...].firstIndex(where: { $0 == "Z" || $0 == "+" || $0 == "-" }) else { return nil }
-    let digits = text[text.index(after: dot)..<end].prefix(3)
-    let trimmed = text[..<dot] + "." + digits.padding(toLength: 3, withPad: "0", startingAt: 0) + text[end...]
-    let fractional = ISO8601DateFormatter()
-    fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-    return fractional.date(from: String(trimmed))
+    BoardDateParser.shared.parse(text)
 }
