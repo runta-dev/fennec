@@ -68,7 +68,8 @@ type Tools struct {
 	// postAnswer's English text.
 	postRefused *bool
 	// created are the refs of the threads filed in the current tool batch
-	// (FEN-1040), so a post in the same batch can name them as {{created}}.
+	// (FEN-1040, FEN-1100), so post, knowledge, and activity calls in the same
+	// batch can name them as {{created}}.
 	created *[]string
 	// DiscordReply sends a reply to a Discord channel, thread, or DM (FEN-554).
 	DiscordReply DiscordReplyFunc
@@ -324,7 +325,7 @@ var toolList = []map[string]any{
 	},
 	{
 		"name":        "post",
-		"description": "Post a short Markdown reply to the project channel (plain text output is hidden). After thread create in the same batch, write {{created}} (second: {{created:2}}) for the new ref instead of waiting for its result; a post after a failed call in its batch is not sent.",
+		"description": "Post a short Markdown reply to the project channel (plain text output is hidden). After thread(action=\"create\") in the same batch, write {{created}} (second: {{created:2}}) for the new ref instead of waiting for its result; a post after a failed call in its batch is not sent.",
 		"inputSchema": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
@@ -354,7 +355,8 @@ var toolList = []map[string]any{
 		"name": "thread",
 		"description": "Act on this project's threads: create (title, body; optional agent, model), status (ref, status: done/stop/reopen/retry), " +
 			"follow_up (ref, text; reopens review/done), answer (ref; answers[] or allow+text for waiting session prompt), " +
-			"ask (ref, question, kind=approve|action, approve or answers/allow; posts one short button message per needs-you thread, replacing earlier unanswered ask).",
+			"ask (ref, question, kind=approve|action, approve or answers/allow; posts one short button message per needs-you thread, replacing earlier unanswered ask). " +
+			"After action=\"create\", same-batch post, knowledge, and activity calls can reference the new thread ref with {{created}} (second: {{created:2}}).",
 		"inputSchema": map[string]any{
 			"type": "object",
 			"properties": map[string]any{

@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"fennec/internal/board"
 )
 
 // FEN-1040: filing a thread and answering about it take one model call: the
@@ -113,6 +115,171 @@ func TestConsecutiveLookupsKeepOrder(t *testing.T) {
 	if strings.Contains(results[2], "Sidebar") || !strings.Contains(results[4], "Sidebar") {
 		t.Fatalf("a lookup after the create ran before it: %q", results)
 	}
+}
+
+// FEN-1100: knowledge and activity calls in the same batch as thread(create)
+// can reference the new thread with {{created}} / {{created:N}}, and are
+// refused when an earlier call in the batch failed or no thread was filed.
+func TestKnowledgeAndActivityUseCreatedInBatch(t *testing.T) {
+	t.Run("same batch", func(t *testing.T) {
+		store, project := setup(t)
+		gateway := newFakeMagpie(t)
+		gateway.answer = func(_ *http.Request, _ fakeRequest) map[string]any {
+			if len(gateway.calls()) == 1 {
+				return toolAnswer(
+					[2]string{"thread", `{"action":"create","title":"Sidebar scroll","body":"Keep scroll position."}`},
+					[2]string{"knowledge", `{"action":"append","id":"AGENDA","section":"Working","text":"- Fix scroll ({{created}})","why":"filed {{created}}"}`},
+					[2]string{"activity", `{"action":"add","summary":"Filed {{created}}","detail":"Tracking {{created}}","threads":["{{created}}"]}`},
+					[2]string{"post", `{"text":"Filed {{created}}."}`},
+					[2]string{"finish", `{}`},
+				)
+			}
+			return textAnswer("Unexpected second round")
+		}
+		active := &run{magpie: gateway.magpie(), model: ClaudeModel, now: time.Now,
+			tools:    Tools{Store: store, Project: project.ID, Author: "test"},
+			messages: []chatMessage{{Role: "user", Content: "File and track it"}}}
+		if result := active.turn(context.Background(), nil); result.err != nil {
+			t.Fatal(result.err)
+		}
+		if len(gateway.calls()) != 1 {
+			t.Fatalf("calls=%d, want 1", len(gateway.calls()))
+		}
+		ref := fmt.Sprintf("%s-1", project.Key)
+		if _, text, err := store.KnowledgeDoc(project.ID, board.AgendaDoc); err != nil || !strings.Contains(text, "- Fix scroll ("+ref+")") {
+			t.Fatalf("agenda=%q, err=%v", text, err)
+		}
+		entries := board.ReadActivities(store.MainDir(project.ID), time.Now().UTC().Add(-time.Hour))
+		if len(entries) != 1 || entries[0].Summary != "Filed "+ref || entries[0].Detail != "Tracking "+ref || len(entries[0].Threads) != 1 || entries[0].Threads[0].Ref != ref {
+			t.Fatalf("activities=%#v", entries)
+		}
+		c, err := store.Main(project.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var replies []string
+		for _, m := range c.Messages {
+			if m.Agent {
+				replies = append(replies, m.Body)
+			}
+		}
+		if want := "Filed " + ref + "."; len(replies) != 1 || replies[0] != want {
+			t.Fatalf("replies=%q, want %q", replies, want)
+		}
+	})
+
+	t.Run("second", func(t *testing.T) {
+		store, project := setup(t)
+		gateway := newFakeMagpie(t)
+		gateway.answer = func(_ *http.Request, _ fakeRequest) map[string]any {
+			if len(gateway.calls()) == 1 {
+				return toolAnswer(
+					[2]string{"thread", `{"action":"create","title":"One","body":"First."}`},
+					[2]string{"thread", `{"action":"create","title":"Two","body":"Second."}`},
+					[2]string{"knowledge", `{"action":"append","id":"AGENDA","section":"Working","text":"- {{created}} and {{ created:2 }}","why":"filed {{created:2}}"}`},
+					[2]string{"activity", `{"action":"add","summary":"{{created}} and {{ created:2 }}","threads":["{{created}}","{{ created:2 }}"]}`},
+					[2]string{"finish", `{}`},
+				)
+			}
+			return textAnswer("Unexpected second round")
+		}
+		active := &run{magpie: gateway.magpie(), model: ClaudeModel, now: time.Now,
+			tools:    Tools{Store: store, Project: project.ID, Author: "test"},
+			messages: []chatMessage{{Role: "user", Content: "File two"}}}
+		if result := active.turn(context.Background(), nil); result.err != nil {
+			t.Fatal(result.err)
+		}
+		if len(gateway.calls()) != 1 {
+			t.Fatalf("calls=%d, want 1", len(gateway.calls()))
+		}
+		ref1, ref2 := fmt.Sprintf("%s-1", project.Key), fmt.Sprintf("%s-2", project.Key)
+		if _, text, err := store.KnowledgeDoc(project.ID, board.AgendaDoc); err != nil || !strings.Contains(text, "- "+ref1+" and "+ref2) {
+			t.Fatalf("agenda=%q, err=%v", text, err)
+		}
+		entries := board.ReadActivities(store.MainDir(project.ID), time.Now().UTC().Add(-time.Hour))
+		if len(entries) != 1 || entries[0].Summary != ref1+" and "+ref2 || len(entries[0].Threads) != 2 || entries[0].Threads[0].Ref != ref1 || entries[0].Threads[1].Ref != ref2 {
+			t.Fatalf("activities=%#v", entries)
+		}
+	})
+
+	t.Run("no thread", func(t *testing.T) {
+		store, project := setup(t)
+		gateway := newFakeMagpie(t)
+		gateway.answer = func(_ *http.Request, _ fakeRequest) map[string]any {
+			if len(gateway.calls()) == 1 {
+				return toolAnswer(
+					[2]string{"knowledge", `{"action":"append","id":"AGENDA","section":"Working","text":"- {{created}}","why":"filed {{created}}"}`},
+					[2]string{"activity", `{"action":"add","summary":"Filed {{created}}"}`},
+					[2]string{"finish", `{}`},
+				)
+			}
+			return textAnswer("Recovered")
+		}
+		active := &run{magpie: gateway.magpie(), model: ClaudeModel, now: time.Now,
+			tools:    Tools{Store: store, Project: project.ID, Author: "test"},
+			messages: []chatMessage{{Role: "user", Content: "Update without thread"}}}
+		if result := active.turn(context.Background(), nil); result.err != nil {
+			t.Fatal(result.err)
+		}
+		if len(gateway.calls()) != 2 {
+			t.Fatalf("calls=%d, want 2", len(gateway.calls()))
+		}
+		if _, text, err := store.KnowledgeDoc(project.ID, board.AgendaDoc); err == nil && strings.Contains(text, "{{created}}") {
+			t.Fatalf("agenda was written with unresolved ref: %q", text)
+		}
+		if entries := board.ReadActivities(store.MainDir(project.ID), time.Now().UTC().Add(-time.Hour)); len(entries) != 0 {
+			t.Fatalf("activity was recorded: %#v", entries)
+		}
+		joined := strings.Join(gateway.calls()[1].toolResults(), "\n")
+		if !strings.Contains(joined, "knowledge not updated") || !strings.Contains(joined, "activity not recorded") {
+			t.Fatalf("missing refusals in %q", joined)
+		}
+	})
+
+	t.Run("failed before", func(t *testing.T) {
+		store, project := setup(t)
+		gateway := newFakeMagpie(t)
+		gateway.answer = func(_ *http.Request, _ fakeRequest) map[string]any {
+			if len(gateway.calls()) == 1 {
+				return toolAnswer(
+					[2]string{"thread", `{"action":"create","title":"","body":""}`},
+					[2]string{"knowledge", `{"action":"append","id":"AGENDA","section":"Working","text":"- Tracked","why":"filed"}`},
+					[2]string{"activity", `{"action":"add","summary":"Tracked"}`},
+					[2]string{"post", `{"text":"Done."}`},
+					[2]string{"finish", `{}`},
+				)
+			}
+			return textAnswer("Recovered")
+		}
+		active := &run{magpie: gateway.magpie(), model: ClaudeModel, now: time.Now,
+			tools:    Tools{Store: store, Project: project.ID, Author: "test"},
+			messages: []chatMessage{{Role: "user", Content: "File it"}}}
+		if result := active.turn(context.Background(), nil); result.err != nil {
+			t.Fatal(result.err)
+		}
+		if len(gateway.calls()) != 2 {
+			t.Fatalf("calls=%d, want 2", len(gateway.calls()))
+		}
+		if _, text, err := store.KnowledgeDoc(project.ID, board.AgendaDoc); err == nil && strings.Contains(text, "Tracked") {
+			t.Fatalf("agenda was written after earlier failure: %q", text)
+		}
+		if entries := board.ReadActivities(store.MainDir(project.ID), time.Now().UTC().Add(-time.Hour)); len(entries) != 0 {
+			t.Fatalf("activity was recorded after earlier failure: %#v", entries)
+		}
+		c, err := store.Main(project.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range c.Messages {
+			if m.Agent {
+				t.Fatalf("post was sent after earlier failure: %q", m.Body)
+			}
+		}
+		joined := strings.Join(gateway.calls()[1].toolResults(), "\n")
+		if !strings.Contains(joined, "knowledge not updated") || !strings.Contains(joined, "activity not recorded") || !strings.Contains(joined, "not posted") {
+			t.Fatalf("missing refusals in %q", joined)
+		}
+	})
 }
 
 // toolResults are the request's trailing tool results, in order.

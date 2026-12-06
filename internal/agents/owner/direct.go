@@ -167,8 +167,9 @@ func (r *run) turn(ctx context.Context, sent func(time.Time)) turnResult {
 		if r.tools.postRefused == nil {
 			r.tools.postRefused = new(bool)
 		}
-		// FEN-1040: a post may name threads filed earlier in its batch, so
-		// filing and answering take one model call instead of two.
+		// FEN-1040, FEN-1100: post, knowledge, and activity may name threads
+		// filed earlier in their batch, so filing, updating the agenda, and
+		// answering take one model call instead of several.
 		var created []string
 		r.tools.created = &created
 		// Consecutive reads run at once (FEN-1040); their results keep
@@ -192,10 +193,11 @@ func (r *run) turn(ctx context.Context, sent func(time.Time)) turnResult {
 					read[index+n] = res
 				}
 				out, err = read[index].out, read[index].err
-			case call.Function.Name == "post" && failed:
-				err = errors.New("not posted: an earlier call in this batch failed; resolve it, then post")
-			case call.Function.Name == "post":
-				args, names, fillErr := fillCreated(call.Function.Arguments, created)
+			case acceptsCreated(call.Function.Name) && failed && (!toolNeedsInspection(call.Function.Name, call.Function.Arguments) || createdRef.MatchString(call.Function.Arguments)):
+				verb, retry := createdRefusal(call.Function.Name)
+				err = fmt.Errorf("%s: an earlier call in this batch failed; resolve it, then %s", verb, retry)
+			case acceptsCreated(call.Function.Name):
+				args, names, fillErr := fillCreated(call.Function.Name, call.Function.Arguments, created)
 				if err = fillErr; err == nil {
 					out, err = r.call(ctx, call.Function.Name, args)
 					if err == nil && names != "" {
@@ -314,16 +316,32 @@ func (r *run) readAll(ctx context.Context, calls []toolCall) []callResult {
 	return out
 }
 
-// createdRef is a post's name for a thread filed earlier in its batch:
-// {{created}} for the first, {{created:N}} for the Nth (FEN-1040).
+// createdRef is a batch call's name for a thread filed earlier in its batch:
+// {{created}} for the first, {{created:N}} for the Nth (FEN-1040, FEN-1100).
 var createdRef = regexp.MustCompile(`\{\{\s*created(?:\s*:\s*(\d+))?\s*\}\}`)
 
+func acceptsCreated(name string) bool {
+	return name == "post" || name == "knowledge" || name == "activity"
+}
+
+func createdRefusal(name string) (verb, retry string) {
+	switch name {
+	case "post":
+		return "not posted", "post"
+	case "knowledge":
+		return "knowledge not updated", "update"
+	case "activity":
+		return "activity not recorded", "record"
+	default:
+		return name + " not run", "retry"
+	}
+}
+
 // fillCreated puts the refs of the threads filed earlier in the batch in
-// place of a post's {{created}} names, in its raw JSON arguments (a ref has
-// nothing JSON would escape). It also says which refs it put in, for the
-// tool result. A name with no such thread refuses the post: it is not sent
-// with a hole in it.
-func fillCreated(args string, created []string) (string, string, error) {
+// place of {{created}} names, in raw JSON arguments (a ref has nothing JSON
+// would escape). It also says which refs it put in, for the tool result. A
+// name with no such thread refuses the call: it is not run with a hole in it.
+func fillCreated(name, args string, created []string) (string, string, error) {
 	var missing string
 	used := map[string]string{}
 	filled := createdRef.ReplaceAllStringFunc(args, func(match string) string {
@@ -341,7 +359,8 @@ func fillCreated(args string, created []string) (string, string, error) {
 		return created[n-1]
 	})
 	if missing != "" {
-		return "", "", fmt.Errorf("not posted: %s names no thread filed earlier in this batch (%d filed); post again with the ref", missing, len(created))
+		verb, retry := createdRefusal(name)
+		return "", "", fmt.Errorf("%s: %s names no thread filed earlier in this batch (%d filed); %s again with the ref", verb, missing, len(created), retry)
 	}
 	var names []string
 	for match, ref := range used {

@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"fennec/internal/board"
 	"fennec/internal/telemetry"
 	"fennec/internal/telemetry/telemetrytest"
 )
@@ -116,5 +117,65 @@ func TestModelTelemetryErrorCategories(t *testing.T) {
 		if got := telemetry.ErrorKind(&modelError{status: test.status, code: test.code, err: errors.New(test.text)}); got != test.kind {
 			t.Fatalf("category = %q", got)
 		}
+	}
+}
+
+// FEN-1100: a trace that joins mid-run reports only the model rounds after it
+// joined on owner_reply_persisted, instead of inheriting earlier run calls.
+func TestRunTracesMidRunDeltaRounds(t *testing.T) {
+	receiver := telemetrytest.Start(t)
+	now := time.Now()
+	t1 := telemetry.NewTrace("")
+	t2 := telemetry.NewTrace(t1.ProjectID)
+	traces := &runTraces{runID: telemetry.NewTrace("").StartRun().RunID}
+
+	traces.add([]board.MainMessage{{Trace: t1}})
+	for range 3 {
+		traces.record("owner_model_started", now, nil)
+		traces.record("owner_model_finished", now, nil)
+	}
+	traces.record("owner_reply_persisted", now, nil)
+
+	// Mid-run wake joins after 3 completed model calls.
+	traces.add([]board.MainMessage{{Trace: t2}})
+	traces.record("owner_model_started", now, nil)
+	traces.record("owner_model_finished", now, nil)
+	traces.record("owner_reply_persisted", now, nil)
+	traces.record("owner_run_finished", now, nil)
+
+	var t1Replies, t2Replies []map[string]any
+	var runFinished map[string]any
+	for _, event := range receiver.Take() {
+		switch event["event"] {
+		case "owner_reply_persisted":
+			switch event["message_id"] {
+			case t1.MessageID:
+				t1Replies = append(t1Replies, event)
+			case t2.MessageID:
+				t2Replies = append(t2Replies, event)
+			}
+		case "owner_run_finished":
+			if event["message_id"] == t2.MessageID {
+				runFinished = event
+			}
+		}
+	}
+	if len(t1Replies) != 2 {
+		t.Fatalf("t1 replies=%d, want 2: %#v", len(t1Replies), t1Replies)
+	}
+	if t1Replies[0]["first"] != true || t1Replies[0]["calls_started"] != float64(3) || t1Replies[0]["calls_completed"] != float64(3) {
+		t.Fatalf("t1 first reply=%#v", t1Replies[0])
+	}
+	if t1Replies[1]["first"] != false || t1Replies[1]["calls_started"] != float64(4) || t1Replies[1]["calls_completed"] != float64(4) {
+		t.Fatalf("t1 second reply=%#v", t1Replies[1])
+	}
+	if len(t2Replies) != 1 {
+		t.Fatalf("t2 replies=%d, want 1: %#v", len(t2Replies), t2Replies)
+	}
+	if t2Replies[0]["first"] != true || t2Replies[0]["calls_started"] != float64(1) || t2Replies[0]["calls_completed"] != float64(1) {
+		t.Fatalf("t2 first reply=%#v, want delta 1 round", t2Replies[0])
+	}
+	if runFinished == nil || runFinished["calls_started"] != float64(4) || runFinished["calls_completed"] != float64(4) {
+		t.Fatalf("run finished=%#v, want cumulative 4", runFinished)
 	}
 }
