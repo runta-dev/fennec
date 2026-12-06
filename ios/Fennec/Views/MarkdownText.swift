@@ -447,12 +447,13 @@ private struct ScrollingTable: View {
     var rows: [[String]]
     @State private var availableWidth: CGFloat = 0
     @State private var contentWidth: CGFloat = 0
+    @State private var expanded = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             ScrollView(.horizontal, showsIndicators: false) {
                 TableWidthLayout(minimumWidth: availableWidth) {
-                    TableBlock(header: header, alignments: alignments, rows: rows)
+                    TableBlock(header: header, alignments: alignments, rows: rows.count > 10 && !expanded ? Array(rows.prefix(4)) : rows)
                 }
                 .onGeometryChange(for: CGFloat.self) { proxy in
                     proxy.size.width
@@ -465,6 +466,12 @@ private struct ScrollingTable: View {
                 proxy.size.width
             } action: { width in
                 availableWidth = width
+            }
+            if rows.count > 10 {
+                Button(expanded ? "Show fewer rows" : "Show all \(rows.count) rows") {
+                    expanded.toggle()
+                }
+                .font(.system(size: 14))
             }
         }
     }
