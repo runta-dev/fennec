@@ -1,0 +1,32 @@
+diff --git a/internal/localssh/mac_relay.go b/internal/localssh/mac_relay.go
+index 287f78e1..c1270631 100644
+--- a/internal/localssh/mac_relay.go
++++ b/internal/localssh/mac_relay.go
+@@ -191,16 +191,6 @@ func RunMacRelay(ctx context.Context, local net.Conn, options MacRelayOptions) e
+ 	upstream := &macUpstream{options: options, ctx: ctx, pool: make(chan pooledSession, relayPoolSize), reached: &atomic.Bool{}}
+ 	upstream.lanes = newRelayLanes(upstream)
+ 	defer upstream.close()
+-	// Cancellation must retire the local SSH connection as well as the Mac
+-	// connection. Otherwise ControlMaster keeps accepting commands against a
+-	// permanently canceled dial context and reports an online Mac as offline.
+-	// Install this before the handshake, which can itself block indefinitely.
+-	stop := context.AfterFunc(ctx, func() {
+-		local.Close()
+-		upstream.close()
+-	})
+-	defer stop()
+-	defer local.Close()
+ 	connection, channels, requests, err := gossh.NewServerConn(local, config)
+ 	if err != nil {
+ 		return err
+@@ -914,9 +904,5 @@ func (stdioConn) SetWriteDeadline(time.Time) error { return nil }
+ func (conn stdioConn) Close() error {
+ 	// Closing stdout alone leaves NewServerConn or the SSH reader blocked on
+ 	// stdin. Real ProxyCommand input is an *os.File and must be closed too.
+-	var readErr error
+-	if input, ok := conn.Reader.(io.Closer); ok {
+-		readErr = input.Close()
+-	}
+-	return errors.Join(readErr, conn.WriteCloser.Close())
++	return conn.WriteCloser.Close()
+ }

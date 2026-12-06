@@ -1,0 +1,15 @@
+diff --git a/internal/terminalstream/packet.go b/internal/terminalstream/packet.go
+index aa10ced3..39849a2e 100644
+--- a/internal/terminalstream/packet.go
++++ b/internal/terminalstream/packet.go
+@@ -215,8 +215,8 @@ func scanFrameLines(data []byte, atEOF bool) (int, []byte, error) {
+ 		}
+ 		return i + 1, line, nil
+ 	}
+-	if atEOF {
+-		return len(data), nil, nil
++	if atEOF && len(data) > 0 {
++		return len(data), data, nil
+ 	}
+ 	return 0, nil, nil
+ }

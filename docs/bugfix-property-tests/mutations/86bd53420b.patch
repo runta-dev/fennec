@@ -1,0 +1,13 @@
+diff --git a/internal/localssh/link_health.go b/internal/localssh/link_health.go
+index 500f5117..b024ef5a 100644
+--- a/internal/localssh/link_health.go
++++ b/internal/localssh/link_health.go
+@@ -64,7 +64,7 @@ func monitorLink(ctx context.Context, config LinkConfig, device, alias string, e
+ 			}
+ 			failures++
+ 			log.Printf("device relay probe failed (%d of %d, fresh=%v, %s): %v", failures, linkUnhealthyAfter, health.Fresh, time.Since(probed).Round(time.Millisecond), err)
+-			if first || failures >= linkUnhealthyAfter {
++			if true {
+ 				return fmt.Errorf("%w: %v", errMacUnreachable, err)
+ 			}
+ 			select {

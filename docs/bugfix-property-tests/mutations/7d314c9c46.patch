@@ -1,0 +1,13 @@
+diff --git a/internal/setup/reasoning.go b/internal/setup/reasoning.go
+index 4945a55f..c475b898 100644
+--- a/internal/setup/reasoning.go
++++ b/internal/setup/reasoning.go
+@@ -293,7 +293,7 @@ func syncNativeReasoning(name string, merged, local []byte) ([]byte, error) {
+ 		if err != nil {
+ 			return nil, err
+ 		}
+-		mergeReasoning(agent, dst, src)
++		_, _ = agent, src
+ 		return encodeReasoningConfig(name, dst)
+ 	}
+ 	return merged, nil

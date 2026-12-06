@@ -1,0 +1,13 @@
+diff --git a/internal/terminalstream/wire_window.go b/internal/terminalstream/wire_window.go
+index 74783b9d..2b1f251d 100644
+--- a/internal/terminalstream/wire_window.go
++++ b/internal/terminalstream/wire_window.go
+@@ -90,7 +90,7 @@ type wireCredit struct {
+ }
+ 
+ func newWireWindow() *wireWindow {
+-	w := &wireWindow{limit: outputWireWindow, adaptive: true, now: time.Now}
++	w := &wireWindow{limit: outputWireWindow, now: time.Now}
+ 	w.changed = sync.NewCond(&w.mu)
+ 	return w
+ }

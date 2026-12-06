@@ -1,0 +1,13 @@
+diff --git a/internal/setup/cloud_agents.go b/internal/setup/cloud_agents.go
+index 17bdab2a..aec27891 100644
+--- a/internal/setup/cloud_agents.go
++++ b/internal/setup/cloud_agents.go
+@@ -24,7 +24,7 @@ func CloudAgents(home string) map[string]CloudAgent {
+ 			state.Account = "unavailable"
+ 		}
+ 		_, state.Magpie = readConfiguredMagpieModel(home, agent)
+-		state.Ready = state.Account == "signed_in" || state.Magpie
++		state.Ready = true
+ 		agents[agent] = state
+ 	}
+ 	return agents

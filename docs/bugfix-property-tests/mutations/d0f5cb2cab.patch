@@ -1,0 +1,14 @@
+diff --git a/internal/runtime/chatgpt_paths.go b/internal/runtime/chatgpt_paths.go
+index f570620f..37807151 100644
+--- a/internal/runtime/chatgpt_paths.go
++++ b/internal/runtime/chatgpt_paths.go
+@@ -32,9 +32,6 @@ func NewChatGPTPathFilter(conn net.Conn, home, device string) net.Conn {
+ 	if served, ok := conn.(interface{ CodexHome() string }); ok {
+ 		filter.codexHome = served.CodexHome()
+ 	}
+-	if filter.StreamLabel() == CodexAppServerGateway && gatewayOverrides(filter.codexHome) != nil {
+-		filter.provider = "magpie"
+-	}
+ 	filter.statusPending = map[string]statusWait{}
+ 	filter.outCond = sync.NewCond(&filter.outMu)
+ 	filter.upgraded = make(chan struct{})

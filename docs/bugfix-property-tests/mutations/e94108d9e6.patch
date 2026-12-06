@@ -1,0 +1,13 @@
+diff --git a/internal/runtime/launch.go b/internal/runtime/launch.go
+index d1ca7f05..72d5d5fe 100644
+--- a/internal/runtime/launch.go
++++ b/internal/runtime/launch.go
+@@ -244,7 +244,7 @@ func inlineArguments(agent string, arguments []string) []string {
+ 		// after every launch. herdr-core refuses input until a starting screen
+ 		// is still, so a request sent at launch was refused (FEN-153).
+ 		// -c may repeat; the last value wins.
+-		quiet := []string{"-c", "tui.animations=false"}
++		var quiet []string
+ 		// It rejects --no-alt-screen when it is given twice.
+ 		if !slices.Contains(arguments, "--no-alt-screen") {
+ 			return append([]string{"--no-alt-screen"}, quiet...)

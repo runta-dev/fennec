@@ -1,0 +1,16 @@
+diff --git a/internal/runtime/chatgpt_config.go b/internal/runtime/chatgpt_config.go
+index 2dd4b054..92c87822 100644
+--- a/internal/runtime/chatgpt_config.go
++++ b/internal/runtime/chatgpt_config.go
+@@ -41,11 +41,6 @@ func syncChatGPTConfig(path, gatewayPath string, catalog func() string) error {
+ 	if toml.Unmarshal(gatewayData, &gateway) != nil {
+ 		return nil
+ 	}
+-	if dropMCPServers(gateway, desktopOnlyCommand) {
+-		if err := writeTOML(gatewayPath, gateway); err != nil {
+-			return err
+-		}
+-	}
+ 	config := map[string]any{}
+ 	if info, err := os.Lstat(path); err == nil && info.Mode()&os.ModeSymlink != 0 {
+ 		os.Remove(path)

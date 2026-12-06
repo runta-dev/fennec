@@ -1,0 +1,14 @@
+diff --git a/internal/localssh/relay.go b/internal/localssh/relay.go
+index 732490ba..17495809 100644
+--- a/internal/localssh/relay.go
++++ b/internal/localssh/relay.go
+@@ -124,7 +124,8 @@ func serveRelay(ctx context.Context, client *ssh.Client, port int, local string,
+ 					// The cloud closed this idle bridge (it keeps a bounded set,
+ 					// or it restarted): park another; a dead relay fails the dial.
+ 					remote.Close()
+-					continue
++					cancel()
++					return
+ 				}
+ 				if marker[0] != 'F' && marker[0] != 'H' {
+ 					remote.Close()

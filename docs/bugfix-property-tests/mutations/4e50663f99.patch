@@ -1,0 +1,13 @@
+diff --git a/internal/setup/capacity.go b/internal/setup/capacity.go
+index 714f8bd8..2769e6d9 100644
+--- a/internal/setup/capacity.go
++++ b/internal/setup/capacity.go
+@@ -22,7 +22,7 @@ while :; do
+  case "$memory:$cpus" in
+   ''|*[!0-9:]*) memory=0; cpus=0 ;;
+  esac
+- if [ "$memory" -ge 3600000 ] && [ "$cpus" -ge 2 ]; then
++ if [ "$memory" -ge 3891200 ] && [ "$cpus" -ge 2 ]; then
+   printf '%s\n' 'guest_capacity_verified'
+   exit 0
+  fi

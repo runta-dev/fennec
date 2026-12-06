@@ -1,0 +1,24 @@
+diff --git a/internal/runtime/chatgpt_mcp_status.go b/internal/runtime/chatgpt_mcp_status.go
+index 1613a36b..3ef9875e 100644
+--- a/internal/runtime/chatgpt_mcp_status.go
++++ b/internal/runtime/chatgpt_mcp_status.go
+@@ -207,7 +207,7 @@ func (filter *chatgptPathFilter) statusRequest(message []byte) (forward, answer
+ 		return message, nil
+ 	}
+ 	answer, _ = json.Marshal(map[string]any{"id": request.ID, "result": stored.Result})
+-	if store.refreshing[key] || mcpStatusNow().Sub(time.UnixMilli(stored.At)) < mcpStatusFresh {
++	if store.refreshing[key] {
+ 		return nil, answer
+ 	}
+ 	store.refreshing[key] = true
+@@ -252,8 +252,8 @@ func (filter *chatgptPathFilter) statusResponse(message []byte) bool {
+ 	if refresh {
+ 		store.refreshing[wait.key] = false
+ 	}
+-	entry := mcpStatusEntry{Result: append(json.RawMessage(nil), response.Result...), Config: wait.config, At: mcpStatusNow().UnixMilli()}
+-	if len(response.Error) == 0 && len(response.Result) > 0 {
++	entry := mcpStatusEntry{Result: append(json.RawMessage(nil), response.Result...), Config: wait.config}
++	if previous := store.results[wait.key]; len(response.Error) == 0 && len(response.Result) > 0 && (previous.Config != entry.Config || !bytes.Equal(previous.Result, entry.Result)) {
+ 		store.results[wait.key] = entry
+ 		store.saveLocked(filter.home)
+ 	}

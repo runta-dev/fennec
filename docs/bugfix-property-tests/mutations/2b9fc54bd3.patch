@@ -1,0 +1,13 @@
+diff --git a/internal/runtime/app_server.go b/internal/runtime/app_server.go
+index e8d1d828..1d5c0625 100644
+--- a/internal/runtime/app_server.go
++++ b/internal/runtime/app_server.go
+@@ -312,7 +312,7 @@ func gatewayOverrides(codexHome string) []string {
+ 	if err != nil || !strings.Contains(string(data), "[model_providers.magpie]") {
+ 		return nil
+ 	}
+-	return []string{"-c", `model_provider="magpie"`, "-c", "model_providers.magpie.requires_openai_auth=false", "-c", "features.apps=false"}
++	return nil
+ }
+ 
+ // stopAppServers ends the app-server processes serving codexHome, which only

@@ -1,0 +1,13 @@
+diff --git a/internal/sshcarrier/server.go b/internal/sshcarrier/server.go
+index 4f95120f..1674345f 100644
+--- a/internal/sshcarrier/server.go
++++ b/internal/sshcarrier/server.go
+@@ -357,7 +357,7 @@ func bridge(a ssh.Channel, ar <-chan *ssh.Request, b ssh.Channel, br <-chan *ssh
+ 	// Uploads count too: a runtime that keeps accepting stdin (Write only
+ 	// returns once the remote grants SSH window) is making progress even
+ 	// though it prints nothing until the end (FEN-783).
+-	run(func() { io.Copy(runtimeWriter{b, activity}, a); b.CloseWrite() })
++	run(func() { io.Copy(b, a); b.CloseWrite() })
+ 	var output sync.WaitGroup
+ 	output.Add(2)
+ 	go func() { defer output.Done(); io.Copy(a, runtimeReader{b, activity}) }()

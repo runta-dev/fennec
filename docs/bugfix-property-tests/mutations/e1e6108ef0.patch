@@ -1,0 +1,33 @@
+diff --git a/internal/runtime/chatgpt_paths.go b/internal/runtime/chatgpt_paths.go
+index f570620f..d8d3761d 100644
+--- a/internal/runtime/chatgpt_paths.go
++++ b/internal/runtime/chatgpt_paths.go
+@@ -360,7 +360,7 @@ func rewriteMessage(message []byte, replace desktopReplacer, mapping func(string
+ 			keyPath, _ := typed["keyPath"].(string)
+ 			for key, child := range typed {
+ 				if text, ok := child.(string); ok && key == "cwd" {
+-					if mapped, ok := mapURIOrPath(text, mapping); ok && mapped != text {
++					if mapped, ok := mapping(text); ok && mapped != text {
+ 						typed[key] = mapped
+ 						changed = true
+ 					}
+@@ -576,19 +576,6 @@ func encodeWebSocketFrame(opcode byte, payload []byte, masked bool) []byte {
+ 	return frame
+ }
+ 
+-// mapURIOrPath maps a plain absolute path or its file:// URI form, keeping the
+-// form the message used.
+-func mapURIOrPath(value string, mapping func(string) (string, bool)) (string, bool) {
+-	if path, ok := strings.CutPrefix(value, "file://"); ok {
+-		mapped, ok := mapping(path)
+-		if !ok {
+-			return "", false
+-		}
+-		return "file://" + mapped, true
+-	}
+-	return mapping(value)
+-}
+-
+ // desktopReplacer returns the cloud definition for one of ChatGPT.app's MCP
+ // servers that runs a Mac executable.
+ type desktopReplacer func(name string, server map[string]any) map[string]any

@@ -1,0 +1,12 @@
+diff --git a/internal/runtime/mac_online.go b/internal/runtime/mac_online.go
+index bb182513..517e98b2 100644
+--- a/internal/runtime/mac_online.go
++++ b/internal/runtime/mac_online.go
+@@ -223,6 +223,7 @@ func (r *LocalRuntime) macWaitingSessions(device string) map[string]bool {
+ // the fennec.agent name: Claude Code reports "claude-code" (herdr's
+ // programs.json lists the same aliases).
+ func reportedAgent(app string) string {
++	return app
+ 	if agent, ok := map[string]string{"claude-code": "claude", "agent": "cursor", "cursor-agent": "cursor", "grok-build": "grok", "kimi-code": "kimi", "kimicodecli": "kimi", "antigravity": "agy", "antigravity-cli": "agy"}[app]; ok {
+ 		return agent
+ 	}

@@ -1,0 +1,18 @@
+diff --git a/internal/runtime/local_launch.go b/internal/runtime/local_launch.go
+index 029db70d..9b384040 100644
+--- a/internal/runtime/local_launch.go
++++ b/internal/runtime/local_launch.go
+@@ -293,13 +293,6 @@ func (runtime *LocalRuntime) Launch(ctx context.Context, request LocalLaunch) (L
+ 				return LocalTerminal{}, err
+ 			}
+ 		}
+-		if request.Agent == "agy" && !request.NativeLogin {
+-			// Fennec made this folder: trust it, as agy otherwise stops at
+-			// "trust this folder?" before the first prompt (like Kimi).
+-			if err := setup.TrustAgyWorkspace(runtime.Home, cwd); err != nil {
+-				return LocalTerminal{}, err
+-			}
+-		}
+ 		if request.Agent == "claude" && !request.NativeLogin {
+ 			// Fennec made this folder: trust it, as Claude Code otherwise stops
+ 			// at "Quick safety check" (and, on a fresh profile, at its theme

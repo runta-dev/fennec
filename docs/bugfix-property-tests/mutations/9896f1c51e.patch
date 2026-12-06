@@ -1,0 +1,15 @@
+diff --git a/internal/runtime/session_workspace.go b/internal/runtime/session_workspace.go
+index e699ca96..6d871792 100644
+--- a/internal/runtime/session_workspace.go
++++ b/internal/runtime/session_workspace.go
+@@ -138,10 +138,6 @@ func prepareClaudeProfile(home, cwd string) error {
+ 	if err := setup.HideClaudeAttribution(configDir); err != nil {
+ 		return err
+ 	}
+-	// Every cloud launch passes --permission-mode bypassPermissions (launch.go).
+-	if err := setup.AcceptClaudeBypassMode(configDir); err != nil {
+-		return err
+-	}
+ 	profile := setup.ClaudeProfile(home, configDir)
+ 	if native {
+ 		return setup.TrustClaudeFolders(profile, cwd)

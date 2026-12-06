@@ -1,0 +1,13 @@
+diff --git a/internal/localssh/relay.go b/internal/localssh/relay.go
+index 732490ba..7b4ee496 100644
+--- a/internal/localssh/relay.go
++++ b/internal/localssh/relay.go
+@@ -139,7 +139,7 @@ func serveRelay(ctx context.Context, client *ssh.Client, port int, local string,
+ 				select {
+ 				case active <- struct{}{}:
+ 					workers.Add(1)
+-					go forward(remote)
++					forward(remote)
+ 				default:
+ 					log.Printf("device relay: refused a connection at capacity (%d)", maxRelayConnections)
+ 					remote.Close() // over capacity: refuse rather than queue

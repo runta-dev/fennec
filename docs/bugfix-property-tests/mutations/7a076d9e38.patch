@@ -1,0 +1,16 @@
+diff --git a/internal/setup/native_credential_merge.go b/internal/setup/native_credential_merge.go
+index 25ff88fe..a3172a0f 100644
+--- a/internal/setup/native_credential_merge.go
++++ b/internal/setup/native_credential_merge.go
+@@ -156,11 +156,6 @@ func chooseNativeCredential(ctx context.Context, cloud, mac nativeOAuthEntry) na
+ 		return keepMacCredential
+ 	case mac.signedOut():
+ 		return keepCloudCredential
+-	case cloud.refresh != "" && cloud.refresh == mac.refresh:
+-		if mac.fresh > cloud.fresh {
+-			return keepMacCredential
+-		}
+-		return keepCloudCredential
+ 	}
+ 	var cloudValid, macValid bool
+ 	var wait sync.WaitGroup

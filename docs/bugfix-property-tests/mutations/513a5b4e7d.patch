@@ -1,0 +1,18 @@
+diff --git a/internal/localssh/codex_rollout.go b/internal/localssh/codex_rollout.go
+index e4239e96..e5255e2c 100644
+--- a/internal/localssh/codex_rollout.go
++++ b/internal/localssh/codex_rollout.go
+@@ -42,12 +42,7 @@ func IsCodexRolloutName(name, id string) bool {
+ 	if !strings.HasPrefix(name, "rollout-") {
+ 		return false
+ 	}
+-	for _, extension := range []string{".jsonl", ".jsonl.zst"} {
+-		if strings.HasSuffix(name, "-"+id+extension) || strings.HasSuffix(name, "_"+id+extension) {
+-			return true
+-		}
+-	}
+-	return false
++	return strings.HasSuffix(name, "-"+id+".jsonl")
+ }
+ 
+ // FindCodexRollout returns the rollout path for id under codexHome, searching

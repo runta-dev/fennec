@@ -1,0 +1,24 @@
+diff --git a/internal/setup/credential_merge.go b/internal/setup/credential_merge.go
+index 5e037ccd..ce05f7bf 100644
+--- a/internal/setup/credential_merge.go
++++ b/internal/setup/credential_merge.go
+@@ -483,8 +483,7 @@ func ReceiveCredentials(home string, input io.Reader) (CredentialMigrationReport
+ 						// Changed on both computers: keep the cloud's, and go on
+ 						// with the rest (FEN-472: one conflict used to refuse
+ 						// the whole sync, every time).
+-						report.Preserved++
+-						continue
++						return report, fmt.Errorf("plugin credentials changed on both devices; remote preserved")
+ 					}
+ 				}
+ 				remote[key] = value
+@@ -619,8 +618,7 @@ func ReceiveCredentials(home string, input io.Reader) (CredentialMigrationReport
+ 							break
+ 						}
+ 					}
+-					report.Preserved++
+-					continue
++					return report, fmt.Errorf("provider credentials changed on both devices; remote preserved")
+ 				}
+ 			}
+ 			if name == "providers.json" {

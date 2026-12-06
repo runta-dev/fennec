@@ -1,0 +1,13 @@
+diff --git a/internal/setup/capacity.go b/internal/setup/capacity.go
+index 714f8bd8..4ddae815 100644
+--- a/internal/setup/capacity.go
++++ b/internal/setup/capacity.go
+@@ -27,7 +27,7 @@ while :; do
+   exit 0
+  fi
+  if [ "$attempt" -ge "$max_attempts" ]; then
+-  echo "cloud resources have not reached 2 vCPUs and 4 GiB; resource reconciliation required (MemTotal=${memory}KiB, online_cpus=${cpus})" >&2
++  echo 'cloud resources have not reached 2 vCPUs and 4 GiB; resource reconciliation required' >&2
+   exit 1
+  fi
+  sleep 2

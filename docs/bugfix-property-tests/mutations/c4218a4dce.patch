@@ -1,0 +1,13 @@
+diff --git a/internal/threadrunner/thread_session.go b/internal/threadrunner/thread_session.go
+index 8ca6f198..95d7faf9 100644
+--- a/internal/threadrunner/thread_session.go
++++ b/internal/threadrunner/thread_session.go
+@@ -106,7 +106,7 @@ func continueThread(ctx context.Context, runtime *r.LocalRuntime, store board.St
+ 		}
+ 		// Only a run that launched can be resumed: one whose launch failed
+ 		// (FEN-11: a follow-up whose resume failed) left no session behind.
+-		if previous == "" && (run.ID != request.Session || run.State != "starting" || run.Session != run.ID) && runtime.Launched(run.Session) {
++		if previous == "" && (run.ID != request.Session || run.State != "starting" || run.Session != run.ID) {
+ 			previous = run.Session
+ 		}
+ 		for _, t := range list.Terminals {

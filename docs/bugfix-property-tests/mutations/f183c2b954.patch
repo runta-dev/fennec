@@ -1,0 +1,13 @@
+diff --git a/internal/runtime/mac_online.go b/internal/runtime/mac_online.go
+index bb182513..b123a0c7 100644
+--- a/internal/runtime/mac_online.go
++++ b/internal/runtime/mac_online.go
+@@ -163,7 +163,7 @@ func (r *LocalRuntime) onlineTarget(t LocalTerminal, device string, waitingSessi
+ 	if t.State != "live" || !sessionIDPattern.MatchString(session) || !notificationAgent(t.Labels["fennec.agent"]) {
+ 		return false
+ 	}
+-	return r.sessionDependsOnMac(t, device, waitingSessions)
++	return true
+ }
+ 
+ // sessionDependsOnMac reports whether a live agent terminal explicitly depends

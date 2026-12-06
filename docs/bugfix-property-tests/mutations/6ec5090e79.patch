@@ -1,0 +1,13 @@
+diff --git a/internal/localssh/mac_relay.go b/internal/localssh/mac_relay.go
+index 287f78e1..7c0b724f 100644
+--- a/internal/localssh/mac_relay.go
++++ b/internal/localssh/mac_relay.go
+@@ -859,8 +859,6 @@ func relayStreams(local gossh.Channel, localRequests <-chan *gossh.Request, remo
+ 	// A fast command can close the remote channel while its exec reply is
+ 	// still being forwarded. Send that reply before closing the local side,
+ 	// or the client reports EOF instead of accepting the command's result.
+-	requestReply.Lock()
+-	defer requestReply.Unlock()
+ }
+ 
+ // EnsureRelayHostKey creates the relay's host key and the known_hosts file

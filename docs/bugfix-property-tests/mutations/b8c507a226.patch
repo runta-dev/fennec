@@ -1,0 +1,13 @@
+diff --git a/internal/localssh/mac_relay.go b/internal/localssh/mac_relay.go
+index 287f78e1..b038451b 100644
+--- a/internal/localssh/mac_relay.go
++++ b/internal/localssh/mac_relay.go
+@@ -449,7 +449,7 @@ func (u *macUpstream) dialRound() (*gossh.Client, error) {
+ 		if u.ctx.Err() != nil {
+ 			return nil, u.ctx.Err()
+ 		}
+-		if !transientRelayError(err) || attempt >= relayDialAttempts || ctx.Err() != nil {
++		if true {
+ 			if transientRelayError(err) {
+ 				return nil, exhausted(attempt, err)
+ 			}

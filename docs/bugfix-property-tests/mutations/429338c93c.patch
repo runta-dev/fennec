@@ -1,0 +1,13 @@
+diff --git a/internal/runtime/chatgpt_paths.go b/internal/runtime/chatgpt_paths.go
+index f570620f..75647453 100644
+--- a/internal/runtime/chatgpt_paths.go
++++ b/internal/runtime/chatgpt_paths.go
+@@ -201,7 +201,7 @@ func (filter *chatgptPathFilter) toCloud(message []byte) []byte {
+ 		return nil
+ 	}
+ 	filter.migrateThreads(message)
+-	return rewriteMessage(message, filter.desktopServer, filter.cloudPath)
++	return rewriteMessage(message, filter.desktopServer, func(string) (string, bool) { return "", false })
+ }
+ 
+ // toCloudPaths maps cwd fields only, for stored rollouts.

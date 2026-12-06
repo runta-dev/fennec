@@ -1,0 +1,20 @@
+diff --git a/internal/terminalstate/state.go b/internal/terminalstate/state.go
+index d0704b0c..eb66130c 100644
+--- a/internal/terminalstate/state.go
++++ b/internal/terminalstate/state.go
+@@ -16,14 +16,5 @@ const Reset = "\x1b[?2026l\x1b[?9l\x1b[?1000l\x1b[?1001l\x1b[?1002l\x1b[?1003l\x
+ // Restore runs after input/output workers have stopped. Queued terminal reports
+ // belong to the detached TUI, not to the shell or the next reconnect attempt.
+ func Restore(input *os.File, output io.Writer, state *term.State) error {
+-	_, outputErr := io.WriteString(output, Reset)
+-	flushErr := flushInput(int(input.Fd()))
+-	restoreErr := term.Restore(int(input.Fd()), state)
+-	if restoreErr != nil {
+-		return restoreErr
+-	}
+-	if outputErr != nil {
+-		return outputErr
+-	}
+-	return flushErr
++	return term.Restore(int(input.Fd()), state)
+ }
