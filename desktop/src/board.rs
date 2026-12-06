@@ -56,7 +56,7 @@ pub struct Worker {
     pub on: bool,
 }
 
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
 #[serde(default)]
 pub struct Project {
     pub icon: String,

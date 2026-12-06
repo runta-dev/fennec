@@ -155,3 +155,31 @@ func TestBoardScopeRememberedForTheSameCredential(t *testing.T) {
 		t.Fatalf("board-scope.json = %s, %v", data, err)
 	}
 }
+
+// FEN-1084: signing out leaves nothing the window could open on.
+func TestLogoutClearsDesktopBoardCaches(t *testing.T) {
+	home := t.TempDir()
+	var scopes rememberedBoardScopes
+	scopes.remember(home, "credential", strings.Repeat("a", 64))
+	kept := []string{"Library/Caches/Fennec/projects/x.json", "Library/Caches/Fennec/main-channels/x/p.json", "Library/Caches/Fennec/avatars/a.png"}
+	for _, name := range kept {
+		path := filepath.Join(home, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("{}"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	scopes.clear(home)
+	clearDesktopBoardCaches(home)
+	if _, err := os.Stat(boardScopePath(home)); !os.IsNotExist(err) {
+		t.Fatalf("remembered scope kept: %v", err)
+	}
+	for i, name := range kept {
+		_, err := os.Stat(filepath.Join(home, name))
+		if gone := os.IsNotExist(err); gone != (i < 2) {
+			t.Fatalf("%s: gone=%v", name, gone)
+		}
+	}
+}

@@ -148,6 +148,17 @@ func (r *rememberedBoardScopes) clear(home string) {
 	_ = os.Remove(boardScopePath(home))
 }
 
+// clearDesktopBoardCaches removes what the Desktop window keeps of the
+// signed-in account's boards to open without waiting (FEN-582 channels,
+// FEN-1084 project lists).
+func clearDesktopBoardCaches(home string) {
+	for _, dir := range []string{"Library/Caches/Fennec/projects", "Library/Caches/Fennec/main-channels"} {
+		if err := os.RemoveAll(filepath.Join(home, dir)); err != nil {
+			log.Printf("clearing %s: %v", dir, err)
+		}
+	}
+}
+
 func boardNamespace(endpoint, owner, runtimeID string) string {
 	sum := sha256.Sum256([]byte(endpoint + "\x00" + owner + "\x00" + runtimeID))
 	return hex.EncodeToString(sum[:])

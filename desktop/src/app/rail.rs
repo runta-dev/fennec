@@ -231,6 +231,38 @@ pub(super) struct RowStop {
 /// then the name with an optional second line (a project's description)
 /// beside it. Long text ends in an ellipsis. It replaces FEN-119's hover
 /// bubble, since the name is always shown.
+/// FEN-1084: the project rows before the first list (a list cached at
+/// launch shows instead when there is one): icon, name and detail as bars.
+fn rail_skeleton() -> AnyElement {
+    const WIDTHS: [(f32, f32); 3] = [(0.62, 0.84), (0.48, 0.7), (0.56, 0.78)];
+    let row = |(name, detail): (f32, f32)| {
+        div().w_full().px(px(ROW_INSET)).flex_none().child(
+            h_flex()
+                .h(px(ROW_HEIGHT))
+                .px(px(5.0))
+                .border_1()
+                .border_color(transparent_black())
+                .gap(px(10.0))
+                .child(div().size(px(RAIL_ITEM)).flex_none().flex().items_center().justify_center().child(skeleton::dot(RAIL_ICON)))
+                .child(
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .gap(px(1.0))
+                        .child(skeleton::line(13.5, relative(name)))
+                        .child(skeleton::line(12.0, relative(detail))),
+                ),
+        )
+    };
+    skeleton::pulse(
+        "rail-skeleton",
+        "background",
+        v_flex().w_full().gap(px(PROJECTS_GAP)).children(WIDTHS.map(row)),
+    )
+    .w_full()
+    .into_any_element()
+}
+
 fn rail_row(
     height: f32,
     icon: impl IntoElement,
@@ -860,6 +892,9 @@ impl FennecWindow {
             })
             .collect();
         let project_count = rows.len();
+        // FEN-1084: nothing read yet (no list cached for this account):
+        // project-shaped rows instead of words.
+        let loading = self.projects.is_empty() && query.is_empty();
         let other = self.rail_other_sessions(&route, &query, cx);
         let search_shown = self.search_shown.get();
         v_flex()
@@ -912,7 +947,8 @@ impl FennecWindow {
                                 cx.stop_propagation();
                                 this.drop_project(drag, window, cx)
                             }))
-                            .children(rows),
+                            .children(rows)
+                            .when(loading, |d| d.child(rail_skeleton())),
                     )
                     .children(other),
             )
@@ -1049,9 +1085,39 @@ impl FennecWindow {
             .justify_center()
             .gap(px(12.0))
             .on_mouse_down(MouseButton::Left, ui::drag_titlebar)
-            .child(div().text_size(px(12.5)).text_color(c("f_muted")).child(t("loading")))
+            // FEN-1084: no "Loading…" words: the sidebar's skeleton rows say
+            // it, and the channel's skeleton stands here.
+            .child(no_project_skeleton())
             .into_any_element()
     }
+}
+
+/// FEN-1084: message-shaped bars where the channel will be, at the bottom
+/// like the channel's newest messages.
+fn no_project_skeleton() -> AnyElement {
+    let message = |width: f32, lines: usize| {
+        v_flex()
+            .w_full()
+            .gap(px(6.0))
+            .child(skeleton::line(12.0, px(72.0)))
+            .children((0..lines).map(move |i| skeleton::line(14.0, relative(if i + 1 == lines { width * 0.6 } else { width }))))
+    };
+    div()
+        .size_full()
+        .flex()
+        .flex_col()
+        .justify_end()
+        .px(px(28.0))
+        .pb(px(96.0))
+        .child(
+            skeleton::pulse(
+                "main-skeleton",
+                "background",
+                v_flex().w_full().max_w(px(720.0)).gap(px(22.0)).child(message(0.78, 2)).child(message(0.64, 3)).child(message(0.7, 1)),
+            )
+            .w_full(),
+        )
+        .into_any_element()
 }
 
 #[cfg(test)]

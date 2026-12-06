@@ -66,6 +66,11 @@ func (s *daemonServices) handlers(controller *controlplane.Controller) map[strin
 			if err := sshcarrier.Revoke(s.home); err != nil {
 				return nil, err
 			}
+			// FEN-1084: the window opens on the cached projects and channels
+			// of the board this credential last verified; they were this
+			// account's.
+			s.boardScopes.clear(s.home)
+			clearDesktopBoardCaches(s.home)
 			s.mu.Lock()
 			defer s.mu.Unlock()
 			if err := launcher.PublishEnabled(filepath.Join(s.home, ".config/fennec/takeover.json"), nil); err != nil {

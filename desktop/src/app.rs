@@ -13,6 +13,7 @@ mod computer;
 mod context_menu;
 mod glide;
 mod local_state;
+pub(crate) mod startup_cache;
 use local_state::SideTab;
 mod main_channel;
 mod leaving;
@@ -232,6 +233,9 @@ pub struct FennecWindow {
 	local_profiles_dirty: bool,
     /// The project reopened from the last run, until the board confirms it exists.
     restored_project: Option<String>,
+    /// FEN-1084: `projects` is still the list cached on disk at launch; the
+    /// daemon has not answered for this board yet.
+    pub(crate) projects_cached: bool,
     opening_thread_session: bool,
     notice: Option<String>,
     /// FEN-125: the rail button that grows under the pointer, as in Slack.
@@ -463,6 +467,7 @@ impl FennecWindow {
 			local_profiles: Default::default(),
 			local_profiles_dirty: false,
             restored_project: None,
+            projects_cached: false,
 		    opening_thread_session: false,
             notice: None,
             rail_hover: Default::default(),
@@ -575,7 +580,10 @@ impl FennecWindow {
         }
         #[cfg(target_os = "macos")]
         this.follow_computer_endpoint(window, cx);
-        if connect {this.follow_board(window, cx);}
+        if connect {
+            this.show_cached_board(window, cx);
+            this.follow_board(window, cx);
+        }
         // What the window command channel asks (commands.rs).
         if let Some(commands) = connect.then(crate::commands::take).flatten() {
             this._tasks.push(cx.spawn_in(window, async move |this, cx| {
@@ -1337,7 +1345,14 @@ impl FennecWindow {
                 }
                 let Ok((ready, scope_changed)) = this.update_in(cx, |this, window, cx| {
                     let mut scope_changed = false;
-                    if let Ok((scope, (stamp, fetched))) = fetched {
+                    // FEN-1084: while the list cached at launch shows, a
+                    // daemon still starting (no answer, or its unverified
+                    // board with no projects) leaves it alone; a board with
+                    // projects (this account's, or another's) replaces it.
+                    let fetched = fetched.ok().filter(|(_, (_, (projects, _)))| {
+                        !this.projects_cached || projects.as_ref().is_ok_and(|p| !p.is_empty())
+                    });
+                    if let Some((scope, (stamp, fetched))) = fetched {
                         wait_from = stamp.map(|stamp| (scope.clone(), stamp));
                         scope_changed = this.board_scope.as_ref() != Some(&scope);
                         this.switch_board_scope(scope, window, cx);
@@ -1362,7 +1377,7 @@ impl FennecWindow {
                 // (the board always has one). Its board changes scope without
                 // a change stamp, so `wait_change` would sit out its 2 s while
                 // the window shows "Loading…"; look again shortly instead.
-                if empty_looks > 0 && this.update(cx, |this, _| this.projects.is_empty()).unwrap_or(false) {
+                if empty_looks > 0 && this.update(cx, |this, _| this.projects.is_empty() || this.projects_cached).unwrap_or(false) {
                     empty_looks -= 1;
                     cx.background_executor().timer(Duration::from_millis(100)).await;
                     continue;
@@ -1403,6 +1418,17 @@ impl FennecWindow {
                     .into_iter()
                     .filter(|p| !self.deleted_projects.contains(&p.id))
                     .collect();
+                if !p.is_empty() {
+                    startup_cache::profile_once("desktop.projects_read");
+                }
+                let confirmed = std::mem::take(&mut self.projects_cached);
+                if p != self.projects || confirmed {
+                    // FEN-1084: kept on disk for the next launch.
+                    if let Some(scope) = self.board_scope.clone() {
+                        let keep = p.clone();
+                        cx.background_spawn(async move { startup_cache::save(&scope.0, &keep) }).detach();
+                    }
+                }
                 if p != self.projects {
                     // FEN-464: kept, but drawn again only when it shows.
                     changed |= !same_shown(&p, &self.projects);
@@ -1483,9 +1509,11 @@ impl FennecWindow {
     /// look: the projects, and the shown project's requests. main.rs keeps the window
     /// hidden until then (briefly), so it does not open empty and fill in.
     pub(crate) fn board_ready(&self) -> bool {
-        self.board_scope.is_some()
-            && !self.projects.is_empty()
-            && self.project_id().is_none_or(|p| self.requests.contains_key(&p))
+        // FEN-1084: the list cached at launch is drawn as it will look.
+        self.projects_cached
+            || (self.board_scope.is_some()
+                && !self.projects.is_empty()
+                && self.project_id().is_none_or(|p| self.requests.contains_key(&p)))
     }
 
     pub(crate) fn project_id(&self) -> Option<String> {

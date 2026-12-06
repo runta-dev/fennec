@@ -215,6 +215,7 @@ pub(crate) fn test_tmp() -> std::path::PathBuf {
 
 fn main() {
     let process_start = std::time::Instant::now();
+    app::startup_cache::mark_launch();
     panic_log::install();
     // FEN-368: frames/s and frame times, see bench.rs.
     bench::start();

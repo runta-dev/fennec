@@ -137,6 +137,7 @@ impl FennecWindow {
         self.main.reset_unread(saved.main_read.clone());
         self.preload_main_disk_cache(scope, window, cx);
         self.projects.clear();
+        self.projects_cached = false;
         self.deleted_projects.clear();
         self.requests.clear();
         self.request_lists.clear();
