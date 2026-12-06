@@ -153,10 +153,13 @@ impl FennecWindow {
     }
 
     /// A project picked from the keyboard opens on its channel with the
-    /// cursor in its message box, as from search (FEN-675).
+    /// cursor in its message box, as from search (FEN-675). FEN-1094: its
+    /// sidebar row scrolls into view, so ⌥↑ / ⌥↓ around the ends or ⌘1 with
+    /// the list scrolled down don't leave the selection below the fold.
     pub(super) fn open_project_from_keys(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
         self.search.update(cx, |s, cx| s.set_value("", window, cx));
         self.search_shown.set(false);
+        *self.rail_drag.reveal.borrow_mut() = Some(id.clone());
         if self.route == Some(Route::Project(id.clone())) {
             self.close_session_modal(window, cx);
             self.show_channel(window, cx);

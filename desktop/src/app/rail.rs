@@ -163,6 +163,7 @@ pub(crate) struct RailDrag {
     scroll: ScrollHandle,
     /// FEN-1071: a project just made, to scroll into view once its row is
     /// laid out (it lands at the end of the list, often below the fold).
+    /// FEN-1094: also a project picked from the keyboard.
     pub(crate) reveal: std::cell::RefCell<Option<String>>,
 }
 
