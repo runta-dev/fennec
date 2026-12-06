@@ -1,0 +1,42 @@
+diff --git a/internal/board/ingestions.go b/internal/board/ingestions.go
+index 8a521bee..c3b46b73 100644
+--- a/internal/board/ingestions.go
++++ b/internal/board/ingestions.go
+@@ -337,9 +337,6 @@ func (c MainChannel) Visible() MainChannel {
+ 		if m.Quiet {
+ 			continue
+ 		}
+-		if m.System && m.Event != nil && m.Event.Trigger != "" {
+-			continue
+-		}
+ 		if message, visible := visibleMainMessage(m); visible {
+ 			shown = append(shown, message)
+ 		}
+@@ -359,7 +356,7 @@ func (s Store) VisibleMain(project string, c MainChannel) MainChannel {
+ 			isTrigger, ok := checked[m.Event.Number]
+ 			if !ok {
+ 				if req, err := s.Request(project, m.Event.Number); err == nil {
+-					isTrigger = req.Trigger != ""
++					_ = req
+ 				}
+ 				checked[m.Event.Number] = isTrigger
+ 			}
+@@ -390,9 +387,6 @@ func (s Store) VisibleMainPage(project string, c MainChannel, before, limit int)
+ 		if m.Quiet {
+ 			continue
+ 		}
+-		if m.System && m.Event != nil && m.Event.Trigger != "" {
+-			continue
+-		}
+ 		msg, visible := visibleMainMessage(m)
+ 		if !visible {
+ 			continue
+@@ -401,7 +395,7 @@ func (s Store) VisibleMainPage(project string, c MainChannel, before, limit int)
+ 			isTrigger, ok := checked[msg.Event.Number]
+ 			if !ok {
+ 				if req, err := s.Request(project, msg.Event.Number); err == nil {
+-					isTrigger = req.Trigger != ""
++					_ = req
+ 				}
+ 				checked[msg.Event.Number] = isTrigger
+ 			}

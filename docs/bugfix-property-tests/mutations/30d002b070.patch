@@ -1,0 +1,40 @@
+diff --git a/internal/board/decision.go b/internal/board/decision.go
+index 03b09240..52f9563f 100644
+--- a/internal/board/decision.go
++++ b/internal/board/decision.go
+@@ -123,7 +123,6 @@ func (s Store) PostDecision(project string, n int, body string, d Decision, seen
+ 			return err
+ 		}
+ 		if target != nil {
+-			retireOtherActionRequests(c, target.ID, n, now)
+ 			target.Body, target.Notify = body, true
+ 			target.Form = nil
+ 			target.Proposal = &WatcherProposal{Action: ProposeDecision, State: ProposalPending, Decision: &dc}
+@@ -152,7 +151,6 @@ func (s Store) PostDecision(project string, n int, body string, d Decision, seen
+ 			}
+ 		}
+ 		if !edited {
+-			retireOtherActionRequests(c, 0, n, now)
+ 			m = MainMessage{ID: c.Next, Author: "owner", Agent: true, Notify: true, Body: body, At: now,
+ 				Proposal: &WatcherProposal{Action: ProposeDecision, State: ProposalPending, Decision: &dc}}
+ 			c.Next++
+diff --git a/internal/board/forms.go b/internal/board/forms.go
+index e49dddb4..feb4bb92 100644
+--- a/internal/board/forms.go
++++ b/internal/board/forms.go
+@@ -198,7 +198,6 @@ func (s Store) PostForm(project, question string, form MessageForm) (MainMessage
+ 			return err
+ 		}
+ 		if target != nil {
+-			retireOtherActionRequests(channel, target.ID, form.Number, now)
+ 			formCopy := form
+ 			target.Body, target.Notify = strings.TrimSpace(question), true
+ 			target.Proposal = nil
+@@ -227,7 +226,6 @@ func (s Store) PostForm(project, question string, form MessageForm) (MainMessage
+ 			}
+ 		}
+ 		if !edited {
+-			retireOtherActionRequests(channel, 0, form.Number, now)
+ 			formCopy := form
+ 			out = MainMessage{ID: channel.Next, Author: "owner", Agent: true, Notify: true, Body: strings.TrimSpace(question), At: now, Form: &formCopy}
+ 			channel.Next++

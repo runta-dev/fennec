@@ -1,0 +1,27 @@
+diff --git a/internal/board/main_channel.go b/internal/board/main_channel.go
+index 33c3dfba..c60a570b 100644
+--- a/internal/board/main_channel.go
++++ b/internal/board/main_channel.go
+@@ -527,7 +527,7 @@ func (s Store) TakeMainThrough(project string, id int, working bool) ([]MainMess
+ 				c.InFlight = &previous
+ 			}
+ 			c.Handled = taken[len(taken)-1].ID
+-			c.Working = c.Working || working
++			c.Working = true
+ 		}
+ 		return nil
+ 	})
+diff --git a/internal/board/main_reviews.go b/internal/board/main_reviews.go
+index 243c9146..f0c0cb75 100644
+--- a/internal/board/main_reviews.go
++++ b/internal/board/main_reviews.go
+@@ -275,9 +275,6 @@ func (s Store) PostMainReply(project string, r MainReply) (MainMessage, error) {
+ 			c.Next++
+ 			c.Messages = append(c.Messages, m)
+ 		}
+-		if r.Seen > 0 && r.Seen >= c.Handled {
+-			c.Working = false
+-		}
+ 		return nil
+ 	})
+ 	if err == nil && edited {

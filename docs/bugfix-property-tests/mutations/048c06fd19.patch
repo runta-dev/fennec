@@ -1,0 +1,13 @@
+diff --git a/internal/board/fix.go b/internal/board/fix.go
+index e9dc1296..1c2448de 100644
+--- a/internal/board/fix.go
++++ b/internal/board/fix.go
+@@ -206,7 +206,7 @@ func (s Store) FileFixDetail(project, name, out, detail string) (FixResult, erro
+ // fire, whatever came of it, in the trigger's activity and its ledger.
+ func (s Store) FileFixFire(project, name, out string, fire FixFire) (FixResult, error) {
+ 	res, w, err := s.fileFix(project, name, out, fire.Detail)
+-	if err == nil && w != nil && len(res.Seen) > 0 {
++	if err == nil && w != nil && res.Filed > 0 {
+ 		s.recordFixFire(project, *w, res, fire)
+ 	}
+ 	return res, err

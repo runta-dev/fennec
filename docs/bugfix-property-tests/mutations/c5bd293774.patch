@@ -1,0 +1,12 @@
+diff --git a/internal/board/typed.go b/internal/board/typed.go
+index 08a21f3b..08aade34 100644
+--- a/internal/board/typed.go
++++ b/internal/board/typed.go
+@@ -98,7 +98,6 @@ func (s Store) TypedInSession(project string, n int, session string, typed []Typ
+ 		clearQuestion(&r)
+ 	default:
+ 		r.Runs = append(r.Runs, Run{ID: r.Session, Agent: r.Agent, InputUIDs: uids, InputAfter: r.Delivered - len(uids), Session: session, Location: r.RunLocation, State: "running", Started: now})
+-		r.Status, r.Failure, r.FailureCode = Working, "", ""
+ 		r.Closed, r.Reclaim = nil, false
+ 		r.DoneAt = nil
+ 		clearQuestion(&r)

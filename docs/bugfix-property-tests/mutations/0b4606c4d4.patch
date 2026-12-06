@@ -1,0 +1,22 @@
+diff --git a/internal/board/typed.go b/internal/board/typed.go
+index 08a21f3b..399bd0e0 100644
+--- a/internal/board/typed.go
++++ b/internal/board/typed.go
+@@ -52,7 +52,7 @@ func (s Store) TypedInSession(project string, n int, session string, typed []Typ
+ 	uids := []string{}
+ 	for _, t := range typed {
+ 		body := strings.TrimSpace(t.Body)
+-		if body == "" && len(t.Images) == 0 || body != "" && !validText(body, maxBody) || len(r.Messages) >= 2000 {
++		if body == "" || !validText(body, maxBody) || len(r.Messages) >= 2000 {
+ 			continue
+ 		}
+ 		images, err := s.validateAttachments(t.Images)
+@@ -77,7 +77,7 @@ func (s Store) TypedInSession(project string, n int, session string, typed []Typ
+ 			at = now
+ 		}
+ 		id := len(r.Messages) + 1
+-		m := Message{UID: randomID(), FollowUp: true, InSession: true, ID: id, Author: author, Body: body, Attachments: images, At: at}
++		m := Message{UID: randomID(), FollowUp: true, InSession: true, ID: id, Author: author, Body: body, At: at}
+ 		r.Messages = append(r.Messages, m)
+ 		uids = append(uids, m.UID)
+ 		r.Delivered = id

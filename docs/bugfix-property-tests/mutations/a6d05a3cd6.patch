@@ -1,0 +1,39 @@
+diff --git a/internal/board/main_channel.go b/internal/board/main_channel.go
+index 33c3dfba..de99f0cf 100644
+--- a/internal/board/main_channel.go
++++ b/internal/board/main_channel.go
+@@ -522,10 +522,6 @@ func (s Store) TakeMainThrough(project string, id int, working bool) ([]MainMess
+ 			}
+ 		}
+ 		if len(taken) > 0 {
+-			if c.InFlight == nil {
+-				previous := c.Handled
+-				c.InFlight = &previous
+-			}
+ 			c.Handled = taken[len(taken)-1].ID
+ 			c.Working = c.Working || working
+ 		}
+@@ -541,7 +537,6 @@ func (s Store) ReleaseMain(project string, handled, through int) error {
+ 	_, err := s.changeMain(project, func(c *MainChannel) error {
+ 		if c.Handled == through {
+ 			c.Handled = handled
+-			c.InFlight = nil
+ 		}
+ 		c.Working = false
+ 		return nil
+@@ -573,14 +568,11 @@ func (s Store) TakeMain(project string) ([]MainMessage, error) {
+ // SetMainWorking records whether an owner agent is running.
+ func (s Store) SetMainWorking(project string, working bool) error {
+ 	c, err := s.Main(project)
+-	if err == nil && c.Working == working && (working || c.InFlight == nil) {
++	if err == nil && c.Working == working {
+ 		return nil
+ 	}
+ 	_, err = s.changeMain(project, func(c *MainChannel) error {
+ 		c.Working = working
+-		if !working {
+-			c.InFlight = nil
+-		}
+ 		return nil
+ 	})
+ 	return err

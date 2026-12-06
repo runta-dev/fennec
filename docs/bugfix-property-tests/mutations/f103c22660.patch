@@ -1,0 +1,25 @@
+diff --git a/internal/setup/credential_merge.go b/internal/setup/credential_merge.go
+index 5e037ccd..44046baa 100644
+--- a/internal/setup/credential_merge.go
++++ b/internal/setup/credential_merge.go
+@@ -612,20 +612,10 @@ func ReceiveCredentials(home string, input io.Reader) (CredentialMigrationReport
+ 					// entry (FEN-472 #866: a provider switched on on the Mac
+ 					// stayed off on the cloud while the whole file was kept);
+ 					// any other store keeps the cloud's and the sync goes on.
+-					if name == "providers.json" {
+-						if merged, ok := mergeProviderStore(parsed, previous, baseline); ok {
+-							data = merged
+-							setLegacy(name, digest)
+-							break
+-						}
+-					}
+ 					report.Preserved++
+ 					continue
+ 				}
+ 			}
+-			if name == "providers.json" {
+-				recordProviderStore(parsed, baseline)
+-			}
+ 			setLegacy(name, digest)
+ 		}
+ 		if !exists || !bytes.Equal(previous, data) {

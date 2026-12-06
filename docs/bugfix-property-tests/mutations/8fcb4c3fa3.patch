@@ -1,0 +1,13 @@
+diff --git a/internal/board/action_entry.go b/internal/board/action_entry.go
+index 8d5d5e74..e8ef1144 100644
+--- a/internal/board/action_entry.go
++++ b/internal/board/action_entry.go
+@@ -41,7 +41,7 @@ func prepareActionEntry(body string, entry *ActionEntry) (string, error) {
+ 		}
+ 		return "", fmt.Errorf("%w: entry needs exactly one computer_message or URL", ErrInvalid)
+ 	}
+-	if loginAction.MatchString(body) || earlierAction.MatchString(body) {
++	if loginAction.MatchString(body) {
+ 		for _, candidate := range actionURL.FindAllString(body, -1) {
+ 			if usableActionURL(strings.TrimRight(candidate, ").,;!?")) {
+ 				return body, nil

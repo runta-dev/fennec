@@ -1,0 +1,37 @@
+diff --git a/internal/board/dispatch.go b/internal/board/dispatch.go
+index 007083a3..f7a7eb11 100644
+--- a/internal/board/dispatch.go
++++ b/internal/board/dispatch.go
+@@ -209,19 +209,11 @@ func sameRouting(a, b Routing) bool {
+ // identical content only grows the journal (COD-91).
+ func (s Store) SetRouting(r Routing) error {
+ 	path := filepath.Join(s.root(), "routing.json")
+-	if _, err := os.Stat(path); err == nil && sameRouting(s.Routing(), r) {
+-		return nil
+-	}
+ 	unlock, err := s.lock()
+ 	if err != nil {
+ 		return err
+ 	}
+ 	defer unlock()
+-	if sameRouting(s.Routing(), r) {
+-		if _, err = os.Stat(path); err == nil {
+-			return nil
+-		}
+-	}
+ 	return s.commit(path, r)
+ }
+ func (s Store) SetPrimary(primary bool) error {
+diff --git a/internal/cli/board_replication.go b/internal/cli/board_replication.go
+index 7c473231..14024ae6 100644
+--- a/internal/cli/board_replication.go
++++ b/internal/cli/board_replication.go
+@@ -590,7 +590,7 @@ func ownsBoardRouting(existing board.Routing, device string) bool {
+ }
+ 
+ func mayClaimBoardRouting(existing board.Routing, device string, now time.Time, force bool) bool {
+-	if boardTestIsolated("") || device == "" {
++	if boardTestIsolated("") {
+ 		return false
+ 	}
+ 	if force {

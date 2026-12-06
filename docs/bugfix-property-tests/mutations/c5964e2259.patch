@@ -1,0 +1,22 @@
+diff --git a/internal/board/runs.go b/internal/board/runs.go
+index e13f9ddf..a350a6e9 100644
+--- a/internal/board/runs.go
++++ b/internal/board/runs.go
+@@ -335,7 +335,7 @@ func (s Store) complete(project string, n int, session, agent, body, outcome, re
+ 	}
+ 	// A stalled run's agent may still answer late (e.g. after a background
+ 	// build it was waiting on); its reply supersedes the stall.
+-	if r.Status != Working && r.Status != Unknown && !r.Stalled() {
++	if r.Status != Working && r.Status != Unknown {
+ 		return r, ErrConflict
+ 	}
+ 	if outcome != NeedsYou && outcome != Resolved && outcome != Failed && outcome != Done {
+@@ -606,7 +606,7 @@ func (s Store) ConfirmStarted(project string, n int, session string) (Request, e
+ 		return r, err
+ 	}
+ 	unconfirmed := r.Status == Unknown && len(r.Runs) > 0 && r.Runs[len(r.Runs)-1].State == "input_unknown"
+-	if r.Session != session || !unconfirmed && !r.Stalled() {
++	if r.Session != session || !unconfirmed {
+ 		return r, ErrConflict
+ 	}
+ 	now := s.now()

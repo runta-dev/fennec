@@ -1,0 +1,35 @@
+diff --git a/internal/board/computer.go b/internal/board/computer.go
+index 8b194cf2..0b2240b9 100644
+--- a/internal/board/computer.go
++++ b/internal/board/computer.go
+@@ -129,7 +129,6 @@ func (s Store) FinishComputer(project, id, state string) error {
+ 					continue
+ 				}
+ 				message.Computer.State = state
+-				channel.Next++
+ 			}
+ 		}
+ 		if found {
+diff --git a/internal/board/main_channel.go b/internal/board/main_channel.go
+index 33c3dfba..d6b6c9d0 100644
+--- a/internal/board/main_channel.go
++++ b/internal/board/main_channel.go
+@@ -265,9 +265,6 @@ func (s Store) readMain(project string) (MainChannel, error) {
+ 	if c.Next < 1 {
+ 		c.Next = 1
+ 	}
+-	if err == nil {
+-		err = s.readComputers(project, &c)
+-	}
+ 	return c, err
+ }
+ 
+@@ -638,7 +635,7 @@ func (c MainChannel) After(id int) MainChannel {
+ 	i := sort.Search(len(c.Messages), func(i int) bool { return c.Messages[i].ID > id })
+ 	messages := make([]MainMessage, 0, len(c.Messages)-i)
+ 	for _, message := range c.Messages[:i] {
+-		if message.Computer != nil || message.Proposal != nil || message.Form != nil || message.EditedAt != nil {
++		if message.Proposal != nil || message.Form != nil || message.EditedAt != nil {
+ 			messages = append(messages, message)
+ 		}
+ 	}

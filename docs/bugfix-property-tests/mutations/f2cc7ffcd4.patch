@@ -1,0 +1,13 @@
+diff --git a/internal/agents/owner/tools.go b/internal/agents/owner/tools.go
+index 042700a0..4a8f184b 100644
+--- a/internal/agents/owner/tools.go
++++ b/internal/agents/owner/tools.go
+@@ -695,7 +695,7 @@ func (t Tools) thread(action, title, body, agent, ref, status, text string, imag
+ 		prevStatus := r.Status
+ 		switch status {
+ 		case "done":
+-			r, err = t.Store.Stop(p.ID, n, t.Author, board.StopDone)
++			r, err = t.Store.Change(p.ID, n, board.Resolved)
+ 		case "stop":
+ 			r, err = t.Store.Stop(p.ID, n, t.Author, board.StopOnly)
+ 		case "reopen":

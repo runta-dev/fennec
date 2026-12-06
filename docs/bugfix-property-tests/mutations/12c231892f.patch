@@ -1,0 +1,23 @@
+diff --git a/internal/board/store.go b/internal/board/store.go
+index 7da56d5a..9966a50d 100644
+--- a/internal/board/store.go
++++ b/internal/board/store.go
+@@ -1260,13 +1260,11 @@ func (s Store) createRequest(project, author, title string, body string, images
+ 				p.Next = item.Number + 1
+ 			}
+ 		}
+-		// The cloud computer gives out every number (FEN-332: the Mac sends
+-		// each write that creates a request there), so it counts on by one
+-		// (FEN-438). A local replica that still files one, as an older Mac
+-		// build offline could, keeps to odd numbers so it can't take the next
+-		// one the cloud gives out before the two sync. From FEN-292 to FEN-438
+-		// the cloud skipped every odd number for that split.
+-		if s.Role == "local" && p.Next%2 == 0 {
++		want := 1
++		if s.Role == "cloud" {
++			want = 0
++		}
++		if p.Next%2 != want {
+ 			p.Next++
+ 		}
+ 	}

@@ -1,0 +1,31 @@
+diff --git a/internal/board/action_entry.go b/internal/board/action_entry.go
+index 8d5d5e74..c1f27bd9 100644
+--- a/internal/board/action_entry.go
++++ b/internal/board/action_entry.go
+@@ -87,7 +87,7 @@ func attachActionComputer(channel *MainChannel, entry *ActionEntry, number int,
+ 		if number > 0 && computer.Number == 0 {
+ 			computer.Number = number
+ 		}
+-		message.Computer = &ComputerMessage{State: "done"}
++		message.Computer = &ComputerMessage{ID: computer.ID, State: "done"}
+ 		message.EditedAt = &now
+ 		if message.Form != nil {
+ 			message.Form.State = "closed"
+@@ -133,16 +133,9 @@ func retireOtherActionRequests(channel *MainChannel, target int, number int, now
+ }
+ 
+ func actionEntryChanges(channel MainChannel, posted MainMessage, number int) []MainMessage {
+-	source := 0
+-	if posted.Form != nil && posted.Form.Entry != nil {
+-		source = posted.Form.Entry.ComputerMessage
+-	}
+-	if posted.Proposal != nil && posted.Proposal.Decision != nil && posted.Proposal.Decision.Entry != nil {
+-		source = posted.Proposal.Decision.Entry.ComputerMessage
+-	}
+ 	var changed []MainMessage
+ 	for _, message := range channel.Messages {
+-		if message.ID == source || message.ID == posted.ID || posted.Computer != nil && message.Computer != nil && message.Computer.ID == posted.Computer.ID || number > 0 && (message.Form != nil && message.Form.Number == number || message.Proposal != nil && message.Proposal.Decision != nil && message.Proposal.Decision.Number == number) {
++		if message.ID == posted.ID || posted.Computer != nil && message.Computer != nil && message.Computer.ID == posted.Computer.ID || number > 0 && (message.Form != nil && message.Form.Number == number || message.Proposal != nil && message.Proposal.Decision != nil && message.Proposal.Decision.Number == number) {
+ 			changed = append(changed, message)
+ 		}
+ 	}

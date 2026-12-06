@@ -1,0 +1,44 @@
+diff --git a/internal/board/form_actions.go b/internal/board/form_actions.go
+index 0541b44a..b13cc092 100644
+--- a/internal/board/form_actions.go
++++ b/internal/board/form_actions.go
+@@ -15,5 +15,5 @@ func (s Store) SubmitThreadAction(project string, number int, submission FormSub
+ 	if submission.Action != "done" || len(submission.Values) != 0 || len(submission.Secrets) != 0 || submission.Reason != "" {
+ 		return Request{}, ErrInvalid
+ 	}
+-	return s.Stop(project, number, submission.Author, StopDone)
++	return s.Change(project, number, Resolved)
+ }
+diff --git a/internal/board/http.go b/internal/board/http.go
+index 7ad642f7..811730b0 100644
+--- a/internal/board/http.go
++++ b/internal/board/http.go
+@@ -356,13 +356,7 @@ func (s Store) Handler() http.Handler {
+ 		// (FEN-326).
+ 		var body struct{ Status string }
+ 		if n, ok := number(w, r); ok && decode(w, r, &body) {
+-			var req Request
+-			var err error
+-			if body.Status == Resolved {
+-				req, err = s.Stop(r.PathValue("id"), n, "", StopDone)
+-			} else {
+-				req, err = s.Change(r.PathValue("id"), n, body.Status)
+-			}
++			req, err := s.Change(r.PathValue("id"), n, body.Status)
+ 			if r.URL.Query().Get("receipt") == "1" {
+ 				reply(w, statusReceipt(req), err)
+ 				return
+diff --git a/internal/board/stop.go b/internal/board/stop.go
+index 4b6602ba..4a3f850a 100644
+--- a/internal/board/stop.go
++++ b/internal/board/stop.go
+@@ -104,9 +104,6 @@ func (s Store) stop(project string, n int, r Request, by, then string) (Request,
+ 	clearQuestion(&r)
+ 	r.Updated = now
+ 	if then == StopDone {
+-		if r.Stop != nil {
+-			r.Stop.Then = StopDone
+-		}
+ 		r.Status, r.Failure, r.FailureCode, r.Reclaim = Resolved, "", "", true
+ 		r.DoneAt = &now
+ 	} else {

@@ -1,0 +1,19 @@
+diff --git a/internal/board/completion.go b/internal/board/completion.go
+index 1066e469..2b0365fa 100644
+--- a/internal/board/completion.go
++++ b/internal/board/completion.go
+@@ -6,13 +6,7 @@ func (r Request) CompletionTime() time.Time {
+ 	if r.Status != Resolved {
+ 		return time.Time{}
+ 	}
+-	if r.DoneAt != nil {
+-		return *r.DoneAt
+-	}
+-	if r.Closed != nil {
+-		return r.Closed.At
+-	}
+-	return time.Time{}
++	return r.Updated
+ }
+ 
+ func (r Request) OutcomeTime() time.Time {

@@ -1,0 +1,12 @@
+diff --git a/scripts/perf-guard/stability.go b/scripts/perf-guard/stability.go
+index 1e9a7ce1..57b6d57f 100644
+--- a/scripts/perf-guard/stability.go
++++ b/scripts/perf-guard/stability.go
+@@ -243,6 +243,7 @@ func isPlannedRestartEpisode(ep offlineEpisode) bool {
+ // processes, and a failure beginning within daemonStartGrace of a daemon start
+ // is attributed to that restart.
+ func analyzeStabilityLogs(r io.Reader, from, to time.Time, loc *time.Location) stabilitySummary {
++	loc = to.Location()
+ 	scanner := bufio.NewScanner(r)
+ 	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+ 
