@@ -132,6 +132,86 @@ Mac with an available network path is `online`; missing/conflicting evidence
 is `unknown`. Network-path availability does not establish Internet reachability.
 Power logs can be incomplete: retain the source files and investigate unknowns.
 
+## Attributing a single-bridge EOF (FEN-1049)
+
+A `device relay retry: phase=bridge_wait error=EOF` while the cloud's
+`terminal-serve` process stays up (no `terminal-serve ended` for that device)
+is one parked bridge closing, not the shared connection. Each bridge is one
+resident socket stream inside the shared SSH channel, so the gateway cannot
+close it alone: the possible closers are the Mac daemon, the cloud
+`terminal-serve`, and the cloud `relay-serve`. Three logs now name it:
+
+| Where | File | Line |
+| --- | --- | --- |
+| Mac daemon | `~/.config/fennec/logs/` daily log | `device relay bridge closed: phase=… bridge=…` (just before the retry line) |
+| Cloud terminal serve | `~/.local/fennec/diagnostics/terminal-serve.log` | `device-relay bridge closed: pid=… device=… bridge=…` |
+| Cloud relay-serve | `~/.local/fennec/relay-<device>/log` | `parked bridge closed: reason=overflow relay_port=…`, `parked bridges dropped: … relay_ports=…`, `ignored stale bridge … relay_port=…` |
+
+`bridge=` is the first 12 hex digits of the stream ID; both ends log the same
+value. `opened=` and the last-activity fields are UTC with milliseconds
+(convert to UTC+8 when reporting). Only timings, byte counts and error
+classes are logged, never payload or user identifiers.
+
+Mac fields: `closer` is what the Mac observed first. `cloud`/`exit` means the
+cloud ended the stream (look up the cloud line for the reason);
+`transport`/`transport_eof|…` means the shared resident transport failed under
+it; `mac`/`local_close` means the Mac closed it itself (`phase=bridge_idle` is
+the 60 s watchdog). `last_recv`/`last_recv_frame` are the last frame from the
+cloud for this stream, `last_send`/`last_send_result` the last frame the Mac
+sent and whether the write succeeded.
+
+Cloud fields: `closer=relay_service` (relay-serve closed its loopback socket:
+`reason=eof`, or a reset/timeout), `mac` (`reason=close_frame`, the Mac
+closed it), `server_write` (sending to the Mac failed), `server` (flow-control
+violation or the stream was cancelled), `serve` (the whole serve ended). The
+serve also reports `marker` (first byte relay-serve sent: `none`, `H`, `F`,
+`R`), `relay_port` (its end of the loopback socket, the port relay-serve
+logs), `last_mac_frame`, `last_relay_read`/`relay_read_result`,
+`last_mac_send`/`mac_send_result` and `last_relay_write`/`relay_write_result`.
+Routine closes are not logged: `R` retirements, claimed streams that end
+cleanly, and streams closed by the serve ending (one `terminal-serve ended`
+line covers those). A bridge's open time is the `opened=` field of its close
+line: with eight parked bridges recycled every ~30 s, a line per open would
+rotate the 4 MiB serve log within hours.
+
+Reading one EOF:
+
+1. Take the Mac `device relay bridge closed: phase=bridge_wait` line and its
+   `bridge=`. No such line (only the retry line) means an older Mac build.
+2. `closer=transport`: the shared connection failed; look for
+   `terminal-serve ended` and network evidence as before.
+3. `closer=cloud reason=exit`: grep the cloud serve log for the same
+   `bridge=`. `closer=relay_service reason=eof marker=none` means relay-serve
+   closed a parked bridge; find its `relay_port` in the relay-serve log
+   (`reason=overflow` = more than 16 parked, for example two daemons during a
+   replacement; `relay_ports=` on a drop line means the serve side had already
+   closed; a `relay-serve … stopped` line means a repair or restart).
+   `closer=server_write` blames this serve's write to the Mac; `closer=server`
+   a protocol/flow-control fault.
+4. `closer=mac`: the Mac closed it (watchdog, drain, or shutdown); the cloud
+   line then shows `closer=mac reason=close_frame`.
+5. No cloud line for the `bridge=`: check that the serve build has FEN-1049,
+   that `terminal-serve.log` was not rotated (`.1`), and whether the serve
+   ended at that time. Otherwise record it as unexplained, with the Mac line,
+   rather than guessing.
+
+### Board sync timeout phases
+
+When a board sync exchange fails with `context deadline exceeded`, the Mac
+logs `board sync timing: outcome=deadline_exceeded held_ms=… step=…
+total=… stalled_in=… channel_wait=… transport=… socket_open=… write=…
+first_byte=… read=… write_result=…` next to `board sync failing`. Each value
+is that phase's own duration; `-` is a phase never reached and the stalled
+phase ends with `+` (it ran until the deadline). `transport` is getting the
+shared resident connection: near zero means the live one was reused, seconds
+mean it was being re-established. Board requests open one socket per request
+(no HTTP keep-alive), so `socket_open` is that stream's open on the reused
+transport. `held_ms` is the long-poll hold the Mac asked for (an idle
+exchange may wait up to 4 s for a board change before answering), so
+`first_byte` up to that is expected; beyond it, a stall in `first_byte` points
+at the cloud board or the path, in `write` at the Mac's send path or
+transport flow control. These lines do not change sync timeouts or retries.
+
 ## Historical baseline and attribution
 
 Window: **2026-12-03 01:35 to 2026-12-04 01:35 (UTC+8)**.

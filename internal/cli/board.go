@@ -69,10 +69,16 @@ func (b boardClient) dial(ctx context.Context) (net.Conn, error) {
 	if err = transport.Ready(ctx); err != nil {
 		return nil, err
 	}
+	timing := boardTimingFrom(ctx)
+	timing.mark(boardPhaseTransport)
 	if !transport.Supports(terminalstream.CapabilityBoard) {
 		return nil, &control.Fault{Code: "not_ready", Message: "The cloud computer is updating", Retryable: true}
 	}
-	return transport.DialSocket(ctx, terminalstream.SocketBoard, "")
+	conn, err := transport.DialSocket(ctx, terminalstream.SocketBoard, "")
+	if err == nil {
+		timing.mark(boardPhaseSocket)
+	}
+	return conn, err
 }
 
 // cloudChannelWait bounds how long a cloud board call waits for the cloud
@@ -221,9 +227,11 @@ func boardRequestContext(ctx context.Context) (context.Context, context.CancelFu
 func (b boardClient) do(ctx context.Context, method, path string, body any) (int, json.RawMessage, error) {
 	ctx, cancel := boardRequestContext(ctx)
 	defer cancel()
+	timing := boardTimingFrom(ctx)
 	if !b.local && b.channel == nil {
 		b.s.awaitChannel(ctx, cloudChannelWait)
 	}
+	timing.mark(boardPhaseChannel)
 	if err := ctx.Err(); err != nil {
 		return 0, nil, err
 	}
@@ -284,6 +292,7 @@ func (b boardClient) do(ctx context.Context, method, path string, body any) (int
 	if err != nil {
 		return 0, nil, err
 	}
+	timing.mark(boardPhaseRead)
 	if err := b.s.checkBoardScope(b.scope); err != nil {
 		return 0, nil, err
 	}

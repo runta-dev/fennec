@@ -734,6 +734,15 @@ func run() (int, error) {
 				info.RxFrames, info.TxFrames, info.ActiveSessions, info.RelaySessions, info.Err,
 			))
 		})
+		// One line per device relay bridge that ends unexpectedly, with the
+		// bridge= ID the Mac logs for the same stream (FEN-1049).
+		serveCtx = terminalstream.WithBridgeObserver(serveCtx, func(info terminalstream.BridgeCloseInfo) {
+			device := info.Device
+			if device == "" {
+				device = "-"
+			}
+			terminalstream.AppendServeLog(serveLogPath, fmt.Sprintf("device-relay bridge closed: pid=%d device=%s %s", pid, device, info))
+		})
 		return 0, terminalstream.ServeWithSockets(serveCtx, input, sharedOutput, func(ctx context.Context, request cloudruntime.LocalLaunch) (cloudruntime.LocalTerminal, *exec.Cmd, error) {
 			terminal, err := runtime.Launch(ctx, request)
 			if err != nil {

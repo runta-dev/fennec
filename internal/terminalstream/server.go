@@ -47,9 +47,13 @@ func SocketDevice(ctx context.Context) string {
 
 type serverSession struct {
 	// conf merges output that waits for credit; nil when not attached.
-	conf                     *conflator
-	deviceRelay              bool
-	commandStream            bool
+	conf          *conflator
+	deviceRelay   bool
+	commandStream bool
+	// bridge tracks a device relay stream for its close line (FEN-1049);
+	// serve is the whole serve's context, to tell its end from the stream's.
+	bridge                   *serverBridge
+	serve                    context.Context
 	ctx                      context.Context
 	cancel                   context.CancelFunc
 	window                   *flowWindow
@@ -144,6 +148,7 @@ func serveWithIdleTimeout(ctx context.Context, input io.Reader, output io.Writer
 			if session.deviceRelay {
 				relaySessions++
 			}
+			session.bridge.end("serve", "serve_ended", nil)
 			session.cancel()
 			session.window.close()
 		}
@@ -259,7 +264,7 @@ func serveWithIdleTimeout(ctx context.Context, input io.Reader, output io.Writer
 				continue
 			}
 			sessionCtx, sessionCancel := context.WithCancel(ctx)
-			session := &serverSession{deviceRelay: deviceRelay, commandStream: commandStream, ctx: sessionCtx, cancel: sessionCancel, window: newWindow(), input: make(chan Frame, 256), shown: make(chan struct{}, 1), images: frame.Type == "launch" || frame.Type == "attach", inputBudget: Window, rows: 40, columns: 120}
+			session := &serverSession{deviceRelay: deviceRelay, commandStream: commandStream, serve: ctx, ctx: sessionCtx, cancel: sessionCancel, window: newWindow(), input: make(chan Frame, 256), shown: make(chan struct{}, 1), images: frame.Type == "launch" || frame.Type == "attach", inputBudget: Window, rows: 40, columns: 120}
 			if rows, columns, ok := viewerSize(frame.Rows, frame.Columns); ok {
 				session.rows, session.columns = rows, columns
 			}
@@ -273,6 +278,9 @@ func serveWithIdleTimeout(ctx context.Context, input io.Reader, output io.Writer
 					session.wire = newSocketWireWindow()
 				}
 				context.AfterFunc(sessionCtx, session.wire.close)
+			}
+			if deviceRelay {
+				session.bridge = newServerBridge(frame.ID, frame.Message)
 			}
 			sessions[frame.ID] = session
 			sessionsMu.Unlock()
@@ -525,6 +533,7 @@ func serveWithIdleTimeout(ctx context.Context, input io.Reader, output io.Writer
 		if session == nil || session.ctx.Err() != nil {
 			continue
 		}
+		session.bridge.noteMacFrame()
 		if frame.Type == "view" {
 			if was := session.hidden.Swap(frame.Hidden); was && !frame.Hidden {
 				select {
@@ -543,6 +552,7 @@ func serveWithIdleTimeout(ctx context.Context, input io.Reader, output io.Writer
 			hooks.reply(frame)
 		case "credit":
 			if (session.wire != nil && !session.wire.ack(frame.Bytes)) || !session.window.add(frame.Bytes) {
+				session.bridge.end("server", "invalid_output_credit", nil)
 				session.cancel()
 				emit(Frame{Type: "error", ID: frame.ID, Message: "invalid output credit"})
 			}
@@ -561,6 +571,7 @@ func serveWithIdleTimeout(ctx context.Context, input io.Reader, output io.Writer
 				}
 			}
 			if !valid {
+				session.bridge.end("server", "input_window_exceeded", nil)
 				session.cancel()
 				emit(Frame{Type: "error", ID: frame.ID, Message: "input window exceeded"})
 			}
@@ -580,6 +591,7 @@ func serveWithIdleTimeout(ctx context.Context, input io.Reader, output io.Writer
 			}
 			session.mu.Unlock()
 		case "close":
+			session.bridge.end("mac", "close_frame", nil)
 			session.cancel()
 		default:
 			err := fmt.Errorf("unsupported terminal frame")
@@ -725,7 +737,8 @@ func (session *serverSession) write(data []byte) error {
 	conn := session.conn
 	session.mu.Unlock()
 	if conn != nil {
-		_, err := conn.Write(data)
+		n, err := conn.Write(data)
+		session.bridge.noteWrite(n, err)
 		return err
 	}
 	if err := session.ctx.Err(); err != nil {
@@ -739,10 +752,29 @@ func (session *serverSession) write(data []byte) error {
 // stream. Output obeys the same credit window as a PTY; input reuses the
 // session input budget, so one busy socket cannot starve other streams.
 func (session *serverSession) relaySocket(frame Frame, dial SocketDialer, emit func(Frame) error) {
+	if bridge := session.bridge; bridge != nil {
+		defer func() {
+			// Whatever ended the stream without a recorded cause: the serve
+			// stopping, or this stream being cancelled.
+			if session.serve != nil && session.serve.Err() != nil {
+				bridge.end("serve", "serve_ended", nil)
+			}
+			bridge.end("server", "session_canceled", nil)
+			if observe := bridgeObserver(session.ctx); observe != nil {
+				if info := bridge.snapshot(); !info.Routine() {
+					observe(info)
+				}
+			}
+		}()
+	}
 	conn, err := dial(context.WithValue(session.ctx, socketDeviceKey{}, frame.Message), frame.Target)
 	if err != nil {
+		session.bridge.end("server", "relay_dial_failed", err)
 		emit(Frame{Type: "error", ID: frame.ID, Message: "remote socket unavailable"})
 		return
+	}
+	if session.bridge != nil {
+		session.bridge.setConn(conn)
 	}
 	session.mu.Lock()
 	session.conn = conn
@@ -786,12 +818,32 @@ func (session *serverSession) relaySocket(frame Frame, dial SocketDialer, emit f
 		if length < count {
 			session.window.add(count - length)
 		}
+		bridge := session.bridge
+		if bridge != nil {
+			bridge.noteRead(buffer[:length], err)
+		}
 		if length > 0 {
-			if session.emitOutput(Frame{Type: "data", ID: frame.ID, Data: append([]byte(nil), buffer[:length]...)}, length, emit) != nil {
+			emitErr := session.emitOutput(Frame{Type: "data", ID: frame.ID, Data: append([]byte(nil), buffer[:length]...)}, length, emit)
+			if bridge != nil {
+				bridge.noteEmit(emitErr)
+				if emitErr != nil && session.ctx.Err() == nil {
+					bridge.end("server_write", classifyServeIOErr(emitErr, "write_error"), emitErr)
+				}
+			}
+			if emitErr != nil {
 				break
 			}
 		}
 		if err != nil {
+			if bridge != nil && session.ctx.Err() == nil {
+				// relay-serve closed its loopback socket (or it failed): the
+				// cloud relay service, not the Mac, ended this bridge.
+				reason := classifyServeIOErr(err, "read_error")
+				if err == io.EOF {
+					reason = "eof"
+				}
+				bridge.end("relay_service", reason, err)
+			}
 			break
 		}
 	}

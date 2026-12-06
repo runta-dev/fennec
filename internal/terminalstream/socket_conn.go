@@ -43,7 +43,9 @@ func (t *Transport) DialSocket(ctx context.Context, target, device string) (net.
 	if _, err := rand.Read(nonce[:]); err != nil {
 		return nil, err
 	}
-	session, err := t.Launch(Frame{Type: "socket", ID: hex.EncodeToString(nonce[:]), Target: target, Message: device})
+	id := hex.EncodeToString(nonce[:])
+	diag := newSocketDiagnostics(id)
+	session, err := t.Launch(Frame{Type: "socket", ID: id, Target: target, Message: device})
 	if err != nil {
 		return nil, err
 	}
@@ -89,7 +91,7 @@ func (t *Transport) DialSocket(ctx context.Context, target, device string) (net.
 	window := NewCreditWindow()
 	received := newSocketBuffer()
 	stop := context.AfterFunc(life, func() { window.Close(); received.close(net.ErrClosed); remote.Close() })
-	conn := &socketConn{Conn: local, cancel: cancel}
+	conn := &socketConn{Conn: local, cancel: cancel, diag: diag}
 	var workers sync.WaitGroup
 	workers.Add(3)
 	go func() {
@@ -97,10 +99,12 @@ func (t *Transport) DialSocket(ctx context.Context, target, device string) (net.
 		for {
 			frame, err := session.Next(life)
 			if err != nil {
+				diag.transportEnded(life, err)
 				received.close(err)
 				window.Close()
 				return
 			}
+			diag.noteRecv(frame.Type, len(frame.Data))
 			switch frame.Type {
 			case "receipt":
 				if !early {
@@ -110,24 +114,31 @@ func (t *Transport) DialSocket(ctx context.Context, target, device string) (net.
 				early = false // only one, before any output
 			case "error":
 				// The open was refused (early): the command never ran.
+				diag.end("cloud", "open_refused", fmt.Errorf("%s", frame.Message))
 				received.close(fmt.Errorf("resident socket open failed: %s", frame.Message))
 				window.Close()
 				return
 			case "data":
 				if err = received.push(frame.Data); err != nil {
+					diag.end("mac", "receive_window_exceeded", err)
 					cancel()
 					return
 				}
 			case "input_credit":
 				if !window.Add(frame.Bytes) {
+					diag.end("mac", "invalid_input_credit", nil)
 					cancel()
 					return
 				}
 			case "exit":
+				// The cloud ended the stream; its terminal-serve log has the
+				// same bridge= line with the finer cause (FEN-1049).
+				diag.end("cloud", "exit", nil)
 				received.close(io.EOF)
 				window.Close()
 				return
 			default:
+				diag.end("mac", "protocol_error", nil)
 				cancel()
 				return
 			}
@@ -145,7 +156,10 @@ func (t *Transport) DialSocket(ctx context.Context, target, device string) (net.
 					if count == 0 {
 						return
 					}
-					if session.Send(Frame{Type: "input", Data: data[offset : offset+count]}) != nil {
+					err := session.Send(Frame{Type: "input", Data: data[offset : offset+count]})
+					diag.noteSend(count, err)
+					if err != nil {
+						diag.end("transport", "send_error", err)
 						return
 					}
 					offset += count
@@ -166,7 +180,10 @@ func (t *Transport) DialSocket(ctx context.Context, target, device string) (net.
 			}
 			n, err := remote.Write(data)
 			if n > 0 {
-				if session.Send(Frame{Type: "credit", Bytes: n}) != nil {
+				err := session.Send(Frame{Type: "credit", Bytes: n})
+				diag.noteSend(0, err)
+				if err != nil {
+					diag.end("transport", "send_error", err)
 					return
 				}
 			}
@@ -187,9 +204,19 @@ const earlyCommandSockets = 12
 type socketConn struct {
 	net.Conn
 	cancel context.CancelFunc
+	diag   *socketDiagnostics
 }
 
-func (c *socketConn) Close() error { c.cancel(); return c.Conn.Close() }
+func (c *socketConn) Close() error {
+	c.diag.end("mac", "local_close", nil)
+	c.cancel()
+	return c.Conn.Close()
+}
+
+// BridgeDiagnostics describes this stream for a relay log line: the shared
+// bridge= ID, who ended it and why, and its last read and write (FEN-1049).
+// Call it before Close, or the close is reported as the cause.
+func (c *socketConn) BridgeDiagnostics() string { return c.diag.String() }
 
 // Copy payloads into one bounded byte buffer rather than retaining arbitrarily
 // many tiny frame structures. Credits are returned only after the caller reads.

@@ -197,8 +197,14 @@ func startBoardReplication(ctx context.Context, s *daemonServices) {
 			}
 			writesBefore := s.boardCloudWrites.Load()
 			if err == nil {
-				raw, e := remote.call(call, "POST", "/v1/sync", outbound)
+				timing := &boardTiming{}
+				raw, e := remote.call(withBoardTiming(call, timing), "POST", "/v1/sync", outbound)
 				stopWatch()
+				if e != nil && errors.Is(e, context.DeadlineExceeded) && !interrupted.Load() {
+					// Which step stalled, for attributing a sync timeout (FEN-1049).
+					// Durations only: no board content or identifiers.
+					log.Printf("board sync timing: outcome=deadline_exceeded held_ms=%d step=%s %s", outbound.Wait, stepTimeout, timing)
+				}
 				if e != nil && interrupted.Load() {
 					cancel()
 					again = true

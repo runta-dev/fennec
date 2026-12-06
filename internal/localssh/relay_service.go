@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -260,6 +261,7 @@ func serveRelayListeners(ctx context.Context, bridges, agents net.Listener, revi
 			live := parked[:0]
 			dead := 0
 			var oldestDead time.Duration
+			var deadPorts []int
 			for _, p := range parked {
 				if idleRelayAlive(p.Conn) {
 					live = append(live, p)
@@ -268,11 +270,14 @@ func serveRelayListeners(ctx context.Context, bridges, agents net.Listener, revi
 						oldestDead = age
 					}
 					dead++
+					deadPorts = append(deadPorts, relayBridgePort(p.Conn))
 					p.Close()
 				}
 			}
 			parked = live
+			overflowPort, overflowAge := 0, time.Duration(0)
 			if len(parked) >= 16 {
+				overflowPort, overflowAge = relayBridgePort(parked[0].Conn), now.Sub(parked[0].parkedAt)
 				parked[0].Close()
 				parked = parked[1:]
 			}
@@ -280,7 +285,12 @@ func serveRelayListeners(ctx context.Context, bridges, agents net.Listener, revi
 			remaining := len(parked)
 			mu.Unlock()
 			if dead > 0 {
-				relayLog("parked bridges dropped: count=%d reason=peer_eof oldest_age=%s remaining=%d", dead, oldestDead.Round(time.Millisecond), remaining)
+				relayLog("parked bridges dropped: count=%d reason=peer_eof oldest_age=%s remaining=%d relay_ports=%s", dead, oldestDead.Round(time.Millisecond), remaining, formatRelayPorts(deadPorts))
+			}
+			if overflowPort != 0 {
+				// Closed without an 'R': the Mac sees bridge_wait EOF, and the
+				// cloud serve logs closer=relay_service with this relay_port.
+				relayLog("parked bridge closed: reason=overflow relay_port=%d age=%s remaining=%d", overflowPort, overflowAge.Round(time.Millisecond), remaining)
 			}
 			select {
 			case wake <- struct{}{}:
@@ -320,6 +330,7 @@ func serveRelayListeners(ctx context.Context, bridges, agents net.Listener, revi
 				mu.Lock()
 				dead := 0
 				var oldestDead time.Duration
+				var deadPorts []int
 				now := time.Now()
 				for len(parked) > 0 {
 					p := parked[0]
@@ -332,12 +343,13 @@ func serveRelayListeners(ctx context.Context, bridges, agents net.Listener, revi
 						oldestDead = age
 					}
 					dead++
+					deadPorts = append(deadPorts, relayBridgePort(p.Conn))
 					p.Close()
 				}
 				remaining := len(parked)
 				mu.Unlock()
 				if dead > 0 {
-					relayLog("parked bridges dropped: count=%d reason=peer_eof oldest_age=%s remaining=%d", dead, oldestDead.Round(time.Millisecond), remaining)
+					relayLog("parked bridges dropped: count=%d reason=peer_eof oldest_age=%s remaining=%d relay_ports=%s", dead, oldestDead.Round(time.Millisecond), remaining, formatRelayPorts(deadPorts))
 				}
 				if bridge != nil {
 					if !acknowledged {
@@ -354,7 +366,7 @@ func serveRelayListeners(ctx context.Context, bridges, agents net.Listener, revi
 					if err := claimRelayBridge(claim, bridge); err == nil {
 						break
 					} else {
-						relayLog("conn %d ignored stale bridge before forwarding: %v", id, err)
+						relayLog("conn %d ignored stale bridge before forwarding: relay_port=%d err=%v", id, relayBridgePort(bridge), err)
 					}
 					bridge.Close()
 					bridge = nil
@@ -423,6 +435,23 @@ func serveRelayListeners(ctx context.Context, bridges, agents net.Listener, revi
 			}
 		}()
 	}
+}
+
+// relayBridgePort is a parked bridge's peer port: the cloud terminal serve's
+// end of the loopback socket, which it logs as relay_port= with the bridge ID.
+func relayBridgePort(c net.Conn) int {
+	if tcp, ok := c.RemoteAddr().(*net.TCPAddr); ok {
+		return tcp.Port
+	}
+	return 0
+}
+
+func formatRelayPorts(ports []int) string {
+	parts := make([]string, len(ports))
+	for i, port := range ports {
+		parts[i] = strconv.Itoa(port)
+	}
+	return strings.Join(parts, ",")
 }
 
 func claimRelayBridge(ctx context.Context, bridge net.Conn) error {

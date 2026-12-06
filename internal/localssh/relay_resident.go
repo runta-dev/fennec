@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"os"
 	"strconv"
@@ -69,6 +70,18 @@ func serveResidentRelayWithDrain(ctx context.Context, dial func(context.Context)
 					observe(phase, err)
 				}
 			}
+		}
+	}
+	// bridgeClosed logs one parked bridge ending outside a shutdown or drain,
+	// with the stream's bridge= ID that the cloud terminal serve logs too, so
+	// the two sides can be joined to tell who closed it (FEN-1049). Call it
+	// before closing remote, or the local close is reported as the cause.
+	bridgeClosed := func(phase string, remote net.Conn, err error) {
+		if ctx.Err() != nil || idleCtx.Err() != nil {
+			return
+		}
+		if diagnosed, ok := remote.(interface{ BridgeDiagnostics() string }); ok {
+			log.Printf("device relay bridge closed: phase=%s %s wait_err=%v", phase, diagnosed.BridgeDiagnostics(), err)
 		}
 	}
 	forward := func(remote net.Conn) {
@@ -139,12 +152,15 @@ func serveResidentRelayWithDrain(ctx context.Context, dial func(context.Context)
 				_, err = io.ReadFull(remote, marker[:])
 				stop()
 				if !idle.Stop() {
-					// Expired while idle: replace it at once. Not a failure.
+					// Expired while idle: replace it at once. Not a failure, but
+					// the cloud logs this Mac-side close, so log it here too.
+					bridgeClosed("bridge_idle", remote, err)
 					remote.Close()
 					delay = 100 * time.Millisecond
 					continue
 				}
 				if err != nil {
+					bridgeClosed("bridge_wait", remote, err)
 					remote.Close()
 					// One lost idle bridge is not a failure of active streams or
 					// the Mac. Replace it through the shared resident recovery path.
@@ -154,6 +170,9 @@ func serveResidentRelayWithDrain(ctx context.Context, dial func(context.Context)
 					continue
 				}
 				if marker[0] != 'F' && marker[0] != 'H' {
+					if marker[0] != 'R' {
+						bridgeClosed("bridge_marker", remote, fmt.Errorf("invalid bridge marker"))
+					}
 					remote.Close()
 					if marker[0] == 'R' {
 						delay = 100 * time.Millisecond
@@ -166,6 +185,7 @@ func serveResidentRelayWithDrain(ctx context.Context, dial func(context.Context)
 				}
 				if marker[0] == 'H' {
 					if err := acknowledgeRelayClaim(ctx, remote); err != nil {
+						bridgeClosed("bridge_ack", remote, err)
 						remote.Close()
 						if !retry("bridge_ack", err) {
 							return
