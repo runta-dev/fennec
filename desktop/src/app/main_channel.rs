@@ -2433,6 +2433,8 @@ mod scroll_hold_tests;
 mod enter_tests;
 mod images;
 pub(super) mod disk_cache;
+#[cfg(test)]
+mod startup_flash_tests;
 pub(super) mod thumbs;
 
 pub(super) fn agenda_event(message: &board::MainMessage) -> bool {

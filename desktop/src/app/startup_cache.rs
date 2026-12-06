@@ -71,6 +71,11 @@ impl FennecWindow {
         }
         let Some(scope) = remembered_scope() else { return };
         let Some(projects) = load(&scope.0) else { return };
+        self.show_cached_board_from(scope, projects, window, cx);
+    }
+
+    /// `show_cached_board` with the scope and list read from disk.
+    pub(super) fn show_cached_board_from(&mut self, scope: board::Scope, projects: Vec<Project>, window: &mut Window, cx: &mut Context<Self>) {
         self.switch_board_scope(scope, window, cx);
         self.projects = projects;
         self.projects_cached = true;

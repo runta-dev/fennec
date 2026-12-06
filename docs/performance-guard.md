@@ -143,6 +143,37 @@ Agent commands on the cloud computer (`fennec-terminal thread …`,
 `make bench-board-cli` times them on a board of that size; see
 [agent board commands](benchmarks/agent-board-commands.md).
 
+## Daemon and board load, cached-launch flash (FEN-1087)
+
+Two on-demand checks for release comparisons; neither runs in CI.
+
+**Daemon and board load** (`scripts/perf-guard/daemon-load.sh <base> <rev> <out>`).
+Three processes as in production: the test process repeats the Desktop
+window's always-on loops (`follow_main_heads`, the open channel's held read,
+the local `board.wait`), a child runs the daemon's real control socket and
+`installBoard` handlers with a signed-in, replicating board, and a grandchild
+is the cloud side: a `terminalstream` server whose board socket is the real
+board handler. Seven synthetic projects of 40 messages. It counts calls into
+the daemon and requests reaching the board by route, and each process's CPU
+time over a quiet window (default 300 s) and the 60 s after one send. The
+loops are the same code on every revision, so differences come from the
+daemon and board under test. Excludes WAN, rendering and the Desktop's other
+control calls (sessions, account). Both revisions run at once each round, so
+they share the machine. The test (`internal/cli/daemon_board_load_test.go`) is
+copied onto each revision; without `FENNEC_DAEMON_LOAD_OUT` it skips.
+
+**Cached-launch flash** (`desktop/src/app/main_channel/startup_flash_tests.rs`,
+part of the Desktop test suite). The window starts from the on-disk project
+list and channel cache (FEN-1084, FEN-582); then the daemon's list and the
+channel's first network page arrive through the real channel loop. Each step
+draws a frame and records the skeletons, project ids and on-screen message
+rows (with their y). It fails when a later frame paints a skeleton, replays
+the fade-in or rise, changes the project list, or moves or drops an on-screen
+row. With `FENNEC_STARTUP_FLASH_OUT=<dir>` it writes each case's frames as
+JSON. Rows off screen are not compared: the list culls them differently from
+frame to frame. It is a gpui frame record, not a screen recording: OS
+compositing and the first frame's timing against the disk read are outside it.
+
 ## Pass / fail rules
 
 - **Threshold (p95):** any metric whose `p95` exceeds its budget fails

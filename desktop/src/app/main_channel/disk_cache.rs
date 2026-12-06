@@ -59,6 +59,11 @@ pub(super) fn save_pending(scope: &str, project: &str, pending: &[super::Pending
 /// Maximum number of newest messages kept on disk per project channel.
 const MAX_CACHED_MESSAGES: usize = 60;
 
+/// Tests that point `FENNEC_DESKTOP_CHANNEL_CACHE_DIR` somewhere hold this,
+/// so one test's directory never goes away under another's.
+#[cfg(test)]
+pub(crate) static TEST_ENV: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 fn valid_scope(scope: &str) -> bool {
     scope == "local" || (scope.len() == 64 && scope.bytes().all(|b| b.is_ascii_hexdigit()))
 }

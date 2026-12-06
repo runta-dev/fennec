@@ -417,6 +417,7 @@ fn show_main_plays_notifying_sound_in_same_update_under_budget(cx: &mut TestAppC
 
 #[gpui::test]
 fn disk_cache_shows_project_immediately_after_restart_without_loading_wait(cx: &mut TestAppContext) {
+    let _env = super::main_channel::disk_cache::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
     let dir = std::env::temp_dir().join(format!("fen582-disk-cache-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     unsafe { std::env::set_var("FENNEC_DESKTOP_CHANNEL_CACHE_DIR", &dir); }
