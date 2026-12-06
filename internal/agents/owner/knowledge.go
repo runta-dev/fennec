@@ -245,8 +245,13 @@ func pageKnowledgeText(text string, offset, limit int) string {
 }
 
 // maxDocPrompt caps each fixed document in the prompt; the agent reads the
-// rest with the knowledge tool.
-const maxDocPrompt = 6000
+// rest with the knowledge tool. The taste notes get less (FEN-1108): they
+// ride on every model call, and AGENDA keeps the full cap because work
+// sessions dispatch from it.
+const (
+	maxDocPrompt   = 6000
+	maxTastePrompt = 4500
+)
 
 type knowledgeDocument struct {
 	id, source, prompt string
@@ -299,10 +304,14 @@ func (r Runner) knowledgeDocuments(project string) []knowledgeDocument {
 			continue
 		}
 		text := strings.Join(lines, "\n")
-		if len(text) > maxDocPrompt {
-			cut := strings.LastIndexByte(text[:maxDocPrompt], '\n')
+		limit := maxDocPrompt
+		if id == board.GlobalTasteDoc || id == board.TasteDoc {
+			limit = maxTastePrompt
+		}
+		if len(text) > limit {
+			cut := strings.LastIndexByte(text[:limit], '\n')
 			if cut < 0 {
-				cut = maxDocPrompt
+				cut = limit
 			}
 			text = strings.ToValidUTF8(text[:cut], "") + fmt.Sprintf("\n… (cut; knowledge action=read id=%s has the rest)", id)
 		}

@@ -539,8 +539,8 @@ func (r Runner) fail(project string, start int, last string, err error, traces .
 }
 
 // recentMessages is how many earlier channel messages a fresh agent's
-// prompt holds; the history files have the rest (FEN-310, FEN-959).
-const recentMessages = 12
+// prompt holds; the history files have the rest (FEN-310, FEN-959, FEN-1108).
+const recentMessages = 8
 
 // author is who the agent acts for when it files or follows up a thread:
 // the person behind the newest message, else the last person who wrote in
