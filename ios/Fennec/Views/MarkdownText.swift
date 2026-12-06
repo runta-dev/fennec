@@ -434,15 +434,57 @@ private struct BlockView: View {
         case .table(let header, let alignments, let rows):
             // A table that fits keeps the screen's width; a wider one scrolls
             // inside its own block instead of widening the conversation.
-            ViewThatFits(in: .horizontal) {
-                TableBlock(header: header, alignments: alignments, rows: rows)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    TableBlock(header: header, alignments: alignments, rows: rows).fixedSize(horizontal: true, vertical: false)
-                }
-            }
+            ScrollingTable(header: header, alignments: alignments, rows: rows)
         case .rule:
             Rectangle().fill(Theme.line).frame(height: 1)
         }
+    }
+}
+
+private struct ScrollingTable: View {
+    var header: [String]
+    var alignments: [HorizontalAlignment]
+    var rows: [[String]]
+    @State private var availableWidth: CGFloat = 0
+    @State private var contentWidth: CGFloat = 0
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                TableWidthLayout(minimumWidth: availableWidth) {
+                    TableBlock(header: header, alignments: alignments, rows: rows)
+                }
+                .onGeometryChange(for: CGFloat.self) { proxy in
+                    proxy.size.width
+                } action: { width in
+                    contentWidth = width
+                }
+            }
+            .scrollClipDisabled(contentWidth <= availableWidth)
+            .onGeometryChange(for: CGFloat.self) { proxy in
+                proxy.size.width
+            } action: { width in
+                availableWidth = width
+            }
+        }
+    }
+}
+
+private struct TableWidthLayout: Layout {
+    var minimumWidth: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let table = subviews.first else { return .zero }
+        let ideal = table.sizeThatFits(.unspecified)
+        if ideal.width > minimumWidth { return ideal }
+        return table.sizeThatFits(ProposedViewSize(width: minimumWidth, height: proposal.height))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let table = subviews.first else { return }
+        let ideal = table.sizeThatFits(.unspecified)
+        let proposedSize = ideal.width > minimumWidth ? ProposedViewSize.unspecified : ProposedViewSize(bounds.size)
+        table.place(at: bounds.origin, proposal: proposedSize)
     }
 }
 
