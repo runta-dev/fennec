@@ -249,8 +249,6 @@ func RunWithApproval(ctx context.Context, directory string, input io.Reader, out
 			session.Exit(0)
 			return
 		}
-		broker.Drain.BeginCommand()
-		defer broker.Drain.EndCommand()
 		var requestError string
 		switch {
 		case session.Subsystem() != "":
@@ -265,9 +263,14 @@ func RunWithApproval(ctx context.Context, directory string, input io.Reader, out
 			session.Exit(126)
 			return
 		}
+		// Persistent ChatGPT desktop MCP stdio servers live for hours and do
+		// not self-exit on drain; ChatGPT's in-flight requests are drained by
+		// chatgptBridge.drain before server cancellation (FEN-1107).
 		if serveDesktopMCP(operation, session, broker, command, crypto.FingerprintSHA256(session.PublicKey()), requireApproval) {
 			return
 		}
+		broker.Drain.BeginCommand()
+		defer broker.Drain.EndCommand()
 		if serveCodexRollout(operation, session, broker, command, crypto.FingerprintSHA256(session.PublicKey()), requireApproval) {
 			return
 		}

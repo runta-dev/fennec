@@ -19,24 +19,25 @@ import (
 )
 
 type Controller struct {
-	Additional         map[string]control.Handler
-	Services           func() any
-	Settings           func() any
-	UpdateState        func() any
-	PreparationBlocked func() bool
-	UninstallState     func() any
-	LoginAllowed       func() bool
-	authActions        sync.Mutex
-	Account            *account.Manager
-	Connectivity       *connectivity.Monitor
-	Prepare            func(context.Context, account.Principal, io.Writer) error
-	Session            func(context.Context, account.Principal, string, string, SessionParams) (any, error)
-	CloudConnection    func(epoch uint64) string
-	RunningTerminal    func(epoch uint64, runtimeID string) *TerminalStatus
-	mu                 sync.Mutex
-	runtime            RuntimeState
-	runtimeAgain       bool
-	runtimeRetry       bool
+	Additional          map[string]control.Handler
+	Services            func() any
+	Settings            func() any
+	UpdateState         func() any
+	PreparationBlocked  func() bool
+	UninstallState      func() any
+	LoginAllowed        func() bool
+	authActions         sync.Mutex
+	Account             *account.Manager
+	Connectivity        *connectivity.Monitor
+	Prepare             func(context.Context, account.Principal, io.Writer) error
+	Session             func(context.Context, account.Principal, string, string, SessionParams) (any, error)
+	CloudConnection     func(epoch uint64) string
+	RunningTerminal     func(epoch uint64, runtimeID string) *TerminalStatus
+	RelayActiveCommands func() int
+	mu                  sync.Mutex
+	runtime             RuntimeState
+	runtimeAgain        bool
+	runtimeRetry        bool
 	// FEN-620: the preparation in flight was cancelled because the network
 	// went offline (cancelInFlightOffline), not by a person or a teardown.
 	runtimeOfflineCancel bool
@@ -63,7 +64,11 @@ func (c *Controller) Handlers() map[string]control.Handler {
 	executable, _ := os.Executable()
 	handlers := map[string]control.Handler{
 		"daemon.ping": func(context.Context, json.RawMessage) (any, error) {
-			return map[string]any{"pid": os.Getpid(), "protocol": control.Version, "build_id": buildID, "executable": executable}, nil
+			reply := map[string]any{"pid": os.Getpid(), "protocol": control.Version, "build_id": buildID, "executable": executable}
+			if c.RelayActiveCommands != nil {
+				reply["relay_active_commands"] = c.RelayActiveCommands()
+			}
+			return reply, nil
 		},
 		"state.get": func(context.Context, json.RawMessage) (any, error) {
 			state := map[string]any{

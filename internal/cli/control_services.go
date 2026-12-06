@@ -774,6 +774,16 @@ func (w *serviceEvents) Write(data []byte) (int, error) {
 	return len(data), nil
 }
 
+func (s *daemonServices) activeRelayCommands() int {
+	s.mu.Lock()
+	drain := s.relayDrain
+	s.mu.Unlock()
+	if drain == nil {
+		return 0
+	}
+	return drain.Active()
+}
+
 func (s *daemonServices) drainRelay(limit time.Duration) localssh.RelayDrainResult {
 	s.mu.Lock()
 	drain := s.relayDrain

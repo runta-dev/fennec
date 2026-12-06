@@ -22,9 +22,11 @@ while :; do
   case "$line" in
     INSTALL_OK*|SKIP*|FAILED*|BUILD_ONLY_OK*) printf '%s\n' "$line"; exit 0 ;;
   esac
-  # Yield during a planned daemon restart so the retiring daemon's relay drain
-  # does not wait on the installer's own waiter (FEN-863).
-  if [ -f "$HOME/.config/fennec/ipc/control.sock.restarting" ]; then
+  # Yield during pre-restart idle wait or planned daemon restart so the
+  # installer and retiring daemon do not wait on the installer's own waiter
+  # (FEN-863, FEN-1107).
+  if [ -f "$HOME/.config/fennec/ipc/control.sock.restarting" ] ||
+    [ -f "${FENNEC_DEV_STATE_DIR:-$HOME/.cache/fennec-dev-install}/install-waiting-idle" ]; then
     exit 75
   fi
   # The install script is gone and the log stopped growing: it ended

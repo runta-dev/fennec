@@ -34,7 +34,7 @@ set -eu
 . "$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)/macos-install-identity.sh"
 # A step that fails under set -e (a compile error, say) would end the log
 # without a result line, and dev-install-wait.sh would wait out its timeout.
-trap 'rc=$?; if [ "${record_active:-0}" = 1 ]; then record_build finish --exit-code "$rc" --failure "build exited before publishing artifact" || true; fi; if [ -n "${pool_slot:-}" ] && [ "${pool_released:-0}" != 1 ]; then pool_event "finished:$rc"; fi; if [ -n "${recorder:-}" ]; then rm -f "$recorder"; fi; if [ "$rc" -ne 0 ]; then echo "FAILED: exit $rc"; fi' EXIT
+trap 'rc=$?; if [ -n "${state_dir:-}" ]; then rm -f "$state_dir/install-waiting-idle" 2>/dev/null || true; fi; if [ "${record_active:-0}" = 1 ]; then record_build finish --exit-code "$rc" --failure "build exited before publishing artifact" || true; fi; if [ -n "${pool_slot:-}" ] && [ "${pool_released:-0}" != 1 ]; then pool_event "finished:$rc"; fi; if [ -n "${recorder:-}" ]; then rm -f "$recorder"; fi; if [ "$rc" -ne 0 ]; then echo "FAILED: exit $rc"; fi' EXIT
 trap 'exit 143' TERM
 trap 'exit 130' INT
 
@@ -284,6 +284,37 @@ check_signature() {
   step "signature ok, version $version"
 }
 
+wait_relay_idle() {
+  limit=${FENNEC_DEV_IDLE_WAIT_SECONDS:-120}
+  case "$limit" in ''|*[!0-9]*) limit=120 ;; esac
+  [ "$limit" -gt 0 ] || return 0
+  [ -x "$installed_app/Contents/MacOS/fen" ] || return 0
+  idle_marker="$state_dir/install-waiting-idle"
+  waited=0
+  while :; do
+    status_json=$("$installed_app/Contents/MacOS/fen" daemon status 2>/dev/null || true)
+    active=$(printf '%s' "$status_json" | plutil -extract relay_active_commands raw -o - - 2>/dev/null || true)
+    case "$active" in ''|*[!0-9]*) break ;; esac
+    if [ "$active" -eq 0 ]; then
+      if [ "$waited" -gt 0 ]; then
+        step "relay commands became idle after ${waited}s"
+      fi
+      break
+    fi
+    if [ "$waited" -eq 0 ]; then
+      printf '%s\n' "$$" > "$idle_marker" 2>/dev/null || true
+      step "waiting up to ${limit}s for $active active relay command(s) to finish before restart"
+    fi
+    if [ "$waited" -ge "$limit" ]; then
+      step "proceeding with restart after ${waited}s wait ($active relay command(s) still active)"
+      break
+    fi
+    sleep 2
+    waited=$((waited + 2))
+  done
+  rm -f "$idle_marker" 2>/dev/null || true
+}
+
 install_app() {
   step "preparing session service while the installed app remains available"
   "$app/Contents/MacOS/fen" prepare-session-update "$app/Contents/Resources" 7>&- 8>&- 9>&- ||
@@ -305,6 +336,7 @@ install_app() {
       tail -n +$(( ${FENNEC_DEV_KEEP_BACKUPS:-5} + 1 )) | cut -d ' ' -f 2- |
       while IFS= read -r old; do rm -rf "$old"; done
   fi
+  wait_relay_idle
   # Only the installed app's own processes: not the iOS Simulator's Fennec, not
   # herdr's hc. A menu-bar app updated in-app runs with extra arguments.
   pids=$(pgrep -f '^/Applications/Fennec.app/Contents/MacOS/(Fennec|fennec-desktop)( |$)' || true)

@@ -94,3 +94,22 @@ func TestUIAndCLIUseOneAccountControlPlane(t *testing.T) {
 		t.Fatal("stop timeout")
 	}
 }
+
+func TestDaemonPingReportsRelayActiveCommands(t *testing.T) {
+	active := 3
+	controller := &Controller{
+		RelayActiveCommands: func() int { return active },
+	}
+	handler := controller.Handlers()["daemon.ping"]
+	raw, err := handler(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reply, ok := raw.(map[string]any)
+	if !ok {
+		t.Fatalf("unexpected reply type %T", raw)
+	}
+	if got, _ := reply["relay_active_commands"].(int); got != 3 {
+		t.Fatalf("relay_active_commands=%v, want 3", reply["relay_active_commands"])
+	}
+}

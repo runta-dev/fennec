@@ -263,7 +263,7 @@ ssh_mac 60 "ls -dt '$dest'/*-desktop1 '$dest'/*.part 2>/dev/null" | grep -vxF "$
   done
 install_log=/tmp/fennec-dev-install-batch-$(printf '%s' "$sha" | cut -c1-12).log
 log "installing $sha; MacBook log: $install_log"
-ssh_mac 60 "cd ~/repos/runta-dev/fennec-delivery && FENNEC_BUILD_DESKTOP=1 FENNEC_DEV_BACKGROUND=1 FENNEC_DEV_REUSE_ONLY=1 FENNEC_DEV_ARTIFACT_DIR=$dest nohup scripts/dev-install-mac.sh --tag batch $sha > $install_log 2>&1 < /dev/null & echo started" >/dev/null || {
+ssh_mac 60 "cd ~/repos/runta-dev/fennec-delivery && { FENNEC_BUILD_DESKTOP=1 FENNEC_DEV_BACKGROUND=1 FENNEC_DEV_REUSE_ONLY=1 FENNEC_DEV_ARTIFACT_DIR=$dest nohup scripts/dev-install-mac.sh --tag batch $sha > $install_log 2>&1 < /dev/null & }; echo started" >/dev/null || {
   # The install restarts the app, which drops the relay and can cut this call
   # after the installer started; carry on to the wait when its log exists.
   sleep 30
