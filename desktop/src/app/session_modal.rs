@@ -704,7 +704,6 @@ impl FennecWindow {
         let thread = modal.thread.clone();
         let tab = modal.tab;
         let resuming = modal.resuming;
-        let retrying = modal.retrying;
         let on_session = tab == ModalTab::Session;
         let session = address
             .as_ref()
@@ -974,11 +973,11 @@ impl FennecWindow {
                         .child(div().flex_1().min_w_0().text_size(px(13.0))
                             .text_color(c("f_text")).child(t(board::failure_key(&failure.failure_code))))
                         .when(matches!(failure.failure_code.as_str(), "agent_sign_in" | "no_agent"), |row| {
-                            row.child(ui::key_stop(secondary_button("session-failure-sign-in", t("channel_open_menubar"), true), ui::tab_tier::OVERLAY, false)
+                            row.child(ui::key_stop(secondary_button("session-failure-sign-in", t("channel_open_menubar"), false), ui::tab_tier::OVERLAY, false)
                                 .on_click(|_, _, _| super::main_channel::readiness::open_menubar_panel(None)))
                         })
                         .when_some(request.clone(), |row, (project, number, _)| {
-                            row.child(ui::key_stop(secondary_button("session-failure-retry", t("retry_request"), !retrying), ui::tab_tier::OVERLAY, false)
+                            row.child(ui::key_stop(secondary_button("session-failure-retry", t("retry_request"), false), ui::tab_tier::OVERLAY, false)
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     this.retry_failed_session(project.clone(), number, window, cx);
                                 })))
