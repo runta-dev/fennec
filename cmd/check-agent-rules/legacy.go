@@ -24,12 +24,10 @@ var legacyPythonFiles = map[string]bool{
 
 var legacyEmbeddedPython = map[string]bool{
 	"deploy/byoc/image_test.go":                 true,
-	"internal/launcher/resume_history.go":       true,
 	"internal/runtime/launch.go":                true,
 	"internal/runtime/launch_test.go":           true,
 	"internal/runtime/local_launch_test.go":     true,
 	"internal/runtime/no_update_launch_test.go": true,
-	"internal/setup/probe.go":                   true,
 }
 
 var legacySentencePeriods = map[string]bool{
