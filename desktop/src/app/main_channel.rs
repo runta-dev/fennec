@@ -1226,6 +1226,16 @@ impl FennecWindow {
     /// unknown (typing dots); stopping there left the dots up ~45 s, until
     /// the next channel read, though no agent was signed in.
     pub(super) fn refresh_agent_readiness(&mut self, cx: &mut Context<Self>) {
+        // FEN-1078: a preview fixture's `agent_state` stands in for
+        // `state.get`, for shots of the no-agent hints.
+        if let Some(state) = crate::preview::agent_state() {
+            let next = readiness::parse_agent_readiness(&state);
+            if self.main.agent_readiness != next {
+                self.main.agent_readiness = next;
+                cx.notify();
+            }
+            return;
+        }
         if self.board_scope.is_none() || crate::preview::active() {
             return;
         }

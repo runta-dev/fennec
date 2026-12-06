@@ -131,6 +131,11 @@ pub fn swap_from(id: &str) -> Option<String> {
 pub fn profile() -> Option<Value> {
     FIXTURE.as_ref().map(|f| f["profile"].clone()).filter(|v| v.is_object())
 }
+/// FEN-1078: optional `agent_state`, a daemon `state.get` reply the
+/// window reads agent readiness from (sign-in and choose-model hints).
+pub fn agent_state() -> Option<Value> {
+    FIXTURE.as_ref().map(|f| f["agent_state"].clone()).filter(|v| v.is_object())
+}
 /// Optional `account.billing` reply for the plan label and Settings › Billing & plan.
 pub fn billing() -> Option<Value> {
     FIXTURE.as_ref().map(|f| f["billing"].clone()).filter(|v| !v.is_null())

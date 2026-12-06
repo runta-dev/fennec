@@ -607,6 +607,14 @@ impl FennecWindow {
         use crate::project_settings::Tab;
         let mut parts = what.splitn(3, ':');
         match (parts.next(), parts.next(), parts.next()) {
+            // FEN-1078: the New project dialog, its name typed in.
+            (Some("new-project"), name, _) => {
+                self.open_new_project(window, cx);
+                if let (Some(name), Some(np)) = (name, self.new_project.as_ref()) {
+                    let field = np.name.clone();
+                    field.update(cx, |f, cx| f.set_value(name.to_owned(), window, cx));
+                }
+            }
             (Some("notification-sound"), _, _) if crate::preview::active() => {
                 crate::sound::play("notification-acceptance", 1, std::time::Instant::now());
             }
@@ -2525,6 +2533,7 @@ impl FennecWindow {
                         .child(
                             ui::key_stop(secondary_button("np-open-menubar", label, false), ui::tab_tier::OVERLAY, false)
                                 .flex_none()
+                                .debug_selector(|| "np-open-menubar".into())
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     main_channel::readiness::open_menubar_panel(agent.as_deref());
                                     this.refresh_agent_readiness(cx);

@@ -16,6 +16,8 @@
 //! nothing is clicked; preview only),
 //! `other-menu:<session name>[:<x>,<y>]` (FEN-749: a sidebar Sessions row's
 //! menu at the point), `new-session-menu[:<x>,<y>]` (FEN-749: the Sessions +'s menu),
+//! `new-project[:<name>]` (FEN-1078: the New project dialog, with the
+//! no-agent hint when the fixture's `agent_state` has no agent ready),
 //! `notification-sound` triggers the production sound path in preview mode.
 //! `main-reply:<id>` (FEN-366: Reply on that channel message, its quote above
 //! the box), `main-menu:<id>[:<x>,<y>]` (that message's menu at the point),

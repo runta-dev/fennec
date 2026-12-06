@@ -189,3 +189,28 @@ fn model_selection_required_shows_choose_model_action(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("main-agent-notice").is_none());
     assert_typing_in_view(cx, "main-message-41");
 }
+
+/// FEN-1078: with no agent ready, the New project dialog carries the
+/// channel's sign-in hint and its Open menu bar action; with one ready the
+/// dialog is as before.
+#[gpui::test]
+fn new_project_dialog_hints_when_no_agent_ready(cx: &mut TestAppContext) {
+    use super::main_channel::readiness::AgentReadiness;
+
+    let (app, cx) = window(cx);
+    app.update_in(cx, |app, window, cx| {
+        app.main.agent_readiness = AgentReadiness::SignInRequired;
+        app.open_new_project(window, cx);
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("np-agent-hint").is_some(), "no-agent hint in the dialog");
+    assert!(cx.debug_bounds("np-open-menubar").is_some(), "Open menu bar action");
+
+    app.update(cx, |app, cx| {
+        app.main.agent_readiness = AgentReadiness::ReadyOrUnknown;
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("np-agent-hint").is_none(), "unchanged dialog with an agent ready");
+    assert!(cx.debug_bounds("np-open-menubar").is_none());
+}
