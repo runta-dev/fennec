@@ -159,7 +159,7 @@ struct ScanSignInView: View {
                     Text(L10n.text("ios.apple_signin")).font(.system(size: 19, weight: .medium))
                 }
                 .foregroundStyle(colorScheme == .dark ? Color.black : Color.white)
-                .frame(maxWidth: .infinity).frame(height: 52)
+                .frame(maxWidth: .infinity).frame(height: 54)
                 .background(colorScheme == .dark ? Color.white : Color.black, in: RoundedRectangle(cornerRadius: 16))
             }
             .disabled(auth.isAuthorizing)
