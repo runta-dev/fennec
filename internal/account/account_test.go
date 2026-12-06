@@ -6,6 +6,7 @@ import (
 	"errors"
 
 	"fmt"
+	"io"
 	"sync/atomic"
 
 	"net/http"
@@ -454,6 +455,7 @@ func TestStartingSignInTimesOutFastOnStalledNetwork(t *testing.T) {
 	defer func(old time.Duration) { authorizationTimeout = old }(authorizationTimeout)
 	authorizationTimeout = 80 * time.Millisecond
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
 		<-r.Context().Done()
 	}))
 	defer server.Close()
@@ -479,6 +481,7 @@ func TestCancelAuthorizationAbortsPendingDeviceCodeRequest(t *testing.T) {
 	started := make(chan struct{})
 	aborted := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
 		close(started)
 		<-r.Context().Done()
 		close(aborted)
