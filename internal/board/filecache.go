@@ -8,9 +8,11 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -92,11 +94,277 @@ type cachedReplica struct {
 	// index has each event's span in events by object; nil until a write
 	// asked for it. Extended in place by writes, under the board lock.
 	index journalIndex
+	// knownObjects tracks object paths present in the journal without decoding
+	// replica.json, populated from cache/replica.index + replica.log for seedObjects.
+	knownObjects *knownObjectSet
+	// syncIdx indexes state.Events by origin, object, and routing device for
+	// O(delta) Sync catch-up, targeted materialization, and seedObjects lookups.
+	syncIdx *replicaSyncIndex
 	// state is the decoded journal, shared: never modify it.
 	state *ReplicaState
 }
 
-var replicas sync.Map // replica path -> cachedReplica
+type knownObjectSet struct {
+	mu      sync.Mutex
+	objects map[string]bool
+}
+
+func (k *knownObjectSet) has(object string) bool {
+	k.mu.Lock()
+	ok := k.objects[object]
+	k.mu.Unlock()
+	return ok
+}
+
+func (k *knownObjectSet) addEvents(events []Mutation) {
+	if len(events) == 0 {
+		return
+	}
+	k.mu.Lock()
+	for _, ev := range events {
+		k.objects[ev.Object] = true
+	}
+	k.mu.Unlock()
+}
+
+type replicaSyncIndex struct {
+	mu           sync.Mutex
+	count        int
+	last         Mutation
+	byOrigin     map[string][]int
+	byObject     map[string][]int
+	originDevice map[string]string
+}
+
+func buildReplicaSyncIndex(events []Mutation) *replicaSyncIndex {
+	idx := &replicaSyncIndex{
+		byOrigin:     map[string][]int{},
+		byObject:     map[string][]int{},
+		originDevice: map[string]string{},
+	}
+	idx.appendLocked(events, 0)
+	return idx
+}
+
+func (idx *replicaSyncIndex) appendLocked(events []Mutation, start int) {
+	for i := start; i < len(events); i++ {
+		ev := events[i]
+		list := idx.byOrigin[ev.Origin]
+		if len(list) > 0 && events[list[len(list)-1]].Clock > ev.Clock {
+			k := sort.Search(len(list), func(j int) bool {
+				return events[list[j]].Clock > ev.Clock
+			})
+			list = slices.Insert(list, k, i)
+		} else {
+			list = append(list, i)
+		}
+		idx.byOrigin[ev.Origin] = list
+		idx.byObject[ev.Object] = append(idx.byObject[ev.Object], i)
+		if ev.Object == "routing.json" {
+			if dev, ok := routingEventDevice(ev); ok && dev != "" {
+				idx.originDevice[ev.Origin] = dev
+			}
+		}
+	}
+	idx.count = len(events)
+	idx.last = lastOf(events)
+}
+
+func (idx *replicaSyncIndex) matches(count int, last Mutation) bool {
+	idx.mu.Lock()
+	defer idx.mu.Unlock()
+	if idx.count != count {
+		return false
+	}
+	return count == 0 || sameMutation(idx.last, last)
+}
+
+func (idx *replicaSyncIndex) append(events []Mutation, start int) {
+	idx.mu.Lock()
+	idx.appendLocked(events, start)
+	idx.mu.Unlock()
+}
+
+func (idx *replicaSyncIndex) hasObject(object string) bool {
+	idx.mu.Lock()
+	_, ok := idx.byObject[object]
+	idx.mu.Unlock()
+	return ok
+}
+
+func (idx *replicaSyncIndex) cloneOriginDevices() map[string]string {
+	idx.mu.Lock()
+	out := maps.Clone(idx.originDevice)
+	idx.mu.Unlock()
+	if out == nil {
+		return map[string]string{}
+	}
+	return out
+}
+
+func (idx *replicaSyncIndex) eventsForObject(events []Mutation, object string) []Mutation {
+	idx.mu.Lock()
+	positions := idx.byObject[object]
+	out := make([]Mutation, 0, len(positions))
+	for _, pos := range positions {
+		if pos < len(events) {
+			out = append(out, events[pos])
+		}
+	}
+	idx.mu.Unlock()
+	return out
+}
+
+func (idx *replicaSyncIndex) eventsForObjects(events []Mutation, only map[string]bool) []Mutation {
+	idx.mu.Lock()
+	total := 0
+	for obj := range only {
+		total += len(idx.byObject[obj])
+	}
+	out := make([]Mutation, 0, total)
+	for obj := range only {
+		for _, pos := range idx.byObject[obj] {
+			if pos < len(events) {
+				out = append(out, events[pos])
+			}
+		}
+	}
+	idx.mu.Unlock()
+	return out
+}
+
+func (idx *replicaSyncIndex) eventsAfter(events []Mutation, peerSeen map[string]uint64, maxBytes, maxEvents int) ([]Mutation, bool) {
+	idx.mu.Lock()
+	defer idx.mu.Unlock()
+	var pending []string
+	for origin, positions := range idx.byOrigin {
+		if len(positions) == 0 {
+			continue
+		}
+		lastPos := positions[len(positions)-1]
+		if lastPos < len(events) && events[lastPos].Clock > peerSeen[origin] {
+			pending = append(pending, origin)
+		}
+	}
+	if len(pending) == 0 {
+		return nil, false
+	}
+	if len(pending) > 1 {
+		sort.Strings(pending)
+	}
+	var out []Mutation
+	batchBytes := 0
+	for _, origin := range pending {
+		positions := idx.byOrigin[origin]
+		since := peerSeen[origin]
+		start := sort.Search(len(positions), func(i int) bool {
+			return positions[i] < len(events) && events[positions[i]].Clock > since
+		})
+		for _, pos := range positions[start:] {
+			if pos >= len(events) {
+				continue
+			}
+			event := events[pos]
+			encoded, _ := json.Marshal(event)
+			if len(out) > 0 && batchBytes+len(encoded) > maxBytes {
+				return out, true
+			}
+			out = append(out, event)
+			batchBytes += len(encoded)
+			if len(out) == maxEvents {
+				return out, true
+			}
+		}
+	}
+	return out, false
+}
+
+type cachedRecovered struct {
+	key        journalKey
+	appliedKey fileKey
+}
+
+var (
+	replicas    sync.Map // replica path -> cachedReplica
+	recovered   sync.Map // replica path -> cachedRecovered
+	lockWriters sync.Map // board root -> *atomic.Int32
+)
+
+func lockWriterCounter(root string) *atomic.Int32 {
+	if v, ok := lockWriters.Load(root); ok {
+		return v.(*atomic.Int32)
+	}
+	c := &atomic.Int32{}
+	actual, _ := lockWriters.LoadOrStore(root, c)
+	return actual.(*atomic.Int32)
+}
+
+func hasActiveWriter(root string) bool {
+	if v, ok := lockWriters.Load(root); ok {
+		return v.(*atomic.Int32).Load() > 0
+	}
+	return false
+}
+
+func (s Store) appliedPath() string { return filepath.Join(s.root(), "replica-applied.json") }
+
+func (s Store) rememberRecovered() {
+	jkey, err := s.journalStatKey()
+	if err != nil {
+		return
+	}
+	appliedKey, err := statKey(s.appliedPath())
+	if err != nil {
+		return
+	}
+	recovered.Store(s.replicaPath(), cachedRecovered{key: jkey, appliedKey: appliedKey})
+}
+
+// isRecoveredFast reports whether the journal is already fully materialized
+// without acquiring the exclusive board lock. Any active in-process lock
+// holder (multi-commit transaction), mismatch, pending merge, missing applied
+// marker, or concurrent write falls back to s.lock().
+func (s Store) isRecoveredFast() bool {
+	if hasActiveWriter(s.root()) {
+		return false
+	}
+	path := s.replicaPath()
+	jkey, err := s.journalStatKey()
+	if errors.Is(err, os.ErrNotExist) {
+		recovered.Delete(path)
+		return true
+	}
+	if err != nil {
+		return false
+	}
+	appliedKey, err := statKey(s.appliedPath())
+	if err != nil {
+		return false
+	}
+	want := cachedRecovered{key: jkey, appliedKey: appliedKey}
+	if v, ok := recovered.Load(path); ok && v.(cachedRecovered) == want {
+		return true
+	}
+	c, err := s.replicaHeaderAt(path, jkey)
+	if err != nil || c.logMerged || c.logRedundant {
+		return false
+	}
+	var applied int
+	if readJSON(s.appliedPath(), &applied) != nil || applied != c.head.Events {
+		return false
+	}
+	// Re-verify keys did not move while reading replica-applied.json.
+	jkey2, err := s.journalStatKey()
+	if err != nil || jkey2 != jkey {
+		return false
+	}
+	appliedKey2, err := statKey(s.appliedPath())
+	if err != nil || appliedKey2 != appliedKey {
+		return false
+	}
+	recovered.Store(path, want)
+	return true
+}
 
 // replicaSaves serializes saves' reuse of a cached events encoding, which
 // they extend in place.
@@ -201,9 +469,46 @@ func (s Store) loadReplica() (ReplicaState, error) {
 		logEvents:    logEvents,
 		events:       events,
 		last:         lastOf(state.Events),
+		syncIdx:      buildReplicaSyncIndex(state.Events),
 		state:        &state,
 	})
 	return state, nil
+}
+
+// loadReplicaCached returns the cached replica with decoded state and sync
+// index. exists is false when replica.json does not yet exist.
+func (s Store) loadReplicaCached() (cachedReplica, bool, error) {
+	path := s.replicaPath()
+	jkey, err := s.journalStatKey()
+	if errors.Is(err, os.ErrNotExist) {
+		return cachedReplica{}, false, nil
+	}
+	if err != nil {
+		return cachedReplica{}, false, err
+	}
+	if v, ok := replicas.Load(path); ok {
+		c := v.(cachedReplica)
+		if c.key == jkey && c.state != nil && c.syncIdx != nil {
+			return c, true, nil
+		}
+	}
+	if _, err := s.loadReplica(); err != nil {
+		if errors.Is(err, ErrNotFound) {
+			return cachedReplica{}, false, nil
+		}
+		return cachedReplica{}, false, err
+	}
+	if v, ok := replicas.Load(path); ok {
+		c := v.(cachedReplica)
+		if c.state != nil {
+			if c.syncIdx == nil {
+				c.syncIdx = buildReplicaSyncIndex(c.state.Events)
+				replicas.Store(path, c)
+			}
+			return c, true, nil
+		}
+	}
+	return cachedReplica{}, false, fmt.Errorf("board journal changed while it was read")
 }
 
 // replica returns a copy of the journal the caller may change: Seen is its
@@ -235,6 +540,8 @@ func (s Store) saveReplica(state ReplicaState) error {
 	replicaSaves.Lock()
 	defer replicaSaves.Unlock()
 	var events []byte
+	var index journalIndex
+	var syncIdx *replicaSyncIndex
 	encoded := 0
 	if v, ok := replicas.Load(path); ok {
 		c := v.(cachedReplica)
@@ -242,12 +549,29 @@ func (s Store) saveReplica(state ReplicaState) error {
 			// Extending in place is safe: every cached entry is a prefix of
 			// this one and reads only up to its own length.
 			events, encoded = c.events, n
+			if c.index != nil {
+				index = c.index
+			}
+			if c.syncIdx != nil && c.syncIdx.matches(n, c.last) {
+				syncIdx = c.syncIdx
+			}
 		}
 	}
 	for _, event := range state.Events[encoded:] {
+		start := len(events)
+		if start > 0 {
+			start++
+		}
 		var err error
 		if events, err = appendEvent(events, event); err != nil {
 			return err
+		}
+		if index != nil {
+			if spans, ok := index[event.Object]; ok {
+				*spans = append(*spans, eventSpan{start, len(events)})
+			} else {
+				index[event.Object] = &[]eventSpan{{start, len(events)}}
+			}
 		}
 	}
 	if state.Events == nil {
@@ -257,7 +581,12 @@ func (s Store) saveReplica(state ReplicaState) error {
 	}
 	state.Seen = maps.Clone(state.Seen)
 	state.Events = slices.Clip(state.Events)
-	return s.writeJournal(path, cachedReplica{head: headerOf(state), events: events, last: lastOf(state.Events), state: &state})
+	if syncIdx != nil {
+		syncIdx.append(state.Events, encoded)
+	} else {
+		syncIdx = buildReplicaSyncIndex(state.Events)
+	}
+	return s.writeJournal(path, cachedReplica{head: headerOf(state), events: events, last: lastOf(state.Events), index: index, syncIdx: syncIdx, state: &state})
 }
 
 // writeJournal writes c's header and events as the compacted replica.json,
@@ -283,13 +612,22 @@ func (s Store) writeJournal(path string, c cachedReplica) error {
 		c.base = baseOf(c.head, baseKey.size)
 		c.baseHeader = true
 		c.logExists = false
+		c.logMerged = false
+		c.logRedundant = false
 		c.logValidEnd = 0
 		c.logFileSize = 0
 		c.logEvents = 0
-		replicas.Store(path, c)
-		if digestWrites.Load() && c.index != nil && c.events != nil && baseKey.size >= journalLogMinBaseBytes {
-			writeJournalIndex(s.replicaIndexPath(), baseKey, int64(len(head)+1), c.head.Events, c.index)
+		if c.events != nil && baseKey.size >= journalLogMinBaseBytes {
+			if c.index == nil {
+				if idx, count, _, ok := scanEvents(c.events); ok && count == c.head.Events {
+					c.index = idx
+				}
+			}
+			if c.index != nil {
+				writeJournalIndex(s.replicaIndexPath(), baseKey, int64(len(head)+1), c.head.Events, c.index)
+			}
 		}
+		replicas.Store(path, c)
 	} else {
 		replicas.Delete(path)
 	}
@@ -314,24 +652,35 @@ func (s Store) replicaHeader() (replicaHeader, error) {
 	if err != nil {
 		return replicaHeader{}, err
 	}
+	c, err := s.replicaHeaderAt(path, jkey)
+	if err != nil {
+		return replicaHeader{}, err
+	}
+	return c.head, nil
+}
+
+func (s Store) replicaHeaderAt(path string, jkey journalKey) (cachedReplica, error) {
 	if cached, ok := replicas.Load(path); ok && cached.(cachedReplica).key == jkey {
-		return cached.(cachedReplica).head, nil
+		return cached.(cachedReplica), nil
 	}
 	file, err := os.Open(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return replicaHeader{}, ErrNotFound
+		return cachedReplica{}, ErrNotFound
 	}
 	if err != nil {
-		return replicaHeader{}, err
+		return cachedReplica{}, err
 	}
 	h, ok := readJournalHead(file)
 	file.Close()
 	if !ok {
 		state, err := s.loadReplica()
 		if err != nil {
-			return replicaHeader{}, err
+			return cachedReplica{}, err
 		}
-		return headerOf(state), nil
+		if cached, ok := replicas.Load(path); ok {
+			return cached.(cachedReplica), nil
+		}
+		return cachedReplica{key: jkey, head: headerOf(state)}, nil
 	}
 	base := baseOf(h, jkey.base.size)
 	var logExists bool
@@ -354,13 +703,16 @@ func (s Store) replicaHeader() (replicaHeader, error) {
 			} else if storedBase.ID == h.ID {
 				state, err := s.loadReplica()
 				if err != nil {
-					return replicaHeader{}, err
+					return cachedReplica{}, err
 				}
-				return headerOf(state), nil
+				if cached, ok := replicas.Load(path); ok {
+					return cached.(cachedReplica), nil
+				}
+				return cachedReplica{key: jkey, head: headerOf(state)}, nil
 			}
 		}
 	}
-	replicas.Store(path, cachedReplica{
+	c := cachedReplica{
 		key:         jkey,
 		head:        h,
 		base:        base,
@@ -369,8 +721,104 @@ func (s Store) replicaHeader() (replicaHeader, error) {
 		logValidEnd: logValidEnd,
 		logFileSize: logFileSize,
 		logEvents:   logEvents,
-	})
-	return h, nil
+	}
+	replicas.Store(path, c)
+	return c, nil
+}
+
+// knownObjectLookup returns a fast O(1) object-presence predicate for
+// seedObjects without decoding the full replica.json when an index is cached
+// or available on disk.
+func (s Store) knownObjectLookup() func(string) bool {
+	path := s.replicaPath()
+	jkey, err := s.journalStatKey()
+	if err != nil {
+		return func(string) bool { return false }
+	}
+	if v, ok := replicas.Load(path); ok {
+		c := v.(cachedReplica)
+		if c.key == jkey {
+			if c.syncIdx != nil {
+				return c.syncIdx.hasObject
+			}
+			if c.index != nil {
+				idx := c.index
+				return func(object string) bool { _, ok := idx[object]; return ok }
+			}
+			if c.knownObjects != nil {
+				return c.knownObjects.has
+			}
+			if c.state != nil {
+				c.syncIdx = buildReplicaSyncIndex(c.state.Events)
+				replicas.Store(path, c)
+				return c.syncIdx.hasObject
+			}
+		}
+	}
+	if known, ok := s.knownObjectsFromIndex(path, jkey); ok {
+		if v, loaded := replicas.Load(path); loaded {
+			c := v.(cachedReplica)
+			if c.key == jkey && c.knownObjects == nil {
+				c.knownObjects = known
+				replicas.Store(path, c)
+			}
+		}
+		return known.has
+	}
+	c, err := s.scanJournal(path, jkey)
+	if err != nil {
+		return func(string) bool { return false }
+	}
+	if c.syncIdx != nil {
+		return c.syncIdx.hasObject
+	}
+	if c.index != nil {
+		idx := c.index
+		return func(object string) bool { _, ok := idx[object]; return ok }
+	}
+	if c.state != nil {
+		c.syncIdx = buildReplicaSyncIndex(c.state.Events)
+		replicas.Store(path, c)
+		return c.syncIdx.hasObject
+	}
+	return func(string) bool { return false }
+}
+
+func (s Store) knownObjectsFromIndex(path string, jkey journalKey) (*knownObjectSet, bool) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, false
+	}
+	baseHead, eventsOffset, ok := readJournalHeadWithOffset(f)
+	f.Close()
+	if !ok {
+		return nil, false
+	}
+	var objects map[string]bool
+	if eventsOffset >= 0 {
+		var hit bool
+		objects, hit = loadJournalIndexObjects(s.replicaIndexPath(), jkey.base, eventsOffset, baseHead.Events)
+		if !hit {
+			return nil, false
+		}
+	} else {
+		objects = map[string]bool{}
+	}
+	if jkey.log != (fileKey{}) {
+		base := baseOf(baseHead, jkey.base.size)
+		if storedBase, recs, _, _, lok := readJournalLogAny(s.replicaLogPath()); lok {
+			if storedBase == base {
+				for _, rec := range recs {
+					for _, ev := range rec.Events {
+						objects[ev.Object] = true
+					}
+				}
+			} else if storedBase.ID == baseHead.ID {
+				return nil, false
+			}
+		}
+	}
+	return &knownObjectSet{objects: objects}, true
 }
 
 // journalView is what commit needs of the journal to append an object's
@@ -414,6 +862,11 @@ func (s Store) journalFor(object string) (journalView, error) {
 	view.head = c.head
 	view.head.Seen = maps.Clone(c.head.Seen)
 	if c.state != nil {
+		if c.syncIdx != nil {
+			view.object = c.syncIdx.eventsForObject(c.state.Events, object)
+			view.known = len(view.object) > 0
+			return view, nil
+		}
 		for _, event := range c.state.Events {
 			if event.Object == object {
 				view.known = true
@@ -626,15 +1079,28 @@ func (s Store) applyLogToScanned(c *cachedReplica, jkey journalKey) {
 // to replica.log and fsyncs it; when the log reaches compaction limits (or for
 // small/old-layout journals), it compacts into replica.json.
 func (s Store) appendJournal(view journalView, added []Mutation) error {
+	exists := view.cached.key.base != (fileKey{})
+	seenDelta := map[string]uint64{view.head.ID: view.head.Clock}
+	_, err := s.appendJournalDelta(view.path, view.cached, exists, view.head, seenDelta, added)
+	return err
+}
+
+func (s Store) appendJournalDelta(path string, c cachedReplica, exists bool, nextHead replicaHeader, seenDelta map[string]uint64, added []Mutation) (cachedReplica, error) {
 	replicaSaves.Lock()
 	defer replicaSaves.Unlock()
-	c := view.cached
-	nextHead := view.head
+
+	nextHead.Seen = maps.Clone(nextHead.Seen)
 	nextHead.Events = c.head.Events + len(added)
 
+	isCurrent := false
+	if exists {
+		if cur, ok := replicas.Load(path); ok && cur.(cachedReplica).key == c.key {
+			isCurrent = true
+		}
+	}
+
 	// Append-only path: write and fsync only the new record to replica.log.
-	if c.baseHeader && !c.logMerged && !c.logRedundant && c.base.Size >= journalLogMinBaseBytes && c.logEvents+len(added) <= journalLogMaxEvents {
-		seenDelta := map[string]uint64{nextHead.ID: nextHead.Clock}
+	if exists && c.baseHeader && !c.logMerged && !c.logRedundant && c.base.Size >= journalLogMinBaseBytes && c.logEvents+len(added) <= journalLogMaxEvents {
 		frame, err := encodeJournalLogRecord(journalLogRecord{
 			Clock:  nextHead.Clock,
 			Seen:   seenDelta,
@@ -643,28 +1109,32 @@ func (s Store) appendJournal(view journalView, added []Mutation) error {
 		if err == nil && c.logValidEnd+int64(len(frame)) <= journalLogMaxBytes {
 			newEnd, err := appendJournalLog(s.replicaLogPath(), c.base, c.logExists, c.logValidEnd, c.logFileSize, frame)
 			if err != nil {
-				replicas.Delete(view.path)
-				return err
+				replicas.Delete(path)
+				return cachedReplica{}, err
 			}
-			logKey, err := statKey(s.replicaLogPath())
-			if err != nil {
-				replicas.Delete(view.path)
-				return nil
-			}
+			logKey, statErr := statKey(s.replicaLogPath())
 			next := cachedReplica{
-				key:         journalKey{base: c.key.base, log: logKey},
-				head:        nextHead,
-				base:        c.base,
-				baseHeader:  true,
-				logExists:   true,
-				logValidEnd: newEnd,
-				logFileSize: newEnd,
-				logEvents:   c.logEvents + len(added),
-				last:        c.last,
-				index:       c.index,
+				key:          journalKey{base: c.key.base, log: logKey},
+				head:         nextHead,
+				base:         c.base,
+				baseHeader:   true,
+				logExists:    true,
+				logValidEnd:  newEnd,
+				logFileSize:  newEnd,
+				logEvents:    c.logEvents + len(added),
+				last:         c.last,
+				index:        c.index,
+				knownObjects: c.knownObjects,
 			}
-			if c.events != nil || c.state != nil {
+			if !isCurrent {
+				next.index = nil
+				next.knownObjects = nil
+			}
+			if c.events != nil || (c.state != nil && len(c.state.Events) == 0) {
 				events := c.events
+				if !isCurrent && events != nil {
+					events = slices.Clip(events)
+				}
 				if events == nil && len(added) > 0 {
 					events = []byte{}
 				}
@@ -689,42 +1159,69 @@ func (s Store) appendJournal(view journalView, added []Mutation) error {
 					next.last = Mutation{Version: event.Version, Object: event.Object}
 				}
 				next.events = events
-				if c.state != nil {
-					state := *c.state
-					state.Clock, state.Seen = nextHead.Clock, nextHead.Seen
-					state.Events = slices.Clip(append(slices.Clip(state.Events), added...))
-					next.state = &state
+			}
+			if c.state != nil {
+				state := *c.state
+				prevLen := len(state.Events)
+				state.Clock, state.Seen = nextHead.Clock, nextHead.Seen
+				if isCurrent {
+					state.Events = append(state.Events, added...)
+				} else {
+					state.Events = append(slices.Clip(state.Events), added...)
+				}
+				next.last = lastOf(state.Events)
+				next.state = &state
+				if isCurrent && c.syncIdx != nil && c.syncIdx.matches(prevLen, c.last) {
+					c.syncIdx.append(state.Events, prevLen)
+					next.syncIdx = c.syncIdx
+				} else {
+					next.syncIdx = buildReplicaSyncIndex(state.Events)
 				}
 			}
-			replicas.Store(view.path, next)
-			return nil
+			if next.knownObjects != nil {
+				next.knownObjects.addEvents(added)
+			}
+			if statErr != nil {
+				replicas.Delete(path)
+				return next, nil
+			}
+			replicas.Store(path, next)
+			return next, nil
 		}
 	}
 
 	// Compaction / full-rewrite path: if view came from the indexed fast path,
 	// load the base + log events before compacting into replica.json.
-	if c.events == nil && c.state == nil && c.key.base != (fileKey{}) {
-		scanned, err := s.scanJournal(view.path, c.key)
+	if exists && c.events == nil && c.state == nil && c.key.base != (fileKey{}) {
+		scanned, err := s.scanJournal(path, c.key)
 		if err != nil {
-			return err
+			return cachedReplica{}, err
 		}
 		c = scanned
+		isCurrent = true
 	}
 	events := c.events
+	if !isCurrent && events != nil {
+		events = slices.Clip(events)
+	}
 	if events == nil && c.state != nil && c.state.Events != nil {
 		events = []byte{}
 		for _, event := range c.state.Events {
 			var err error
 			if events, err = appendEvent(events, event); err != nil {
-				return err
+				return cachedReplica{}, err
 			}
 		}
 	}
 	if events == nil && len(added) > 0 {
 		events = []byte{}
 	}
-	next := cachedReplica{head: nextHead, last: c.last, index: c.index}
-	if c.index == nil && c.state == nil {
+	next := cachedReplica{head: nextHead, last: c.last, index: c.index, knownObjects: c.knownObjects}
+	if !isCurrent {
+		next.index = nil
+		next.knownObjects = nil
+	}
+	if !exists && c.index == nil && c.state == nil {
 		// No journal file yet: the added events are all there is.
 		next.index = journalIndex{}
 	}
@@ -737,7 +1234,7 @@ func (s Store) appendJournal(view journalView, added []Mutation) error {
 		// Extending in place is safe: every cached entry is a prefix of this
 		// one and reads only up to its own length.
 		if events, err = appendEvent(events, event); err != nil {
-			return err
+			return cachedReplica{}, err
 		}
 		if next.index != nil {
 			if spans, ok := next.index[event.Object]; ok {
@@ -751,11 +1248,34 @@ func (s Store) appendJournal(view journalView, added []Mutation) error {
 	next.events = events
 	if c.state != nil {
 		state := *c.state
+		prevLen := len(state.Events)
 		state.Clock, state.Seen = nextHead.Clock, nextHead.Seen
-		state.Events = slices.Clip(append(slices.Clip(state.Events), added...))
+		if len(added) > 0 {
+			if isCurrent {
+				state.Events = append(state.Events, added...)
+			} else {
+				state.Events = append(slices.Clip(state.Events), added...)
+			}
+		}
+		next.last = lastOf(state.Events)
 		next.state = &state
+		if isCurrent && c.syncIdx != nil && c.syncIdx.matches(prevLen, c.last) {
+			c.syncIdx.append(state.Events, prevLen)
+			next.syncIdx = c.syncIdx
+		} else {
+			next.syncIdx = buildReplicaSyncIndex(state.Events)
+		}
 	}
-	return s.writeJournal(view.path, next)
+	if next.knownObjects != nil {
+		next.knownObjects.addEvents(added)
+	}
+	if err := s.writeJournal(path, next); err != nil {
+		return cachedReplica{}, err
+	}
+	if v, ok := replicas.Load(path); ok {
+		return v.(cachedReplica), nil
+	}
+	return next, nil
 }
 
 // cachedSummary is one request file's summary. data is the summary as JSON,

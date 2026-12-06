@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -191,6 +192,12 @@ func (s Store) commit(path string, value any) error {
 	return s.materializeEvents(append(journal.object, added...), map[string]bool{object: true}, journal.head.Events+len(added))
 }
 func sameJSON(a, b json.RawMessage) bool {
+	if len(a) == 0 || len(b) == 0 {
+		return false
+	}
+	if bytes.Equal(a, b) {
+		return true
+	}
 	var av, bv any
 	return json.Unmarshal(a, &av) == nil && json.Unmarshal(b, &bv) == nil && reflect.DeepEqual(av, bv)
 }
@@ -219,6 +226,14 @@ func (s Store) materialize(state ReplicaState) error {
 // materializeObjects writes the objects in only (all of them when only is
 // nil) from the journal.
 func (s Store) materializeObjects(state ReplicaState, only map[string]bool) error {
+	if only != nil {
+		if v, ok := replicas.Load(s.replicaPath()); ok {
+			c := v.(cachedReplica)
+			if c.syncIdx != nil && c.syncIdx.matches(len(state.Events), lastOf(state.Events)) {
+				return s.materializeEvents(c.syncIdx.eventsForObjects(state.Events, only), only, len(state.Events))
+			}
+		}
+	}
 	return s.materializeEvents(state.Events, only, len(state.Events))
 }
 
@@ -346,7 +361,7 @@ func (s Store) materializeEvents(events []Mutation, only map[string]bool, applie
 		}
 	}
 	s.mirrorThreads(objects, mirror)
-	if err := writeJSON(filepath.Join(s.root(), "replica-applied.json"), applied); err != nil {
+	if err := writeJSON(s.appliedPath(), applied); err != nil {
 		return err
 	}
 	notifyChanged()
@@ -357,7 +372,19 @@ func (s Store) materializeEvents(events []Mutation, only map[string]bool, applie
 // avoid acknowledging gaps. Callers send all events after the peer's cursor.
 const syncBatchBytes = 256 << 10
 
+func allOriginsCaughtUp(local, peer map[string]uint64) bool {
+	for origin, clock := range local {
+		if clock > peer[origin] {
+			return false
+		}
+	}
+	return true
+}
+
 func (s Store) Sync(in Exchange) (Exchange, error) {
+	if len(in.Events) > SyncBatch {
+		return Exchange{}, ErrInvalid
+	}
 	unlock, err := s.lock()
 	if err != nil {
 		return Exchange{}, err
@@ -366,42 +393,77 @@ func (s Store) Sync(in Exchange) (Exchange, error) {
 	if err = s.seedObjects(); err != nil {
 		return Exchange{}, err
 	}
-	state, err := s.replica()
+	// Fast path for idle / already-synced exchanges: answer from the cached
+	// journal header without decoding state.Events or scanning all events.
+	if len(in.Events) == 0 {
+		if header, herr := s.replicaHeader(); herr == nil {
+			if header.Events == 0 || (len(header.Seen) > 0 && allOriginsCaughtUp(header.Seen, in.Seen)) {
+				return Exchange{Seen: maps.Clone(header.Seen), Missing: s.MissingAttachments()}, nil
+			}
+		} else if !errors.Is(herr, ErrNotFound) {
+			return Exchange{}, herr
+		}
+	}
+	c, exists, err := s.loadReplicaCached()
 	if err != nil {
 		return Exchange{}, err
 	}
-	if len(in.Events) > 4096 {
-		return Exchange{}, ErrInvalid
+	var state ReplicaState
+	if exists {
+		state = *c.state
+	} else {
+		state = ReplicaState{ID: randomID(), Seen: map[string]uint64{}}
+		c = cachedReplica{state: &state}
 	}
-	sort.Slice(in.Events, func(i, j int) bool {
-		if in.Events[i].Origin == in.Events[j].Origin {
-			return in.Events[i].Clock < in.Events[j].Clock
-		}
-		return in.Events[i].Origin < in.Events[j].Origin
-	})
+	if len(in.Events) > 0 {
+		sort.Slice(in.Events, func(i, j int) bool {
+			if in.Events[i].Origin == in.Events[j].Origin {
+				return in.Events[i].Clock < in.Events[j].Clock
+			}
+			return in.Events[i].Origin < in.Events[j].Origin
+		})
+	}
 	prevEvents := len(state.Events)
 	var prevApplied int
-	hadApplied := readJSON(filepath.Join(s.root(), "replica-applied.json"), &prevApplied) == nil && prevApplied == prevEvents
+	hadApplied := readJSON(s.appliedPath(), &prevApplied) == nil && prevApplied == prevEvents
+	seen := maps.Clone(state.Seen)
+	clock := state.Clock
 	touched := map[string]bool{}
+	seenDelta := map[string]uint64{}
+	var added []Mutation
 	changed := false
 	var currentRouting Routing
 	var originDevice map[string]string
-	if s.Role == "cloud" {
-		currentRouting = s.Routing()
-		originDevice = routingOriginDevices(state.Events)
+	if s.Role == "cloud" && len(in.Events) > 0 {
+		hasRoutingOrControl := false
+		for _, event := range in.Events {
+			if event.Object == "routing.json" || event.Object == "local-control.json" {
+				hasRoutingOrControl = true
+				break
+			}
+		}
+		if hasRoutingOrControl {
+			currentRouting = s.Routing()
+			if c.syncIdx != nil {
+				originDevice = c.syncIdx.cloneOriginDevices()
+			} else {
+				originDevice = routingOriginDevices(state.Events)
+			}
+		}
 	}
 	for _, event := range in.Events {
 		if len(event.Origin) != 32 || event.Clock == 0 || !validObject(event.Object) || len(event.Fields) == 0 {
 			return Exchange{}, ErrInvalid
 		}
-		if event.Clock <= state.Seen[event.Origin] {
+		if event.Clock <= seen[event.Origin] {
 			continue
 		}
 		if s.Role == "cloud" && event.Object == "routing.json" {
 			if !allowCloudRoutingMutation(currentRouting, originDevice, event) {
-				state.Seen[event.Origin] = event.Clock
-				if event.Clock > state.Clock {
-					state.Clock = event.Clock
+				seen[event.Origin] = event.Clock
+				seenDelta[event.Origin] = event.Clock
+				if event.Clock > clock {
+					clock = event.Clock
 				}
 				changed = true
 				continue
@@ -410,8 +472,8 @@ func (s Store) Sync(in Exchange) (Exchange, error) {
 				originDevice[event.Origin] = dev
 				// Accepted routing writes must outrank prior field versions or
 				// materialize keeps the old Device/lease_at (COD-91).
-				if event.Clock <= state.Clock {
-					event.Clock = state.Clock + 1
+				if event.Clock <= clock {
+					event.Clock = clock + 1
 				}
 				currentRouting.Device = dev
 				if at, ok := event.Fields["lease_at"]; ok {
@@ -422,34 +484,48 @@ func (s Store) Sync(in Exchange) (Exchange, error) {
 		}
 		if s.Role == "cloud" && event.Object == "local-control.json" {
 			if currentRouting.Device != "" && originDevice[event.Origin] != currentRouting.Device {
-				state.Seen[event.Origin] = event.Clock
-				if event.Clock > state.Clock {
-					state.Clock = event.Clock
+				seen[event.Origin] = event.Clock
+				seenDelta[event.Origin] = event.Clock
+				if event.Clock > clock {
+					clock = event.Clock
 				}
 				changed = true
 				continue
 			}
 		}
-		state.Events = append(state.Events, event)
+		added = append(added, event)
 		touched[event.Object] = true
 		changed = true
-		state.Seen[event.Origin] = event.Clock
-		if event.Clock > state.Clock {
-			state.Clock = event.Clock
+		seen[event.Origin] = event.Clock
+		seenDelta[event.Origin] = event.Clock
+		if event.Clock > clock {
+			clock = event.Clock
 		}
 	}
-	if _, err := os.Stat(s.replicaPath()); os.IsNotExist(err) {
+	if !exists {
 		changed = true
 	}
 	if changed {
-		if err = s.saveReplica(state); err != nil {
+		nextHead := replicaHeader{
+			ID:     state.ID,
+			Clock:  clock,
+			Seen:   seen,
+			Events: prevEvents + len(added),
+		}
+		c, err = s.appendJournalDelta(s.replicaPath(), c, exists, nextHead, seenDelta, added)
+		if err != nil {
 			return Exchange{}, err
 		}
+		state = *c.state
 		// Only re-materialize objects touched by incoming events when earlier
 		// events are already applied (FEN-587: avoids O(N^2) replay on initial sync).
 		if hadApplied {
 			if len(touched) > 0 {
-				err = s.materializeObjects(state, touched)
+				if c.syncIdx != nil {
+					err = s.materializeEvents(c.syncIdx.eventsForObjects(state.Events, touched), touched, len(state.Events))
+				} else {
+					err = s.materializeObjects(state, touched)
+				}
 			}
 		} else {
 			err = s.materialize(state)
@@ -458,9 +534,13 @@ func (s Store) Sync(in Exchange) (Exchange, error) {
 			return Exchange{}, err
 		}
 	}
-	out := Exchange{Seen: state.Seen, Missing: s.MissingAttachments()}
+	out := Exchange{Seen: maps.Clone(state.Seen), Missing: s.MissingAttachments()}
 	// Each batch must cross the resident channel within one sync step;
 	// larger backlogs page through More instead of one oversized request.
+	if c.syncIdx != nil {
+		out.Events, out.More = c.syncIdx.eventsAfter(state.Events, in.Seen, syncBatchBytes, SyncBatch)
+		return out, nil
+	}
 	batchBytes := 0
 	for _, event := range state.Events {
 		if event.Clock > in.Seen[event.Origin] {
@@ -471,7 +551,7 @@ func (s Store) Sync(in Exchange) (Exchange, error) {
 			}
 			out.Events = append(out.Events, event)
 			batchBytes += len(encoded)
-			if len(out.Events) == 4096 {
+			if len(out.Events) == SyncBatch {
 				out.More = true
 				break
 			}
@@ -482,6 +562,7 @@ func (s Store) Sync(in Exchange) (Exchange, error) {
 
 func (s Store) recoverReplica() error {
 	if _, err := os.Stat(s.replicaPath()); os.IsNotExist(err) {
+		recovered.Delete(s.replicaPath())
 		return nil
 	}
 	// FEN-275: compare counts without parsing the whole journal each time.
@@ -508,7 +589,8 @@ func (s Store) recoverReplica() error {
 		}
 	}
 	var applied int
-	if readJSON(filepath.Join(s.root(), "replica-applied.json"), &applied) == nil && applied == header.Events {
+	if readJSON(s.appliedPath(), &applied) == nil && applied == header.Events {
+		s.rememberRecovered()
 		return nil
 	}
 	state, err := s.replica()
@@ -519,6 +601,9 @@ func (s Store) recoverReplica() error {
 }
 
 func (s Store) Recover() error {
+	if s.isRecoveredFast() {
+		return nil
+	}
 	unlock, err := s.lock()
 	if err != nil {
 		return err
@@ -530,24 +615,21 @@ func (s Store) Recover() error {
 // seedObjects commits pre-journal objects once, under the board lock.
 // Snapshots never overwrite a peer's fields.
 func (s Store) seedObjects() error {
-	state, err := s.loadReplica()
+	header, err := s.replicaHeader()
 	if err == ErrNotFound {
-		state, err = ReplicaState{}, nil
+		header, err = replicaHeader{}, nil
 	}
 	if err != nil {
 		return err
 	}
-	var known map[string]bool
+	var lookup func(string) bool
 	isKnown := func(object string) bool {
-		if known == nil {
-			known = make(map[string]bool, len(state.Events))
-			for _, event := range state.Events {
-				known[event.Object] = true
-			}
+		if lookup == nil {
+			lookup = s.knownObjectLookup()
 		}
-		return known[object]
+		return lookup(object)
 	}
-	return s.seedDir(filepath.Join(s.root(), "projects"), state.ID, isKnown)
+	return s.seedDir(filepath.Join(s.root(), "projects"), header.ID, isKnown)
 }
 
 // FEN-468: every sync exchange walked the whole projects tree, reading every
