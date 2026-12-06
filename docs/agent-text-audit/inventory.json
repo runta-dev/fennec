@@ -102,7 +102,7 @@
       "path": "DEVELOP.md",
       "kind": "contributor reference",
       "bytes_before": 16534,
-      "bytes_after": 15526,
+      "bytes_after": 15468,
       "scope": "audited claim by claim"
     },
     {
@@ -361,7 +361,7 @@
       "path": "docs/audit-overdesign.md",
       "kind": "investigation or task record",
       "bytes_before": 51754,
-      "bytes_after": 51754,
+      "bytes_after": 52066,
       "scope": "audited at file level"
     },
     {
@@ -425,6 +425,13 @@
       "kind": "evidence record",
       "bytes_before": 1760,
       "bytes_after": 1760,
+      "scope": "audited at file level; kept under the provenance rule"
+    },
+    {
+      "path": "docs/benchmarks/agent-board-commands.md",
+      "kind": "evidence record",
+      "bytes_before": 0,
+      "bytes_after": 9371,
       "scope": "audited at file level; kept under the provenance rule"
     },
     {
@@ -617,6 +624,13 @@
       "scope": "audited at file level"
     },
     {
+      "path": "docs/invariants/README.md",
+      "kind": "reference or spec",
+      "bytes_before": 0,
+      "bytes_after": 20360,
+      "scope": "audited at file level"
+    },
+    {
       "path": "docs/ios-apple-login.md",
       "kind": "reference or spec",
       "bytes_before": 6969,
@@ -750,6 +764,13 @@
       "scope": "audited at file level"
     },
     {
+      "path": "docs/owner-input-fen1045.md",
+      "kind": "investigation or task record",
+      "bytes_before": 0,
+      "bytes_after": 4399,
+      "scope": "audited at file level"
+    },
+    {
       "path": "docs/owner-overhead-tests.md",
       "kind": "reference or spec",
       "bytes_before": 4781,
@@ -774,7 +795,7 @@
       "path": "docs/performance-guard.md",
       "kind": "reference or spec",
       "bytes_before": 14475,
-      "bytes_after": 14475,
+      "bytes_after": 14736,
       "scope": "audited at file level"
     },
     {

@@ -1,6 +1,6 @@
 # Results: agent text ablation
 
-Pre-registration: `../preregistration.md` (commit `4db0153c`; see "History rewrite" below). Raw results: `runs.json` (unblinded mapping), `probes/`, `judge/`, `audits/` (transcript summaries), `meta/` and `diffs/`. Scorecard: `scorecard.md`.
+Pre-registration: `../preregistration.md` (commit `562ca3d8`; see "History rewrite" below). Raw results: `runs.json` (unblinded mapping), `probes/`, `judge/`, `audits/` (transcript summaries), `meta/` and `diffs/`. Scorecard: `scorecard.md`.
 
 ## Verdict
 
@@ -63,7 +63,12 @@ All automated probes ran before judging. The judge saw only diffs with index lin
 
 ## History rewrite
 
-After the runs, the branch history was rewritten to change commit authorship only; every tree and message is unchanged. The recorded evidence is the original pre-registration commit `2a329dee`, committed at 18:22:07 UTC and pushed by the same command before the first arm started at 18:22:23 UTC. It is now `4db0153c`. The post-audit text that arm B used, originally `aceaba65`, is now `b32506e3`, with the same tree.
+The branch history changed twice after the runs; the evidence is the original commits.
+
+- The pre-registration was first committed as `2a329dee` at 18:22:07 UTC and pushed by the same command, before the first arm started at 18:22:23 UTC. Arm B staged its text from `aceaba65`.
+- On 2026-12-05 the authorship was rewritten, with trees and messages unchanged: `2a329dee` became `4db0153c` and `aceaba65` became `b32506e3`.
+- On 2026-12-06 the branch was rebased onto `main` after PRs #51 to #53 merged, and Co-authored-by trailers were dropped. The pre-registration is now `562ca3d8` and the arm B text commit is `a8a701a1`.
+- Across the rebase, the pre-registration, tasks, probes and harness are byte-identical to `2a329dee`. So are `AGENTS.md`, `CLAUDE.md` and every skill from arm B. The only text that differs is what `main` added or edited: `DEVELOP.md`, `docs/audit-overdesign.md`, `docs/owner-telemetry.md`, `docs/performance-guard.md`, `docs/telemetry.md`, and the new `docs/benchmarks/agent-board-commands.md`, `docs/herdr-core-compatibility.md`, `docs/invariants/README.md` and `docs/owner-input-fen1045.md`. No run opened any of these.
 
 ## Environment and provenance
 

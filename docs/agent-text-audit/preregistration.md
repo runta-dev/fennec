@@ -23,8 +23,8 @@ CUA skill are code-adjacent product files and stay as the base has them.
 | Arm | Source | Files | Bytes (all text) | Always-on bytes |
 | --- | --- | --- | --- | --- |
 | A, full pre-audit | `68a002ae` (origin/main when the audit started) | 120 | 1,233,577 | 23,595 (`CLAUDE.md` importing `AGENTS.md` and `docs/agent-quickref.md`) |
-| B, domain instructions | `b32506e3` (post-audit) | 119 | 1,211,470 | 4,667 (`CLAUDE.md` importing `AGENTS.md`) |
-| C, minimal root | `b32506e3` `AGENTS.md` without its `## Orientation` section, `CLAUDE.md` = `@AGENTS.md` | 2 | 3,009 | 3,009 |
+| B, domain instructions | `a8a701a1` (post-audit) | 119 | 1,211,470 | 4,667 (`CLAUDE.md` importing `AGENTS.md`) |
+| C, minimal root | `a8a701a1` `AGENTS.md` without its `## Orientation` section, `CLAUDE.md` = `@AGENTS.md` | 2 | 3,009 | 3,009 |
 
 B and C share the root guardrails (delivery, machines, safety, Go-only). B adds
 the Orientation block (skill pointers, module map, commands) and keeps all
