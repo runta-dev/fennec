@@ -154,6 +154,9 @@ impl FennecWindow {
             }
             return self.wakeups_skeleton();
         };
+        if feed_has_no_activity(feed) {
+            return wakeups_empty();
+        }
         let dark = c("f_bg").l < 0.5;
         let loading_more = self.wakeups_loading_more.contains(project);
         let project_owned = project.to_owned();
@@ -450,15 +453,7 @@ impl FennecWindow {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         if feed.events.is_empty() {
-            return div()
-                .py(px(24.0))
-                .w_full()
-                .flex()
-                .justify_center()
-                .text_size(px(13.0))
-                .text_color(c("f_muted"))
-                .child(t("wakeups_none"))
-                .into_any_element();
+            return div().into_any_element();
         }
 
         // Group events by local calendar month ("December 2026"), newest first.
@@ -922,8 +917,7 @@ struct WakeCellTip {
 
 impl Render for WakeCellTip {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let end_hour = self.start_hour + 4;
-        let range = format!("{}, {:02}:00–{:02}:00", self.date, self.start_hour, end_hour);
+        let range = wake_cell_range(&self.date, self.start_hour, crate::i18n::language());
         let header = if self.cell.count == 0 {
             format!("{} · {}", range, t("wakeups_cell_zero"))
         } else if self.cell.count == 1 {
@@ -1130,4 +1124,94 @@ fn format_full_local_time(rfc3339: &str) -> String {
         format!("UTC{sign}{}:{:02}", abs_min / 60, abs_min % 60)
     };
     format!("{} ({tz})", local.format("%Y-%m-%d %H:%M"))
+}
+
+fn feed_has_no_activity(feed: &WakeupsFeed) -> bool {
+    let heatmap_total: u32 = feed
+        .heatmap
+        .iter()
+        .flat_map(|day| day.hours.iter())
+        .map(|h| h.count)
+        .sum();
+    feed.events.is_empty()
+        && feed.total == 0
+        && feed.total_24h.unwrap_or(0) == 0
+        && heatmap_total == 0
+}
+
+fn wakeups_empty() -> AnyElement {
+    v_flex()
+        .id("wakeups-empty")
+        .debug_selector(|| "wakeups-empty".into())
+        .w_full()
+        .py(px(32.0))
+        .items_center()
+        .gap(px(10.0))
+        .child(ui::icon("clock", 20.0, c("f_muted").opacity(0.65)))
+        .child(
+            div()
+                .text_size(px(13.0))
+                .text_color(c("f_muted"))
+                .child(t("wakeups_none")),
+        )
+        .into_any_element()
+}
+
+fn wake_cell_range(date: &str, start_hour: usize, language: &str) -> String {
+    let end_hour = start_hour + 4;
+    if language == "zh-CN" {
+        format!("{date} {start_hour:02}:00–{end_hour:02}:00")
+    } else {
+        format!("{date}, {start_hour:02}:00–{end_hour:02}:00")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{feed_has_no_activity, wake_cell_range};
+    use crate::board::WakeupsFeed;
+    use serde_json::json;
+
+    #[test]
+    fn wake_cell_range_uses_space_in_chinese_and_comma_in_english() {
+        assert_eq!(
+            wake_cell_range("11\u{6708}17\u{65e5}", 8, "zh-CN"),
+            "11\u{6708}17\u{65e5} 08:00\u{2013}12:00"
+        );
+        assert_eq!(
+            wake_cell_range("Nov 17", 8, "en-US"),
+            "Nov 17, 08:00\u{2013}12:00"
+        );
+    }
+
+    #[test]
+    fn feed_has_no_activity_detects_empty_and_active_feeds() {
+        let empty: WakeupsFeed = serde_json::from_value(json!({
+            "days": 30,
+            "total": 0,
+            "total_24h": 0,
+            "max_hour": 0,
+            "tz_offset": 480,
+            "heatmap": [{"date": "2026-12-06", "hours": [{"count": 0}]}],
+            "events": [],
+            "next_before": "",
+            "has_more": false
+        }))
+        .unwrap();
+        assert!(feed_has_no_activity(&empty));
+
+        let with_heat: WakeupsFeed = serde_json::from_value(json!({
+            "days": 30,
+            "total": 1,
+            "total_24h": 1,
+            "max_hour": 1,
+            "tz_offset": 480,
+            "heatmap": [{"date": "2026-12-06", "hours": [{"count": 1}]}],
+            "events": [],
+            "next_before": "",
+            "has_more": false
+        }))
+        .unwrap();
+        assert!(!feed_has_no_activity(&with_heat));
+    }
 }

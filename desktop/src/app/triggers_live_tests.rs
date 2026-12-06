@@ -85,3 +85,43 @@ fn wakeups_tab_renders_heatmap_and_timeline_without_monitors(cx: &mut TestAppCon
     assert!(cx.debug_bounds("wakeups-timeline").is_some(), "Wakeups timeline renders");
     assert!(cx.debug_bounds("wake-cell-0-5").is_some(), "Four-hour heatmap cells render");
 }
+
+#[gpui::test]
+fn wakeups_tab_empty_state_matches_threads_and_roadmap(cx: &mut TestAppContext) {
+    cx.update(gpui_base::init);
+    let feed: WakeupsFeed = serde_json::from_value(json!({
+        "days": 30,
+        "total": 0,
+        "total_24h": 0,
+        "max_hour": 0,
+        "tz_offset": 480,
+        "heatmap": [{"date": "2026-12-06", "hours": [{"count": 0}]}],
+        "events": [],
+        "next_before": "",
+        "has_more": false
+    }))
+    .unwrap();
+
+    let (_app, cx) = cx.add_window_view(move |window, cx| {
+        let (_, receive) = async_channel::unbounded();
+        let mut app = FennecWindow::build(receive, window, cx, false);
+        app.projects = vec![Project {
+            id: PROJECT.into(),
+            name: "Fennec".into(),
+            key: "FEN".into(),
+            ..Default::default()
+        }];
+        app.route = Some(Route::Project(PROJECT.into()));
+        app.main.switch_channel(main_draft(PROJECT), window, cx);
+        app.main.project = Some(PROJECT.into());
+        app.main.polling = Some(PROJECT.into());
+        app.side_tab = SideTab::Wakeups;
+        app.wakeups_feeds.insert(PROJECT.into(), feed);
+        app
+    });
+    cx.simulate_resize(size(px(1200.0), px(800.0)));
+    cx.run_until_parked();
+
+    assert!(cx.debug_bounds("wakeups-empty").is_some(), "Empty Activities tab shows unified empty state");
+    assert!(cx.debug_bounds("wakeups-heatmap").is_none(), "Empty Activities tab hides redundant 0-activity heatmap");
+}
