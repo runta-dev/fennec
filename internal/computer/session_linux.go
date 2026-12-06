@@ -594,6 +594,53 @@ func (session *Session) CloseTab(ctx context.Context, targetID string) error {
 	return err
 }
 
+// surplusBlankTabs picks the about:blank pages to close so that at most one
+// blank tab stays open. A blank tab listed in keep is never closed and counts
+// as the one kept; otherwise the first blank tab is kept. Non-blank tabs are
+// never returned, so the browser always keeps at least one page.
+func surplusBlankTabs(pages []devtoolsPage, keep map[string]bool) []string {
+	kept := false
+	for _, page := range pages {
+		if page.URL == "about:blank" && keep[page.ID] {
+			kept = true
+			break
+		}
+	}
+	var surplus []string
+	for _, page := range pages {
+		if page.URL != "about:blank" || keep[page.ID] {
+			continue
+		}
+		if !kept {
+			kept = true
+			continue
+		}
+		surplus = append(surplus, page.ID)
+	}
+	return surplus
+}
+
+// PruneBlankTabs closes extra about:blank tabs in the shared browser, leaving
+// at most one (plus any blank tab listed in keep). Chrome restarted with
+// --restore-last-session reopens the previous keep-alive blank tab and also
+// opens the about:blank launch URL, so blank tabs pile up across relaunches.
+func (session *Session) PruneBlankTabs(ctx context.Context, keep map[string]bool) {
+	if !session.Running() {
+		return
+	}
+	surplus := surplusBlankTabs(session.pages(ctx), keep)
+	if len(surplus) == 0 {
+		return
+	}
+	ep, err := session.WaitCDP(ctx)
+	if err != nil {
+		return
+	}
+	for _, id := range surplus {
+		_, _ = session.cdpCall(ctx, ep.WebSocketURL, "Target.closeTarget", map[string]any{"targetId": id})
+	}
+}
+
 func (session *Session) URLs(ctx context.Context) []string {
 	return session.URLsForTarget(ctx, "")
 }

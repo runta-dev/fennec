@@ -388,3 +388,28 @@ func evaluate(ctx context.Context, address, expression string) any {
 		}
 	}
 }
+
+func TestSurplusBlankTabsKeepsAtMostOneBlank(t *testing.T) {
+	blank := func(id string) devtoolsPage { return devtoolsPage{ID: id, Type: "page", URL: "about:blank"} }
+	site := func(id string) devtoolsPage {
+		return devtoolsPage{ID: id, Type: "page", URL: "https://example.com/" + id}
+	}
+	cases := []struct {
+		name  string
+		pages []devtoolsPage
+		keep  map[string]bool
+		want  []string
+	}{
+		{"single blank stays", []devtoolsPage{blank("b1")}, nil, nil},
+		{"restored blank plus launch blank", []devtoolsPage{site("a"), blank("b1"), site("c"), blank("b2")}, nil, []string{"b2"}},
+		{"many blanks collapse to the first", []devtoolsPage{blank("b1"), blank("b2"), blank("b3"), site("a")}, nil, []string{"b2", "b3"}},
+		{"kept blank counts as the one left", []devtoolsPage{blank("b1"), blank("b2")}, map[string]bool{"b2": true}, []string{"b1"}},
+		{"non-blank tabs are never closed", []devtoolsPage{site("a"), site("b")}, nil, nil},
+	}
+	for _, tc := range cases {
+		got := surplusBlankTabs(tc.pages, tc.keep)
+		if strings.Join(got, ",") != strings.Join(tc.want, ",") {
+			t.Errorf("%s: surplusBlankTabs = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}

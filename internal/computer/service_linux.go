@@ -384,7 +384,46 @@ func (service *Service) ensureSharedLocked(ctx context.Context, initialURL strin
 		logServiceLine(service.Home, fmt.Sprintf("failed to persist shared browser state: %v", err))
 	}
 	go service.watchShared(session)
+	go service.pruneRestoredBlankTabs(session)
 	return session, true, nil
+}
+
+// pruneRestoredBlankTabs removes the duplicate about:blank tabs a fresh launch
+// leaves behind once session restore has reopened the previous tabs. Restore
+// finishes asynchronously, so it checks a few times while the browser settles.
+func (service *Service) pruneRestoredBlankTabs(session *Session) {
+	ctx := service.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	for _, delay := range []time.Duration{2 * time.Second, 5 * time.Second, 10 * time.Second} {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(delay):
+		}
+		pruneCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		session.PruneBlankTabs(pruneCtx, service.activeTargets())
+		cancel()
+	}
+}
+
+// activeTargets returns the tab IDs of open browser messages, which pruning
+// must never close.
+func (service *Service) activeTargets() map[string]bool {
+	service.mu.Lock()
+	defer service.mu.Unlock()
+	return service.activeTargetsLocked()
+}
+
+func (service *Service) activeTargetsLocked() map[string]bool {
+	keep := map[string]bool{}
+	for _, record := range service.records {
+		if record.TargetID != "" && record.State == "active" {
+			keep[record.TargetID] = true
+		}
+	}
+	return keep
 }
 
 func (service *Service) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
@@ -558,6 +597,7 @@ func (service *Service) start(writer http.ResponseWriter, request *http.Request)
 		Session:  session,
 	}
 	service.records[id] = record
+	session.PruneBlankTabs(request.Context(), service.activeTargetsLocked())
 	writer.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(writer).Encode(record)
 }
