@@ -76,12 +76,12 @@ final class AppModel {
     /// Example sessions instead of the cloud computer: the App Review demo
     /// (ReviewDemo), or `-PreviewSignedIn YES` in Debug builds.
     private(set) var preview: Bool
-    #if DEBUG
+    #if DEBUG || PERF_BENCHMARK
     @ObservationIgnored private var perfBoard: PerfFixtureBoard?
     #endif
 
     init() {
-        #if DEBUG
+        #if DEBUG || PERF_BENCHMARK
         let perfEnabled = PerfLaunchConfig.enabled
         let perfSignedOut = perfEnabled && PerfLaunchConfig.startSignedOut
         let previewArgument = UserDefaults.standard.bool(forKey: "PreviewSignedIn") || (perfEnabled && !perfSignedOut)
@@ -98,7 +98,7 @@ final class AppModel {
         self.auth = auth
         let store = preview ? SessionStore.demo() : SessionStore.live(auth: auth)
         self.store = store
-        #if DEBUG
+        #if DEBUG || PERF_BENCHMARK
         if perfEnabled {
             let board = PerfLaunchConfig.makeBoard()
             self.perfBoard = board
@@ -133,9 +133,10 @@ final class AppModel {
         #endif
     }
 
-    #if DEBUG
+    #if DEBUG || PERF_BENCHMARK
     /// Transitions from sign-in to the real-scale benchmark fixture (FEN-649).
     func enterPerfFixture() {
+        PerfLoginReadyProbe.shared.signInTapped()
         let board = perfBoard ?? PerfLaunchConfig.makeBoard()
         perfBoard = board
         if let oldCore = store.core { Task.detached { oldCore.close() } }

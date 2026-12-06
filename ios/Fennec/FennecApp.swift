@@ -11,6 +11,9 @@ struct FennecApp: App {
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
+        #if DEBUG || PERF_BENCHMARK
+        PerfBuild.markAppInit()
+        #endif
         Task.detached(priority: .userInitiated) { _ = L10n.messages }
         let app = AppModel()
         _app = State(initialValue: app)
@@ -113,7 +116,7 @@ struct FennecApp: App {
     }
 
     private var isRestoring: Bool {
-        #if DEBUG
+        #if DEBUG || PERF_BENCHMARK
         if PerfLaunchConfig.startSignedOut { return false }
         #endif
         return app.auth.status == .restoring && !app.preview

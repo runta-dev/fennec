@@ -8,7 +8,12 @@ import XCTest
 /// (default: /tmp/fennec-ios-perf/launch-bench.json).
 final class IOSLaunchPerformanceUITests: XCTestCase {
     private var coldStartWallSamples: [Double] = []
+    private var coldStartPreAppInitSamples: [Double] = []
     private var warmStartWallSamples: [Double] = []
+    private var loginWallSamples: [Double] = []
+    private var loginTapToReadySamples: [Double] = []
+    /// Build reported by every probe marker; must match how this bundle was built.
+    private var markerBuilds: Set<String> = []
     private static let defaultFixturePath = "/tmp/fennec-ios-perf/fixture.json"
     private static let defaultOutputPath = "/tmp/fennec-ios-perf/launch-bench.json"
 
@@ -16,17 +21,49 @@ final class IOSLaunchPerformanceUITests: XCTestCase {
         continueAfterFailure = false
     }
 
-    func testLaunchAndLoginBenchmarks() throws {
-        let iterations = 5
-        var metrics: [String: [Double]] = [:]
+    /// FEN-1093: budgets are judged on a release build (`-configuration Release`
+    /// with `PERF_BENCHMARK`). A Debug build loads `Fennec.debug.dylib`
+    /// (`ENABLE_DEBUG_DYLIB`) and runs unoptimized code, which adds seconds
+    /// before `FennecApp.init`, so its launch numbers keep their names with a
+    /// `_debug` suffix as diagnostics and never feed a budget.
+    #if DEBUG
+    private static let build = "debug"
+    private static let suffix = "_debug"
+    #else
+    private static let build = "release"
+    private static let suffix = ""
+    #endif
 
-        metrics["ios.cold_start_ms"] = try measureColdStart(iterations: iterations)
-        metrics["ios.cold_start_xctest_wall_ms"] = coldStartWallSamples
-        metrics["ios.warm_start_ms"] = try measureWarmStart(iterations: iterations)
-        metrics["ios.warm_start_xctest_wall_ms"] = warmStartWallSamples
-        metrics["ios.post_login_first_screen_ms"] = try measurePostLoginFirstScreen(iterations: iterations)
+    func testLaunchAndLoginBenchmarks() throws {
+        let iterations = Int(ProcessInfo.processInfo.environment["FENNEC_IOS_LAUNCH_ITERATIONS"] ?? "") ?? 5
+        var metrics: [String: [Double]] = [:]
+        func name(_ metric: String) -> String {
+            "ios.\(metric)\(Self.suffix)_ms"
+        }
+
+        metrics[name("cold_start")] = try measureColdStart(iterations: iterations)
+        metrics[name("cold_start_xctest_wall")] = coldStartWallSamples
+        metrics[name("cold_start_pre_app_init")] = coldStartPreAppInitSamples
+        metrics[name("warm_start")] = try measureWarmStart(iterations: iterations)
+        metrics[name("warm_start_xctest_wall")] = warmStartWallSamples
+        metrics[name("post_login_first_screen")] = try measurePostLoginFirstScreen(iterations: iterations)
+        metrics[name("post_login_first_screen_xctest_wall")] = loginWallSamples
+        metrics[name("post_login_tap_to_ready")] = loginTapToReadySamples
+        XCTAssertEqual(markerBuilds, [Self.build], "the app and the test bundle were built differently")
 
         try writeReport(metrics: metrics)
+    }
+
+    /// Reads a probe marker. The probe writes it two display-link ticks after
+    /// the screen is ready, which can be just after XCTest sees the element.
+    private func readMarker(_ url: URL) throws -> [String: Any] {
+        let deadline = Date().addingTimeInterval(5)
+        while !FileManager.default.fileExists(atPath: url.path), Date() < deadline {
+            Thread.sleep(forTimeInterval: 0.02)
+        }
+        let marker = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        markerBuilds.insert(marker["build"] as? String ?? "unknown")
+        return marker
     }
 
     func testKeyboardInputBenchmarks() throws {
@@ -173,17 +210,20 @@ final class IOSLaunchPerformanceUITests: XCTestCase {
             let ready = app.buttons["search-requests"].waitForExistence(timeout: 20)
             let elapsedMs = (CFAbsoluteTimeGetCurrent() - start) * 1000.0
             XCTAssertTrue(ready, "cold start did not reach interactive home screen")
-            let marker = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(contentsOf: markerURL)) as? [String: Any])
+            let marker = try readMarker(markerURL)
             let processStart = try XCTUnwrap(marker["process_start"] as? Double)
             XCTAssertGreaterThan(processStart, start + kCFAbsoluteTimeIntervalSince1970)
             let homeReady = try XCTUnwrap(marker["home_ready"] as? Double)
             let duration = (homeReady - (start + kCFAbsoluteTimeIntervalSince1970)) * 1000
             XCTAssertGreaterThan(duration, 0)
-            XCTAssertLessThanOrEqual(duration, elapsedMs)
-            print("FEN-655 cold start: launch-to-ready=\(duration)ms XCTest-wall=\(elapsedMs)ms")
+            let appInit = try XCTUnwrap(marker["app_init"] as? Double)
+            let preAppInit = (appInit - processStart) * 1000
+            XCTAssertGreaterThan(preAppInit, 0)
+            print("FEN-655 cold start (\(Self.build)): launch-to-ready=\(duration)ms process-to-app-init=\(preAppInit)ms XCTest-wall=\(elapsedMs)ms")
             if i > 0 {
                 samples.append(duration)
                 coldStartWallSamples.append(elapsedMs)
+                coldStartPreAppInitSamples.append(preAppInit)
             }
             app.terminate()
         }
@@ -209,11 +249,10 @@ final class IOSLaunchPerformanceUITests: XCTestCase {
             let ready = app.buttons["search-requests"].waitForExistence(timeout: 10)
             let elapsedMs = (CFAbsoluteTimeGetCurrent() - start) * 1000.0
             XCTAssertTrue(active && ready, "warm start did not return to interactive home screen")
-            let marker = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(contentsOf: markerURL)) as? [String: Any])
+            let marker = try readMarker(markerURL)
             let warmReady = try XCTUnwrap(marker["warm_ready"] as? Double)
             let duration = (warmReady - (start + kCFAbsoluteTimeIntervalSince1970)) * 1000.0
             XCTAssertGreaterThan(duration, 0)
-            XCTAssertLessThanOrEqual(duration, elapsedMs)
             print("FEN-679 warm start: activate-to-ready=\(duration)ms XCTest-wall=\(elapsedMs)ms")
             if i > 0 {
                 samples.append(duration)
@@ -233,12 +272,29 @@ final class IOSLaunchPerformanceUITests: XCTestCase {
             app.launch()
             let signInButton = app.buttons["perf-complete-login"]
             XCTAssertTrue(signInButton.waitForExistence(timeout: 15), "perf-complete-login button missing")
+            let markerURL = URL(fileURLWithPath: "/tmp/fennec-ios-perf/login-ready.json")
+            try? FileManager.default.removeItem(at: markerURL)
             let start = CFAbsoluteTimeGetCurrent()
             signInButton.tap()
             let ready = app.buttons["search-requests"].waitForExistence(timeout: 20)
             let elapsedMs = (CFAbsoluteTimeGetCurrent() - start) * 1000.0
             XCTAssertTrue(ready, "post-login transition did not reach home screen")
-            if i > 0 { samples.append(elapsedMs) }
+            // FEN-1093: the app times its own sign-in action to the second
+            // display-link tick on the loaded home (PerfLoginReadyProbe).
+            let marker = try readMarker(markerURL)
+            let action = try XCTUnwrap(marker["login_action"] as? Double)
+            let loginReady = try XCTUnwrap(marker["login_ready"] as? Double)
+            let tapped = start + kCFAbsoluteTimeIntervalSince1970
+            XCTAssertGreaterThan(action, tapped, "stale login marker")
+            let duration = (loginReady - action) * 1000
+            let tapToReady = (loginReady - tapped) * 1000
+            XCTAssertGreaterThan(duration, 0)
+            print("FEN-1093 post-login (\(Self.build)): action-to-ready=\(duration)ms tap-to-ready=\(tapToReady)ms XCTest-wall=\(elapsedMs)ms")
+            if i > 0 {
+                samples.append(duration)
+                loginWallSamples.append(elapsedMs)
+                loginTapToReadySamples.append(tapToReady)
+            }
             app.terminate()
         }
         return samples
@@ -269,7 +325,8 @@ final class IOSLaunchPerformanceUITests: XCTestCase {
             "at": ISO8601DateFormatter().string(from: .now),
             "provenance": [
                 "platform": "ios-simulator",
-                "measurement_boundary": "Cold: XCUIApplication launch dispatch to two display-link ticks after loaded home search button (kernel process start checked); legacy XCTest wall samples retained. Warm: XCUIApplication activate dispatch to two display-link ticks after active loaded home (stale markers rejected); legacy XCTest wall samples retained. Login: login tap to search button visible.",
+                "build": Self.build,
+                "measurement_boundary": "Build \(Self.build); Debug metrics carry a _debug suffix and are diagnostics only. Cold: XCUIApplication launch dispatch to two display-link ticks after loaded home search button (kernel process start checked); pre_app_init is kernel process start to FennecApp.init; legacy XCTest wall samples retained. Warm: XCUIApplication activate dispatch to two display-link ticks after active loaded home (stale markers rejected); legacy XCTest wall samples retained. Login: in-app sign-in action to two display-link ticks after loaded home (FEN-1093); tap_to_ready starts before XCTest tap(); legacy tap-to-search-button XCTest wall retained.",
             ],
             "metrics": encodedMetrics,
         ]

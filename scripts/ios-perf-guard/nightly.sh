@@ -4,7 +4,8 @@
 #   1. generates a real-account-scale fixture from a copy of ~/.fen/board,
 #   2. builds Fennec + FennecTests + FennecUITests on Jarvis in an isolated worktree,
 #   3. runs IOSPerformanceBenchmarkTests (UI + Network + Weak 3G) and
-#      IOSLaunchPerformanceUITests (cold start, warm start, post-login),
+#      IOSLaunchPerformanceUITests (cold start, warm start, post-login) on a
+#      Release build with PERF_BENCHMARK (judged) and on Debug (diagnostics),
 #   4. judges p95 budgets and 2-consecutive-run median regressions, writing
 #      $RESULTS/{status.txt,latest.md,latest.json,history.jsonl,runs/}.
 # Exit 0 = PASS, 1 = benchmark failure, 2 = harness/infrastructure error.
@@ -119,7 +120,7 @@ ssh "${SSH_OPTS[@]}" "$WORKER" "set -euo pipefail
   xcrun simctl boot \"\$udid\" 2>/dev/null || true
   xcrun simctl bootstatus \"\$udid\" -b
 
-  rm -f /tmp/fennec-ios-perf/unit-bench.json /tmp/fennec-ios-perf/launch-bench.json /tmp/fennec-ios-perf/input-bench.json
+  rm -f /tmp/fennec-ios-perf/unit-bench.json /tmp/fennec-ios-perf/launch-bench.json /tmp/fennec-ios-perf/launch-debug-bench.json /tmp/fennec-ios-perf/input-bench.json
   dd=$remote_dir/DerivedData
   mkdir -p \"\$dd\"
   # FennecCore headers are copied in fresh for each commit; a precompiled
@@ -139,8 +140,28 @@ ssh "${SSH_OPTS[@]}" "$WORKER" "set -euo pipefail
     -only-testing:FennecTests/IOSPerformanceBenchmarkTests/testFullIOSBenchmarkSuite \
     test-without-building > $remote_dir/unit.log 2>&1
 
+  # FEN-1093: launch budgets are judged on a release build (no debug dylib,
+  # optimized); PERF_BENCHMARK compiles the fixture and probes in and turns
+  # telemetry off. The Debug launch run is kept as _debug diagnostics.
+  ddr=$remote_dir/DerivedData-release
+  mkdir -p \"\$ddr\"
+  rm -rf \"\$ddr/Build/Intermediates.noindex/SwiftExplicitPrecompiledModules\"
+  xcodebuild -project \"\$wt/ios/Fennec.xcodeproj\" -scheme FennecLaunchBenchmark -configuration Release \
+    -destination \"id=\$udid\" -derivedDataPath \"\$ddr\" \
+    -skipPackagePluginValidation -skipMacroValidation \
+    -only-testing:FennecUITests/IOSLaunchPerformanceUITests \
+    CODE_SIGNING_ALLOWED=NO ARCHS=arm64 ONLY_ACTIVE_ARCH=YES SWIFT_ACTIVE_COMPILATION_CONDITIONS=PERF_BENCHMARK \
+    build-for-testing > $remote_dir/build-release.log 2>&1
+
   xcodebuild -project \"\$wt/ios/Fennec.xcodeproj\" -scheme Fennec \
     -destination \"id=\$udid\" -derivedDataPath \"\$dd\" \
+    -skipPackagePluginValidation -skipMacroValidation \
+    -only-testing:FennecUITests/IOSLaunchPerformanceUITests/testLaunchAndLoginBenchmarks \
+    test-without-building > $remote_dir/launch-debug.log 2>&1
+  mv /tmp/fennec-ios-perf/launch-bench.json /tmp/fennec-ios-perf/launch-debug-bench.json
+
+  xcodebuild -project \"\$wt/ios/Fennec.xcodeproj\" -scheme FennecLaunchBenchmark -configuration Release \
+    -destination \"id=\$udid\" -derivedDataPath \"\$ddr\" \
     -skipPackagePluginValidation -skipMacroValidation \
     -only-testing:FennecUITests/IOSLaunchPerformanceUITests/testLaunchAndLoginBenchmarks \
     test-without-building > $remote_dir/launch.log 2>&1
@@ -158,6 +179,11 @@ fi
 if scp "${SSH_OPTS[@]}" -q "$WORKER:/tmp/fennec-ios-perf/launch-bench.json" "$work/raw-launch.json" 2>/dev/null; then
   cp "$work/raw-launch.json" "$RESULTS/raw-launch.json"
   reports+=("$work/raw-launch.json")
+fi
+# Debug launch numbers (_debug metrics) are diagnostics: archived, not judged.
+if scp "${SSH_OPTS[@]}" -q "$WORKER:/tmp/fennec-ios-perf/launch-debug-bench.json" "$work/raw-launch-debug.json" 2>/dev/null; then
+  cp "$work/raw-launch-debug.json" "$RESULTS/raw-launch-debug.json"
+  cp "$work/raw-launch-debug.json" "$archive/"
 fi
 if scp "${SSH_OPTS[@]}" -q "$WORKER:/tmp/fennec-ios-perf/input-bench.json" "$work/raw-input.json" 2>/dev/null; then
   cp "$work/raw-input.json" "$RESULTS/raw-input.json"

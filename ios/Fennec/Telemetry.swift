@@ -101,7 +101,13 @@ final class Telemetry {
         permitted = endpoint != nil || testingEndpoint || (environment["XCTestConfigurationFilePath"] == nil && NSClassFromString("XCTestCase") == nil && !defaults.bool(forKey: "PreviewSignedIn") && !ReviewDemo.enabled)
         #else
         self.endpoint = endpoint ?? URL(string: "https://runfennec.com/api/telemetry")!
+        #if PERF_BENCHMARK
+        // FEN-1093: release-configuration benchmark builds never report as
+        // the stable channel.
+        permitted = endpoint != nil
+        #else
         permitted = true
+        #endif
         #endif
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpCookieStorage = nil

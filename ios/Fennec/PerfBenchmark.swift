@@ -1,4 +1,4 @@
-#if DEBUG
+#if DEBUG || PERF_BENCHMARK
 import CryptoKit
 import Foundation
 import FennecCore
@@ -863,6 +863,27 @@ enum PerfKeyboardFixture {
     }
 }
 
+/// Which build the launch benchmarks measured (FEN-1093). Budgets are judged
+/// on the release build (`-configuration Release` with `PERF_BENCHMARK`); a
+/// Debug build pays for `ENABLE_DEBUG_DYLIB` and unoptimized code before the
+/// app's first line runs, so its numbers are only diagnostics.
+enum PerfBuild {
+    #if DEBUG
+    static let name = "debug"
+    #else
+    static let name = "release"
+    #endif
+
+    /// Wall-clock time `FennecApp.init` started, to split process start →
+    /// app code (dyld, the Go runtime, static initializers) from the rest.
+    nonisolated(unsafe) static var appInit: Double?
+
+    static func markAppInit() {
+        guard PerfLaunchConfig.enabled, appInit == nil else { return }
+        appInit = Date().timeIntervalSince1970
+    }
+}
+
 @MainActor
 final class PerfHomeReadyProbe: NSObject {
     static let shared = PerfHomeReadyProbe()
@@ -890,7 +911,9 @@ final class PerfHomeReadyProbe: NSObject {
         guard sysctl(&query, UInt32(query.count), &info, &size, nil, 0) == 0 else { return }
         let started = Double(info.kp_proc.p_starttime.tv_sec) + Double(info.kp_proc.p_starttime.tv_usec) / 1_000_000
         let ready = Date().timeIntervalSince1970
-        let report: [String: Any] = ["pid": getpid(), "process_start": started, "home_ready": ready, "duration_ms": (ready - started) * 1000]
+        var report: [String: Any] = ["pid": getpid(), "process_start": started, "home_ready": ready,
+                                     "duration_ms": (ready - started) * 1000, "build": PerfBuild.name]
+        if let appInit = PerfBuild.appInit { report["app_init"] = appInit }
         if let data = try? JSONSerialization.data(withJSONObject: report) {
             try? data.write(to: URL(fileURLWithPath: "/tmp/fennec-ios-perf/home-ready.json"), options: .atomic)
         }
@@ -932,9 +955,51 @@ final class PerfWarmReadyProbe: NSObject {
         link = nil
         armed = false
         let ready = Date().timeIntervalSince1970
-        let report: [String: Any] = ["pid": getpid(), "warm_ready": ready]
+        let report: [String: Any] = ["pid": getpid(), "warm_ready": ready, "build": PerfBuild.name]
         if let data = try? JSONSerialization.data(withJSONObject: report) {
             try? data.write(to: URL(fileURLWithPath: "/tmp/fennec-ios-perf/warm-ready.json"), options: .atomic)
+        }
+    }
+}
+
+/// Post-login first screen measured inside the app (FEN-1093), like the cold
+/// and warm start probes (FEN-655, FEN-679): from the benchmark sign-in
+/// button's action to the second display-link tick after the loaded home.
+/// XCTest's `tap()` idle wait and `waitForExistence` polling, about 2 s of
+/// the old stopwatch, fall outside it.
+@MainActor
+final class PerfLoginReadyProbe: NSObject {
+    static let shared = PerfLoginReadyProbe()
+    private var loginAction: Double?
+    private var link: CADisplayLink?
+    private var frames = 0
+
+    /// Called first thing in the sign-in action.
+    func signInTapped() {
+        guard PerfLaunchConfig.enabled, PerfLaunchConfig.startSignedOut else { return }
+        loginAction = Date().timeIntervalSince1970
+    }
+
+    /// Called when the home has its projects and the selected project's threads.
+    func homeReady() {
+        guard loginAction != nil, link == nil else { return }
+        frames = 0
+        let displayLink = CADisplayLink(target: self, selector: #selector(frame))
+        link = displayLink
+        CATransaction.flush()
+        displayLink.add(to: .main, forMode: .common)
+    }
+
+    @objc private func frame() {
+        frames += 1
+        guard frames >= 2, let action = loginAction else { return }
+        link?.invalidate()
+        link = nil
+        loginAction = nil
+        let ready = Date().timeIntervalSince1970
+        let report: [String: Any] = ["pid": getpid(), "login_action": action, "login_ready": ready, "build": PerfBuild.name]
+        if let data = try? JSONSerialization.data(withJSONObject: report) {
+            try? data.write(to: URL(fileURLWithPath: "/tmp/fennec-ios-perf/login-ready.json"), options: .atomic)
         }
     }
 }

@@ -63,7 +63,7 @@ struct ScanSignInView: View {
                         .font(.system(size: 28, weight: .medium)).padding(.top, 20)
                     Spacer()
                     if mode == "email" { emailPanel } else { choicesPanel }
-                    #if DEBUG
+                    #if DEBUG || PERF_BENCHMARK
                     if PerfLaunchConfig.startSignedOut {
                         Button("Continue benchmark sign-in") { app.enterPerfFixture() }
                             .accessibilityIdentifier("perf-complete-login")

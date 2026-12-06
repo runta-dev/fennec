@@ -124,3 +124,13 @@ schemes:
       targets:
         - FennecTests
         - FennecUITests
+  # FEN-1093: launch benchmarks on a release build. Only the app and the UI
+  # tests: the unit tests use @testable import, which Release cannot build.
+  FennecLaunchBenchmark:
+    build:
+      targets:
+        Fennec: all
+        FennecUITests: [test]
+    test:
+      targets:
+        - FennecUITests

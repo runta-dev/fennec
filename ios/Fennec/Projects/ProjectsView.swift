@@ -64,7 +64,7 @@ struct ProjectsView: View {
     @State private var unavailableLong = false
     @Environment(\.scenePhase) private var scenePhase
 
-    #if DEBUG
+    #if DEBUG || PERF_BENCHMARK
     private var homeReadyForPerformance: Bool {
         projectStore.loaded && projectStore.selected.flatMap { projectStore.requests[$0.id] } != nil
     }
@@ -158,7 +158,7 @@ struct ProjectsView: View {
                 // The stream closes a little after the app leaves the screen
                 // (BackgroundGrace in FennecApp, FEN-234), not here.
                 if phase == .active { refreshTick += 1 }
-                #if DEBUG
+                #if DEBUG || PERF_BENCHMARK
                 if phase == .background {
                     PerfWarmReadyProbe.shared.didEnterBackground()
                 } else if phase == .active {
@@ -189,10 +189,11 @@ struct ProjectsView: View {
                             .disabled(projectStore.projects.isEmpty)
                             .accessibilityLabel(L10n.text("ios.search_requests"))
                             .accessibilityIdentifier("search-requests")
-                            #if DEBUG
+                            #if DEBUG || PERF_BENCHMARK
                             .task(id: homeReadyForPerformance) {
                                 if homeReadyForPerformance {
                                     PerfHomeReadyProbe.shared.start()
+                                    PerfLoginReadyProbe.shared.homeReady()
                                     if scenePhase == .active {
                                         PerfWarmReadyProbe.shared.didBecomeActive(homeReady: true)
                                     }
