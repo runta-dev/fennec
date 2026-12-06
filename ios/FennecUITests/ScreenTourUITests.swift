@@ -6,43 +6,6 @@ import XCTest
 final class ScreenTourUITests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
-    func testMessageNotificationSoundTogglePersists() {
-        let app = XCUIApplication()
-        app.launchArguments = ["-homeMode", "tasks", "-PreviewSignedIn", "YES", "-RuntaEnvironment", "production", "-appLanguage", "zh-CN"]
-        app.launch()
-        let account = app.buttons["账户"]
-        XCTAssertTrue(account.waitForExistence(timeout: 10))
-        account.tap()
-        let sound = app.switches["message-notification-sound"]
-        for _ in 0..<6 {
-            if sound.isHittable { break }
-            app.swipeUp()
-        }
-        XCTAssertTrue(sound.waitForExistence(timeout: 5))
-        XCTAssertEqual(sound.value as? String, "1")
-        let enabled = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        enabled.name = "FEN796-iOS-Message-Sound-On"
-        enabled.lifetime = .keepAlways
-        add(enabled)
-        sound.tap()
-        XCTAssertEqual(sound.value as? String, "0")
-        app.terminate()
-        app.launch()
-        XCTAssertTrue(account.waitForExistence(timeout: 10))
-        account.tap()
-        for _ in 0..<6 {
-            if sound.isHittable { break }
-            app.swipeUp()
-        }
-        XCTAssertEqual(sound.value as? String, "0")
-        let disabled = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        disabled.name = "FEN796-iOS-Message-Sound-Off"
-        disabled.lifetime = .keepAlways
-        add(disabled)
-        sound.tap()
-        XCTAssertEqual(sound.value as? String, "1")
-    }
-
     func testSettingsSegmentsLanguageAndPersistence() {
         let app = XCUIApplication()
         app.launchArguments = ["-homeMode", "tasks", "-PreviewSignedIn", "YES", "-RuntaEnvironment", "production", "-appLanguage", "en-US"]
@@ -55,7 +18,7 @@ final class ScreenTourUITests: XCTestCase {
         XCTAssertEqual(appearance.buttons.count, 3)
         appearance.buttons["Dark"].tap()
         XCTAssertTrue(appearance.buttons["Dark"].isSelected)
-        XCTAssertLessThan(app.staticTexts["System settings"].frame.minY, app.staticTexts["Notify me when"].frame.minY)
+        XCTAssertTrue(app.staticTexts["System settings"].exists)
         app.buttons["language-picker"].tap()
         app.buttons["简体中文"].tap()
         XCTAssertTrue(app.staticTexts["系统设置"].waitForExistence(timeout: 5))

@@ -19,8 +19,3 @@ struct MainView: View {
         #endif
     }
 }
-
-enum NotificationPrefs {
-    static let notifyKey = "notifyRequestNeedsYou"
-    static let messageSoundKey = "messageNotificationSound"
-}

@@ -801,7 +801,6 @@
     "desktop.delivering": {"en-US": "Delivering", "zh-CN": "待交付"},
     "desktop.written_by": {"en-US": "Written by", "zh-CN": "作者"},
     "ios.projects": {"en-US": "Projects", "zh-CN": "项目"},
-    "ios.notify_request": {"en-US": "A request needs you", "zh-CN": "有请求需要你处理"},
     "ios.project_demo_only": {"en-US": "Not available in the demo", "zh-CN": "演示模式下不可用"},
     "ios.marked_done": {"en-US": "Marked done", "zh-CN": "已标记完成"},
     "ios.undo": {"en-US": "Undo", "zh-CN": "撤销"},
@@ -944,22 +943,6 @@
     "ios.language_chinese": {
       "en-US": "Simplified Chinese",
       "zh-CN": "简体中文"
-    },
-    "ios.notify_when": {
-      "en-US": "Notify me when",
-      "zh-CN": "通知提醒"
-    },
-    "ios.notify_approval": {
-      "en-US": "An agent needs approval",
-      "zh-CN": "Agent 需要审批"
-    },
-    "ios.notify_question": {
-      "en-US": "An agent asks a question",
-      "zh-CN": "Agent 提出问题"
-    },
-    "ios.notify_finished": {
-      "en-US": "A session finishes",
-      "zh-CN": "会话完成"
     },
     "ios.runta_account": {
       "en-US": "Runta account",

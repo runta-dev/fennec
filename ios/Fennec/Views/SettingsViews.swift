@@ -65,11 +65,6 @@ struct AccountView: View {
     @State private var workers = WorkerComputers()
     @State private var confirmingDeletion = false
     @State private var deletionURL: IdentifiableURL?
-    @AppStorage("notifyApproval") private var notifyApproval = true
-    @AppStorage("notifyQuestion") private var notifyQuestion = true
-    @AppStorage("notifyFinished") private var notifyFinished = false
-    @AppStorage(NotificationPrefs.notifyKey) private var notifyRequest = true
-    @AppStorage(NotificationPrefs.messageSoundKey) private var messageSound = true
 
     var body: some View {
         ScrollView {
@@ -122,14 +117,6 @@ struct AccountView: View {
                 systemSettings
                 // FEN-650: the models Fennec replies on, in order.
                 ModelOrderSection()
-                GroupHeader(title: L10n.text("ios.notify_when")).padding(.horizontal, -18)
-                    .accessibilityIdentifier("notification-settings-heading")
-                ListCard {
-                    toggleRow(L10n.text("ios.notify_approval"), $notifyApproval)
-                    toggleRow(L10n.text("ios.notify_question"), $notifyQuestion)
-                    toggleRow(L10n.text("ios.notify_finished"), $notifyFinished)
-                    toggleRow(L10n.text("ios.notify_request"), $notifyRequest, last: true)
-                }
                 ListCard {
                     Link(destination: PrivacyPolicy.url) {
                         ListRow(icon: "hand.raised", title: L10n.text("ios.privacy_policy"), showDivider: false) {
@@ -239,12 +226,6 @@ struct AccountView: View {
                     .accessibilityIdentifier("language-picker")
                 }
                 .padding(.horizontal, 16).padding(.vertical, 10)
-                Divider().overlay(Theme.line).padding(.leading, 16)
-                Toggle(L10n.text("desktop.notification_sounds"), isOn: $messageSound)
-                    .tint(Theme.accent)
-                    .font(.system(size: 15.5))
-                    .padding(.horizontal, 16).padding(.vertical, 8)
-                    .accessibilityIdentifier("message-notification-sound")
             }
         }
     }

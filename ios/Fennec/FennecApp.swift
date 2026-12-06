@@ -14,7 +14,6 @@ struct FennecApp: App {
         let app = AppModel()
         _app = State(initialValue: app)
         BackgroundRefresh.app = app
-        NotificationSound.shared.prewarmAsync()
         Telemetry.shared.start()
     }
     @AppStorage("appearance") private var appearance = "system"

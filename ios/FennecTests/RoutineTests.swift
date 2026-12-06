@@ -1,4 +1,3 @@
-import AVFoundation
 import XCTest
 @testable import Fennec
 
@@ -14,16 +13,6 @@ final class RoutineTests: XCTestCase {
         XCTAssertEqual(detail.status.logs, ["finished"])
         let legacy = try JSONDecoder().decode(RoutineDetail.self, from: Data(#"{"status":{"name":"ci"},"events":[]}"#.utf8))
         XCTAssertNil(legacy.face)
-    }
-
-    func testBundledMessageSoundIsShortPCM() throws {
-        let url = try XCTUnwrap(Bundle.main.url(forResource: "message", withExtension: "wav"))
-        let data = try Data(contentsOf: url)
-        XCTAssertEqual(String(data: data.prefix(4), encoding: .ascii), "RIFF")
-        let player = try AVAudioPlayer(contentsOf: url)
-        XCTAssertEqual(player.duration, 0.58, accuracy: 0.001)
-        XCTAssertEqual(player.numberOfChannels, 1)
-        XCTAssertEqual(player.currentTime, 0)
     }
 
     func testLegacyServiceGroupingDoesNotHideRoutines() throws {
@@ -182,46 +171,6 @@ final class RoutineTests: XCTestCase {
         XCTAssertEqual(messages[0].notify, true)
         XCTAssertEqual(messages[1].notify, false)
         XCTAssertNil(messages[2].notify)
-    }
-
-    @MainActor
-    func testNotificationSoundPlaysSameFrameAndUnder50ms() throws {
-        let sound = NotificationSound.shared
-        sound.reset()
-        sound.onPlayForTesting = nil
-        sound.prewarm()
-        XCTAssertTrue(sound.isPrewarmed)
-
-        let baseline = [
-            RoutineMessage(id: 10, body: "History", author: "owner", agent: true, notify: true)
-        ]
-        // Initial load records baseline without chiming.
-        XCTAssertNil(sound.playIfNeeded(project: "fennec", messages: baseline, isInitialLoad: true, enabled: true))
-
-        // Silent owner-agent message must not chime.
-        let silent = baseline + [
-            RoutineMessage(id: 11, body: "Silent", author: "owner", agent: true, notify: false)
-        ]
-        XCTAssertNil(sound.playIfNeeded(project: "fennec", messages: silent, isInitialLoad: false, enabled: true))
-
-        // Notifying owner-agent message chimes immediately on the same update under 50 ms.
-        let loud = silent + [
-            RoutineMessage(id: 12, body: "Decision needed", author: "owner", agent: true, notify: true)
-        ]
-        let delay = sound.playIfNeeded(project: "fennec", messages: loud, isInitialLoad: false, enabled: true)
-        let measured = try XCTUnwrap(delay, "expected prewarmed sound playback to start")
-        XCTAssertLessThan(measured, 50.0, "iOS trigger-to-play latency \(measured) ms exceeded 50 ms budget")
-
-        // Same message id must not double-chime.
-        XCTAssertNil(sound.playIfNeeded(project: "fennec", messages: loud, isInitialLoad: false, enabled: true))
-
-        // Disabled notification setting suppresses playback.
-        let muted = loud + [
-            RoutineMessage(id: 13, body: "Muted", author: "owner", agent: true, notify: true)
-        ]
-        XCTAssertNil(sound.playIfNeeded(project: "fennec", messages: muted, isInitialLoad: false, enabled: false))
-        XCTAssertNil(sound.playIfNeeded(project: "fennec", messages: muted, isInitialLoad: false, enabled: true))
-        sound.reset()
     }
 
     func testDecisionProposalKindDecoding() throws {

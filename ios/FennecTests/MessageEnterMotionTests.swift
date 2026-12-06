@@ -24,18 +24,6 @@ final class MessageEnterMotionTests: XCTestCase {
     }
 
     @MainActor
-    func testNotificationSoundAsyncPrewarmCompletes() async {
-        let sound = NotificationSound.shared
-        sound.reset()
-        sound.prewarmAsync()
-        let deadline = Date().addingTimeInterval(5)
-        while !sound.isPrewarmed && Date() < deadline {
-            try? await Task.sleep(for: .milliseconds(10))
-        }
-        XCTAssertTrue(sound.isPrewarmed)
-    }
-
-    @MainActor
     func testLazyPerfFixtureBoardPreservesResponsesChannelPagesAndDigest() async throws {
         let payload: [String: Any] = [
             "perf_guard": [

@@ -29,8 +29,6 @@ struct RoutineChannelView: View {
     @State private var hasOlder = false
     @State private var loadingOlder = false
     @State private var expandedReopenMessages: Set<Int> = []
-    @AppStorage(NotificationPrefs.notifyKey) private var notifyRequest = true
-    @AppStorage(NotificationPrefs.messageSoundKey) private var messageSound = true
 
     init(projectID: String, draft: String = "", initialQuote: ChannelReplyQuote? = nil) {
         self.projectID = projectID
@@ -293,21 +291,10 @@ struct RoutineChannelView: View {
     }
 
     private func merge(_ page: RoutineChannel, isOlder: Bool = false) {
-        let triggeredAt = DispatchTime.now()
-        let isInitial = (channel == nil)
-        var messages = Dictionary((channel?.messages ?? []).map { ($0.id, $0) }, uniquingKeysWith: { _, newer in newer })
+        var messages = Dictionary((channel?.messages ?? []).map { ($0.id, $0) }, uniquingKeysWith { _, newer in newer })
         for message in page.messages ?? [] { messages[message.id] = message }
         let sorted = messages.values.sorted { $0.id < $1.id }
         channel = RoutineChannel(messages: sorted, working: page.working, older: hasOlder)
-        if !isOlder {
-            NotificationSound.shared.playIfNeeded(
-                project: projectID,
-                messages: sorted,
-                isInitialLoad: isInitial,
-                enabled: notifyRequest && messageSound,
-                triggeredAt: triggeredAt
-            )
-        }
     }
 
     private func older() async {
