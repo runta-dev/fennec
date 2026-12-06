@@ -37,8 +37,14 @@ jobs:
       GOFLAGS: '-p=2'
       CARGO_BUILD_JOBS: '4'
       FENNEC_TEST_MODE: '1'
+      # Jarvis gets "Error in the HTTP2 framing layer" from github.com; every git
+      # call in this job (checkout, submodules) uses HTTP/1.1 (FEN-1016, FEN-1102).
+      GIT_CONFIG_COUNT: '1'
+      GIT_CONFIG_KEY_0: http.version
+      GIT_CONFIG_VALUE_0: HTTP/1.1
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - id: checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
         with:
           go-version-file: go.mod
@@ -47,19 +53,23 @@ jobs:
         with:
           node-version: '22'
       - name: Checkout native dependencies
+        id: submodules
         run: git submodule update --init --depth 1 desktop/vendor/ghostty desktop/vendor/herdr-core
       # The runner cancels a step by signalling only its shell; ci-guard
-      # stops everything the step started (FEN-923).
+      # stops everything the step started (FEN-923). Each test step runs even
+      # when an earlier one failed, but never without this run's checkout: a
+      # failed fetch left the previous run's tree in place and tested that
+      # (FEN-1102).
       - name: Package and native checks
         run: exec sh scripts/ci-guard.sh --label package -- sh scripts/check-macos.sh package
       - name: Platform tests
-        if: always() && !cancelled()
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         run: exec sh scripts/ci-guard.sh --label platform -- sh scripts/check-macos.sh platform
       - name: Desktop tests
-        if: always() && !cancelled()
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.submodules.outcome == 'success' }}
         run: exec sh scripts/ci-guard.sh --label desktop -- sh scripts/check-macos.sh desktop
       - name: iOS tests
-        if: always() && !cancelled()
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         run: exec sh scripts/ci-guard.sh --label ios -- bash scripts/check-ios.sh
   byoc:
     needs: linux
