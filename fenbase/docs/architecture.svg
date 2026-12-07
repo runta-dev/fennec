@@ -38,6 +38,13 @@
     <path d="M0 62 H42" class="model"/><text x="58" y="68" class="small">Model calls</text>
   </g>
 
+  <g transform="translate(1064 45)">
+    <rect y="-9" width="20" height="16" rx="4" fill="#eee8f4" stroke="#857493" stroke-width="2"/>
+    <text x="32" y="6" class="small">Workload runs here</text>
+    <rect y="22" width="20" height="16" rx="4" fill="#e9eef2" stroke="#678495" stroke-width="2"/>
+    <text x="32" y="37" class="small">System of record</text>
+  </g>
+
   <rect x="540" y="150" width="500" height="100" rx="22" class="external"/>
   <text x="1064" y="205" class="label muted">Model providers</text>
   <g text-anchor="middle" class="label">
