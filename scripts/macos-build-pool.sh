@@ -285,6 +285,18 @@ pool_acquire() {
       pool_last_reason_key=$pool_wait_key
       pool_last_log_at=$pool_wait_now
       printf '[%s] waiting for macOS build slot: %s\n' "$(date +%T)" "${pool_reason:-resource pressure}" >&2
+      if [ "$pool_wait_key" = slots ]; then
+        for pool_owner_slot in $(seq 1 "$pool_slots"); do
+          pool_owner_file="$pool_dir/slot-$pool_owner_slot.owner"
+          if [ -f "$pool_owner_file" ]; then
+            printf 'slot %s last recorded owner (may be stale): ' "$pool_owner_slot" >&2
+            cat "$pool_owner_file" >&2
+          fi
+          if command -v lsof >/dev/null 2>&1; then
+            perl -e 'alarm 2; exec @ARGV or die "$!"' lsof -nP -b -w "$(pool_lock_path "$pool_owner_slot")" >&2 || true
+          fi
+        done
+      fi
     fi
     if [ "$(( $(date +%s) - pool_started ))" -ge "${FENNEC_DEV_LOCK_TIMEOUT:-5400}" ]; then
       pool_event deferred

@@ -68,6 +68,25 @@ func TestSlotsExcludePeersAndRecoverAfterExit(t *testing.T) {
 	}
 }
 
+func TestWaitReportsRecordedOwnerAndLiveDescriptors(t *testing.T) {
+	state := t.TempDir()
+	startHolder(t, state, "first")
+	startHolder(t, state, "second")
+	if err := os.WriteFile(filepath.Join(state, "lsof"), []byte("#!/bin/sh\necho 'find 32334 fixture 9w build.lock'\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", state+":"+os.Getenv("PATH"))
+	output, err := poolCommand(t, state, `pool_reason_key=slots; pool_reason='all build slots occupied'; pool_acquire`).CombinedOutput()
+	if exit, ok := err.(*exec.ExitError); !ok || exit.ExitCode() != 75 {
+		t.Fatalf("waiting build status: %v %s", err, output)
+	}
+	for _, expected := range []string{"last recorded owner (may be stale): pid", "find 32334 fixture 9w build.lock"} {
+		if !strings.Contains(string(output), expected) {
+			t.Fatalf("missing owner diagnostic %q: %s", expected, output)
+		}
+	}
+}
+
 func TestInstallLockOrderDoesNotDeadlock(t *testing.T) {
 	state := t.TempDir()
 	first := startHolder(t, state, "first")
