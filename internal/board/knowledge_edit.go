@@ -476,6 +476,8 @@ func normalizeKnowledgeID(id string) string {
 	return id
 }
 
+func NormalizeKnowledgeID(id string) string { return normalizeKnowledgeID(id) }
+
 const (
 	maxKnowledgeText = 16 << 10
 	maxSnapshots     = 50

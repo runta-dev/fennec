@@ -307,18 +307,40 @@ func (w Watcher) runScript(parent context.Context, d board.Watcher) (ingestion.R
 		return err
 	}
 	cmd.WaitDelay = 2 * time.Second
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return ingestion.Result{}, err
-	}
-	stderr, err := cmd.StderrPipe()
-	if err != nil {
-		return ingestion.Result{}, err
+	var stdout, stderr io.ReadCloser
+	start, wait := cmd.Start, cmd.Wait
+	if w.ExecuteScript != nil {
+		outReader, outWriter := io.Pipe()
+		errReader, errWriter := io.Pipe()
+		stdout, stderr = outReader, errReader
+		defer outReader.Close()
+		defer errReader.Close()
+		finished := make(chan error, 1)
+		start = func() error {
+			go func() {
+				err := w.ExecuteScript(ctx, d, src, state, cmd.Env, outWriter, errWriter)
+				outWriter.Close()
+				errWriter.Close()
+				finished <- err
+			}()
+			return nil
+		}
+		wait = func() error { return <-finished }
+	} else {
+		stdout, err = cmd.StdoutPipe()
+		if err != nil {
+			return ingestion.Result{}, err
+		}
+		stderr, err = cmd.StderrPipe()
+		if err != nil {
+			stdout.Close()
+			return ingestion.Result{}, err
+		}
 	}
 	out := openScriptLog(logPath)
 	defer out.close()
 	started := w.now()
-	if err := cmd.Start(); err != nil {
+	if err := start(); err != nil {
 		if parent.Err() != nil {
 			return ingestion.Result{}, fmt.Errorf("killed: %w", parent.Err())
 		}
@@ -369,7 +391,7 @@ func (w Watcher) runScript(parent context.Context, d board.Watcher) (ingestion.R
 		}
 	})
 	errWait.Wait()
-	werr := cmd.Wait()
+	werr := wait()
 	close(exited)
 	ran := w.now().Sub(started)
 	res := ingestion.Result{Items: fires, Output: out.lines()}

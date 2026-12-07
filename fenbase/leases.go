@@ -9,16 +9,18 @@ import (
 	"strings"
 	"time"
 
+	"fennec/internal/audit"
 	"fennec/internal/runta"
 	"github.com/google/uuid"
 	"golang.org/x/crypto/ssh"
 )
 
 type CloudConfig struct {
-	Endpoint     string `json:"endpoint"`
-	TokenEnv     string `json:"token_env"`
-	MaxRuntimes  int    `json:"max_runtimes"`
-	WarmRuntimes int    `json:"warm_runtimes"`
+	Endpoint           string `json:"endpoint"`
+	TokenEnv           string `json:"token_env"`
+	MaxRuntimes        int    `json:"max_runtimes"`
+	WarmRuntimes       int    `json:"warm_runtimes"`
+	MaxRuntimesPerUser int    `json:"max_runtimes_per_user,omitempty"`
 }
 
 type Lease struct {
@@ -28,6 +30,10 @@ type Lease struct {
 	State        string    `json:"state"`
 	Runtime      string    `json:"runtime,omitempty"`
 	RuntimeOwner string    `json:"runtime_owner,omitempty"`
+	Principal    string    `json:"principal,omitempty"`
+	Funding      string    `json:"funding,omitempty"`
+	Revision     uint64    `json:"revision,omitempty"`
+	Created      time.Time `json:"created,omitempty"`
 	Expires      time.Time `json:"expires"`
 	Error        string    `json:"error,omitempty"`
 }
@@ -69,33 +75,68 @@ func (server *Server) acquireLease(ctx context.Context, workspace Workspace, pro
 	}
 	lock := server.workspaceLock("leases")
 	lock.Lock()
-	defer lock.Unlock()
-	for _, lease := range server.Store.Snapshot().Leases {
+	locked := true
+	defer func() {
+		if locked {
+			lock.Unlock()
+		}
+	}()
+	limit := server.Config.Cloud.MaxRuntimesPerUser
+	if limit <= 0 {
+		limit = 1
+	}
+	count := 0
+	snapshot := server.Store.Snapshot()
+	for _, lease := range snapshot.Leases {
 		if lease.Workspace == workspace.ID && lease.State != "released" {
 			return Lease{}, errors.New("workspace already has a lease; renew or release it")
 		}
+		principal := lease.Principal
+		if principal == "" {
+			principal = snapshot.Workspaces[lease.Workspace].Owner
+		}
+		if principal == workspace.Owner && lease.Provider == "runta" && lease.State != "released" {
+			count++
+		}
 	}
-	lease := Lease{ID: uuid.NewString(), Workspace: workspace.ID, Provider: provider, State: "ready", Expires: time.Now().Add(time.Duration(seconds) * time.Second)}
+	lease := Lease{ID: uuid.NewString(), Workspace: workspace.ID, Provider: provider, State: "ready", Principal: workspace.Owner, Created: time.Now().UTC(), Expires: time.Now().Add(time.Duration(seconds) * time.Second)}
 	switch provider {
 	case "connected":
 		server.mu.Lock()
 		worker := server.workers[workspace.ID]
 		server.mu.Unlock()
-		if worker == nil {
+		_, paired := server.Store.Snapshot().Machines[workspace.ID]
+		if worker == nil && !paired {
 			return Lease{}, errors.New("no connected execution endpoint")
 		}
 	case "runta":
+		if count >= limit {
+			return Lease{}, errors.New("user cloud runtime budget reached")
+		}
+		lease.Funding = "service"
 		for _, warm := range server.Store.Snapshot().Leases {
-			if warm.Workspace == "" && warm.State == "ready" && warm.Provider == "runta" {
+			if warm.Workspace == "" && warm.State == "ready" && warm.Provider == "runta" && time.Now().Before(warm.Expires) {
+				warmLock := server.workspaceLock("cloud-job-" + warm.ID)
+				warmLock.Lock()
+				warm = server.Store.Snapshot().Leases[warm.ID]
+				if warm.Workspace != "" || warm.State != "ready" || !time.Now().Before(warm.Expires) {
+					warmLock.Unlock()
+					continue
+				}
 				warm.Workspace = workspace.ID
+				warm.Principal, warm.Funding = workspace.Owner, "service"
 				warm.Expires = lease.Expires
-				return warm, server.saveLease(warm)
+				err := server.saveLease(warm)
+				warmLock.Unlock()
+				return warm, err
 			}
 		}
 		lease.State = "provisioning"
 		if err := server.reserveCloud(lease); err != nil {
 			return Lease{}, err
 		}
+		lock.Unlock()
+		locked = false
 		return server.provisionCloud(ctx, lease)
 	default:
 		return Lease{}, errors.New("unknown compute provider")
@@ -126,6 +167,9 @@ func (server *Server) reserveCloud(lease Lease) error {
 }
 
 func (server *Server) provisionCloud(ctx context.Context, lease Lease) (Lease, error) {
+	lock := server.workspaceLock("cloud-job-" + lease.ID)
+	lock.Lock()
+	defer lock.Unlock()
 	client, err := server.cloudClient()
 	if err != nil {
 		return lease, err
@@ -139,13 +183,25 @@ func (server *Server) provisionCloud(ctx context.Context, lease Lease) (Lease, e
 	}
 	lease.Runtime = runtime.ID
 	lease.RuntimeOwner = runtime.Owner
+	lease.Revision = runtime.Revision
 	if err = server.saveLease(lease); err != nil {
 		return lease, err
 	}
-	return server.prepareCloud(ctx, lease)
+	return server.prepareCloudLocked(ctx, lease)
 }
 
 func (server *Server) prepareCloud(ctx context.Context, lease Lease) (Lease, error) {
+	lock := server.workspaceLock("cloud-job-" + lease.ID)
+	lock.Lock()
+	defer lock.Unlock()
+	lease = server.Store.Snapshot().Leases[lease.ID]
+	if lease.State != "provisioning" && lease.State != "provisioning-unknown" {
+		return lease, nil
+	}
+	return server.prepareCloudLocked(ctx, lease)
+}
+
+func (server *Server) prepareCloudLocked(ctx context.Context, lease Lease) (Lease, error) {
 	client, err := server.cloudClient()
 	if err != nil {
 		return lease, err
@@ -158,6 +214,8 @@ func (server *Server) prepareCloud(ctx context.Context, lease Lease) (Lease, err
 		return lease, err
 	}
 	defer connection.Close()
+	stop := context.AfterFunc(ctx, func() { connection.Close() })
+	defer stop()
 	if err = uploadWorker(connection, lease.ID); err != nil {
 		return lease, err
 	}
@@ -186,10 +244,17 @@ func uploadWorker(connection *ssh.Client, id string) error {
 	return session.Run("umask 077; mkdir -p '" + path + "' && cat > '" + path + "/fenbase' && chmod 700 '" + path + "/fenbase'")
 }
 
-func (server *Server) releaseLease(ctx context.Context, lease Lease) error {
+func (server *Server) releaseLease(ctx context.Context, lease Lease, expiredOnly ...bool) error {
 	lock := server.workspaceLock("cloud-job-" + lease.ID)
 	lock.Lock()
 	defer lock.Unlock()
+	lease = server.Store.Snapshot().Leases[lease.ID]
+	if len(expiredOnly) > 0 && expiredOnly[0] && lease.State != "releasing" && time.Now().Before(lease.Expires) {
+		return nil
+	}
+	if lease.State == "released" {
+		return nil
+	}
 	if lease.Provider == "runta" {
 		client, err := server.cloudClient()
 		if err != nil {
@@ -210,11 +275,14 @@ func (server *Server) releaseLease(ctx context.Context, lease Lease) error {
 		if runtime.Owner != lease.RuntimeOwner || runtime.Environment["FENNEC_PURPOSE"] != runta.PurposeIsolated || runtime.Name != "fenbase-"+lease.ID {
 			return errors.New("cloud runtime identity changed; deletion refused")
 		}
+		if lease.State != "releasing" {
+			lease.Revision = runtime.Revision
+		}
 		lease.State = "releasing"
 		if err = server.saveLease(lease); err != nil {
 			return err
 		}
-		if err = client.DeleteOwned(ctx, runtime.ID, runtime.Owner, runtime.Revision); err != nil {
+		if err = client.DeleteOwnedIsolated(ctx, runtime.ID, lease.RuntimeOwner, lease.Revision, "fenbase-"+lease.ID); err != nil {
 			return err
 		}
 	}
@@ -237,9 +305,6 @@ func (server *Server) maintainLeases(ctx context.Context) {
 }
 
 func (server *Server) reconcileLeases(parent context.Context) {
-	lock := server.workspaceLock("leases")
-	lock.Lock()
-	defer lock.Unlock()
 	ctx, cancel := context.WithTimeout(parent, 2*time.Minute)
 	defer cancel()
 	for _, lease := range server.Store.Snapshot().Leases {
@@ -259,20 +324,25 @@ func (server *Server) reconcileLeases(parent context.Context) {
 				if runtime.Name == "fenbase-"+lease.ID && runtime.Environment["FENNEC_PURPOSE"] == runta.PurposeIsolated {
 					lease.Runtime = runtime.ID
 					lease.RuntimeOwner = runtime.Owner
-					server.saveLease(lease)
+					_ = server.Store.Update(func(state *State) error {
+						current := state.Leases[lease.ID]
+						if current.Runtime == "" && current.State != "released" {
+							current.Runtime, current.RuntimeOwner, current.Revision = runtime.ID, runtime.Owner, runtime.Revision
+							state.Leases[lease.ID] = current
+						}
+						return nil
+					})
 					break
 				}
 			}
 		}
 		if lease.Expires.Before(time.Now()) || lease.State == "releasing" {
-			if err := server.releaseLease(ctx, lease); err != nil {
-				lease.Error = fmt.Sprintf("lease cleanup: %v", err)
-				server.saveLease(lease)
+			if err := server.releaseLease(ctx, lease, true); err != nil {
+				server.leaseError(lease.ID, fmt.Sprintf("lease cleanup: %v", err))
 			}
 		} else if lease.Provider == "runta" && lease.Runtime != "" && (lease.State == "provisioning" || lease.State == "provisioning-unknown") {
 			if _, err := server.prepareCloud(ctx, lease); err != nil {
-				lease.Error = "preparing execution endpoint: " + err.Error()
-				server.saveLease(lease)
+				server.leaseError(lease.ID, "preparing execution endpoint: "+err.Error())
 			}
 		}
 	}
@@ -288,4 +358,15 @@ func (server *Server) reconcileLeases(parent context.Context) {
 			server.provisionCloud(ctx, lease)
 		}
 	}
+}
+
+func (server *Server) leaseError(id, message string) {
+	_ = server.Store.Update(func(state *State) error {
+		lease := state.Leases[id]
+		if lease.State != "released" {
+			lease.Error = audit.Redact(message, 512)
+			state.Leases[id] = lease
+		}
+		return nil
+	})
 }

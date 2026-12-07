@@ -52,24 +52,27 @@ func (server *Server) serveMCP(writer http.ResponseWriter, request *http.Request
 		result = map[string]any{}
 	case "tools/list":
 		result = map[string]any{"tools": []any{
+			map[string]any{"name": "preview_register", "description": "Register an immutable artifact from this session's shared workspace using the existing Fennec preview service.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"path": map[string]string{"type": "string"}, "title": map[string]string{"type": "string"}}, "required": []string{"path"}}},
 			map[string]any{"name": "workspace_read", "description": "Read a file from the central shared workspace; no process is executed.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"path": map[string]string{"type": "string"}}, "required": []string{"path"}}},
 			map[string]any{"name": "workspace_write", "description": "Write a shared workspace file against its SHA-256 base revision (empty for a new file).", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"path": map[string]string{"type": "string"}, "content": map[string]string{"type": "string"}, "base": map[string]string{"type": "string"}}, "required": []string{"path", "content", "base"}}},
-			map[string]any{"name": "remote_exec", "description": "Explicitly execute argv on the connected workspace execution machine. There is no local fallback.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"command": map[string]any{"type": "array", "items": map[string]string{"type": "string"}}}, "required": []string{"command"}}},
-			map[string]any{"name": "thread_report", "description": "Report this session's assigned thread result for human review (resolved), ask for input (you), or report failure (failed). Reuse operation_id when retrying.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"body": map[string]string{"type": "string"}, "outcome": map[string]any{"type": "string", "enum": []string{"resolved", "you", "failed"}}, "operation_id": map[string]string{"type": "string"}}, "required": []string{"body", "outcome", "operation_id"}}},
+			map[string]any{"name": "remote_exec", "description": "Explicitly execute argv on the connected workspace execution machine. Reuse operation_id to prevent replay; query operations.job for an uncertain result. There is no local fallback.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"operation_id": map[string]string{"type": "string"}, "command": map[string]any{"type": "array", "items": map[string]string{"type": "string"}}}, "required": []string{"command"}}},
+			map[string]any{"name": "thread_report", "description": "Report this session's assigned thread result for human review (resolved), ask for input (you), or report failure (failed). Reuse operation_id when retrying.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"body": map[string]string{"type": "string"}, "previews": map[string]any{"type": "array", "items": map[string]string{"type": "object"}}, "outcome": map[string]any{"type": "string", "enum": []string{"resolved", "you", "failed"}}, "operation_id": map[string]string{"type": "string"}}, "required": []string{"body", "outcome", "operation_id"}}},
 			map[string]any{"name": "thread_ask", "description": "Ask the person using an existing Fennec form bound to this run. Form fields support text, single and multi choices; never request secrets. Finish the turn after asking; submission resumes the thread.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"body": map[string]string{"type": "string"}, "form": map[string]string{"type": "object"}}, "required": []string{"body", "form"}}},
 		}}
 	case "tools/call":
 		var call struct {
 			Name      string `json:"name"`
 			Arguments struct {
-				Path      string            `json:"path"`
-				Content   string            `json:"content"`
-				Base      string            `json:"base"`
-				Command   []string          `json:"command"`
-				Body      string            `json:"body"`
-				Outcome   string            `json:"outcome"`
-				Operation string            `json:"operation_id"`
-				Form      board.MessageForm `json:"form"`
+				Path      string                   `json:"path"`
+				Title     string                   `json:"title"`
+				Previews  []board.PreviewReference `json:"previews"`
+				Content   string                   `json:"content"`
+				Base      string                   `json:"base"`
+				Command   []string                 `json:"command"`
+				Body      string                   `json:"body"`
+				Outcome   string                   `json:"outcome"`
+				Operation string                   `json:"operation_id"`
+				Form      board.MessageForm        `json:"form"`
 			} `json:"arguments"`
 		}
 		if err = json.Unmarshal(message.Params, &call); err != nil {
@@ -78,6 +81,12 @@ func (server *Server) serveMCP(writer http.ResponseWriter, request *http.Request
 		var value any
 		lock := server.workspaceLock(workspace.ID)
 		switch call.Name {
+		case "preview_register":
+			epoch := owner.Epoch
+			if session.Runtime != nil {
+				epoch = session.Runtime.Key.PrincipalEpoch
+			}
+			value, err = server.previewOperation(&peer{user: owner, epoch: epoch}, workspace, Message{Type: "preview.register", Session: session.ID, Data: payload(map[string]string{"path": call.Arguments.Path, "title": call.Arguments.Title})})
 		case "thread_report", "thread_ask":
 			binding, ok := state.BoardRuns[session.ID]
 			if !ok || binding.Workspace != workspace.ID || binding.Run != session.ID || binding.Epoch != owner.Epoch {
@@ -86,7 +95,7 @@ func (server *Server) serveMCP(writer http.ResponseWriter, request *http.Request
 			}
 			connection := &peer{user: owner, epoch: binding.Epoch, workspace: workspace.ID}
 			if call.Name == "thread_report" {
-				value, err = server.boardOperation(connection, workspace, Message{Type: "board.thread.report", Data: payload(map[string]any{"number": binding.Number, "run": binding.Run, "body": call.Arguments.Body, "outcome": call.Arguments.Outcome, "operation_id": call.Arguments.Operation})})
+				value, err = server.boardOperation(connection, workspace, Message{Type: "board.thread.report", Data: payload(map[string]any{"number": binding.Number, "run": binding.Run, "body": call.Arguments.Body, "outcome": call.Arguments.Outcome, "operation_id": call.Arguments.Operation, "previews": call.Arguments.Previews})})
 			} else {
 				form := call.Arguments.Form
 				form.Number, form.Session, form.QuestionID = binding.Number, binding.Run, ""
@@ -108,7 +117,7 @@ func (server *Server) serveMCP(writer http.ResponseWriter, request *http.Request
 			if session.Runtime != nil {
 				epoch = session.Runtime.Key.PrincipalEpoch
 			}
-			value, err = server.execute(request.Context(), &peer{user: owner, epoch: epoch}, session, call.Arguments.Command)
+			value, err = server.executeOperation(request.Context(), &peer{user: owner, epoch: epoch}, session, call.Arguments.Command, call.Arguments.Operation)
 		default:
 			err = errors.New("unsupported tool")
 		}

@@ -29,6 +29,7 @@ type Config struct {
 	Cloud            CloudConfig              `json:"cloud,omitempty"`
 	MCPURL           string                   `json:"mcp_url,omitempty"`
 	Gateways         []string                 `json:"gateways,omitempty"`
+	MaxJobsPerUser   int                      `json:"max_jobs_per_user,omitempty"`
 }
 type Message struct {
 	Version   int             `json:"v"`
@@ -80,6 +81,9 @@ type Server struct {
 	peerWG           sync.WaitGroup
 	backgroundWG     sync.WaitGroup
 	backgroundCancel context.CancelFunc
+	jobsMu           sync.Mutex
+	jobs             map[string]*activeExecution
+	monitors         sync.Map
 }
 
 func NewServer(store *Store, config Config) *Server {
@@ -93,10 +97,13 @@ func (server *Server) Start(ctx context.Context) {
 		return
 	}
 	ctx, server.backgroundCancel = context.WithCancel(ctx)
+	server.recoverExecutions()
 	server.backgroundWG.Add(1)
 	go func() { defer server.backgroundWG.Done(); server.maintainLeases(ctx) }()
 	server.backgroundWG.Add(1)
 	go func() { defer server.backgroundWG.Done(); server.maintainBoards(ctx) }()
+	server.backgroundWG.Add(1)
+	go func() { defer server.backgroundWG.Done(); server.maintainMonitors(ctx) }()
 }
 
 func (server *Server) Close() {
@@ -314,25 +321,28 @@ func (server *Server) authorize(connection *peer, workspaceID string) (Workspace
 
 func (server *Server) dispatch(connection *peer, message Message) (any, error) {
 	var input struct {
-		Name      string     `json:"name"`
-		User      string     `json:"user"`
-		Harness   string     `json:"harness"`
-		Text      string     `json:"text"`
-		After     uint64     `json:"after"`
-		Path      string     `json:"path"`
-		Offset    int64      `json:"offset"`
-		Limit     int        `json:"limit"`
-		Change    FileWrite  `json:"change"`
-		Command   []string   `json:"command"`
-		Result    ToolResult `json:"result"`
-		Job       string     `json:"job"`
-		Provider  string     `json:"provider"`
-		Lease     string     `json:"lease"`
-		Seconds   int        `json:"seconds"`
-		Turn      string     `json:"turn"`
-		Operation string     `json:"operation_id"`
-		Request   string     `json:"request_id"`
-		Decision  string     `json:"decision"`
+		Name         string     `json:"name"`
+		User         string     `json:"user"`
+		Harness      string     `json:"harness"`
+		Text         string     `json:"text"`
+		After        uint64     `json:"after"`
+		Path         string     `json:"path"`
+		Offset       int64      `json:"offset"`
+		Limit        int        `json:"limit"`
+		Change       FileWrite  `json:"change"`
+		Command      []string   `json:"command"`
+		Result       ToolResult `json:"result"`
+		Job          string     `json:"job"`
+		Provider     string     `json:"provider"`
+		Lease        string     `json:"lease"`
+		Seconds      int        `json:"seconds"`
+		Turn         string     `json:"turn"`
+		Operation    string     `json:"operation_id"`
+		Request      string     `json:"request_id"`
+		Decision     string     `json:"decision"`
+		Output       []byte     `json:"output"`
+		Stderr       bool       `json:"stderr"`
+		Capabilities []string   `json:"capabilities"`
 	}
 	if len(message.Data) > 0 {
 		if err := json.Unmarshal(message.Data, &input); err != nil {
@@ -348,7 +358,11 @@ func (server *Server) dispatch(connection *peer, message Message) (any, error) {
 	case "ping":
 		return map[string]string{"protocol": "fenbase/1"}, nil
 	case "api.methods":
-		return map[string]any{"version": control.Version, "methods": append([]string{"sessions.list", "sessions.attach", "sessions.send", "sessions.read", "sessions.stop", "session.create", "session.start", "session.detach", "session.runtime", "session.respond", "session.request", "session.operation", "session.interrupt"}, boardMethods...), "capabilities": []string{"cursor_attach_v1", "turn_item_v1", "pending_request_v1", "input_operation_v1", "board_v1"}}, nil
+		methods := append([]string{"sessions.list", "sessions.attach", "sessions.send", "sessions.read", "sessions.stop", "session.create", "session.start", "session.detach", "session.runtime", "session.respond", "session.request", "session.operation", "session.interrupt", "machine.enroll", "machine.read", "machine.remove", "operations.job", "operations.audit", "operations.status", "compute.acquire", "compute.list", "compute.renew", "compute.release", "compute.execute"}, boardMethods...)
+		methods = append(methods, operationsBoardMethods...)
+		methods = append(methods, previewMethods...)
+		methods = append(methods, "operations.reconcile")
+		return map[string]any{"version": control.Version, "methods": methods, "capabilities": []string{"cursor_attach_v1", "turn_item_v1", "pending_request_v1", "input_operation_v1", "board_v1", "operations_v1", "preview_v1", "monitors_v1"}}, nil
 	case "harness.list":
 		return HarnessCatalog(), nil
 	case "harness.capabilities":
@@ -376,6 +390,18 @@ func (server *Server) dispatch(connection *peer, message Message) (any, error) {
 		return nil, err
 	}
 	lock := server.workspaceLock(workspace.ID)
+	if message.Type == "files.download" {
+		return server.downloadOperation(workspace, message)
+	}
+	if strings.HasPrefix(message.Type, "machine.") {
+		return server.machineOperation(connection, workspace, message)
+	}
+	if strings.HasPrefix(message.Type, "preview.") {
+		return server.previewOperation(connection, workspace, message)
+	}
+	if strings.HasPrefix(message.Type, "operations.") {
+		return server.operations(connection, workspace, message)
+	}
 	if strings.HasPrefix(message.Type, "board.") {
 		return server.boardOperation(connection, workspace, message)
 	}
@@ -387,6 +413,9 @@ func (server *Server) dispatch(connection *peer, message Message) (any, error) {
 		defer cancel()
 		switch message.Type {
 		case "compute.acquire":
+			if current.ID != workspace.Owner {
+				return nil, errors.New("workspace owner required to manage cloud resources")
+			}
 			return server.acquireLease(ctx, workspace, input.Provider, input.Seconds)
 		case "compute.list":
 			leases := []Lease{}
@@ -397,9 +426,9 @@ func (server *Server) dispatch(connection *peer, message Message) (any, error) {
 			}
 			return leases, nil
 		case "compute.renew", "compute.release":
-			leaseLock := server.workspaceLock("leases")
-			leaseLock.Lock()
-			defer leaseLock.Unlock()
+			if current.ID != workspace.Owner {
+				return nil, errors.New("workspace owner required to manage cloud resources")
+			}
 			lease, ok := server.Store.Snapshot().Leases[input.Lease]
 			if !ok || lease.Workspace != workspace.ID {
 				return nil, errors.New("lease not found")
@@ -407,6 +436,10 @@ func (server *Server) dispatch(connection *peer, message Message) (any, error) {
 			if message.Type == "compute.release" {
 				return map[string]bool{"released": true}, server.releaseLease(ctx, lease)
 			}
+			leaseLock := server.workspaceLock("cloud-job-" + lease.ID)
+			leaseLock.Lock()
+			defer leaseLock.Unlock()
+			lease = server.Store.Snapshot().Leases[input.Lease]
 			if lease.State != "ready" || time.Now().After(lease.Expires) {
 				return nil, errors.New("lease is not renewable")
 			}
@@ -498,9 +531,11 @@ func (server *Server) dispatch(connection *peer, message Message) (any, error) {
 		err := server.Store.Update(func(next *State) error { next.Sessions[session.ID] = session; return nil })
 		return session, err
 	case "worker.attach":
-		return server.addWorker(connection, workspace, input.Name)
+		return server.addWorker(connection, workspace, input.Name, input.Capabilities...)
 	case "worker.result":
 		return server.workerResult(connection, input.Job, input.Result)
+	case "worker.output":
+		return server.workerOutput(connection, input.Job, input.Output, input.Stderr)
 	}
 	session, exists := state.Sessions[message.Session]
 	if !exists {
@@ -618,7 +653,7 @@ func (server *Server) dispatch(connection *peer, message Message) (any, error) {
 		}
 		return map[string]bool{"ok": true}, nil
 	case "compute.execute":
-		return server.execute(context.Background(), connection, session, input.Command)
+		return server.executeOperation(context.Background(), connection, session, input.Command, input.Operation)
 	}
 	return nil, &control.Fault{Code: "unsupported_operation", Message: "unsupported operation"}
 }

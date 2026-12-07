@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"path/filepath"
@@ -27,10 +28,12 @@ import (
 
 // Watcher is one declared watcher as an ingestion.
 type Watcher struct {
-	Store   board.Store
-	Project string
-	Decl    board.Watcher
-	Now     func() time.Time
+	Store         board.Store
+	Project       string
+	Decl          board.Watcher
+	Now           func() time.Time
+	Execute       func(context.Context, []string, string) ([]byte, error)
+	ExecuteScript func(context.Context, board.Watcher, string, string, []string, io.Writer, io.Writer) error
 	// script is a script trigger's state across its runs (crash backoff,
 	// fire rate); set when it is registered.
 	script *scriptState
@@ -43,6 +46,10 @@ func (w Watcher) now() time.Time {
 		return w.Now()
 	}
 	return time.Now()
+}
+
+func NewWatcher(store board.Store, project string, declaration board.Watcher) Watcher {
+	return Watcher{Store: store, Project: project, Decl: declaration, script: &scriptState{}}
 }
 
 // Spec registers it on its cadence; its first check waits First (else
@@ -63,7 +70,10 @@ func (w Watcher) Spec() ingestion.Spec {
 }
 
 func (w Watcher) command(run string) ingestion.Command {
-	return ingestion.Command{Def: w.Spec(), RunArgs: []string{"sh", "-c", selfCommand(run)}, Dir: w.Decl.Watch.Dir}
+	if w.Execute == nil {
+		run = selfCommand(run)
+	}
+	return ingestion.Command{Def: w.Spec(), RunArgs: []string{"sh", "-c", run}, Dir: w.Decl.Watch.Dir, Execute: w.Execute}
 }
 
 // selfCommand runs a command that starts with "fennec-terminal " (a
@@ -89,7 +99,7 @@ func (w Watcher) Probe(ctx context.Context) error {
 		if w.Decl.Watch.Probe == "" {
 			return nil
 		}
-		return ingestion.Command{RunArgs: []string{"sh", "-c", w.Decl.Watch.Probe}, Dir: w.Decl.Watch.Dir}.Probe(ctx)
+		return ingestion.Command{ProbeArgs: []string{"sh", "-c", w.Decl.Watch.Probe}, Dir: w.Decl.Watch.Dir, Execute: w.Execute}.Probe(ctx)
 	case board.WatchThread:
 		_, err := w.thread()
 		return err
@@ -145,6 +155,9 @@ func (w Watcher) Run(ctx context.Context) (ingestion.Result, error) {
 	}
 
 	if d.Watch.Kind == board.WatchScript {
+		if w.Execute != nil && w.ExecuteScript == nil {
+			return ingestion.Result{}, fmt.Errorf("streaming scripts require a remote streaming executor")
+		}
 		return w.runScript(ctx, d)
 	}
 
@@ -337,7 +350,7 @@ func (ws *watcherSync) sync(sup *ingestion.Supervisor, store board.Store, projec
 			}
 		}
 		for _, d := range f.Active() {
-			wt := Watcher{Store: store, Project: p, Decl: d, script: &scriptState{}}
+			wt := NewWatcher(store, p, d)
 			key0 := p + "/" + d.Name
 			wt.Logf = func(format string, args ...any) { sup.Logf(key0, format, args...) }
 			key := wt.Spec().Key()

@@ -85,9 +85,10 @@ authority. Changing the profile or principal epoch requires configuring the
 owner again. Disable with `{"agent":""}`. Enabled configuration survives server
 restart, and the runner's existing channel recovery exposes unfinished work.
 
-Available owner tools are post, thread, form, finish, thread lookup and channel
-history. External actions, secret fields, previews, monitor supervision,
-knowledge/Roadmap tools and agenda dispatch are not enabled by this group.
+Group 3 enabled post, thread, form, finish, thread lookup and channel history.
+Group 4 (FEN-1153) adds authorized previews, monitor supervision and
+knowledge/Roadmap tools; see [operations-services.md](operations-services.md).
+External actions, secret fields and autonomous agenda dispatch remain disabled.
 The default resident owner still uses its existing loopback Magpie client.
 
 ## Validation boundary

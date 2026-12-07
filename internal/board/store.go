@@ -305,6 +305,8 @@ type Summary struct {
 }
 
 type Store struct {
+	PreviewHome   string
+	CheckModel    func(home, agent, model string) error
 	StorageRoot   string
 	WorkspacePath string
 	Launch        func(Store, Project, Request)
@@ -1191,8 +1193,12 @@ func (s Store) CheckChoice(c Choice) error {
 	}
 	// A Mac replica passes new requests on to the cloud computer, whose
 	// agents run them; its own model lists don't apply.
-	if ModelCheck != nil && s.Role != "local" {
-		if err := ModelCheck(s.Home, c.Agent, c.Model); err != nil {
+	check := s.CheckModel
+	if check == nil {
+		check = ModelCheck
+	}
+	if check != nil && s.Role != "local" {
+		if err := check(s.Home, c.Agent, c.Model); err != nil {
 			return &ChoiceError{err.Error()}
 		}
 	}

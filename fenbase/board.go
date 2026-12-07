@@ -5,15 +5,19 @@ import (
 	"errors"
 	"fennec/internal/agentservice"
 	"fennec/internal/board"
+	"fennec/internal/preview"
 	"path/filepath"
 	"slices"
+	"strings"
 )
 
 type BoardService struct {
-	Project       string `json:"project"`
-	OwnerAgent    string `json:"owner_agent,omitempty"`
-	OwnerEpoch    uint64 `json:"owner_epoch,omitempty"`
-	OwnerRevision uint64 `json:"owner_revision,omitempty"`
+	MonitorEpoch   uint64 `json:"monitor_epoch,omitempty"`
+	MonitorSession string `json:"monitor_session,omitempty"`
+	Project        string `json:"project"`
+	OwnerAgent     string `json:"owner_agent,omitempty"`
+	OwnerEpoch     uint64 `json:"owner_epoch,omitempty"`
+	OwnerRevision  uint64 `json:"owner_revision,omitempty"`
 }
 
 var boardMethods = []string{"board.initialize", "board.read", "board.threads", "board.thread.read", "board.thread.create", "board.thread.reply", "board.thread.retry", "board.thread.stop", "board.thread.done", "board.thread.report", "board.channel.read", "board.channel.post", "board.form.post", "board.form.submit", "board.approvals", "board.approval.respond", "board.owner.configure"}
@@ -33,7 +37,16 @@ func (server *Server) scopedBoard(user User, workspace Workspace) (board.Store, 
 	if err != nil {
 		return board.Store{}, err
 	}
-	return board.Store{Home: service.Scope.Home, StorageRoot: filepath.Join(service.Scope.Storage, "board"), WorkspacePath: server.Store.WorkPath(workspace.ID), Role: "cloud", RunPrincipal: user.ID, RunEpoch: user.Epoch, Launch: func(board.Store, board.Project, board.Request) {}}, nil
+	return board.Store{Home: service.Scope.Home, PreviewHome: service.Scope.Storage, StorageRoot: filepath.Join(service.Scope.Storage, "board"), WorkspacePath: server.Store.WorkPath(workspace.ID), Role: "cloud", RunPrincipal: user.ID, RunEpoch: user.Epoch, Launch: func(board.Store, board.Project, board.Request) {}, CheckModel: func(home, agent, model string) error {
+		profile, err := service.Profile(agent)
+		if err != nil {
+			return err
+		}
+		if model != profile.Model {
+			return errors.New("configure the requested model through the scoped provider service first")
+		}
+		return nil
+	}}, nil
 }
 
 func (server *Server) saveBoard(workspace string, config BoardService) error {
@@ -58,19 +71,20 @@ func (server *Server) boardOperation(connection *peer, workspace Workspace, mess
 		return nil, err
 	}
 	var input struct {
-		Number     int                  `json:"number"`
-		Message    int                  `json:"message"`
-		Title      string               `json:"title"`
-		Body       string               `json:"body"`
-		Agent      string               `json:"agent"`
-		Run        string               `json:"run"`
-		Outcome    string               `json:"outcome"`
-		Key        string               `json:"operation_id"`
-		Request    string               `json:"request_id"`
-		Session    string               `json:"session_id"`
-		Decision   string               `json:"decision"`
-		Form       board.MessageForm    `json:"form"`
-		Submission board.FormSubmission `json:"submission"`
+		Number     int                      `json:"number"`
+		Message    int                      `json:"message"`
+		Title      string                   `json:"title"`
+		Body       string                   `json:"body"`
+		Agent      string                   `json:"agent"`
+		Run        string                   `json:"run"`
+		Outcome    string                   `json:"outcome"`
+		Key        string                   `json:"operation_id"`
+		Request    string                   `json:"request_id"`
+		Session    string                   `json:"session_id"`
+		Decision   string                   `json:"decision"`
+		Form       board.MessageForm        `json:"form"`
+		Submission board.FormSubmission     `json:"submission"`
+		Previews   []board.PreviewReference `json:"previews"`
 	}
 	if err := json.Unmarshal(message.Data, &input); err != nil && len(message.Data) != 0 {
 		return nil, err
@@ -105,6 +119,23 @@ func (server *Server) boardOperation(connection *peer, workspace Workspace, mess
 		return nil, errors.New("initialize this workspace's board first")
 	}
 	project := config.Project
+	decodedBody, decodedRefs, err := preview.DecodeReply(input.Body)
+	if err != nil {
+		return nil, err
+	}
+	_, legacyRefs := preview.ExtractLegacy(decodedBody)
+	if err := server.validatePreviews(connection, workspace, append(decodedRefs, legacyRefs...)); err != nil {
+		return nil, err
+	}
+	if err := server.validatePreviews(connection, workspace, input.Previews); err != nil {
+		return nil, err
+	}
+	if err := server.validatePreviews(connection, workspace, input.Form.Previews); err != nil {
+		return nil, err
+	}
+	if strings.HasPrefix(message.Type, "board.knowledge.") || strings.HasPrefix(message.Type, "board.monitor.") || message.Type == "board.agenda" {
+		return server.boardOperations(connection, workspace, store, project, message)
+	}
 	switch message.Type {
 	case "board.read":
 		return store.Project(project)
@@ -123,6 +154,9 @@ func (server *Server) boardOperation(connection *peer, workspace Workspace, mess
 	case "board.thread.done":
 		return store.Stop(project, input.Number, connection.user.Name, board.StopDone)
 	case "board.thread.report":
+		if len(input.Previews) > 0 {
+			input.Body = string(payload(map[string]any{"body": input.Body, "previews": input.Previews}))
+		}
 		if input.Outcome != board.Resolved && input.Outcome != board.NeedsYou && input.Outcome != board.Failed {
 			return nil, board.ErrInvalid
 		}
@@ -144,7 +178,11 @@ func (server *Server) boardOperation(connection *peer, workspace Workspace, mess
 	case "board.channel.read":
 		return store.Main(project)
 	case "board.channel.post":
-		return store.PostMainWithClientID(project, connection.user.Name, input.Body, false, nil, 0, "", input.Key)
+		attachments, err := board.PreviewAttachments(input.Previews)
+		if err != nil {
+			return nil, err
+		}
+		return store.PostMainWithClientID(project, connection.user.Name, input.Body, false, attachments, 0, "", input.Key)
 	case "board.form.post":
 		if err := boardFormAllowed(input.Form); err != nil {
 			return nil, err
@@ -177,6 +215,11 @@ func (server *Server) boardOperation(connection *peer, workspace Workspace, mess
 				return nil, errors.New("owner requires a scoped approved Magpie profile")
 			}
 			config.OwnerRevision = profile.Revision
+			if err := server.enableMonitors(connection, workspace); err != nil {
+				return nil, err
+			}
+			monitor := server.Store.Snapshot().Boards[workspace.ID]
+			config.MonitorSession, config.MonitorEpoch = monitor.MonitorSession, monitor.MonitorEpoch
 		}
 		config.OwnerAgent, config.OwnerEpoch = input.Agent, connection.epoch
 		return config, server.saveBoard(workspace.ID, config)
@@ -186,8 +229,8 @@ func (server *Server) boardOperation(connection *peer, workspace Workspace, mess
 }
 
 func boardFormAllowed(form board.MessageForm) error {
-	if form.Entry != nil || form.Outbound != "" || len(form.Previews) != 0 {
-		return errors.New("external actions and previews are not enabled")
+	if form.Entry != nil || form.Outbound != "" {
+		return errors.New("external actions are not enabled")
 	}
 	for _, field := range form.Fields {
 		if field.Kind == "password" || field.Use != nil {

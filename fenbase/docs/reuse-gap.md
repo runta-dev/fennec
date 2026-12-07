@@ -1,6 +1,8 @@
 # Fenbase reuse gaps (FEN-1138)
 
-Research date: 2026-12-07 (UTC+8). Documentation only; no migration is authorized by this report.
+Research date: 2026-12-07 (UTC+8). The original report was documentation only.
+The owner subsequently authorized the five groups. Implementation updates for
+groups 1–4 appear below; the inventory retains its original comparison baseline.
 
 ## Scope and conclusion
 
@@ -720,9 +722,8 @@ channel history, owner model loops or approval decisions: those operations
 delegate to the existing packages. The added code is the authorized protocol,
 storage/execution adapters, canonical event projection and lifecycle binding.
 
-Group 4 still owns worker enrollment/reverse SSH, cloud lifecycle, previews
-and transfer, monitor supervision, knowledge/Roadmap services and diagnostic
-integration. Group 5 still owns mobile push, browser/computer surfaces,
+Group 4's worker/cloud/file, monitor/knowledge and diagnostic integrations are
+recorded in the FEN-1153 section below. Group 5 still owns mobile push, browser/computer surfaces,
 archive/delete/fork retention and build placement/admission. Secret delivery
 must reuse formvault with those execution/transport boundaries; this server
 does not enable password fields. Native process pooling remains disabled.
@@ -734,3 +735,58 @@ binding, live approval projection, two-device approval CAS, completion replay,
 follow-up run transitions, uncertain-input recovery and owner account/tool
 isolation. Per the feature-thread policy, no tests or compilation were run,
 no CI was polled, and no production accounts or paid compute were used.
+
+## Group 4 implementation (FEN-1153)
+
+Implemented on 2026-12-07 (UTC+8). The API, setup prerequisites and limits are
+in [operations-services.md](operations-services.md). This is server integration,
+not Desktop/iOS migration or proof of live platform acceptance.
+
+- **H:** scoped enrollment uses `localssh.LinkBootstrap`, existing pairing
+  identities, alias/host trust and relay-process checks. `DialPairedRelay`
+  shares the existing inner SSH handshake. The Fenbase connected worker and
+  paired endpoint feed the same executor; cold platform installation remains
+  the existing Fennec pairing flow, not a second enrollment UI.
+- **I:** existing Runta creation/readiness/SSH are retained. Isolated-name and
+  purpose-fenced deletion is shared in `runta.DeleteOwnedIsolated`, with a
+  durable deletion revision. Per-owner runtime limits, explicit service funding,
+  principal/time accounting and per-runtime lifecycle locks are added. The
+  desktop shared-cloud selection/deletion controller is intentionally not
+  applied to isolated workspace leases.
+- **J:** `preview.Store` accepts a workspace resolver and `board.Store` an
+  artifact home. Shared immutable rendering/references feed channel/form/thread
+  attachments and MCP `preview_register`. Authorized chunk reads and
+  `sessiondownload.ServeWorkspace` reuse existing artifact/download formats.
+  Existing file CAS and native resume storage remain authoritative.
+- **K:** board definitions/decisions/ledger/wakes and ingestion supervisor,
+  watcher, trigger parser, logging/backoff and owner tools are reused. Injected
+  command/probe/script execution runs remotely, including streamed stdout/stderr;
+  epoch revocation and definition revisions cancel old registrations. Bounded
+  remote runs retain the ten-minute/64 KiB-stream limits.
+- **L:** knowledge listing/read/edit/history and Roadmap use the existing board
+  implementation and fixed notes. Owner tools are enabled through group-3 scope
+  and authorization injection; Goals stay human-owned and autonomous agenda
+  dispatch stays off. Scoped model validation replaces the resident global
+  model-probe hook, so importing threadrunner cannot launch a central CLI.
+- **M / FEN-1143 group 4:** scoped `audit.Store` and `telemetry.ErrorKind`, durable
+  job identity/correlation, per-user admission, worker cancellation and runtime
+  fencing are connected. Unknown operations are queryable and explicitly
+  acknowledged, never automatically rerun. Received results remain in the WAL
+  before CAS application. No global analytics or billing service is duplicated.
+
+Removed duplication: both SSH endpoint paths now share one snapshot/result
+transport; existing relay bootstrap and Mac relay share one private-key reader;
+session/home and workspace downloads share one stream implementation. The
+watcher executor/probe and script start hooks preserve the existing parser and
+supervisor rather than adding another scheduler, monitor ledger, knowledge
+store, preview format or audit format.
+
+Remaining group 5: mobile push, browser/computer operations, archives/fork,
+retention/backups/idle unload and build dispatch. Secret-form delivery and
+native host pooling remain separately gated. Cold machine installation and
+live transport/provider acceptance still need the real platform environment;
+no new paid resources or production credentials were used here.
+
+Regression fixtures were added but not run. Only formatting, whitespace and
+source import-graph inspection were performed under the feature-thread policy;
+there was no compilation, test execution, CI polling or deployment validation.

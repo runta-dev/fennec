@@ -116,7 +116,7 @@ func ServeMacRelay(ctx context.Context, home, device, port string, input io.Read
 	if err != nil {
 		return fmt.Errorf("relay host key: %w", err)
 	}
-	identity, err := readSigner(device)
+	identity, err := pairedIdentity(home, device)
 	if err != nil {
 		return fmt.Errorf("device identity: %w", err)
 	}

@@ -157,6 +157,7 @@ func (host *Host) Interrupt(session, turn string) error {
 	if err := host.writeLocked(request); err != nil {
 		return err
 	}
+	host.server.cancelExecutions(session, turn)
 	_, err := host.server.Store.AppendEvent(host.session, "turn.interrupt_requested", agentservice.TurnItem{Turn: host.trajectoryTurn, State: "requested"})
 	return err
 }

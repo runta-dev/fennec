@@ -44,7 +44,10 @@ type Upload struct {
 	Path    string   `json:"path"`
 	Preview Metadata `json:"preview"`
 }
-type Store struct{ Home string }
+type Store struct {
+	Home          string
+	WorkspacePath func(string) (string, error)
+}
 
 func validName(name string) bool {
 	return name != "" && name != "." && name != ".." && name != ".receipt.json" && len(name) <= 240 && !strings.ContainsAny(name, "/\\\x00\r\n\x1b")
@@ -81,6 +84,14 @@ func (s Store) workspace(session string) (*os.Root, error) {
 func (s Store) workspaceWithPath(session string) (*os.Root, string, error) {
 	if !sessionid.Valid(session) {
 		return nil, "", ErrInvalid
+	}
+	if s.WorkspacePath != nil {
+		path, err := s.WorkspacePath(session)
+		if err != nil {
+			return nil, "", err
+		}
+		root, err := os.OpenRoot(path)
+		return root, path, err
 	}
 	home, err := os.OpenRoot(s.Home)
 	if err != nil {

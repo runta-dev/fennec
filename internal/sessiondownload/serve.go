@@ -273,6 +273,28 @@ func Serve(ctx context.Context, home, session, requested string, maxBytes int64,
 	if err != nil {
 		return err
 	}
+	return serveRoot(ctx, root, requestedRel, realRel, maxBytes, out)
+}
+
+func ServeWorkspace(ctx context.Context, directory, requested string, maxBytes int64, out io.Writer) error {
+	if err := ValidateMaxBytes(maxBytes); err != nil {
+		return err
+	}
+	if err := ValidatePath(requested); err != nil {
+		return err
+	}
+	if filepath.IsAbs(requested) {
+		return invalid("Workspace-relative path required")
+	}
+	root, err := os.OpenRoot(directory)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	return serveRoot(ctx, root, requested, requested, maxBytes, out)
+}
+
+func serveRoot(ctx context.Context, root *os.Root, requestedRel, realRel string, maxBytes int64, out io.Writer) error {
 	// The os.Root open below also refuses to leave the workspace, so a link
 	// swapped in after the checks above still cannot escape.
 	info, err := root.Stat(realRel)

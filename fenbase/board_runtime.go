@@ -23,6 +23,30 @@ type boardOwnerRuntime struct {
 type ownerBoard struct {
 	board.Store
 	authorize func() error
+	previews  func([]board.PreviewReference) error
+}
+
+func (store ownerBoard) EditKnowledge(project string, edit board.KnowledgeEdit) (board.Concept, board.KnowledgeChange, error) {
+	if err := store.authorize(); err != nil {
+		return board.Concept{}, board.KnowledgeChange{}, err
+	}
+	if board.NormalizeKnowledgeID(edit.ID) == board.AgendaDoc {
+		role, _ := board.AgendaRole(edit.Section)
+		if (edit.Action != board.KnowledgeAppend && edit.Action != board.KnowledgeReplaceSection) || (role != board.AgendaWorking && role != board.AgendaNext) || strings.Contains("\n"+edit.Text, "\n## ") {
+			return board.Concept{}, board.KnowledgeChange{}, errors.New("owner may edit only Working and Next sections; Goals remain human-owned")
+		}
+	}
+	return store.Store.EditKnowledge(project, edit)
+}
+
+func (store ownerBoard) ProposeWatcher(project, action string, watcher board.Watcher, body string, seen int) (board.MainMessage, error) {
+	if err := store.authorize(); err != nil {
+		return board.MainMessage{}, err
+	}
+	if watcher.Watch.Dir != "" && watcher.Watch.Dir != "." {
+		return board.MainMessage{}, errors.New("monitor directory must be workspace root")
+	}
+	return store.Store.ProposeWatcher(project, action, watcher, body, seen)
 }
 
 func (store ownerBoard) PostMainReply(project string, reply board.MainReply) (board.MainMessage, error) {
@@ -30,7 +54,12 @@ func (store ownerBoard) PostMainReply(project string, reply board.MainReply) (bo
 		return board.MainMessage{}, err
 	}
 	if len(reply.Previews) != 0 {
-		return board.MainMessage{}, errors.New("previews are not enabled")
+		if store.previews == nil {
+			return board.MainMessage{}, errors.New("preview service unavailable")
+		}
+		if err := store.previews(reply.Previews); err != nil {
+			return board.MainMessage{}, err
+		}
 	}
 	return store.Store.PostMainReply(project, reply)
 }
@@ -39,8 +68,16 @@ func (store ownerBoard) PostDecision(project string, number int, body string, de
 	if err := store.authorize(); err != nil {
 		return board.MainMessage{}, err
 	}
-	if decision.Entry != nil || len(decision.Previews) != 0 {
-		return board.MainMessage{}, errors.New("external actions and previews are not enabled")
+	if decision.Entry != nil {
+		return board.MainMessage{}, errors.New("external actions are not enabled")
+	}
+	if len(decision.Previews) != 0 {
+		if store.previews == nil {
+			return board.MainMessage{}, errors.New("preview service unavailable")
+		}
+		if err := store.previews(decision.Previews); err != nil {
+			return board.MainMessage{}, err
+		}
 	}
 	return store.Store.PostDecision(project, number, body, decision, seen)
 }
@@ -51,6 +88,14 @@ func (store ownerBoard) PostForm(project, question string, form board.MessageFor
 	}
 	if err := boardFormAllowed(form); err != nil {
 		return board.MainMessage{}, err
+	}
+	if len(form.Previews) != 0 {
+		if store.previews == nil {
+			return board.MainMessage{}, errors.New("preview service unavailable")
+		}
+		if err := store.previews(form.Previews); err != nil {
+			return board.MainMessage{}, err
+		}
 	}
 	return store.Store.PostForm(project, question, form)
 }
@@ -99,8 +144,10 @@ func (server *Server) startBoardOwner(ctx context.Context, workspace Workspace, 
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	runtime := &boardOwnerRuntime{config: config, cancel: cancel, done: make(chan struct{})}
-	tools := []string{"post", "thread", "form", "finish", "thread_search", "thread_list", "thread_read", "history_list", "history_read", "history_grep"}
-	runner := owner.Runner{Store: ownerBoard{Store: store, authorize: authorize}, Magpie: magpie, ToolNames: tools, Agenda: owner.AgendaConfig{Off: true}, AuthorizeTool: func(name string) error {
+	tools := []string{"post", "thread", "form", "finish", "thread_search", "thread_list", "thread_read", "history_list", "history_read", "history_grep", "knowledge", "agenda", "watcher", "ingestion"}
+	runner := owner.Runner{Store: ownerBoard{Store: store, authorize: authorize, previews: func(refs []board.PreviewReference) error {
+		return server.validatePreviews(&peer{user: user, epoch: config.OwnerEpoch}, workspace, refs)
+	}}, Magpie: magpie, ToolNames: tools, Agenda: owner.AgendaConfig{Off: true}, AuthorizeTool: func(name string) error {
 		if err := authorize(); err != nil {
 			return err
 		}
@@ -109,6 +156,7 @@ func (server *Server) startBoardOwner(ctx context.Context, workspace Workspace, 
 		}
 		return errors.New("this owner tool is not enabled in Fenbase")
 	}}
+	runner.Ingestions = scopedMonitorControl{server: server, workspace: workspace.ID, project: config.Project, authorize: authorize}
 	go func() {
 		defer close(runtime.done)
 		if err := runner.Run(ctx); err != nil && ctx.Err() == nil {

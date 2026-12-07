@@ -13,6 +13,14 @@ import (
 
 type PreviewReference = preview.Reference
 
+func (s Store) previewStore() preview.Store {
+	home := s.PreviewHome
+	if home == "" {
+		home = s.Home
+	}
+	return preview.Store{Home: home}
+}
+
 func (channel MainChannel) withPreviewAttachments() MainChannel {
 	channel = channel.Bare()
 	for index := range channel.Messages {
@@ -39,7 +47,7 @@ func (s Store) enrichPreviews(refs []PreviewReference) []PreviewReference {
 		return refs
 	}
 	out := make([]PreviewReference, len(refs))
-	store := preview.Store{Home: s.Home}
+	store := s.previewStore()
 	for i, ref := range refs {
 		if ref.Size == 0 || ref.Name == "" || ref.MIME == "" {
 			if metadata, err := store.Metadata(ref.Session, ref.Ref); err == nil {
@@ -67,7 +75,7 @@ func (s Store) previewMetadata(attachment *Attachment) {
 		return
 	}
 	ref := attachment.Preview
-	metadata, err := (preview.Store{Home: s.Home}).Metadata(ref.Session, ref.Ref)
+	metadata, err := s.previewStore().Metadata(ref.Session, ref.Ref)
 	if err != nil {
 		return
 	}
@@ -102,7 +110,7 @@ func (s Store) previewImage(ref PreviewReference) (Attachment, bool) {
 	if readJSON(cache, &cached) == nil && cached.IsImage() && s.HasAttachment(cached) {
 		return cached, true
 	}
-	file, metadata, err := (preview.Store{Home: s.Home}).Open(ref.Session, ref.Ref)
+	file, metadata, err := s.previewStore().Open(ref.Session, ref.Ref)
 	if err != nil {
 		return Attachment{}, false
 	}
@@ -179,6 +187,10 @@ func previewAttachments(refs []PreviewReference) ([]Attachment, error) {
 		attachments = append(attachments, Attachment{ID: hex.EncodeToString(digest[:]), Name: title, MediaType: mediaType, Size: ref.Size, Preview: &copy})
 	}
 	return attachments, nil
+}
+
+func PreviewAttachments(refs []PreviewReference) ([]Attachment, error) {
+	return previewAttachments(refs)
 }
 
 func presentPreviews(body string, attachments []Attachment, refs []PreviewReference) (string, []Attachment) {

@@ -25,6 +25,7 @@ type Command struct {
 	ProbeArgs []string // the probe command; empty means always reachable
 	Dir       string
 	Env       []string
+	Execute   func(context.Context, []string, string) ([]byte, error)
 }
 
 func (c Command) Spec() Spec { return c.Def }
@@ -57,6 +58,9 @@ func (c Command) Run(ctx context.Context) (Result, error) {
 func (c Command) exec(ctx context.Context, argv []string) ([]byte, error) {
 	if len(argv) == 0 {
 		return nil, errors.New("no command")
+	}
+	if c.Execute != nil {
+		return c.Execute(ctx, argv, c.Dir)
 	}
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Dir, cmd.Env = c.Dir, c.Env

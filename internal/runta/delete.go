@@ -27,6 +27,12 @@ func (c *Client) DeleteOwned(ctx context.Context, id, owner string, revision uin
 	return c.deleteOwned(ctx, id, owner, revision, IsFennecRuntime)
 }
 
+func (c *Client) DeleteOwnedIsolated(ctx context.Context, id, owner string, revision uint64, name string) error {
+	return c.deleteOwned(ctx, id, owner, revision, func(runtime Runtime) bool {
+		return name != "" && runtime.Name == name && runtime.Environment["FENNEC_PURPOSE"] == PurposeIsolated
+	})
+}
+
 func (c *Client) deleteOwned(ctx context.Context, id, owner string, revision uint64, allow func(Runtime) bool) error {
 	if id == "" || owner == "" {
 		return fmt.Errorf("confirmed runtime identity required")

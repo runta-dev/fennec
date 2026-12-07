@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"golang.org/x/crypto/ssh"
 	"io"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 )
 
@@ -29,7 +31,8 @@ func (files localJobFiles) Call(ctx context.Context, operation, session string, 
 
 func ExecuteJob(input io.Reader, output io.Writer) error {
 	var envelope jobEnvelope
-	if err := json.NewDecoder(io.LimitReader(input, 12<<20)).Decode(&envelope); err != nil {
+	decoder := json.NewDecoder(io.LimitReader(input, 12<<20))
+	if err := decoder.Decode(&envelope); err != nil {
 		return err
 	}
 	if envelope.Job.Deadline.IsZero() || envelope.Job.Deadline.After(time.Now().Add(10*time.Minute)) {
@@ -40,11 +43,36 @@ func ExecuteJob(input io.Reader, output io.Writer) error {
 		return err
 	}
 	defer os.RemoveAll(directory)
-	result := runJob(context.Background(), localJobFiles(envelope.Files), directory, envelope.Job)
-	return json.NewEncoder(output).Encode(result)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if envelope.Job.Control {
+		if closer, ok := input.(io.Closer); ok {
+			defer closer.Close()
+		}
+		go func() { var control json.RawMessage; _ = decoder.Decode(&control); cancel() }()
+	}
+	encoder := json.NewEncoder(output)
+	var encoding sync.Mutex
+	result := runJob(ctx, localJobFiles(envelope.Files), directory, envelope.Job, func(data []byte, stderr bool) {
+		encoding.Lock()
+		defer encoding.Unlock()
+		if envelope.Job.Stream {
+			_ = encoder.Encode(executionPacket{Output: data, Stderr: stderr})
+		}
+	})
+	if envelope.Job.Stream {
+		return encoder.Encode(executionPacket{Result: &result})
+	}
+	return encoder.Encode(result)
 }
 
 func (server *Server) executeCloud(ctx context.Context, workspace Workspace, job ToolJob) (ToolResult, error) {
+	if machine, ok := server.Store.Snapshot().Machines[workspace.ID]; ok {
+		lock := server.workspaceLock("paired-job-" + workspace.ID)
+		lock.Lock()
+		defer lock.Unlock()
+		return server.executePaired(ctx, workspace, job, machine)
+	}
 	var selected Lease
 	for _, lease := range server.Store.Snapshot().Leases {
 		if lease.Workspace == workspace.ID && lease.Provider == "runta" && lease.State == "ready" && time.Now().Before(lease.Expires) {
@@ -62,6 +90,25 @@ func (server *Server) executeCloud(ctx context.Context, workspace Workspace, job
 	if current.State != "ready" || time.Now().After(current.Expires) {
 		return ToolResult{}, errors.New("cloud lease expired")
 	}
+	client, err := server.cloudClient()
+	if err != nil {
+		return ToolResult{}, err
+	}
+	connection, err := client.ConnectOwned(ctx, selected.Runtime, filepath.Join(server.Store.Directory, "machines", selected.ID))
+	if err != nil {
+		return ToolResult{}, err
+	}
+	defer connection.Close()
+	return server.executeSSH(ctx, workspace, job, connection, "'/tmp/fenbase-"+selected.ID+"/fenbase' execute-job")
+}
+
+func (server *Server) executeSSH(ctx context.Context, workspace Workspace, job ToolJob, connection *ssh.Client, command string) (ToolResult, error) {
+	if err := ctx.Err(); err != nil {
+		return ToolResult{}, err
+	}
+	stop := context.AfterFunc(ctx, func() { connection.Close() })
+	defer stop()
+	job.Control = true
 	envelope := jobEnvelope{Job: job, Files: map[string][]byte{}}
 	var total int
 	for _, entry := range job.Files {
@@ -78,15 +125,6 @@ func (server *Server) executeCloud(ctx context.Context, workspace Workspace, job
 		}
 		envelope.Files[entry.Path] = data
 	}
-	client, err := server.cloudClient()
-	if err != nil {
-		return ToolResult{}, err
-	}
-	connection, err := client.ConnectOwned(ctx, selected.Runtime, filepath.Join(server.Store.Directory, "machines", selected.ID))
-	if err != nil {
-		return ToolResult{}, err
-	}
-	defer connection.Close()
 	session, err := connection.NewSession()
 	if err != nil {
 		return ToolResult{}, err
@@ -96,28 +134,37 @@ func (server *Server) executeCloud(ctx context.Context, workspace Workspace, job
 	if err != nil {
 		return ToolResult{}, err
 	}
+	defer input.Close()
 	output, err := session.StdoutPipe()
 	if err != nil {
 		return ToolResult{}, err
 	}
-	if err = session.Start("'/tmp/fenbase-" + selected.ID + "/fenbase' execute-job"); err != nil {
+	if err := server.submitExecution(job.ID); err != nil {
 		return ToolResult{}, err
 	}
-	finished := make(chan struct{})
-	defer close(finished)
-	go func() {
-		select {
-		case <-ctx.Done():
-			connection.Close()
-		case <-finished:
-		}
-	}()
+	if err = session.Start(command); err != nil {
+		return ToolResult{}, err
+	}
 	if err = json.NewEncoder(input).Encode(envelope); err != nil {
 		return ToolResult{}, err
 	}
-	input.Close()
 	var result ToolResult
-	if err = json.NewDecoder(io.LimitReader(output, 12<<20)).Decode(&result); err != nil {
+	decoder := json.NewDecoder(io.LimitReader(output, 12<<20))
+	if job.Stream {
+		for {
+			var packet executionPacket
+			if err := decoder.Decode(&packet); err != nil {
+				return ToolResult{}, err
+			}
+			if packet.Result != nil {
+				result = *packet.Result
+				break
+			}
+			if err := server.executionOutput(job.ID, packet.Output, packet.Stderr); err != nil {
+				return ToolResult{}, err
+			}
+		}
+	} else if err = decoder.Decode(&result); err != nil {
 		return ToolResult{}, err
 	}
 	if err = session.Wait(); err != nil {

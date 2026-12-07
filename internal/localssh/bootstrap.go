@@ -58,19 +58,10 @@ func BootstrapExistingLink(ctx context.Context, home string, r LinkBootstrap) (L
 	if err != nil || !result.Ready {
 		return result, err
 	}
-	keyPath := filepath.Join(home, ".ssh/fennec", r.Device)
-	info, err := os.Lstat(keyPath)
+	key, err := pairedIdentity(home, r.Device)
 	if os.IsNotExist(err) {
 		return LinkBootstrapResult{NeedsSetup: true}, nil
 	}
-	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 || info.Size() > 16384 {
-		return LinkBootstrapResult{}, fmt.Errorf("invalid runtime pairing key")
-	}
-	data, err := os.ReadFile(keyPath)
-	if err != nil {
-		return LinkBootstrapResult{}, fmt.Errorf("runtime pairing key unavailable")
-	}
-	key, err := ssh.ParsePrivateKey(data)
 	if err != nil || key.PublicKey().Type() != ssh.KeyAlgoED25519 {
 		return LinkBootstrapResult{}, fmt.Errorf("invalid runtime pairing key")
 	}

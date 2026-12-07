@@ -585,6 +585,9 @@ func (host *Host) Input(text string) error {
 }
 
 func (host *Host) Stop() {
+	if host.server != nil {
+		host.server.cancelExecutions(host.session.ID, "")
+	}
 	host.mu.Lock()
 	for _, terminal := range host.terminals {
 		terminal.cancel()
