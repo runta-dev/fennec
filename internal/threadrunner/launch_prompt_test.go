@@ -1,8 +1,11 @@
 package threadrunner
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"fennec/internal/board"
 	r "fennec/internal/runtime"
@@ -27,12 +30,37 @@ func TestLaunchPromptRules(t *testing.T) {
 		{"agent without a prompt option", plain, "pi", prompt, false, ""},
 		{"images are pasted", withImage, "claude", prompt, false, ""},
 		{"no prompt given", plain, "claude", nil, false, ""},
-		{"too long for one argument", plain, "claude", &board.Prompt{Full: strings.Repeat("x", r.MaxLaunchPrompt+1)}, false, ""},
 	}
 	for _, c := range cases {
-		if got := launchPrompt(store, c.request, c.agent, c.prompt, c.continued); got != c.want {
+		if got := launchPrompt(store, c.request, c.agent, c.prompt, c.continued, "s1"); got != c.want {
 			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
 		}
+	}
+}
+
+// FEN-1162: a long launch prompt, even one too long for one argument, goes
+// into ~/.fen/board/prompts and the agent gets a one-line reference to it.
+func TestLongLaunchPromptIsAFileReference(t *testing.T) {
+	store := board.Store{Home: t.TempDir()}
+	plain := board.Request{Messages: []board.Message{{Body: "hi"}}}
+	for _, size := range []int{InlinePromptLimit + 1, r.MaxLaunchPrompt + 1} {
+		full := strings.Repeat("x", size)
+		got := launchPrompt(store, plain, "claude", &board.Prompt{Full: full}, false, "s1")
+		path := filepath.Join(store.Home, ".fen/board/prompts/s1.md")
+		if !strings.Contains(got, path) || len(got) > 300 {
+			t.Fatalf("size %d: got %q, want a short reference to %s", size, got, path)
+		}
+		if data, err := os.ReadFile(path); err != nil || string(data) != full {
+			t.Fatalf("size %d: prompt file holds %d bytes, err %v", size, len(data), err)
+		}
+	}
+	old := filepath.Join(store.Home, ".fen/board/prompts/old.md")
+	os.WriteFile(old, []byte("x"), 0600)
+	stale := time.Now().Add(-promptFileTTL - time.Hour)
+	os.Chtimes(old, stale, stale)
+	launchPrompt(store, plain, "claude", &board.Prompt{Full: strings.Repeat("y", 2*InlinePromptLimit)}, false, "s2")
+	if _, err := os.Stat(old); !os.IsNotExist(err) {
+		t.Fatalf("a stale prompt file was kept: %v", err)
 	}
 }
 

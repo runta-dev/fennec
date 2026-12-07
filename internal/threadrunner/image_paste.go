@@ -101,6 +101,9 @@ func SendRequest(ctx context.Context, store board.Store, query func(context.Cont
 	if err != nil {
 		return err
 	}
+	// FEN-1162: a long prompt goes into a file beside the terminal; only a
+	// one-line reference to it is typed.
+	prompt = stagePrompt(ctx, query, terminal, promptFileName(request), prompt)
 	text := requestDeliveryText(images, paths, prompt)
 	mark(ctx, "deliver_prepare")
 	raw, err := sendWhenSettled(ctx, query, terminal, text)
