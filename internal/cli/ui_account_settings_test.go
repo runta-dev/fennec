@@ -77,6 +77,25 @@ assert.equal(languageSetting,'system');
 	}
 }
 
+func TestPanelMissingTranslationFallsBackToEnglish(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "native/macos/UI/locale.js"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := string(data)
+	start, end := strings.Index(source, "function messageText("), strings.Index(source, "function uiCopy(")
+	if start < 0 || end <= start {
+		t.Fatal("message lookup unavailable")
+	}
+	script := `const assert=require('node:assert/strict');const messages={test:{'en-US':'English','zh-CN':'Chinese'}};` + source[start:end] + `
+assert.equal(messageText('test','zh-TW'),'English');
+assert.equal(messageText('test','unknown'),'English');
+assert.equal(messageText('test','zh-CN'),'Chinese');`
+	if output, err := exec.Command("node", "-e", script).CombinedOutput(); err != nil {
+		t.Fatalf("translation fallback check: %v %s", err, output)
+	}
+}
+
 // FEN-588: the panel's language setting can follow the system (the default),
 // and that is what it shows and what a new install imports.
 func TestPanelLanguageSettingFollowsSystem(t *testing.T) {

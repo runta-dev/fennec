@@ -28,7 +28,7 @@ const messageToken = /\[\[i18n:([a-zA-Z][a-zA-Z0-9_.]*)\]\]/g;
 function messageText(key, locale = language) {
   if (!Object.prototype.hasOwnProperty.call(messages,key)) return null;
   const entry = messages[key];
-  return entry[locale] ?? (locale === 'en-GB' ? entry['en-US'] : locale === 'zh-TW' ? entry['zh-CN'] : undefined) ?? entry['en-US'];
+  return entry[locale] ?? entry['en-US'];
 }
 function uiCopy(text, locale) {
   const separator = locale === 'ja' ? '\u3001' : locale?.startsWith('zh') ? '\uff0c' : ' · ';

@@ -16,7 +16,7 @@ enum L10n {
         let resolved = panelLanguage(language)
         let locale = resolved == "en-GB" ? "en-US" : resolved
         let row = messages[key]
-        let value = row?[locale] ?? (locale == "zh-TW" ? row?["zh-CN"] : nil) ?? FennecEnglish.messages[key] ?? key
+        let value = row?[locale] ?? FennecEnglish.messages[key] ?? key
         return displayText(value, locale: locale)
     }
     /// A system language tag as one of the panel's languages (FEN-29: a new
