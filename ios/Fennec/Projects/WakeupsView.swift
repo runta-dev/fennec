@@ -767,13 +767,19 @@ struct WakeupsView: View {
         return f
     }
 
-    /// FEN-1135: day headings for the Activities timeline in the user's time zone,
-    /// "Mon Dec 7" / "12月7日 周一"; other years add the year ("Mon, Dec 7, 2025").
+    /// FEN-1135: day headings for the Activities timeline in the user's time zone, matching
+    /// Desktop: "Mon Dec 7" / "12月7日 周一"; other years add the year ("Mon Dec 7, 2025",
+    /// "2025年12月7日 周日"). English uses a fixed format so iOS doesn't add Apple's comma.
     private func dayHeadingFormatter(withYear: Bool, language: String = L10n.language) -> DateFormatter {
         let f = DateFormatter()
-        f.locale = Locale(identifier: language)
         f.timeZone = .current
-        f.setLocalizedDateFormatFromTemplate(withYear ? "EEEMMMdyyyy" : "EEEMMMd")
+        if language == "zh-CN" {
+            f.locale = Locale(identifier: language)
+            f.setLocalizedDateFormatFromTemplate(withYear ? "EEEMMMdyyyy" : "EEEMMMd")
+        } else {
+            f.locale = Locale(identifier: "en_US_POSIX")
+            f.dateFormat = withYear ? "EEE MMM d, yyyy" : "EEE MMM d"
+        }
         return f
     }
 
