@@ -141,13 +141,11 @@
    radio.onchange = () => { selected = plan; draw(); };
    const body = element('div');
    body.append(element('strong', `${plan === 'starter' ? 'Starter' : 'Pro'} · $${plan === 'starter' ? '30' : '50'} ${text('[[i18n:ui.plans_month]]')}`),
-    element('p', text(plan === 'starter' ? '[[i18n:ui.plans_starter_spec]]' : '[[i18n:ui.plans_pro_spec]]'), 'plan-detail'),
-    element('p', text(plan === 'starter' ? '[[i18n:ui.plans_starter_hours]]' : '[[i18n:ui.plans_pro_hours]]'), 'plan-detail'));
+    element('p', text(plan === 'starter' ? '[[i18n:ui.plans_starter_spec]]' : '[[i18n:ui.plans_pro_spec]]'), 'plan-detail'));
    choice.append(radio, body); options.append(choice);
   }
-  section.append(options, element('p', text('[[i18n:ui.plans_terms]]'), 'plan-detail'));
+  section.append(options);
   if (selected === 'starter') {
-   section.append(element('p', text('[[i18n:ui.plans_smaller]]'), 'plan-detail'));
    const warning = storageWarning(); if (warning) section.append(warning);
   }
   const next = button(text('[[i18n:ui.plans_continue]]', {price: price()}), () => {
