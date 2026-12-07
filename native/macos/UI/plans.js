@@ -26,6 +26,11 @@
  const price = () => selected === 'starter' ? '30' : '50';
  const name = () => selected === 'starter' ? 'Starter' : 'Pro';
  const card = () => payload.default_card?.brand && /^\d{4}$/.test(payload.default_card?.last4 || '') ? payload.default_card : null;
+ const storageWarning = () => {
+  const used = Number(lastMetricsPayload?.disk_used_bytes) / 1024 ** 3;
+  if (!Number.isFinite(used) || used <= 40) return null;
+  return element('p', text('[[i18n:ui.plans_disk_warning]]', {used: new Intl.NumberFormat(document.documentElement.lang, {maximumFractionDigits: 1}).format(used)}), 'plan-detail plan-warning');
+ };
  const canSelect = plan => payload.billing?.plan !== plan || payload.billing?.plan_cancel_at_period_end || !!payload.billing?.plan_next;
  window.resetPlans = () => {
   selected = 'pro'; state = 'plans'; payload = {}; busy = false; continueAfterLoad = false; paymentAvailable = false;
@@ -55,6 +60,7 @@
     element('p', text(plan === 'starter' ? '[[i18n:ui.plans_starter_spec]]' : '[[i18n:ui.plans_pro_spec]]'), 'plan-detail'),
     element('p', text(plan === 'starter' ? '[[i18n:ui.plans_starter_hours]]' : '[[i18n:ui.plans_pro_hours]]'), 'plan-detail'),
     button(text('[[i18n:ui.plans_upgrade_to]]', {plan: plan === 'starter' ? 'Starter' : 'Pro'}), () => window.openPlans(plan, true), plan === 'pro'));
+   if (plan === 'starter') { const warning = storageWarning(); if (warning) column.append(warning); }
    comparison.append(column);
   }
   container.append(comparison);
@@ -134,7 +140,10 @@
    choice.append(radio, body); options.append(choice);
   }
   section.append(options, element('p', text('[[i18n:ui.plans_terms]]'), 'plan-detail'));
-  if (selected === 'starter') section.append(element('p', text('[[i18n:ui.plans_smaller]]'), Number(lastMetricsPayload?.disk_used_bytes) > 40 * 1024 ** 3 ? 'plan-detail plan-warning' : 'plan-detail'));
+  if (selected === 'starter') {
+   section.append(element('p', text('[[i18n:ui.plans_smaller]]'), 'plan-detail'));
+   const warning = storageWarning(); if (warning) section.append(warning);
+  }
   if (payload.error) section.append(element('p', text('[[i18n:ui.unable_to_load_account_usage]]')));
   const next = button(text('[[i18n:ui.plans_continue]]', {price: price()}), () => {
    if (card()) { state = 'confirm'; draw(); } else start();
