@@ -102,6 +102,10 @@
    section.append(element('p', text('[[i18n:ui.sign_in_again_to_enable_billing_access]]')),
     button(text('[[i18n:ui.sign_in]]'), () => send('reauthenticate'))); return;
   }
+  if (payload.error || payload.web_only) {
+   section.append(element('p', text('[[i18n:ui.plans_unavailable]]')),
+    button(text('[[i18n:ui.retry]]'), () => send('load-plan'), true)); return;
+  }
   if (state === 'success' || state === 'scheduled' || state === 'card_updated') {
    renderPlanRows(section, payload.billing || {});
    if (card()) section.append(element('p', text('[[i18n:ui.plans_card]]', card())));
@@ -144,7 +148,6 @@
    section.append(element('p', text('[[i18n:ui.plans_smaller]]'), 'plan-detail'));
    const warning = storageWarning(); if (warning) section.append(warning);
   }
-  if (payload.error) section.append(element('p', text('[[i18n:ui.unable_to_load_account_usage]]')));
   const next = button(text('[[i18n:ui.plans_continue]]', {price: price()}), () => {
    if (card()) { state = 'confirm'; draw(); } else start();
   }, true);
