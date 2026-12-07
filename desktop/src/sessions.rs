@@ -511,8 +511,8 @@ mod other_session_tests {
             t["title"] = json!(title);
             other_session_title(&from_terminals(&[t])[0])
         };
-        assert_eq!(titled("排查 Fennec Desktop 本地打不开问题 | nut-right"), "排查 Fennec Desktop 本地打不开问题");
-        assert_eq!(titled("⠋ 申请 HSBC US 账户"), "申请 HSBC US 账户");
+        assert_eq!(titled("\u{6392}\u{67e5} Fennec Desktop \u{672c}\u{5730}\u{6253}\u{4e0d}\u{5f00}\u{95ee}\u{9898} | nut-right"), "\u{6392}\u{67e5} Fennec Desktop \u{672c}\u{5730}\u{6253}\u{4e0d}\u{5f00}\u{95ee}\u{9898}");
+        assert_eq!(titled("⠋ \u{7533}\u{8bf7} HSBC US \u{8d26}\u{6237}"), "\u{7533}\u{8bf7} HSBC US \u{8d26}\u{6237}");
         assert_eq!(titled("nut-right"), "nut-right");
         assert_eq!(titled(""), "nut-right");
         assert_eq!(titled("0123456789abcdef0123456789abcdef"), "nut-right");

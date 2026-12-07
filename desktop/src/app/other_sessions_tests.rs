@@ -184,9 +184,9 @@ fn a_rows_icon_and_title_follow_the_program_and_folder(cx: &mut TestAppContext) 
         let cloud = app.sessions.iter().find(|s| s.address == "cloud:t1").unwrap();
         assert_eq!(app.other_row_face(cloud), ("heart-left".to_owned(), RowIcon::Agent("codex".into())));
         // FEN-1125: once the agent names its session, the row shows that title.
-        app.sessions.iter_mut().find(|s| s.address == "cloud:t1").unwrap().title = "申请 HSBC US 账户".into();
+        app.sessions.iter_mut().find(|s| s.address == "cloud:t1").unwrap().title = "\u{7533}\u{8bf7} HSBC US \u{8d26}\u{6237}".into();
         let cloud = app.sessions.iter().find(|s| s.address == "cloud:t1").unwrap();
-        assert_eq!(app.other_row_face(cloud).0, "申请 HSBC US 账户");
+        assert_eq!(app.other_row_face(cloud).0, "\u{7533}\u{8bf7} HSBC US \u{8d26}\u{6237}");
         // python3: the activity service names the program; the row draws its icon.
         app.activity = serde_json::json!({"t4": {"program": {"name": "Python", "icon": "icons/python.svg"}, "group_state": "idle"}});
         app.apply_activity();
