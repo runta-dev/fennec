@@ -9,6 +9,7 @@ mod card_preview;
 mod file_preview;
 mod attachment_audio;
 mod cloud;
+mod kept_views;
 mod computer;
 mod context_menu;
 mod glide;
@@ -148,6 +149,12 @@ pub struct FennecWindow {
     cloud_attach_failed: std::collections::HashSet<String>,
     /// What `fen attach` printed before it exited, shown with "try again".
     cloud_attach_error: HashMap<String, String>,
+    /// FEN-1122: kept cloud views, least recently shown first.
+    cloud_seen: Vec<String>,
+    /// FEN-1122: automatic re-attaches of a view (count, since).
+    cloud_reconnects: HashMap<String, (u32, std::time::Instant)>,
+    /// FEN-1122: a re-attach waits until then.
+    cloud_reconnect_at: HashMap<String, std::time::Instant>,
     cloud_events: Option<EventLines>,
     core: Option<Arc<Core>>,
     core_error: Option<String>,
@@ -416,6 +423,9 @@ impl FennecWindow {
             cloud_attach_pending: Default::default(),
             cloud_attach_failed: Default::default(),
             cloud_attach_error: HashMap::new(),
+            cloud_seen: Vec::new(),
+            cloud_reconnects: HashMap::new(),
+            cloud_reconnect_at: HashMap::new(),
             cloud_events: None,
             core,
             core_error,
@@ -1574,11 +1584,16 @@ impl FennecWindow {
             // Only the session on screen streams: every attached terminal shares one
             // paced connection to the cloud computer, so a busy hidden agent would
             // delay the echo of what is typed here. Coming back attaches again
-            // (the core repaints the screen and its history).
+            // (the core repaints the screen and its history). FEN-1122: a cloud
+            // session's view stays attached (`kept_views`): its `fen attach`
+            // tells the cloud it is hidden, so it costs next to nothing, and
+            // coming back shows it as it was, without a second attach.
             if let Some(Route::Session(old)) = &self.route {
                 let shown = self.shown_tab(old);
-                if let Some(view) = self.terms.remove(&shown) {
-                    view.read(cx).detach();
+                if !shown.starts_with("cloud:") {
+                    if let Some(view) = self.terms.remove(&shown) {
+                        view.read(cx).detach();
+                    }
                 }
             }
             if let Route::Settings(id, _) = &route {
@@ -1766,12 +1781,18 @@ impl FennecWindow {
         cx: &mut Context<Self>,
     ) -> Option<Entity<TerminalView>> {
         if let Some(t) = self.terms.get(key) {
-            return Some(t.clone());
+            let t = t.clone();
+            if key.starts_with("cloud:") {
+                self.touch_cloud_view(key, window, cx);
+            }
+            return Some(t);
         }
         let (core, address) = if let Some(a) = key.strip_prefix("cloud:") {
             let _ = a;
             self.ensure_cloud_view(key, window, cx);
-            (self.local.clone()?, self.cloud_views.get(key)?.clone())
+            let address = self.cloud_views.get(key)?.clone();
+            self.touch_cloud_view(key, window, cx);
+            (self.local.clone()?, address)
         } else if let Some(a) = key.strip_prefix("local:") {
             (self.local.clone()?, a.to_owned())
         } else {
@@ -1798,14 +1819,7 @@ impl FennecWindow {
                 TerminalEvent::Notice { title, body } => this.say(format!("{title}: {body}"), cx),
                 TerminalEvent::Ended => {
                     if addr.starts_with("cloud:") {
-                        if matches!(&this.route,Some(Route::Session(root)) if this.shown_tab(root)==addr) {
-                            this.focus.focus(window, cx);
-                        }
-                        this.terms.remove(&addr);
-                        if let Some(local) = this.cloud_views.remove(&addr) {
-                            this.read_attach_error(addr.clone(), local, window, cx);
-                        }
-                        this.cloud_attach_failed.insert(addr.clone());
+                        this.cloud_view_ended(addr.clone(), window, cx);
                     } else {
                         this.tab_closed(&addr, window, cx);
                     }
@@ -1901,6 +1915,21 @@ impl FennecWindow {
             .filter_map(|r| r["address"].as_str().map(str::to_owned))
             .filter(|a| !kept.contains(a))
             .collect();
+        // FEN-1122: state files of views that ended without being let go
+        // (173 had piled up on one Mac). A file still followed by a running
+        // `fen attach` stays: its view would otherwise count as shown.
+        let mut followed: std::collections::HashSet<std::path::PathBuf> =
+            self.view_states.values().map(|(path, _)| path.clone()).collect();
+        followed.extend(
+            events.live()["terminals"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|r| !old.iter().any(|a| r["address"].as_str() == Some(a)))
+                .filter_map(|r| r["labels"]["fennec.cloud-view"].as_str())
+                .map(cloud::view_state_path),
+        );
+        cx.background_spawn(async move { cloud::sweep_view_states(&followed) }).detach();
         if old.is_empty() {
             return;
         }

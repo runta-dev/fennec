@@ -7,12 +7,7 @@ impl FennecWindow {
         self.close_others = None;
         self.prefix = false;
         self.layout.intent += 1;
-        let old = self.shown_tab(&session);
-        if old != tab && old.starts_with("cloud:") {
-            if let Some(view) = self.terms.remove(&old) {
-                view.read(cx).detach();
-            }
-        }
+        // FEN-1122: the tab left keeps its view (`kept_views`).
         self.tab.insert(session, tab.clone());
         if !self.layout.groups.is_empty() {
             self.layout.selection = Some(tab.clone());
@@ -131,7 +126,7 @@ impl FennecWindow {
         if reset {
             self.cloud_generation += 1;
             for key in self.cloud_views.keys().cloned().collect::<Vec<_>>() {
-                self.detach_cloud_view(&key, cx);
+                self.forget_cloud_view(&key, cx);
             }
             self.cloud_attach_failed.clear();
         }
@@ -141,6 +136,9 @@ impl FennecWindow {
         }
         self.cloud_listing = listing;
         self.cloud_events = Some(events);
+        if !reset {
+            self.drop_gone_cloud_views(cx);
+        }
         crate::bench::cause("cloud_listing");
         // FEN-392: polled every 2 s; a reset (another cloud computer) always redraws.
         if reset {
@@ -173,6 +171,7 @@ impl FennecWindow {
         if self.cloud_views.contains_key(key)
             || self.cloud_attach_pending.contains(key)
             || self.cloud_attach_failed.contains(key)
+            || self.cloud_reconnect_waiting(key)
         {
             return;
         }
@@ -196,6 +195,8 @@ impl FennecWindow {
             .find(|r| {
                 r["labels"]["fennec.cloud-view"] == session.name
                     && r["labels"]["fennec.cloud-runtime"] == runtime
+                    // FEN-1122: not the attach that just ended (re-attaching).
+                    && r["state"].as_str().is_none_or(|s| s == "live")
             })
             .map(|r| (r["address"].as_str().map(str::to_owned), r["labels"]["fennec.view-state"] == "1"))
             .and_then(|(address, follows)| address.map(|a| (a, follows)))
@@ -614,8 +615,31 @@ mod attach_error_tests {
     }
 }
 
+/// FEN-1122: removes view state files no `fen attach` follows any more,
+/// unless written in the last ten minutes (a view being started).
+pub(super) fn sweep_view_states(followed: &std::collections::HashSet<std::path::PathBuf>) {
+    let Some(dir) = view_state_path("x").parent().map(std::path::Path::to_path_buf) else {
+        return;
+    };
+    let Ok(entries) = std::fs::read_dir(&dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let fresh = entry
+            .metadata()
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|m| m.elapsed().ok())
+            .is_none_or(|age| age < Duration::from_secs(600));
+        if !fresh && !followed.contains(&path) {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}
+
 /// FEN-468: where a cloud view's `fen attach` reads whether it is on screen.
-fn view_state_path(session: &str) -> std::path::PathBuf {
+pub(super) fn view_state_path(session: &str) -> std::path::PathBuf {
     let name: String = session.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' }).collect();
     std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default()).join(".config/fennec/ipc/views").join(name)
 }

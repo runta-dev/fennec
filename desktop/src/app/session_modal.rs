@@ -387,7 +387,8 @@ impl FennecWindow {
     pub(super) fn detach_unless_shown(&mut self, address: &str, cx: &mut Context<Self>) {
         let on_screen = matches!(&self.route, Some(Route::Session(a)) if self.shown_tab(a) == address);
         let reopened = self.session_modal.as_ref().is_some_and(|m| m.address.as_deref() == Some(address));
-        if !on_screen && !reopened {
+        // FEN-1122: a cloud session's view is kept (`kept_views`).
+        if !on_screen && !reopened && !address.starts_with("cloud:") {
             if let Some(view) = self.terms.remove(address) {
                 view.read(cx).detach();
             }
