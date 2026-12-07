@@ -26,6 +26,7 @@ const (
 // Status is safe to return over RPC: it never includes the password.
 type Status struct {
 	State     string    `json:"state"`
+	Context   string    `json:"context,omitempty"`
 	Target    string    `json:"target"`
 	User      string    `json:"user"`
 	Workspace string    `json:"workspace,omitempty"`
@@ -203,7 +204,7 @@ func (link *Link) dropSubscribers() {
 func (link *Link) Status() Status {
 	link.mu.Lock()
 	defer link.mu.Unlock()
-	status := Status{State: link.state, Target: Redact(link.settings.URI), User: link.target.Username, Workspace: link.target.Workspace, Source: link.settings.Source, Origin: link.settings.Origin, Since: link.since}
+	status := Status{State: link.state, Context: link.settings.Context, Target: Redact(link.settings.URI), User: link.target.Username, Workspace: link.target.Workspace, Source: link.settings.Source, Origin: link.settings.Origin, Since: link.since}
 	if link.failure != nil {
 		status.Error = link.failure.Error()
 	}

@@ -4,7 +4,11 @@ import (
 	"bytes"
 	"encoding/json"
 	"fennec/internal/agentservice"
+	"fennec/internal/fenbaselink"
 	"fennec/internal/transcript"
+	"flag"
+	"io"
+	"strings"
 	"testing"
 )
 
@@ -44,5 +48,57 @@ func TestFenbaseAttachDoesNotPrintCompletedTextTwice(t *testing.T) {
 	}
 	if output.String() != "hello world" {
 		t.Fatalf("duplicate output: %q", output.String())
+	}
+}
+
+func TestFenbaseLoginIsToldApartFromRuntaLogin(t *testing.T) {
+	for arguments, want := range map[string]bool{
+		"":                                false,
+		"--wait":                          false,
+		"--reauth --timeout 5m":           false,
+		"fennec://alice@host/demo":        true,
+		"-":                               true,
+		"--name work fennec://a@h/w":      true,
+		"--password-stdin fennec://a@h/w": true,
+	} {
+		if got := isFenbaseLogin(strings.Fields(arguments)); got != want {
+			t.Errorf("isFenbaseLogin(%q) = %v", arguments, got)
+		}
+	}
+}
+
+func TestFenbaseFlagsMayFollowArguments(t *testing.T) {
+	flags := flag.NewFlagSet("test", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	name := flags.String("name", "", "")
+	positional, err := parseInterspersed(flags, []string{"fennec://a@h/w", "--name", "work"})
+	if err != nil || *name != "work" || len(positional) != 1 || positional[0] != "fennec://a@h/w" {
+		t.Fatal(positional, *name, err)
+	}
+}
+
+func TestFenAttachRoutesToFenbaseAfterLogin(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv(fenbaselink.EnvConfig, "")
+	t.Setenv(fenbaselink.EnvURI, "")
+	t.Setenv(fenbaselink.EnvContext, "")
+	if fenbaseAttachWanted(home, []string{"abc123"}) {
+		t.Fatal("plain attach went to Fenbase without a context")
+	}
+	if !fenbaseAttachWanted(home, []string{"--context", "work", "abc123"}) {
+		t.Fatal("--context did not select Fenbase")
+	}
+	if _, err := fenbaselink.Login(home, "fennec://alice:pw@fenbase.example/demo", "", false, "manual"); err != nil {
+		t.Fatal(err)
+	}
+	if !fenbaseAttachWanted(home, []string{"abc123"}) {
+		t.Fatal("plain attach ignored the current context")
+	}
+	err := fenbaseAttach([]string{"--fenbase", "abc123"}, strings.NewReader(""), io.Discard)
+	if err == nil || !strings.Contains(err.Error(), "fen login") {
+		t.Fatalf("--fenbase error = %v", err)
+	}
+	if err := fenbaseRemoved([]string{"connect"}); err == nil || !strings.Contains(err.Error(), "fen login") {
+		t.Fatalf("fen fenbase connect error = %v", err)
 	}
 }

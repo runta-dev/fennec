@@ -1,9 +1,10 @@
 //! FEN-1170: Settings › Fenbase. Desktop has no Fenbase client of its own: the
-//! daemon keeps the one connection (`internal/fenbaselink`, shared with the
-//! fen CLI and the menu bar) and this section only reads `fenbase.status` and
-//! asks for `fenbase.connect` / `fenbase.disconnect`. The connection string
-//! goes to the daemon once and is never read back; status carries the target
-//! without its password.
+//! daemon keeps the one connection to the current context of the shared
+//! context file (`internal/fenbaselink`, the file `fen login` and
+//! `fen context use` write), and this section only reads `fenbase.status` and
+//! asks for `fenbase.connect` (log in), `fenbase.use` and `fenbase.logout`.
+//! The connection string goes to the daemon once and is never read back;
+//! status carries servers without their passwords.
 use super::*;
 use crate::ui::c;
 use serde_json::{Value, json};
@@ -81,7 +82,9 @@ impl FennecWindow {
         }));
     }
 
-    fn disconnect_fenbase(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// Runs a context action (`fenbase.use` or `fenbase.logout`) and shows
+    /// the daemon's new status.
+    fn fenbase_action(&mut self, method: &'static str, params: Value, window: &mut Window, cx: &mut Context<Self>) {
         if self.fenbase.busy {
             return;
         }
@@ -89,7 +92,7 @@ impl FennecWindow {
         cx.notify();
         self._tasks.push(cx.spawn_in(window, async move |this, cx| {
             let result = cx
-                .background_spawn(async move { crate::control::call("fenbase.disconnect", json!({})) })
+                .background_spawn(async move { crate::control::call(method, params) })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.fenbase.busy = false;
@@ -102,8 +105,10 @@ impl FennecWindow {
         }));
     }
 
-    /// The section: one card. Connected, it shows the server and a
-    /// Disconnect button; otherwise the connection-string field and Connect.
+    /// The section: one card. Each saved context is a row (the same list as
+    /// `fen context list`): the current one shows its state and Log out, the
+    /// others a Use button. Without a current context the connection-string
+    /// field and Connect follow.
     pub(crate) fn fenbase_section(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let title = div()
             .mt(px(8.0))
@@ -111,7 +116,7 @@ impl FennecWindow {
             .font_weight(FontWeight::MEDIUM)
             .child(t("fenbase"))
             .into_any_element();
-        let card = v_flex()
+        let mut card = v_flex()
             .px(px(14.0))
             .py(px(4.0))
             .bg(c("f_card"))
@@ -119,34 +124,61 @@ impl FennecWindow {
             .border_1()
             .border_color(c("f_line"));
         let busy = self.fenbase.busy;
-        let status = self.fenbase.status.as_ref().filter(|s| s["configured"] == true);
-        if let Some(status) = status {
-            let target = status["status"]["target"].as_str().unwrap_or_default().to_owned();
-            let state = match status["status"]["state"].as_str() {
-                Some("connected") => t("fenbase_connected"),
-                Some("failed") => t("fenbase_rejected"),
-                Some("connecting") => t("fenbase_connecting"),
-                _ => t("fenbase_offline"),
+        let empty = Vec::new();
+        let status = self.fenbase.status.as_ref();
+        let contexts = status.and_then(|s| s["contexts"].as_array()).unwrap_or(&empty);
+        let mut has_current = false;
+        for (index, item) in contexts.iter().enumerate() {
+            let name = item["name"].as_str().unwrap_or_default().to_owned();
+            let server = item["server"].as_str().unwrap_or_default().to_owned();
+            let current = item["current"] == true;
+            has_current |= current;
+            let detail = if current {
+                let state = match status.and_then(|s| s["status"]["state"].as_str()) {
+                    Some("connected") => t("fenbase_connected"),
+                    Some("failed") => t("fenbase_rejected"),
+                    Some("connecting") => t("fenbase_connecting"),
+                    _ => t("fenbase_offline"),
+                };
+                format!("{server} · {state}")
+            } else {
+                server
             };
-            let row = h_flex()
-                .min_h(px(48.0))
-                .gap(px(14.0))
-                .child(
-                    v_flex()
-                        .flex_1()
-                        .min_w_0()
-                        .child(div().text_size(px(13.0)).truncate().child(target))
-                        .child(div().text_size(px(12.0)).text_color(c("f_muted")).child(state)),
-                )
-                .child(
-                    secondary_button("fenbase-disconnect", t("fenbase_disconnect"), false)
-                        .opacity(if busy { 0.55 } else { 1.0 })
-                        .on_click(cx.listener(|this, _, window, cx| this.disconnect_fenbase(window, cx))),
-                );
-            return vec![title, card.child(row).into_any_element()];
+            let button = if current {
+                secondary_button(("fenbase-logout", index), t("fenbase_logout"), false)
+                    .opacity(if busy { 0.55 } else { 1.0 })
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.fenbase_action("fenbase.logout", json!({}), window, cx)
+                    }))
+                    .into_any_element()
+            } else {
+                let target = name.clone();
+                secondary_button(("fenbase-use", index), t("fenbase_use"), false)
+                    .opacity(if busy { 0.55 } else { 1.0 })
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.fenbase_action("fenbase.use", json!({ "name": target }), window, cx)
+                    }))
+                    .into_any_element()
+            };
+            card = card.child(
+                h_flex()
+                    .min_h(px(48.0))
+                    .gap(px(14.0))
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .child(div().text_size(px(13.0)).truncate().child(name))
+                            .child(div().text_size(px(12.0)).text_color(c("f_muted")).truncate().child(detail)),
+                    )
+                    .child(button),
+            );
+        }
+        if has_current {
+            return vec![title, card.into_any_element()];
         }
         let Some(input) = &self.fenbase.input else {
-            return vec![title];
+            return vec![title, card.into_any_element()];
         };
         let field = h_flex()
             .min_h(px(48.0))

@@ -13,14 +13,16 @@ import (
 )
 
 // fenbaseControl gives Fennec Desktop and the menu bar the daemon's single
-// Fenbase connection. The connection string lives only in the private
-// settings file and this process; replies carry the redacted target.
+// Fenbase connection to the current context of the shared context file (the
+// one fen login and fen context use write). Passwords stay in the private
+// credentials file and this process; replies carry redacted servers only.
 type fenbaseControl struct {
 	home string
 	ctx  context.Context
 
-	mu   sync.Mutex
-	link *fenbaselink.Link
+	mu    sync.Mutex
+	link  *fenbaselink.Link
+	stamp string
 }
 
 func installFenbase(ctx context.Context, services *daemonServices, controller *controlplane.Controller) *fenbaseControl {
@@ -28,7 +30,8 @@ func installFenbase(ctx context.Context, services *daemonServices, controller *c
 	h.reload()
 	controller.Additional["fenbase.status"] = h.status
 	controller.Additional["fenbase.connect"] = h.connect
-	controller.Additional["fenbase.disconnect"] = h.disconnect
+	controller.Additional["fenbase.use"] = h.use
+	controller.Additional["fenbase.logout"] = h.logout
 	controller.Additional["fenbase.reload"] = func(context.Context, json.RawMessage) (any, error) {
 		h.reload()
 		return h.snapshot(), nil
@@ -37,15 +40,15 @@ func installFenbase(ctx context.Context, services *daemonServices, controller *c
 	controller.Additional["fenbase.hosted.create"] = h.hostedCreate
 	go func() {
 		<-ctx.Done()
-		h.replace(nil)
+		h.replace(nil, "")
 	}()
 	return h
 }
 
-func (h *fenbaseControl) replace(link *fenbaselink.Link) {
+func (h *fenbaseControl) replace(link *fenbaselink.Link, stamp string) {
 	h.mu.Lock()
 	previous := h.link
-	h.link = link
+	h.link, h.stamp = link, stamp
 	h.mu.Unlock()
 	if previous != nil {
 		previous.Close()
@@ -55,19 +58,32 @@ func (h *fenbaseControl) replace(link *fenbaselink.Link) {
 	}
 }
 
-// reload follows the settings file, which fen fenbase connect/disconnect write.
+// reload connects to the current context. The daemon ignores FENBASE_URI and
+// FENBASE_CONTEXT: those override one CLI command, not every client.
 func (h *fenbaseControl) reload() {
-	settings, err := fenbaselink.Load(h.home)
-	if err != nil || settings.URI == "" {
-		h.replace(nil)
+	stamp := fenbaselink.Stamp(h.home)
+	settings, err := fenbaselink.ResolveCurrent(h.home)
+	if err != nil {
+		h.replace(nil, stamp)
 		return
 	}
 	link, err := fenbaselink.New(settings)
 	if err != nil {
-		h.replace(nil)
+		h.replace(nil, stamp)
 		return
 	}
-	h.replace(link)
+	h.replace(link, stamp)
+}
+
+// reloadIfChanged follows a login or switch the CLI made while this daemon
+// missed the fenbase.reload call (for example because it was starting).
+func (h *fenbaseControl) reloadIfChanged() {
+	h.mu.Lock()
+	stale := h.stamp != fenbaselink.Stamp(h.home)
+	h.mu.Unlock()
+	if stale {
+		h.reload()
+	}
 }
 
 func (h *fenbaseControl) current() *fenbaselink.Link {
@@ -76,15 +92,29 @@ func (h *fenbaseControl) current() *fenbaselink.Link {
 	return h.link
 }
 
+type fenbaseContextRow struct {
+	Name    string `json:"name"`
+	Server  string `json:"server"`
+	Current bool   `json:"current"`
+}
+
 type fenbaseSnapshot struct {
 	Configured bool                `json:"configured"`
+	Context    string              `json:"context,omitempty"`
+	Contexts   []fenbaseContextRow `json:"contexts"`
 	Status     *fenbaselink.Status `json:"status,omitempty"`
 	// Hosting reports whether Runta can create a hosted Fenbase server.
 	Hosting string `json:"hosting"`
 }
 
 func (h *fenbaseControl) snapshot() fenbaseSnapshot {
-	snapshot := fenbaseSnapshot{Hosting: fenbaseHostingState}
+	snapshot := fenbaseSnapshot{Hosting: fenbaseHostingState, Contexts: []fenbaseContextRow{}}
+	if config, err := fenbaselink.LoadConfig(h.home); err == nil {
+		snapshot.Context = config.CurrentContext
+		for _, item := range config.Contexts {
+			snapshot.Contexts = append(snapshot.Contexts, fenbaseContextRow{Name: item.Name, Server: item.Server, Current: item.Name == config.CurrentContext})
+		}
+	}
 	if link := h.current(); link != nil {
 		status := link.Status()
 		snapshot.Configured, snapshot.Status = true, &status
@@ -93,18 +123,25 @@ func (h *fenbaseControl) snapshot() fenbaseSnapshot {
 }
 
 func (h *fenbaseControl) status(context.Context, json.RawMessage) (any, error) {
+	h.reloadIfChanged()
 	return h.snapshot(), nil
 }
 
+// connect is fen login for Desktop and the menu bar: it verifies the
+// connection string, saves it as a context and makes it current.
 func (h *fenbaseControl) connect(ctx context.Context, raw json.RawMessage) (any, error) {
 	var params struct {
 		URI              string `json:"uri"`
+		Name             string `json:"name"`
 		InsecureLoopback bool   `json:"insecure_loopback"`
 	}
 	if err := json.Unmarshal(raw, &params); err != nil {
 		return nil, &control.Fault{Code: "invalid_params", Message: "Enter a Fenbase connection string"}
 	}
-	settings := fenbaselink.Settings{URI: strings.TrimSpace(params.URI), InsecureLoopback: params.InsecureLoopback, Origin: "manual", Source: fenbaselink.SourceSettings}
+	settings := fenbaselink.Settings{URI: strings.TrimSpace(params.URI), InsecureLoopback: params.InsecureLoopback, Origin: "manual"}
+	if !fenbaselink.HasPassword(settings.URI) {
+		return nil, &control.Fault{Code: "invalid_uri", Message: "Use fennec://user:password@host[:port]/workspace"}
+	}
 	link, err := fenbaselink.New(settings)
 	if err != nil {
 		return nil, &control.Fault{Code: "invalid_uri", Message: "Use fennec://user:password@host[:port]/workspace"}
@@ -115,34 +152,61 @@ func (h *fenbaseControl) connect(ctx context.Context, raw json.RawMessage) (any,
 	verifyCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	link.Start(h.ctx)
-	if _, err := link.Wait(verifyCtx); err != nil && fenbaselink.Fatal(err) {
-		link.Close()
+	_, verifyErr := link.Wait(verifyCtx)
+	link.Close()
+	if verifyErr != nil && fenbaselink.Fatal(verifyErr) {
 		return nil, &control.Fault{Code: "authentication_failed", Message: "Fenbase rejected this user name or password"}
 	}
-	if err := fenbaselink.Save(h.home, settings); err != nil {
-		link.Close()
-		return nil, err
+	if _, err := fenbaselink.Login(h.home, settings.URI, params.Name, params.InsecureLoopback, "manual"); err != nil {
+		return nil, &control.Fault{Code: "invalid_params", Message: err.Error()}
 	}
-	h.mu.Lock()
-	previous := h.link
-	h.link = link
-	h.mu.Unlock()
-	if previous != nil {
-		previous.Close()
-	}
+	h.reload()
 	return h.snapshot(), nil
 }
 
-func (h *fenbaseControl) disconnect(context.Context, json.RawMessage) (any, error) {
-	if err := fenbaselink.Clear(h.home); err != nil {
-		return nil, err
+func (h *fenbaseControl) use(_ context.Context, raw json.RawMessage) (any, error) {
+	var params struct {
+		Name string `json:"name"`
 	}
-	h.replace(nil)
+	if err := json.Unmarshal(raw, &params); err != nil || params.Name == "" {
+		return nil, &control.Fault{Code: "invalid_params", Message: "name is required"}
+	}
+	if err := fenbaselink.Use(h.home, params.Name); err != nil {
+		return nil, &control.Fault{Code: "fenbase_context_not_found", Message: err.Error()}
+	}
+	h.reload()
+	return h.snapshot(), nil
+}
+
+// logout forgets a context and its password; without a name, the current one.
+func (h *fenbaseControl) logout(_ context.Context, raw json.RawMessage) (any, error) {
+	var params struct {
+		Name string `json:"name"`
+	}
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, &params); err != nil {
+			return nil, &control.Fault{Code: "invalid_params", Message: "name must be a string"}
+		}
+	}
+	if params.Name == "" {
+		config, err := fenbaselink.LoadConfig(h.home)
+		if err != nil {
+			return nil, err
+		}
+		params.Name = config.CurrentContext
+	}
+	if params.Name == "" {
+		return h.snapshot(), nil
+	}
+	if err := fenbaselink.Delete(h.home, params.Name); err != nil {
+		return nil, &control.Fault{Code: "fenbase_context_not_found", Message: err.Error()}
+	}
+	h.reload()
 	return h.snapshot(), nil
 }
 
 // call forwards one Fenbase protocol operation over the shared connection.
-// Session following stays with fen attach --fenbase, which owns its cursor.
+// Session following stays with fen attach, which owns its cursor.
 func (h *fenbaseControl) call(ctx context.Context, raw json.RawMessage) (any, error) {
 	var params struct {
 		Operation string          `json:"op"`

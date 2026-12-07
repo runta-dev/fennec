@@ -18,10 +18,11 @@ Where: one Fenbase card under the account card on the Account page; no new tab.
 位置：账户页账户卡下面一张 Fenbase 卡，不加新标签页。
 
 Wiring (no new client in Swift or JS): the panel calls the daemon over the
-existing control bridge: `fenbase.status`, `fenbase.connect {uri}`,
-`fenbase.disconnect`, and, once Runta offers it, `fenbase.hosted.create`.
-The daemon owns the one connection, so the CLI and Desktop switch at the same
-time. 接入：面板只调用守护进程的 `fenbase.*` 方法，不在 Swift/JS 里另写客户端。
+existing control bridge: `fenbase.status`, `fenbase.connect {uri}` (saves a
+context and makes it current, like `fen login`), `fenbase.logout`, and, once
+Runta offers it, `fenbase.hosted.create`. The daemon owns the one connection
+to the current context of the shared context file, so `fen login` /
+`fen context use` and Desktop switch the menu bar too (`docs/fenbase-connection.md`). 接入：面板只调用守护进程的 `fenbase.*` 方法，不在 Swift/JS 里另写客户端。
 
 Today Runta has no hosted Fenbase API (see [runta-hosting.md](runta-hosting.md)),
 so `fenbase.status` returns `hosting: "unavailable"` and the panel shows screen

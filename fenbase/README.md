@@ -85,11 +85,15 @@ has no SSH listener requirement. Desktop enrollment remains separate work.
 
 ## Client attach and recovery
 
-With `FENBASE_URI` set privately to the authenticated workspace connection, use
-`fen attach --fenbase <session-id>`. The optional `--after <sequence>` resumes
-from a previously consumed durable event; `--json` emits the original event
-sequence. `--insecure-loopback` is available only for explicit local development.
-Do not put connection passwords in command arguments or shared shell history.
+Log in once with `fen login fennec://alice@fenbase.internal/demo` (fen asks for
+the password, or `--password-stdin` reads it), which saves a kubectl-style
+context and makes it current; then use `fen attach <session-id>`. `--context
+NAME`, `FENBASE_URI` or `FENBASE_CONTEXT` override the current context for one
+command (see `docs/fenbase-connection.md`). The optional `--after <sequence>`
+resumes from a previously consumed durable event; `--json` emits the original
+event sequence. `fen login --insecure-loopback` is available only for explicit
+local development. Do not put connection passwords in command arguments or
+shared shell history.
 
 The interactive client accepts messages and `/approve <request-id>
 <reject|allow_once>`, `/request <request-id>`, `/operation <operation-id>`,

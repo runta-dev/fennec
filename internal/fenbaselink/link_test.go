@@ -9,42 +9,114 @@ import (
 	"testing"
 )
 
-func TestResolvePrecedence(t *testing.T) {
-	home := t.TempDir()
+func isolate(t *testing.T) string {
+	t.Helper()
 	t.Setenv(EnvConfig, "")
 	t.Setenv(EnvURI, "")
+	t.Setenv(EnvContext, "")
+	return t.TempDir()
+}
+
+func TestLoginKeepsPasswordOutOfContextFile(t *testing.T) {
+	home := isolate(t)
 	if _, err := Resolve(home, "", false); err != ErrNotConfigured {
 		t.Fatalf("empty resolve = %v", err)
 	}
-	if err := Save(home, Settings{URI: "fennec://alice:file-password@file.example/demo"}); err != nil {
-		t.Fatal(err)
+	if Selected(home) {
+		t.Fatal("selected without a context")
 	}
-	info, err := os.Stat(filepath.Join(home, ".config", "fennec", "fenbase.json"))
-	if err != nil || info.Mode().Perm() != 0600 {
-		t.Fatalf("settings file mode = %v, %v", info, err)
+	saved, err := Login(home, "fennec://alice:file-password@fenbase.example/demo", "", false, "manual")
+	if err != nil || saved.Name != "demo@fenbase.example" || saved.Server != "fennec://alice@fenbase.example/demo" {
+		t.Fatalf("login = %+v, %v", saved, err)
+	}
+	config, err := os.ReadFile(ConfigPath(home))
+	if err != nil || strings.Contains(string(config), "file-password") {
+		t.Fatalf("context file leaks the password: %s, %v", config, err)
+	}
+	for _, path := range []string{ConfigPath(home), CredentialsPath(home)} {
+		if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0600 {
+			t.Fatalf("%s mode = %v, %v", path, info, err)
+		}
+	}
+	if ConfigPath(home) != filepath.Join(home, ".config", "fennec", "fenbase", "config.json") {
+		t.Fatalf("config path = %s", ConfigPath(home))
 	}
 	settings, err := Resolve(home, "", false)
-	if err != nil || settings.Source != SourceSettings || !strings.Contains(settings.URI, "file.example") {
-		t.Fatalf("settings resolve = %+v, %v", settings, err)
+	if err != nil || settings.Source != SourceCurrent || settings.Context != "demo@fenbase.example" || !strings.Contains(settings.URI, "file-password") {
+		t.Fatalf("current resolve = %+v, %v", settings, err)
 	}
-	t.Setenv(EnvURI, "fennec://alice:env-password@env.example/demo")
-	if settings, _ = Resolve(home, "", false); settings.Source != SourceEnv {
-		t.Fatalf("env resolve = %+v", settings)
+	if !Selected(home) {
+		t.Fatal("not selected after login")
 	}
-	if settings, _ = Resolve(home, "fennec://alice:flag-password@flag.example/demo", false); settings.Source != SourceFlag {
-		t.Fatalf("flag resolve = %+v", settings)
+	if _, err := Login(home, "fennec://alice@fenbase.example/demo", "", false, "manual"); err == nil {
+		t.Fatal("login without a password accepted")
+	}
+}
+
+func TestContextsSwitchOverrideAndDelete(t *testing.T) {
+	home := isolate(t)
+	if _, err := Login(home, "fennec://alice:one@one.example:9443/demo", "", false, "manual"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Login(home, "fennec://bob:two@two.example/team", "work", false, "manual"); err != nil {
+		t.Fatal(err)
+	}
+	config, _ := LoadConfig(home)
+	if config.CurrentContext != "work" || len(config.Contexts) != 2 || config.Contexts[0].Name != "demo@one.example:9443" {
+		t.Fatalf("config = %+v", config)
+	}
+	if err := Use(home, "demo@one.example:9443"); err != nil {
+		t.Fatal(err)
+	}
+	if settings, _ := ResolveCurrent(home); settings.Context != "demo@one.example:9443" {
+		t.Fatalf("use did not switch: %+v", settings)
+	}
+	if settings, _ := Resolve(home, "work", false); settings.Source != SourceFlag || !strings.Contains(settings.URI, "bob:two@") {
+		t.Fatalf("--context = %+v", settings)
+	}
+	t.Setenv(EnvContext, "work")
+	if settings, _ := Resolve(home, "", false); settings.Source != SourceEnvContext || settings.Context != "work" {
+		t.Fatalf("FENBASE_CONTEXT = %+v", settings)
+	}
+	t.Setenv(EnvURI, "fennec://carol:env@env.example/demo")
+	if settings, _ := Resolve(home, "", false); settings.Source != SourceEnv {
+		t.Fatalf("FENBASE_URI = %+v", settings)
+	}
+	if settings, _ := Resolve(home, "work", false); settings.Source != SourceFlag {
+		t.Fatalf("--context lost to the environment: %+v", settings)
+	}
+	if settings, _ := ResolveCurrent(home); settings.Context != "demo@one.example:9443" {
+		t.Fatalf("daemon followed the environment: %+v", settings)
+	}
+	if err := Rename(home, "work", "team"); err != nil {
+		t.Fatal(err)
+	}
+	if settings, err := Resolve(home, "team", false); err != nil || !strings.Contains(settings.URI, "bob:two@") {
+		t.Fatalf("renamed context lost its password: %+v, %v", settings, err)
+	}
+	if err := Delete(home, "demo@one.example:9443"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ResolveCurrent(home); err != ErrNotConfigured {
+		t.Fatalf("deleting the current context left %v", err)
+	}
+	if err := Use(home, "missing"); err == nil {
+		t.Fatal("switched to a missing context")
 	}
 	custom := filepath.Join(t.TempDir(), "custom.json")
 	t.Setenv(EnvConfig, custom)
-	if ConfigPath(home) != custom {
+	if ConfigPath(home) != custom || CredentialsPath(home) != strings.TrimSuffix(custom, ".json")+".credentials.json" {
 		t.Fatalf("FENBASE_CONFIG ignored: %s", ConfigPath(home))
 	}
 }
 
-func TestSaveRejectsInvalidURI(t *testing.T) {
-	t.Setenv(EnvConfig, "")
-	if err := Save(t.TempDir(), Settings{URI: "https://alice@example.com/demo"}); err == nil {
+func TestLoginRejectsInvalidURIAndName(t *testing.T) {
+	home := isolate(t)
+	if _, err := Login(home, "https://alice:x@example.com/demo", "", false, "manual"); err == nil {
 		t.Fatal("saved a non-fennec URI")
+	}
+	if _, err := Login(home, "fennec://alice:x@example.com/demo", "bad name", false, "manual"); err == nil {
+		t.Fatal("saved an invalid context name")
 	}
 }
 

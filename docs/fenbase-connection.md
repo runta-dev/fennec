@@ -2,43 +2,112 @@
 
 The fen CLI, Fennec Desktop and the menu bar share one client connection layer,
 `internal/fenbaselink`, on top of package `fenbase` (URI grammar, SCRAM,
-`control/1` session protocol). It adds connection-string resolution and
-storage, a connection that reconnects with capped backoff (1–10 s), and
+`control/1` session protocol). It adds kubectl-style contexts and their
+credentials, a connection that reconnects with capped backoff (1–10 s), and
 session following that re-attaches from the last applied durable sequence
 after a disconnect or a sequence gap. Mutations are never retried: an
 uncertain outcome names the operation ID to query with `session.operation`.
 
 Connection string: `fennec://user:pass@host[:port]/workspace`, default port 7443.
 
-## Where it comes from
+## Contexts, like kubectl
 
-| Client | Source |
-| --- | --- |
-| CLI | `--uri`, then `FENBASE_URI`, then the settings file |
-| Daemon (Desktop, menu bar) | the settings file |
-
-Settings file: `~/.config/fennec/fenbase.json` (mode 0600), or the absolute
-path in `FENBASE_CONFIG`. `fen fenbase connect` and the Desktop/menu bar
-Connect action write it after verifying the credentials; a wrong password never
-replaces a working connection. `fen fenbase connect` tells a running daemon to
-reload, so all three switch together.
+`fen login` verifies a connection string, saves it as a named context and
+makes it current. Everyday commands then use the current context with no
+connection flag, as `kubectl` uses its current context.
 
 ```sh
-fen fenbase connect --password-stdin fennec://alice@fenbase.example/demo < password-file
-fen fenbase status
-fen fenbase call --op sessions.list
-fen attach --fenbase <session-id>
-fen fenbase disconnect
+fen login fennec://alice@fenbase.example/demo        # asks for the password; context demo@fenbase.example
+fen login --name work --password-stdin fennec://bob@fenbase.work:9443/team < password-file
+fen context list                                      # * marks the current context
+fen context current                                   # prints the name; --check also connects
+fen context use demo@fenbase.example
+fen context rename demo@fenbase.example demo
+fen attach <session-id>                               # follows the session on the current context
+fen call sessions.list                                # one protocol operation, JSON result
+fen call --session <id> session.runtime
+fen logout work                                       # same as fen context delete work
 ```
+
+| Command | kubectl counterpart |
+| --- | --- |
+| `fen login [--name N] URI` | `kubectl config set-credentials` + `set-context` + `use-context` |
+| `fen context list` | `kubectl config get-contexts` |
+| `fen context current [--check]` | `kubectl config current-context` (`--check`: `kubectl cluster-info`) |
+| `fen context use NAME` | `kubectl config use-context NAME` |
+| `fen context rename NAME NEW` | `kubectl config rename-context` |
+| `fen context delete NAME` / `fen logout NAME` | `kubectl config delete-context` + `unset users.…` |
+| `--context NAME` on attach/call | `kubectl --context NAME` |
+
+The default context name is `workspace@host` (plus `:port` when it is not
+7443; `host` alone for a management connection with no workspace). Logging in
+again with the same name replaces that context's server and password.
+Deleting the current context leaves none current rather than switching to
+another server silently.
+
+`fen login` and `fen logout` without a Fenbase argument are unchanged: they
+sign in to and out of the Runta account. A `fennec://` string, `-` (read the
+whole string from stdin) or a Fenbase login flag selects Fenbase.
+
+## One command against another server
+
+In order: `--context NAME`, `FENBASE_URI` (a full connection string, password
+included; `--insecure-loopback` allows a loopback server without TLS),
+`FENBASE_CONTEXT`, then the current context. Overrides affect only that
+command; the daemon, Desktop and the menu bar always use the current context.
+
+`fen attach` goes to Fenbase when a context is selected (current, or an
+environment override) or any flag is given; otherwise it still opens the
+local session broker as before.
+
+## Files and how the clients share them
+
+| File | Contents | Mode |
+| --- | --- | --- |
+| `~/.config/fennec/fenbase/config.json` | `current-context`, contexts `{name, server, insecure_loopback, origin}`; servers are redacted (`fennec://user@host/workspace`) | 0600 |
+| `~/.config/fennec/fenbase/config.credentials.json` | password per context name | 0600 (refused otherwise), directory 0700 |
+
+`FENBASE_CONFIG` (an absolute path) moves the context file; the credentials
+file follows it (`X.json` → `X.credentials.json`). Passwords live only in the
+credentials file and in memory, never in the context file, output, logs or RPC
+replies. Writes are atomic renames.
+
+The CLI and the daemon both read and write these files through
+`internal/fenbaselink`. Desktop and the menu bar have no copy of their own:
+they ask the daemon, which keeps one connection to the current context. After
+`fen login`, `fen context use|rename|delete` or `fen logout`, the CLI calls
+`fenbase.reload`; the daemon also compares the files' modification stamp on
+every `fenbase.status`, so a change made while the daemon was not listening is
+picked up on the next status read. Desktop's Log in / Use / Log out go through
+the daemon, which writes the same files, so `fen context list` shows them too.
+
+The macOS Keychain is not used yet: the signed `fennec-credentials` helper
+stores the single Runta token and the `security` tool would put the password
+in argv. A Keychain-backed credentials store can replace the file behind the
+same functions later.
 
 ## Daemon control methods
 
-`fenbase.status` → `{configured, status: {state, target, user, workspace, source, origin, error, since}, hosting}`
-(`target` never includes the password), `fenbase.connect {uri, insecure_loopback?}`,
-`fenbase.disconnect`, `fenbase.reload`, `fenbase.call {op, session?, params?}`
-(not `session.attach` or `auth.*`), and `fenbase.hosted.create`, which answers
-`fenbase_hosting_unavailable` until Runta offers hosted Fenbase
+`fenbase.status` → `{configured, context, contexts: [{name, server, current}],
+status: {state, context, target, user, workspace, source, origin, error, since}, hosting}`
+(servers and `target` never include the password),
+`fenbase.connect {uri, name?, insecure_loopback?}` (log in: verify, save as a
+context, make it current), `fenbase.use {name}`, `fenbase.logout {name?}`
+(default: the current context), `fenbase.reload`,
+`fenbase.call {op, session?, params?}` (not `session.attach` or `auth.*`), and
+`fenbase.hosted.create`, which answers `fenbase_hosting_unavailable` until
+Runta offers hosted Fenbase
 (see `docs/design/fen-1170-fenbase-menubar/runta-hosting.md`).
 
-Desktop: Settings › Fenbase. Menu bar: design awaiting approval in
-`docs/design/fen-1170-fenbase-menubar/`. iOS is not connected yet.
+Desktop: Settings › Fenbase lists the contexts (Use / Log out) and logs in
+with a connection string when none is current. Menu bar: design awaiting
+approval in `docs/design/fen-1170-fenbase-menubar/`. iOS is not connected yet.
+
+## Replaced commands
+
+The first fenbase-branch commit had `fen fenbase connect|status|disconnect|call`
+and `fen attach --fenbase [--uri]`, and a single-connection file
+`~/.config/fennec/fenbase.json`. They were never released. The old commands
+now fail with the replacement to use (`fen login`, `fen context current
+--check`, `fen logout`, `fen call`, plain `fen attach`); the old file is not
+read: run `fen login` once.

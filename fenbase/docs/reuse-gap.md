@@ -578,9 +578,10 @@ claims in the original audit, not the remaining group-3–5 work.
   resume maps to `session.start`, while attach only subscribes. The existing
   `runtime.LocalTerminal` type supplies the client listing; compact UUID labels
   and canonical Fenbase UUIDs address the same authorized session.
-- `fen attach --fenbase [--after sequence] [--json] <session-id>` reads the
-  connection from `FENBASE_URI`, authenticates through the existing Fenbase
-  client, and reconnects from the last successfully consumed event. Interactive
+- `fen attach [--context NAME] [--after sequence] [--json] <session-id>` uses
+  the current Fenbase context saved by `fen login` (FEN-1170; `FENBASE_URI`
+  still overrides it for one command), authenticates through the existing
+  Fenbase client, and reconnects from the last successfully consumed event. Interactive
   input, `/runtime`, `/interrupt`, `/approve`, `/request`, `/operation` and
   `/quit` share that connection. JSON mode exposes the durable event stream.
   This is the Fenbase transport adapter, not an emulation of a Herdr PTY or an

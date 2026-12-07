@@ -21,20 +21,35 @@ import (
 	"github.com/google/uuid"
 )
 
+// fenbaseAttachWanted decides whether fen attach goes to Fenbase: any flag
+// (the local broker's attach takes none) or a selected context, so after
+// fen login the plain command follows Fenbase sessions.
+func fenbaseAttachWanted(home string, arguments []string) bool {
+	for _, argument := range arguments {
+		if strings.HasPrefix(argument, "-") {
+			return true
+		}
+	}
+	return fenbaselink.Selected(home)
+}
+
 func fenbaseAttach(arguments []string, input io.Reader, output io.Writer) error {
-	flags := flag.NewFlagSet("fen attach --fenbase", flag.ContinueOnError)
+	for _, argument := range arguments {
+		if argument == "--fenbase" || argument == "-fenbase" || strings.HasPrefix(argument, "--uri") || strings.HasPrefix(argument, "-uri") {
+			return errors.New("fen attach no longer takes " + strings.SplitN(argument, "=", 2)[0] + ": run fen login <connection-string> once, then fen attach <session-id> (--context NAME picks another context)")
+		}
+	}
+	flags := flag.NewFlagSet("fen attach", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	after := flags.Uint64("after", 0, "last applied durable event sequence")
 	jsonOutput := flags.Bool("json", false, "emit durable events as JSON")
-	insecure := flags.Bool("insecure-loopback", false, "allow loopback without TLS")
-	uriFlag := flags.String("uri", "", "fennec connection URI (prefer FENBASE_URI or fen fenbase connect)")
-	if err := flags.Parse(arguments); err != nil {
-		return err
+	insecure := flags.Bool("insecure-loopback", false, "allow a loopback FENBASE_URI without TLS")
+	contextName := flags.String("context", "", "Fenbase context for this command")
+	positional, err := parseInterspersed(flags, arguments)
+	if err != nil || len(positional) != 1 {
+		return errors.New("usage: fen attach [--context NAME] [--after sequence] [--json] <session-id>")
 	}
-	if flags.NArg() != 1 {
-		return errors.New("usage: fen attach --fenbase [--uri URI] [--after sequence] [--json] <session-id>; or set FENBASE_URI, or run fen fenbase connect")
-	}
-	identity, err := uuid.Parse(flags.Arg(0))
+	identity, err := uuid.Parse(positional[0])
 	if err != nil {
 		return errors.New("invalid Fenbase session ID")
 	}
@@ -43,7 +58,7 @@ func fenbaseAttach(arguments []string, input io.Reader, output io.Writer) error 
 	if err != nil {
 		return err
 	}
-	settings, err := fenbaselink.Resolve(home, *uriFlag, *insecure)
+	settings, err := fenbaselink.Resolve(home, *contextName, *insecure)
 	if err != nil {
 		return err
 	}
