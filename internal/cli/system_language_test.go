@@ -46,3 +46,17 @@ func TestSettingsWithoutLanguageFollowSystem(t *testing.T) {
 		})
 	}
 }
+
+func TestSettingsReadFailureFollowsSystem(t *testing.T) {
+	home := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(home, ".config/fennec/settings.json"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	settings := newDesktopSettingsWithMagpie(home, func() bool { return false })
+	if got := settings.value.Language; got != "system" {
+		t.Fatalf("language = %q, want system", got)
+	}
+	if got := newDesktopWindowSettings(home, settings).get().Language; got != "system" {
+		t.Fatalf("Desktop language = %q, want system", got)
+	}
+}

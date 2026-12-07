@@ -3,13 +3,15 @@ const messages = window.FennecMessages;
 const languageSelect = document.querySelector('#language');
 const supportedLanguages = ['zh-CN', 'zh-TW', 'en-US', 'en-GB', 'ja', 'ko'];
 // Until the saved setting arrives, follow the system language (FEN-29).
-function systemLanguage(tag = globalThis.FennecSystemLanguage ?? globalThis.navigator?.languages?.[0] ?? globalThis.navigator?.language ?? '') {
+function systemLanguage(tag = globalThis.FennecSystemLanguage ?? 'en-US') {
+  if (typeof tag !== 'string') return 'en-US';
   tag = tag.toLowerCase().replace(/_/g, '-');
-  if (/^zh-(hant|tw|hk|mo)/.test(tag)) return 'zh-TW';
-  if (tag.startsWith('zh')) return 'zh-CN';
-  if (tag.startsWith('ja')) return 'ja';
-  if (tag.startsWith('ko')) return 'ko';
-  if (tag.startsWith('en-gb')) return 'en-GB';
+  if (!/^[a-z]{2,3}(?:-[a-z0-9]{1,8})*$/.test(tag)) return 'en-US';
+  if (/^zh-(hant|tw|hk|mo)(-|$)/.test(tag)) return 'zh-TW';
+  if (/^zh(-|$)/.test(tag)) return 'zh-CN';
+  if (/^ja(-|$)/.test(tag)) return 'ja';
+  if (/^ko(-|$)/.test(tag)) return 'ko';
+  if (/^en-gb(-|$)/.test(tag)) return 'en-GB';
   return 'en-US';
 }
 // FEN-588: the setting is "system" (follow the Mac, the default) or a

@@ -14,7 +14,7 @@ pub fn set_language(language: &str) {
 fn override_for(language: &str) -> u8 {
     if language == "system" {
         0
-    } else if language.starts_with("zh") {
+    } else if language_for(language) == "zh-CN" {
         2
     } else {
         1
@@ -34,14 +34,23 @@ static CATALOG: LazyLock<Value> = LazyLock::new(|| {
         .unwrap_or_default()
 });
 
-static LANGUAGE: LazyLock<&'static str> = LazyLock::new(|| {
-    let wanted = system_language().to_lowercase();
-    if wanted.starts_with("zh") {
+static LANGUAGE: LazyLock<&'static str> = LazyLock::new(|| language_for(&system_language()));
+
+fn language_for(tag: &str) -> &'static str {
+    let normalized = tag.to_ascii_lowercase().replace('_', "-");
+    let mut subtags = normalized.split('-');
+    if subtags.next() == Some("zh")
+        && subtags.all(|part| {
+            !part.is_empty()
+                && part.len() <= 8
+                && part.bytes().all(|byte| byte.is_ascii_alphanumeric())
+        })
+    {
         "zh-CN"
     } else {
         "en-US"
     }
-});
+}
 
 #[cfg(target_os = "macos")]
 fn system_language() -> String {

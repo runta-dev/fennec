@@ -52,6 +52,31 @@ func TestAccountTabHasSignOut(t *testing.T) {
 	}
 }
 
+func TestPanelLanguageReadFailureDefaultsToEnglish(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "native/macos/UI/locale.js"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := string(data)
+	start, end := strings.Index(source, "const supportedLanguages"), strings.Index(source, "const textSources")
+	if start < 0 || end <= start {
+		t.Fatal("language setup unavailable")
+	}
+	script := `const assert=require('node:assert/strict');
+for(const system of [undefined,null,'',42,{},'fr-FR','zh???','zh--CN','zh_CN.UTF-8','zhong','zh-']){
+globalThis.FennecSystemLanguage=system;
+Object.defineProperty(globalThis,'navigator',{value:{language:'zh-CN',languages:['zh-CN']},configurable:true});
+globalThis.localStorage={getItem:()=>{throw new Error('storage unavailable')}};
+const languageSelect={value:''};
+` + source[start:end] + `
+assert.equal(language,'en-US',JSON.stringify(system));
+assert.equal(languageSetting,'system');
+}`
+	if output, err := exec.Command("node", "-e", script).CombinedOutput(); err != nil {
+		t.Fatalf("language fallback check: %v %s", err, output)
+	}
+}
+
 // FEN-588: the panel's language setting can follow the system (the default),
 // and that is what it shows and what a new install imports.
 func TestPanelLanguageSettingFollowsSystem(t *testing.T) {
