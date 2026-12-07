@@ -560,14 +560,14 @@ struct AttachmentThumbnails: View {
     var body: some View {
         if !attachments.isEmpty {
             VStack(alignment: trailing ? .trailing : .leading, spacing: 6) {
-                ForEach(attachments.filter { $0.preview != nil || !$0.isImage }) { a in
+                ForEach(attachments.filter { !$0.isImage }) { a in
                     if let preview = a.preview {
                         WorkspaceFileCard(ref: preview.ref, sourceSession: preview.session, initialTitle: preview.title ?? a.name)
                     } else { BoardFileCard(attachment: a) }
                 }
                 let side: CGFloat = attachments.count == 1 ? 150 : 96
                 HStack(alignment: .top, spacing: 6) {
-                    ForEach(attachments.filter { $0.preview == nil && $0.isImage }) { a in
+                    ForEach(attachments.filter { $0.isImage }) { a in
                         VStack(alignment: .leading, spacing: 4) {
                             Button { open(a) } label: {
                                 Group {

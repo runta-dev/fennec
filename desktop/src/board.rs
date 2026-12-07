@@ -285,7 +285,7 @@ pub struct Attachment {
 
 impl Attachment {
     pub fn is_image(&self) -> bool {
-        if self.preview.is_some() { return false; }
+        if self.preview.is_some() && self.width == 0 { return false; }
         matches!(self.media_type.as_str(), "image/png" | "image/jpeg" | "image/webp")
             || (self.media_type.is_empty() && (self.width > 0 || !self.thumbnail.is_empty()))
     }

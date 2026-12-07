@@ -4,7 +4,11 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fennec/internal/pasteimage"
 	"fennec/internal/preview"
+	"io"
+	"net/http"
+	"path/filepath"
 )
 
 type PreviewReference = preview.Reference
@@ -84,6 +88,55 @@ func (s Store) previewMetadata(attachment *Attachment) {
 	if ref.Size == 0 {
 		ref.Size = metadata.Size
 	}
+	if image, ok := s.previewImage(*ref); ok {
+		image.Name = attachment.Name
+		image.Preview = ref
+		*attachment = image
+	}
+}
+
+func (s Store) previewImage(ref PreviewReference) (Attachment, bool) {
+	digest := sha256.Sum256([]byte(ref.Session + "/" + ref.Ref))
+	cache := filepath.Join(s.attachmentDir(), "preview-"+hex.EncodeToString(digest[:])+".json")
+	var cached Attachment
+	if readJSON(cache, &cached) == nil && cached.IsImage() && s.HasAttachment(cached) {
+		return cached, true
+	}
+	file, metadata, err := (preview.Store{Home: s.Home}).Open(ref.Session, ref.Ref)
+	if err != nil {
+		return Attachment{}, false
+	}
+	defer file.Close()
+	var header [512]byte
+	count, _ := file.Read(header[:])
+	mediaType := http.DetectContentType(header[:count])
+	heif := isHEIFImage(header[:count])
+	if mediaType != "image/png" && mediaType != "image/jpeg" && mediaType != "image/webp" && mediaType != "image/gif" && !heif {
+		return Attachment{}, false
+	}
+	if metadata.Size > pasteimage.MaxBytes {
+		return Attachment{}, false
+	}
+	if _, err = file.Seek(0, io.SeekStart); err != nil {
+		return Attachment{}, false
+	}
+	data, err := io.ReadAll(io.LimitReader(file, pasteimage.MaxBytes+1))
+	if err != nil || len(data) > pasteimage.MaxBytes {
+		return Attachment{}, false
+	}
+	var image Attachment
+	if mediaType == "image/gif" || heif || len(data) > MaxImageBytes {
+		image, err = s.ImportImage(data)
+	} else {
+		image, err = s.SaveAttachment(data)
+	}
+	if err != nil {
+		return Attachment{}, false
+	}
+	if err = writeJSON(cache, image); err != nil {
+		return Attachment{}, false
+	}
+	return image, true
 }
 
 func (s Store) mainPreviews(channel MainChannel) MainChannel {
@@ -91,6 +144,7 @@ func (s Store) mainPreviews(channel MainChannel) MainChannel {
 	for index := range channel.Messages {
 		for image := range channel.Messages[index].Attachments {
 			s.previewMetadata(&channel.Messages[index].Attachments[image])
+			channel.Messages[index].Attachments[image].Thumbnail = ""
 		}
 	}
 	return channel
@@ -134,6 +188,10 @@ func presentPreviews(body string, attachments []Attachment, refs []PreviewRefere
 	out := append([]Attachment(nil), attachments...)
 	for _, attachment := range out {
 		seen[attachment.ID] = true
+		if attachment.Preview != nil {
+			digest := sha256.Sum256([]byte(attachment.Preview.Session + "/" + attachment.Preview.Ref))
+			seen[hex.EncodeToString(digest[:])] = true
+		}
 	}
 	for _, ref := range refs {
 		previews, err := previewAttachments([]PreviewReference{ref})

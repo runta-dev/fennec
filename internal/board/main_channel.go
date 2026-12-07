@@ -511,7 +511,7 @@ func (s Store) MainAttachment(project, id string) (Attachment, error) {
 	if err != nil {
 		return Attachment{}, err
 	}
-	for _, m := range c.Messages {
+	for _, m := range s.mainPreviews(c).Messages {
 		for _, a := range m.Attachments {
 			if a.ID == id && s.HasAttachment(a) {
 				return a, nil
@@ -771,6 +771,7 @@ func (s Store) MainThumbnails(project string, ids []int) (map[string]string, err
 		if !want[m.ID] {
 			continue
 		}
+		m = s.mainPreviews(MainChannel{Messages: []MainMessage{m}}).Messages[0]
 		for _, a := range m.Attachments {
 			if !a.IsImage() {
 				continue

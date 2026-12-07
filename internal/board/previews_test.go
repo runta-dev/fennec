@@ -1,7 +1,10 @@
 package board
 
 import (
+	"bytes"
 	"encoding/json"
+	"image"
+	"image/gif"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,6 +12,78 @@ import (
 
 	"fennec/internal/preview"
 )
+
+func TestImagePreviewsProjectIntoExistingImageAttachments(t *testing.T) {
+	var animated bytes.Buffer
+	if err := gif.Encode(&animated, image.NewRGBA(image.Rect(0, 0, 16, 12)), nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, example := range []struct {
+		name string
+		data []byte
+	}{
+		{"PNG without extension", attachmentFixture(t)},
+		{"GIF without extension", animated.Bytes()},
+	} {
+		t.Run(example.name, func(t *testing.T) {
+			store := testStore(t)
+			workspace := filepath.Join(store.Home, ".fen", "calm-fox")
+			if err := os.MkdirAll(workspace, 0700); err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(workspace, "screenshot")
+			if err := os.WriteFile(path, example.data, 0600); err != nil {
+				t.Fatal(err)
+			}
+			metadata, err := (preview.Store{Home: store.Home}).Register("calm-fox", path, "Before: full filename")
+			if err != nil {
+				t.Fatal(err)
+			}
+			ref := PreviewReference{Session: "calm-fox", Ref: metadata.Ref, Title: metadata.Title}
+			body := "Report [Screenshot](fennec-preview://" + ref.Session + "/" + ref.Ref + ")"
+			request := Request{Messages: []Message{{Body: body, Previews: []PreviewReference{ref}}}}
+			shown := store.RequestForUI(request)
+			attachment := shown.Messages[0].Attachments[0]
+			if !attachment.IsImage() || attachment.Width == 0 || attachment.Thumbnail == "" || attachment.Name != metadata.Title || !store.HasAttachment(attachment) {
+				t.Fatalf("image preview not normalized: %+v", attachment)
+			}
+			if _, err := store.AttachmentURL(attachment.ID); err != nil {
+				t.Fatalf("image cannot open: %v", err)
+			}
+			if len(request.Messages[0].Attachments) != 0 || request.Messages[0].Body != body {
+				t.Fatal("read changed the stored message")
+			}
+			mobile := requestForMobile(shown)
+			if len(mobile.Messages[0].Attachments) != 1 {
+				t.Fatal("mobile projection duplicated image preview")
+			}
+			channel := MainChannel{Messages: []MainMessage{{ID: 1, Body: body, Previews: []PreviewReference{ref}}}}
+			bare := store.mainPreviews(channel)
+			if len(bare.Messages[0].Attachments) != 1 || bare.Messages[0].Attachments[0].Thumbnail != "" || bare.Messages[0].Attachments[0].ID != attachment.ID {
+				t.Fatal("bare channel lost image identity or included thumbnail bytes")
+			}
+			again := store.MainForUI(bare)
+			if len(again.Messages[0].Attachments) != 1 || again.Messages[0].Attachments[0].Thumbnail == "" {
+				t.Fatal("repeated projection lost or duplicated image preview")
+			}
+			project, err := store.CreateProject(Project{Name: "Image previews"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			posted, err := store.PostMainReply(project.ID, MainReply{Text: "Report", Previews: []PreviewReference{ref}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			thumbnails, err := store.MainThumbnails(project.ID, []int{posted.ID})
+			if err != nil || thumbnails[attachment.ID] == "" {
+				t.Fatalf("lazy thumbnail route lost preview image: %v", err)
+			}
+			if _, err := store.MainAttachment(project.ID, attachment.ID); err != nil {
+				t.Fatalf("channel image cannot be forwarded: %v", err)
+			}
+		})
+	}
+}
 
 func TestPreviewReferencesSurviveFormsPostsAndReplies(t *testing.T) {
 	store := testStore(t)
@@ -96,6 +171,11 @@ func TestPreviewMetadataEnrichmentPreservesTitleAndSize(t *testing.T) {
 	saved := req.Messages[len(req.Messages)-1].Previews[0]
 	if saved.Size != int64(len(content)) || saved.Name != "production-billing.toml" || saved.MIME == "" {
 		t.Fatalf("expected enriched stored preview reference, got %+v", saved)
+	}
+	cloud := store.RequestForUI(req)
+	file := cloud.Messages[len(cloud.Messages)-1].Attachments[0]
+	if file.IsImage() || file.Preview == nil || file.Width != 0 || file.Thumbnail != "" {
+		t.Fatalf("document preview no longer uses a file card: %+v", file)
 	}
 	// Simulate local replica reading a replicated request (no local preview store).
 	local := Store{Home: t.TempDir(), Role: "local"}
