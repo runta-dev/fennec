@@ -853,6 +853,9 @@ nav button{padding:3px 7px}
 .provider-title .agent-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .provider-billing{flex:none;max-width:55%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-radius:4px;padding:1px 5px;font-size:10px;line-height:14px;font-weight:500;color:var(--muted);background:var(--line)}
 .provider-subtitle{color:var(--muted);font-size:11.5px;line-height:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.provider-skeleton{display:block;background:var(--line);border-radius:4px}
+.provider-billing-skeleton{flex:none;width:52px;height:16px}
+.provider-subtitle-skeleton{width:180px;max-width:75%;height:10px;margin:3px 0}
 .provider-placeholder{width:18px;height:18px;flex:none}
 .provider-placeholder svg{width:100%;height:100%}
 .provider-detail{padding:0 14px 12px 42px}

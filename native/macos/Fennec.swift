@@ -478,6 +478,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
                 popup.setFrame(NSRect(origin: origin, size: popup.frame.size), display: false, animate: false)
                 popupPresentationID = nil
                 popup.makeKeyAndOrderFront(nil)
+                render("preloadProviderManagement")
                 if authorized, !selfHosted, isOnline, profileLoaded { loadProfile() }
                 web.evaluateJavaScript("window.requestFoxMotion?.()", completionHandler:nil)
                 NSApp.activate(ignoringOtherApps: true)

@@ -687,6 +687,7 @@ let sessionListConnecting = true;
 let visibleSessionCount = 0;
 window.renderAuthorized = (isSelfHosted = false) => {
   authorized = true;
+  window.preloadProviderManagement();
   selfHosted = isSelfHosted === true;
   window.renderPairingAvailable?.(!selfHosted);
   // iPhone pairing signs in with a Runta account; a self-hosted computer has none.

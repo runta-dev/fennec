@@ -75,8 +75,10 @@ function providerUsageKey(provider) {
 }
 
 function providerRowIdentity(provider, fallbackName) {
+  const loading = !providerManagement && providerManagementLoading;
   const identity = document.createElement('span');
   identity.className = 'provider-identity';
+  if (loading) identity.setAttribute('aria-busy', 'true');
   const title = document.createElement('span');
   title.className = 'provider-title';
   const name = document.createElement('span');
@@ -89,6 +91,11 @@ function providerRowIdentity(provider, fallbackName) {
     badge.className = 'provider-billing';
     badge.textContent = providerText(billing);
     title.append(badge);
+  } else if (loading) {
+    const placeholder = document.createElement('span');
+    placeholder.className = 'provider-skeleton provider-billing-skeleton';
+    placeholder.setAttribute('aria-hidden', 'true');
+    title.append(placeholder);
   }
   identity.append(title);
   const parts = [];
@@ -109,6 +116,11 @@ function providerRowIdentity(provider, fallbackName) {
     subtitle.textContent = parts.join(' · ');
     subtitle.title = subtitle.textContent;
     identity.append(subtitle);
+  } else if (loading) {
+    const placeholder = document.createElement('span');
+    placeholder.className = 'provider-skeleton provider-subtitle-skeleton';
+    placeholder.setAttribute('aria-hidden', 'true');
+    identity.append(placeholder);
   }
   return identity;
 }
@@ -135,6 +147,10 @@ function providerEnglishNames(value) {
     if (english && (!provider.name || /[^\x00-\x7f]/.test(provider.name))) provider.name = english;
   }
 }
+
+window.preloadProviderManagement = () => {
+  if (authorized) loadProviderManagement();
+};
 
 async function loadProviderManagement() {
   if (providerManagementLoading) return;
