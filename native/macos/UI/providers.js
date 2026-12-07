@@ -74,8 +74,10 @@ function providerUsageKey(provider) {
   return provider.id;
 }
 
-// FEN-1167: fixed Providers order, by the subscription's agent id.
-const PROVIDER_FIRST = ['codex', 'claude', 'gemini'];
+// FEN-1167: fixed Providers order, by the subscription's agent id. Gemini
+// covers both the Gemini CLI subscription and the Google Gemini API key
+// ("google"), with the subscription first.
+const PROVIDER_FIRST = ['codex', 'claude', 'gemini', 'google'];
 
 function providerRank(key) {
   const managed = (providerManagement?.providers || []).find(item => providerUsageKey(item) === key);
