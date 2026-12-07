@@ -148,6 +148,11 @@ func (c runtaComputer) Resolve(ctx context.Context, progress func(stage, id, sta
 		case "paused", "suspended":
 			enter(runta.ResolveStart)
 			err = client.Resume(resolveCtx, runtime.ID)
+		case "failed", "error":
+			if runtime.ErrorCode == "balance_exhausted" || runtime.ErrorCode == "billing_restricted" {
+				enter(runta.ResolveStart)
+				err = client.Start(resolveCtx, runtime.ID)
+			}
 		}
 		if err != nil {
 			return "", err
