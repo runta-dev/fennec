@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"slices"
@@ -189,37 +190,50 @@ func ConfigureZCodeMagpie(ctx context.Context, home, model string) error {
 	return err
 }
 
+// PrepareZCodeRoutes wires the Mac's ZCode to Magpie for its route. A ZCode
+// that cannot be wired is that one route's problem: it must never stop the
+// cloud computer, and every other agent, from being prepared (FEN-1182).
 func PrepareZCodeRoutes(ctx context.Context, home string, routes []AgentRoute) error {
 	for index := range routes {
 		route := &routes[index]
 		if route.Agent != "zcode" {
 			continue
 		}
-		if route.Model == "" {
-			route.Model, _ = readZCodeMagpieModel(home)
-		}
-		if route.Model == "" {
-			models, err := LocalGatewayModels(ctx)
-			if err != nil {
-				return err
+		if err := prepareZCodeRoute(ctx, home, route); err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
 			}
-			if len(models) == 0 {
-				return fmt.Errorf("connect a model account in Magpie to use ZCode")
-			}
-			route.Model = models[0]
-			for _, model := range models {
-				if strings.HasPrefix(model, "zai/glm-") {
-					route.Model = model
-					break
-				}
-			}
-		}
-		if err := ConfigureZCodeMagpie(ctx, home, route.Model); err != nil {
-			return err
+			log.Printf("ZCode route needs a model: %v", err)
+			route.Model = ""
+			route.Problem = "model_selection_required"
+			continue
 		}
 		route.Problem = ""
 	}
 	return nil
+}
+
+func prepareZCodeRoute(ctx context.Context, home string, route *AgentRoute) error {
+	if route.Model == "" {
+		route.Model, _ = readZCodeMagpieModel(home)
+	}
+	if route.Model == "" {
+		models, err := LocalGatewayModels(ctx)
+		if err != nil {
+			return err
+		}
+		if len(models) == 0 {
+			return fmt.Errorf("connect a model account in Magpie to use ZCode")
+		}
+		route.Model = models[0]
+		for _, model := range models {
+			if strings.HasPrefix(model, "zai/glm-") {
+				route.Model = model
+				break
+			}
+		}
+	}
+	return ConfigureZCodeMagpie(ctx, home, route.Model)
 }
 
 func ZCodeLocalEnvironment(home string) ([]string, error) {
