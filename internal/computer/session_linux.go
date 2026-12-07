@@ -167,17 +167,6 @@ func adoptSession(ctx context.Context, home string) (*Session, bool, error) {
 		removeSessionState(home)
 		return nil, true, nil
 	}
-	vncSock := filepath.Join(state.Root, "vnc.sock")
-	dialCtx, dialCancel := context.WithTimeout(ctx, 2*time.Second)
-	conn, dialErr := (&net.Dialer{}).DialContext(dialCtx, "unix", vncSock)
-	dialCancel()
-	if dialErr != nil {
-		cleanupStalePersistedSession(state)
-		removeSessionState(home)
-		return nil, true, nil
-	}
-	conn.Close()
-
 	session := &Session{
 		Display:    state.Display,
 		Root:       state.Root,
@@ -187,8 +176,13 @@ func adoptSession(ctx context.Context, home string) (*Session, bool, error) {
 		browserPID: state.BrowserPID,
 		adopted:    true,
 	}
-	if !session.cdpAlive(ctx) {
-		cleanupStalePersistedSession(state)
+	vncSock := filepath.Join(state.Root, "vnc.sock")
+	probeCtx, probeCancel := context.WithTimeout(ctx, 2*time.Second)
+	probeErr := probeRFB(probeCtx, vncSock)
+	probeCancel()
+	if probeErr != nil || !session.cdpAlive(ctx) {
+		_ = session.Close()
+		cleanStaleProfileLocks(state.Profile)
 		removeSessionState(home)
 		return nil, true, nil
 	}
@@ -373,7 +367,7 @@ func Start(ctx context.Context, address string) (_ *Session, resultErr error) {
 	defer reader.Close()
 	defer writer.Close()
 	server := newCommand("Xtigervnc", "-displayfd", "3", "-geometry", "1280x720", "-depth", "24", "-nolisten", "tcp", "-auth", authPath,
-		"-rfbport", "-1", "-rfbunixpath", filepath.Join(root, "vnc.sock"), "-rfbunixmode", "0600", "-SecurityTypes", "None", "-AlwaysShared", "-FrameRate", "20", "-desktop", "Browser")
+		"-rfbport", "-1", "-rfbunixpath", filepath.Join(root, "vnc.sock"), "-rfbunixmode", "0600", "-SecurityTypes", "None", "-UseBlacklist=0", "-AlwaysShared", "-FrameRate", "20", "-desktop", "Browser")
 	server.ExtraFiles = []*os.File{writer}
 	if err = session.start(server); err != nil {
 		return nil, err

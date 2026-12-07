@@ -116,6 +116,72 @@ func (r *rfbClient) Close() error {
 	return r.conn.Close()
 }
 
+// probeRFB verifies that the local TigerVNC Unix socket accepts a full RFB 3.8
+// SecurityType None handshake. Unlike a bare dial-and-close (which TigerVNC
+// counts as an unauthenticated security failure and eventually blacklists),
+// completing the None handshake leaves the server's failure count clean and
+// detects an already-blacklisted Xtigervnc ("Too many security failures").
+func probeRFB(ctx context.Context, vncSock string) error {
+	if vncSock == "" {
+		return errors.New("vnc socket path is unavailable")
+	}
+	conn, err := (&net.Dialer{Timeout: 2 * time.Second}).DialContext(ctx, "unix", vncSock)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	if d, ok := ctx.Deadline(); ok {
+		_ = conn.SetDeadline(d)
+	} else {
+		_ = conn.SetDeadline(time.Now().Add(2 * time.Second))
+	}
+	br := bufio.NewReaderSize(conn, 256)
+	ver := make([]byte, 12)
+	if _, err := io.ReadFull(br, ver); err != nil {
+		return err
+	}
+	if !bytes.HasPrefix(ver, []byte("RFB ")) {
+		return fmt.Errorf("unexpected rfb banner: %q", ver)
+	}
+	if _, err := conn.Write([]byte("RFB 003.008\n")); err != nil {
+		return err
+	}
+	nSec, err := br.ReadByte()
+	if err != nil {
+		return err
+	}
+	if nSec == 0 {
+		return errors.New("rfb security negotiation rejected")
+	}
+	secTypes := make([]byte, nSec)
+	if _, err := io.ReadFull(br, secTypes); err != nil {
+		return err
+	}
+	if !bytes.Contains(secTypes, []byte{1}) {
+		return errors.New("rfb server does not offer security type None")
+	}
+	if _, err := conn.Write([]byte{1}); err != nil {
+		return err
+	}
+	var secResult uint32
+	if err := binary.Read(br, binary.BigEndian, &secResult); err != nil {
+		return err
+	}
+	if secResult != 0 {
+		return fmt.Errorf("rfb auth rejected (%d)", secResult)
+	}
+	// Send ClientInit (shared=1) and read ServerInit header so Xtigervnc
+	// transitions to RFBSTATE_NORMAL cleanly before we close.
+	if _, err := conn.Write([]byte{1}); err != nil {
+		return err
+	}
+	initHdr := make([]byte, 24)
+	if _, err := io.ReadFull(br, initHdr); err != nil {
+		return err
+	}
+	return nil
+}
+
 // DesktopScreenshot captures the full cloud desktop framebuffer over RFB and
 // encodes it as JPEG (default) or PNG.
 func DesktopScreenshot(ctx context.Context, vncSock, format string, quality int) ([]byte, int, int, error) {
