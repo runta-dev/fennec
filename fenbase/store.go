@@ -364,7 +364,7 @@ func (store *Store) appendEvent(session Session, kind string, value any) (Event,
 	if err != nil {
 		return Event{}, err
 	}
-	event := Event{sequence + 1, when, kind, data}
+	event := Event{Sequence: sequence + 1, Time: when, Kind: kind, Data: data}
 	offset, err := file.Seek(0, io.SeekEnd)
 	if err != nil {
 		return Event{}, err

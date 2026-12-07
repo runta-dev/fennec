@@ -4,6 +4,7 @@ package main
 // shrink: the checks fail when an entry is no longer needed.
 
 var legacyPythonFiles = map[string]bool{
+	"docs/design/fen-1149-plan-upsell/build.py":  true, // design mockup generator, not product tooling
 	"scripts/ci-guard.py":                        true,
 	"scripts/tests/broker-integration.py":        true,
 	"scripts/tests/ci-guard.py":                  true,

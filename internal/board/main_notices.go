@@ -13,7 +13,7 @@ const MainSignInText = "Sign in to an agent in the menu bar to get replies."
 
 // isHiddenMainMessage reports whether message is hidden from channel views:
 // either explicitly marked Hidden (FEN-1139) or a legacy collapsed review-list
-// stub ("Moved below" / "已移到下方") from FEN-1139's initial rollout.
+// stub ("Moved below" or its Chinese equivalent) from FEN-1139's initial rollout.
 // Allow-listed in cmd/check-english.
 func isHiddenMainMessage(message MainMessage) bool {
 	if message.Hidden {

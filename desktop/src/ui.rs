@@ -1079,8 +1079,8 @@ mod shimmer_tests {
         assert!(lit(text, 0.9).iter().all(|l| (*l - 0.5).abs() < 1e-4), "rests after the sweep");
         assert!(lit(text, 0.35).iter().all(|l| *l <= 0.5 + 0.4 * SHIMMER_PEAK + 1e-4), "soft peak");
         // Multi-byte text keeps char boundaries.
-        let runs = shimmer_runs("Claude Code 正在处理", 0.5, hsla(0.,0.,0.5,1.), hsla(0.,0.,0.9,1.));
-        assert_eq!(runs.len(), "Claude Code 正在处理".chars().count());
-        assert_eq!(runs.last().unwrap().0.end, "Claude Code 正在处理".len());
+        let runs = shimmer_runs("Claude Code \u{6b63}\u{5728}\u{5904}\u{7406}", 0.5, hsla(0.,0.,0.5,1.), hsla(0.,0.,0.9,1.));
+        assert_eq!(runs.len(), "Claude Code \u{6b63}\u{5728}\u{5904}\u{7406}".chars().count());
+        assert_eq!(runs.last().unwrap().0.end, "Claude Code \u{6b63}\u{5728}\u{5904}\u{7406}".len());
     }
 }

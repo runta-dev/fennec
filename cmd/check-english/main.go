@@ -102,6 +102,10 @@ func sourceLanguage(path string, data []byte) error {
 	if strings.HasPrefix(path, "design/okr-view/") && strings.HasSuffix(path, ".html") {
 		return nil
 	}
+	// Bilingual design mockup generator (FEN-1149) embeds zh/en sample copy in Python 3.12 f-strings.
+	if path == "docs/design/fen-1149-plan-upsell/build.py" {
+		return nil
+	}
 	if path == "README.md" {
 		data = readmeLanguageLink.ReplaceAll(data, nil)
 	}

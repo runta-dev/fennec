@@ -317,9 +317,10 @@ func RunWorker(ctx context.Context, client *Client, name, directory string) erro
 				continue
 			}
 			active = job.ID
-			var run context.Context
-			run, cancel = context.WithCancel(ctx)
+			run, runCancel := context.WithCancel(ctx)
+			cancel = runCancel
 			go func() {
+				defer runCancel()
 				result := runJob(run, client, directory, job, func(data []byte, stderr bool) {
 					if job.Stream {
 						_ = client.Call(run, "worker.output", "", map[string]any{"job": job.ID, "output": data, "stderr": stderr}, nil)

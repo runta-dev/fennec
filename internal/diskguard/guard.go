@@ -475,8 +475,8 @@ func resolveMainRepo(worktreeDir string) string {
 }
 
 const (
-	recentBuildGuard         = 30 * time.Minute
-	criticalCargoBuildGuard  = 5 * time.Minute
+	recentBuildGuard        = 30 * time.Minute
+	criticalCargoBuildGuard = 5 * time.Minute
 )
 
 func threadBuildCaches(ctx context.Context, home string) (goCaches, cargoTargets []string, err error) {
