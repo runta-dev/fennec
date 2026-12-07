@@ -2298,8 +2298,8 @@ impl FennecWindow {
                 self.step_focus(a.id() == "focus.next", window, cx);
                 return;
             }
-            "project.next" | "project.prev" => {
-                self.step_project(if a.id() == "project.next" { 1 } else { -1 }, window, cx);
+            "workspace.next" | "workspace.prev" | "project.next" | "project.prev" => {
+                self.step_project(if a.id() == "workspace.next" || a.id() == "project.next" { 1 } else { -1 }, window, cx);
                 return;
             }
             "space.next" | "agent.next" => {
@@ -2355,7 +2355,8 @@ impl FennecWindow {
         }
         if let Some(index) = a
             .id()
-            .strip_prefix("project.select:")
+            .strip_prefix("workspace.select:")
+            .or_else(|| a.id().strip_prefix("project.select:"))
             .and_then(|n| n.parse::<usize>().ok())
         {
             self.pick_project(index.saturating_sub(1), window, cx);
@@ -2527,7 +2528,14 @@ impl FennecWindow {
                         this.projects.push(p.clone());
                         this.go(Route::Project(p.id), window, cx);
                     }
-                    Err(_) => this.say(t("create_project_failed"), cx),
+                    Err(err) => {
+                        let msg = if crate::control::fault_code(&err) == "name_taken" {
+                            t("name_taken")
+                        } else {
+                            t("create_project_failed")
+                        };
+                        this.say(msg, cx);
+                    }
                 }
                 cx.notify();
             });

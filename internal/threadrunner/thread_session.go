@@ -158,8 +158,9 @@ func continueThread(ctx context.Context, runtime *r.LocalRuntime, store board.St
 				device = prior.Device
 			}
 		}
-		// FEN-749: the thread's labels from the start, not only after launch.
-		launch := r.LocalLaunch{ID: id, ResumeFrom: previous, Agent: agent, Device: device, LocalDirectory: "/", Arguments: args, Labels: map[string]string{"fennec.project": project, "fennec.request": fmt.Sprint(number)}}
+		// FEN-749 / FEN-1133: bind the thread to its shared persistent workspace
+		// directory and emit both fennec.workspace and fennec.project labels.
+		launch := r.LocalLaunch{ID: id, Workspace: project, ResumeFrom: previous, Agent: agent, Device: device, LocalDirectory: "/", Arguments: args, Labels: map[string]string{"fennec.workspace": project, "fennec.project": project, "fennec.request": fmt.Sprint(number)}}
 		// FEN-862: the run handle names this terminal's session, which every
 		// run continued in it is bound to.
 		launch.ThreadRun = board.RunHandle{Project: project, Number: number, Agent: agent, Session: id}.String()
@@ -206,7 +207,7 @@ func continueThread(ctx context.Context, runtime *r.LocalRuntime, store board.St
 		terminal.Labels["fennec.session"] = id
 	}
 	id := terminal.Labels["fennec.session"]
-	_, err = runtime.Query(ctx, "terminal.label", map[string]any{"terminal": terminal.Address, "labels": map[string]string{"fennec.project": project, "fennec.request": fmt.Sprint(number)}})
+	_, err = runtime.Query(ctx, "terminal.label", map[string]any{"terminal": terminal.Address, "labels": map[string]string{"fennec.workspace": project, "fennec.project": project, "fennec.request": fmt.Sprint(number)}})
 	if err != nil {
 		return r.LocalTerminal{}, false, false, err
 	}

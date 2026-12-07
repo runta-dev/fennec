@@ -99,6 +99,12 @@ func agentSkills(ctx context.Context, home, agent string, p board.Project) any {
 	seen := map[string]bool{}
 	out := []skill{}
 	dir := projectCheckout(home, p.Repository)
+	if dir == "" && p.ID != "" {
+		ws := filepath.Join(home, ".fen", "workspaces", p.ID)
+		if info, err := os.Stat(ws); err == nil && info.IsDir() {
+			dir = ws
+		}
+	}
 	if dir == "" {
 		dir = home
 	}

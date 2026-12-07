@@ -30,6 +30,7 @@ type LocalLaunch struct {
 	NativeLogin    bool                        `json:"native_login,omitempty"`
 	Hooks          []hookbridge.Binding        `json:"hooks,omitempty"`
 	ID             string                      `json:"id"`
+	Workspace      string                      `json:"workspace,omitempty"`
 	ResumeFrom     string                      `json:"resume_from,omitempty"`
 	Agent          string                      `json:"agent"`
 	LocalDirectory string                      `json:"local_directory"`
@@ -72,7 +73,14 @@ func shellCommand(home string) ([]string, string) {
 
 // LaunchLabels are the labels a launch may set besides fennec.session and
 // fennec.agent.
-var LaunchLabels = map[string]bool{"fennec.project": true, "fennec.request": true, "fennec.mac_device": true, "fennec.mac_wait": true}
+var LaunchLabels = map[string]bool{"fennec.workspace": true, "fennec.project": true, "fennec.request": true, "fennec.mac_device": true, "fennec.mac_wait": true}
+
+var workspaceIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
+
+// WorkspaceDir returns the persistent shared directory for workspaceID.
+func WorkspaceDir(home, workspaceID string) string {
+	return filepath.Join(home, ".fen", "workspaces", workspaceID)
+}
 
 // LoginLabel marks a native sign-in terminal, which is not a session the
 // person works in (FEN-749: clients leave it out of Other Sessions).
@@ -136,6 +144,9 @@ type LocalRuntime struct {
 }
 
 func (request LocalLaunch) Validate() error {
+	if request.Workspace != "" && !workspaceIDPattern.MatchString(request.Workspace) {
+		return fmt.Errorf("invalid workspace identity")
+	}
 	if request.ResumeFrom != "" && (!sessionIDPattern.MatchString(request.ResumeFrom) || request.ResumeFrom == request.ID) {
 		return fmt.Errorf("invalid resume identity")
 	}

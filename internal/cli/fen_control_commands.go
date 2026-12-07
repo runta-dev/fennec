@@ -48,7 +48,7 @@ func fenControlCommand(arguments []string, output io.Writer) (bool, error) {
 		executable, _ := os.Executable()
 		_, err := fmt.Fprintln(output, updater.BundleVersion(updater.BundlePath(executable)))
 		return true, err
-	case "projects":
+	case "workspaces", "projects":
 		return true, fenProjectsCommand(args[1:], output)
 	case "threads":
 		return true, fenThreadsCommand(args[1:], output)
@@ -407,7 +407,7 @@ Usage: fen [attach [session-id]]
   fen daemon start|stop|status|run
   fen login [--reauth] [--wait] [--timeout <duration>]
   fen status | logout | agents | account | billing
-  fen projects [--local] | threads <project> [--local]
+  fen workspaces [--local] | threads <workspace> [--local]
   fen session create|steer|status|output|answer|stop|retry|done [--json]
     Run fen session --help for flags, stdin input and exit codes.
   fen runtime status|ensure|retry

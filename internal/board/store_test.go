@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net"
 	"net/http"
 	"os"
@@ -24,8 +25,8 @@ func TestRequestLifecycle(t *testing.T) {
 	if err != nil || p.ID != "fennec" || p.Key != "FEN" || p.Next != 1 {
 		t.Fatal(p, err)
 	}
-	if again, _ := s.CreateProject(Project{Name: "Fennec"}); again.ID != "fennec-2" {
-		t.Fatal(again.ID)
+	if _, err := s.CreateProject(Project{Name: "Fennec"}); !errors.Is(err, ErrNameTaken) {
+		t.Fatal(err)
 	}
 	s.RunID = RunIDs("cone-leaf", "dreamy-meadow")
 	r, err := s.CreateRequest("fennec", "jordan", "Projects page overflows", "On iPhone it scrolls sideways.")

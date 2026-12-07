@@ -57,21 +57,55 @@ func nonce() string {
 	return hex.EncodeToString(b[:])
 }
 
+var workspaceIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
+
+func (s Store) sessionWorkspaceID(session string) string {
+	data, err := os.ReadFile(filepath.Join(s.Home, ".local", "fennec", "launches", session+".json"))
+	if err != nil {
+		return ""
+	}
+	var launch struct {
+		Workspace string `json:"workspace"`
+	}
+	if json.Unmarshal(data, &launch) == nil && workspaceIDPattern.MatchString(launch.Workspace) {
+		return launch.Workspace
+	}
+	return ""
+}
+
 func (s Store) workspace(session string) (*os.Root, error) {
+	dir, _, err := s.workspaceWithPath(session)
+	return dir, err
+}
+
+func (s Store) workspaceWithPath(session string) (*os.Root, string, error) {
 	if !sessionid.Valid(session) {
-		return nil, ErrInvalid
+		return nil, "", ErrInvalid
 	}
 	home, err := os.OpenRoot(s.Home)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	defer home.Close()
-	workspaces, err := openDirectory(home, ".fen")
+	fenDir, err := openDirectory(home, ".fen")
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
-	defer workspaces.Close()
-	return openDirectory(workspaces, session)
+	defer fenDir.Close()
+	if wsID := s.sessionWorkspaceID(session); wsID != "" {
+		wsRoot, err := openDirectory(fenDir, "workspaces")
+		if err == nil {
+			defer wsRoot.Close()
+			if dir, err := openDirectory(wsRoot, wsID); err == nil {
+				return dir, filepath.Join(s.Home, ".fen", "workspaces", wsID), nil
+			}
+		}
+	}
+	dir, err := openDirectory(fenDir, session)
+	if err != nil {
+		return nil, "", err
+	}
+	return dir, filepath.Join(s.Home, ".fen", session), nil
 }
 
 func openDirectory(parent *os.Root, name string) (*os.Root, error) {
@@ -112,7 +146,7 @@ func (s Store) registry(session string) (*os.Root, error) {
 // Register resolves a source only inside the selected workspace and copies the
 // opened file into private storage. os.Root prevents symlink/rename traversal.
 func (s Store) Register(session, source, title string) (Metadata, error) {
-	workspace, err := s.workspace(session)
+	workspace, workspacePath, err := s.workspaceWithPath(session)
 	if err != nil {
 		return Metadata{}, err
 	}
@@ -124,7 +158,7 @@ func (s Store) Register(session, source, title string) (Metadata, error) {
 		// Compare physical paths so aliases of the home directory do not look
 		// like escapes. The actual read still uses the already-open os.Root;
 		// resolving a symlink never grants access outside that workspace.
-		root, resolveErr := filepath.EvalSymlinks(filepath.Join(s.Home, ".fen", session))
+		root, resolveErr := filepath.EvalSymlinks(workspacePath)
 		if resolveErr != nil {
 			return Metadata{}, resolveErr
 		}

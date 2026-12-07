@@ -582,6 +582,7 @@ impl FennecWindow {
 fn refusal(error: &anyhow::Error) -> Option<String> {
     match crate::control::fault_code(error) {
         "key_taken" => Some(t("key_taken")),
+        "name_taken" => Some(t("name_taken")),
         _ => None,
     }
 }

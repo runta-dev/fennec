@@ -14,7 +14,7 @@ const FIXED: &[(&str, &str)] = &[("cmd-k", "mod.open:picker"), ("tab", "focus.ne
 
 /// FEN-677: actions whose keys a focused terminal keeps (shells and agents
 /// read ⌥↑ / ⌥↓ themselves), bound only outside one.
-const OUTSIDE_TERMINAL: &[&str] = &["project.next", "project.prev", "focus.next", "focus.prev"];
+const OUTSIDE_TERMINAL: &[&str] = &["workspace.next", "workspace.prev", "project.next", "project.prev", "focus.next", "focus.prev"];
 
 /// How Settings › Keyboard shortcuts writes a key ("cmd-shift-[" → "⌘⇧[").
 fn glyphs(key: &str) -> String {
@@ -59,6 +59,7 @@ fn supported(action: &str) -> bool {
     action.starts_with("send:")
         || action.starts_with("tab.select:")
         || action.starts_with("space.select:")
+        || action.starts_with("workspace.select:")
         || action.starts_with("project.select:")
         || matches!(
             action,
@@ -69,6 +70,8 @@ fn supported(action: &str) -> bool {
                 | "tab.prev"
                 | "space.next"
                 | "space.prev"
+                | "workspace.next"
+                | "workspace.prev"
                 | "project.next"
                 | "project.prev"
                 | "agent.next"
@@ -95,10 +98,10 @@ pub const DEFAULTS: &str = r#"{
         "ctrl-tab": "tab.next", "ctrl-shift-tab": "tab.prev",
         "cmd-shift-]": "tab.next", "cmd-shift-[": "tab.prev", "cmd-p": "mod.open:picker",
         "cmd-[": "history.back", "cmd-]": "history.forward",
-        "cmd-1": "project.select:1", "cmd-2": "project.select:2", "cmd-3": "project.select:3",
-        "cmd-4": "project.select:4", "cmd-5": "project.select:5", "cmd-6": "project.select:6",
-        "cmd-7": "project.select:7", "cmd-8": "project.select:8", "cmd-9": "project.select:9",
-        "alt-up": "project.prev", "alt-down": "project.next"
+        "cmd-1": "workspace.select:1", "cmd-2": "workspace.select:2", "cmd-3": "workspace.select:3",
+        "cmd-4": "workspace.select:4", "cmd-5": "workspace.select:5", "cmd-6": "workspace.select:6",
+        "cmd-7": "workspace.select:7", "cmd-8": "workspace.select:8", "cmd-9": "workspace.select:9",
+        "alt-up": "workspace.prev", "alt-down": "workspace.next"
     },
     "terminal": {
         "cmd-c": "terminal.copy", "cmd-v": "terminal.paste",
@@ -179,9 +182,9 @@ mod tests {
         assert_eq!(super::glyphs("cmd-shift-["), "⌘⇧[");
         assert_eq!(super::glyphs("ctrl-shift-tab"), "⌃⇧⇥");
         let parsed = super::parse(super::DEFAULTS).unwrap();
-        assert_eq!(parsed.global.get("cmd-1").map(String::as_str), Some("project.select:1"));
-        assert_eq!(parsed.global.get("cmd-9").map(String::as_str), Some("project.select:9"));
-        assert_eq!(parsed.global.get("alt-down").map(String::as_str), Some("project.next"));
+        assert_eq!(parsed.global.get("cmd-1").map(String::as_str), Some("workspace.select:1"));
+        assert_eq!(parsed.global.get("cmd-9").map(String::as_str), Some("workspace.select:9"));
+        assert_eq!(parsed.global.get("alt-down").map(String::as_str), Some("workspace.next"));
         assert!(parsed.global.values().all(|a| super::supported(a)), "every shipped key is honoured");
     }
 }

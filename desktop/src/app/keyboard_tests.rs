@@ -339,8 +339,8 @@ fn cmd_digits_and_option_arrows_switch_projects(cx: &mut TestAppContext) {
     assert!(shown(&app, cx) == Some(Route::Project("blog".into())));
     assert!(box_focused(&app, cx));
     // Settings lists them, with arrows written as arrows.
-    assert_eq!(crate::keys::shortcut_range("project.select:1", "project.select:9"), "⌘1 … ⌘9");
-    assert_eq!(crate::keys::shortcut_pair("project.prev", "project.next"), "⌥↑ / ⌥↓");
+    assert_eq!(crate::keys::shortcut_range("workspace.select:1", "workspace.select:9"), "⌘1 … ⌘9");
+    assert_eq!(crate::keys::shortcut_pair("workspace.prev", "workspace.next"), "⌥↑ / ⌥↓");
 }
 
 /// With several results, ↓ / ↑ pick which one Enter opens.

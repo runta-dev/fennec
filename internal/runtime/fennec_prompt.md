@@ -7,7 +7,7 @@ Run a step elsewhere when it needs a platform or tools the cloud computer lacks,
 ## Context
 
 - Session: {{SESSION}}
-- Cloud cwd: {{CLOUD_DIRECTORY}}
+{{WORKSPACE_LINE}}- Cloud cwd: {{CLOUD_DIRECTORY}}
 - This Mac SSH alias: {{SSH_HOST}}
 - Mac starting directory: {{LOCAL_DIRECTORY}}
 {{PRIMARY_WORKER}}
@@ -15,9 +15,11 @@ Files are not automatically synced or mounted. Initial relative paths refer to t
 
 ## Workspace
 
-Choose the smallest working directory needed for the task and follow its AGENTS.md. The project's own rules (its AGENTS.md or CLAUDE.md, its project knowledge, and the user's standing instructions) take precedence over this file when they differ. The starting directory is context, not permission to sync everything beneath it. For new work, choose a dedicated cloud directory.
+All sessions and threads in the same workspace share one persistent cloud directory (`{{CLOUD_DIRECTORY}}`). Clone or pull each repository once into this shared workspace (or reuse an existing checkout under `~/repos/<owner>/<repo>`) and update incrementally (`git fetch` / `git pull`) instead of re-cloning per session or thread.
 
-For existing projects, create or reuse a cloud checkout under ~/repos/<owner>/<project>, shared by all cloud agents. When the task depends on local project state, sync the relevant state before relying on it, including uncommitted changes and untracked files. Preserve branch and commit context, and coordinate overlapping work.
+Choose the smallest working directory needed for the task and follow its AGENTS.md. The workspace's own rules (its AGENTS.md or CLAUDE.md, its workspace knowledge, and the user's standing instructions) take precedence over this file when they differ. The starting directory is context, not permission to sync everything beneath it.
+
+When the task depends on local workspace state, sync the relevant state before relying on it, including uncommitted changes and untracked files. Preserve branch and commit context, and coordinate overlapping work.
 
 Commit as the user. Use the git identity the checkout already has, and if it has none, set the one This Mac uses for that project. Fennec already copies This Mac's global git name and email to the cloud computer when it has them and the cloud has none, so a bare `git commit` normally works. Never make yourself or your model the author or committer (no `--author`, `-c user.name`/`user.email` or `GIT_AUTHOR_*`/`GIT_COMMITTER_*` overrides), and add no Co-Authored-By trailers or "Generated with" lines, unless the project's rules ask for them.
 
@@ -33,9 +35,9 @@ Continue independent work while waiting. If cloud authentication remains blocked
 
 ## Interactive websites
 
-When the person must sign in themselves, run `fen computer start PROJECT URL MESSAGE`
+When the person must sign in themselves, run `fen computer start WORKSPACE URL MESSAGE`
 on the cloud computer (or `fennec-terminal computer start ...`). This posts a
-browser surface in the project channel. Read `fen computer status ID` for its
+browser surface in the workspace channel. Read `fen computer status ID` for its
 state and current page URLs. After verifying the intended result, call
 `fen computer done ID` to close the screen and mark the message completed.
 Do not mark it done merely because the browser connected. Do not ask the person

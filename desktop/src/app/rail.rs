@@ -307,7 +307,7 @@ impl FennecWindow {
     pub(super) fn home_route(&self) -> Option<Route> {
         let id = self
             .project_id()
-            .or_else(|| self.local_state.last_project.clone())
+            .or_else(|| self.local_state.last_workspace.clone())
             .filter(|id| self.projects.iter().any(|p| &p.id == id && !p.archived))
             .or_else(|| self.visible_projects().first().map(|p| p.id.clone()))?;
         Some(Route::Project(id))

@@ -132,7 +132,7 @@ func fenProjectsCommand(args []string, output io.Writer) error {
 			method = "board.local.call"
 		case "--cloud", "--json":
 		default:
-			return fmt.Errorf("usage: fen projects [--local] [--json]")
+			return fmt.Errorf("usage: fen workspaces [--local] [--json]")
 		}
 	}
 	return fenThreadProjects(method, "", output)
@@ -148,13 +148,13 @@ func fenThreadsCommand(args []string, output io.Writer) error {
 		case "--cloud", "--json":
 		default:
 			if strings.HasPrefix(arg, "-") || project != "" {
-				return fmt.Errorf("usage: fen threads <project> [--local] [--json]")
+				return fmt.Errorf("usage: fen threads <workspace> [--local] [--json]")
 			}
 			project = arg
 		}
 	}
 	if project == "" {
-		return fmt.Errorf("usage: fen threads <project> [--local] [--json]")
+		return fmt.Errorf("usage: fen threads <workspace> [--local] [--json]")
 	}
 	return fenThreadList(method, "", project, output)
 }
@@ -243,21 +243,23 @@ func fenThreadCommand(args []string, output io.Writer) error {
 		_, err = fmt.Fprintln(output, result.Path)
 		return err
 	}
-	// fen thread projects: list all projects.
-	if len(args) == 1 && args[0] == "projects" {
+	// fen thread workspaces (alias: projects): list all workspaces.
+	if len(args) == 1 && (args[0] == "workspaces" || args[0] == "projects") {
 		return fenThreadProjects(method, scope, output)
 	}
-	// fen thread list <project>: every request of the project with its status.
+	// fen thread list <workspace>: every request of the workspace with its status.
 	if len(args) == 2 && args[0] == "list" {
 		return fenThreadList(method, scope, args[1], output)
 	}
-	// fen thread project|describe|icon:|describe|icon: the project's description and icon
-	// (FEN-267).
-	if len(args) == 2 && args[0] == "project" || len(args) == 5 && args[0] == "// fen thread project|describe|icon:" || (len(args) == 6 || len(args) == 7) && args[0] == "icon" {
+	// fen thread workspace|project|describe|icon: the workspace's description and icon (FEN-267, FEN-1133).
+	if len(args) == 2 && (args[0] == "workspace" || args[0] == "project") || len(args) == 5 && args[0] == "describe" || (len(args) == 6 || len(args) == 7) && args[0] == "icon" {
+		if args[0] == "workspace" {
+			args = append([]string{"project"}, args[1:]...)
+		}
 		return fenThreadProject(method, scope, args, output)
 	}
 	if len(args) != 3 && len(args) != 6 && len(args) != 7 && !(len(args) == 5 && (args[0] == "form" || args[0] == "secret-use" || args[0] == "progress" || args[0] == "new")) {
-		return fmt.Errorf("usage: fen thread [--cloud] read <project> <number> | help [form|threads] | progress <project> <number> <agent> <session> (text on stdin) | reply <project> <number> <agent> <session> <you|resolved|failed> (text on stdin) | reply <project> <number> <agent> <session> done <reason> (optional message on stdin) | new <project> <number> <agent> <session> (title line, then body, on stdin) | link <project> <number> <agent> <session> <KEY-n> [related|duplicate|none] | merge <project> <number> <agent> <session> <KEY-n> | released <project> <number> <agent> <session> <version> | project <project> | // fen thread project|describe|icon: <project> <number> <agent> <session> (description on stdin) | icon <project> <number> <agent> <session> <file.svg> [colour] | threads <project> | list <project> | retry <project> <number>")
+		return fmt.Errorf("usage: fen thread [--cloud] read <workspace> <number> | help [form|threads] | progress <workspace> <number> <agent> <session> (text on stdin) | reply <workspace> <number> <agent> <session> <you|resolved|failed> (text on stdin) | reply <workspace> <number> <agent> <session> done <reason> (optional message on stdin) | new <workspace> <number> <agent> <session> (title line, then body, on stdin) | link <workspace> <number> <agent> <session> <KEY-n> [related|duplicate|none] | merge <workspace> <number> <agent> <session> <KEY-n> | released <workspace> <number> <agent> <session> <version> | workspace <workspace> | describe <workspace> <number> <agent> <session> (description on stdin) | icon <workspace> <number> <agent> <session> <file.svg> [colour] | threads <workspace> | list <workspace> | retry <workspace> <number>")
 	}
 	n, err := strconv.Atoi(args[2])
 	if err != nil || n < 1 {

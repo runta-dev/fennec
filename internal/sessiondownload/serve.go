@@ -27,6 +27,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
@@ -114,8 +115,25 @@ func ValidatePath(p string) *Error {
 	return nil
 }
 
-// workspace opens ~/.fen/<session> without following a symlink at any step,
-// and returns its physical path for containment checks.
+var workspaceIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
+
+func sessionWorkspaceID(home, session string) string {
+	data, err := os.ReadFile(filepath.Join(home, ".local", "fennec", "launches", session+".json"))
+	if err != nil {
+		return ""
+	}
+	var launch struct {
+		Workspace string `json:"workspace"`
+	}
+	if json.Unmarshal(data, &launch) == nil && workspaceIDPattern.MatchString(launch.Workspace) {
+		return launch.Workspace
+	}
+	return ""
+}
+
+// workspace opens ~/.fen/workspaces/<workspace-id> (for workspace-scoped
+// sessions) or ~/.fen/<session> without following a symlink at any step, and
+// returns its physical path for containment checks.
 func workspace(home, session string) (*os.Root, string, error) {
 	if !sessionid.Valid(session) {
 		return nil, "", invalid("Invalid session id")
@@ -149,6 +167,20 @@ func workspace(home, session string) (*os.Root, string, error) {
 		return nil, "", missing
 	}
 	defer fenDir.Close()
+	if wsID := sessionWorkspaceID(home, session); wsID != "" {
+		wsRoot, err := open(fenDir, "workspaces")
+		if err == nil {
+			defer wsRoot.Close()
+			if root, err := open(wsRoot, wsID); err == nil {
+				physical, err := filepath.EvalSymlinks(filepath.Join(home, ".fen", "workspaces", wsID))
+				if err != nil {
+					root.Close()
+					return nil, "", missing
+				}
+				return root, physical, nil
+			}
+		}
+	}
 	root, err := open(fenDir, session)
 	if err != nil {
 		return nil, "", missing

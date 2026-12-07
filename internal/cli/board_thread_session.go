@@ -132,7 +132,9 @@ func (e threadMacExecutor) continueThread(ctx context.Context, project string, n
 			}
 		}
 		if previous == "" {
-			cwd = filepath.Join(e.home, ".fen/thread-sessions", id)
+			// FEN-1133: share one persistent directory per workspace so
+			// threads and sessions do not re-pull files.
+			cwd = filepath.Join(e.home, ".fen", "workspaces", project)
 			if err = os.MkdirAll(cwd, 0700); err != nil {
 				return r.LocalTerminal{}, false, err
 			}
@@ -185,7 +187,7 @@ func (e threadMacExecutor) continueThread(ctx context.Context, project string, n
 			}
 		}
 		argv = append(argv, args...)
-		labels := map[string]string{"fennec.session": id, "fennec.agent": agent, "fennec.project": project, "fennec.request": fmt.Sprint(number), "fennec.directory": cwd}
+		labels := map[string]string{"fennec.session": id, "fennec.agent": agent, "fennec.workspace": project, "fennec.project": project, "fennec.request": fmt.Sprint(number), "fennec.directory": cwd}
 		labels["fennec.board"] = store.Namespace
 		run := map[string]any{"argv": argv, "cwd": cwd, "env": env, "labels": labels, "size": map[string]int{"cols": 120, "rows": 40}}
 		// Nobody is attached yet; answer the agent's color queries with the

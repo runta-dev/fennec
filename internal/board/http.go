@@ -837,6 +837,14 @@ func (s Store) buildHandler() http.Handler {
 			writeError(w, err)
 			return
 		}
+		if r.URL != nil && (r.URL.Path == "/v1/workspaces" || strings.HasPrefix(r.URL.Path, "/v1/workspaces/") || (r.URL.Path == "/v1/skills" && r.URL.Query().Get("workspace") != "" && r.URL.Query().Get("project") == "")) {
+			r = r.Clone(r.Context())
+			rewritten := NormalizeWorkspacePath(r.URL.RequestURI())
+			base, query, _ := strings.Cut(rewritten, "?")
+			r.URL.Path = base
+			r.URL.RawPath = ""
+			r.URL.RawQuery = query
+		}
 		mux.ServeHTTP(w, r)
 	})}
 }
@@ -855,7 +863,13 @@ func writeError(w http.ResponseWriter, err error) {
 		// FEN-960: the app says the key is taken, not "try again".
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusConflict)
-		json.NewEncoder(w).Encode(map[string]string{"error": "another project already uses this key", "code": KeyTaken})
+		json.NewEncoder(w).Encode(map[string]string{"error": "another workspace already uses this key", "code": KeyTaken})
+		return
+	}
+	if errors.Is(err, ErrNameTaken) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusConflict)
+		json.NewEncoder(w).Encode(map[string]string{"error": "another workspace already uses this name", "code": NameTaken})
 		return
 	}
 	switch {

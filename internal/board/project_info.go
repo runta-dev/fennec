@@ -128,7 +128,7 @@ func projectInfoNote(p Project, r Request, command string) string {
 func agentProjectCommand(s Store, args []string, in io.Reader, w io.Writer) (bool, error) {
 	out := json.NewEncoder(w).Encode
 	switch {
-	case len(args) == 2 && args[0] == "project":
+	case len(args) == 2 && (args[0] == "workspace" || args[0] == "project"):
 		p, err := s.Project(args[1])
 		if err != nil {
 			return true, err

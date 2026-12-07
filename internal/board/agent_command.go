@@ -11,27 +11,27 @@ import (
 )
 
 // closeUsage explains `thread reply … done`, which needs a reason (FEN-220).
-const closeUsage = `usage: thread reply <project> <number> <agent> <run> done "<reason>" (an optional last message on stdin); the reason must not be empty. Close only requests that came in through a channel and needed no code change; the owner's own requests and work that changed code are reported with resolved`
+const closeUsage = `usage: thread reply <workspace> <number> <agent> <run> done "<reason>" (an optional last message on stdin); the reason must not be empty. Close only requests that came in through a channel and needed no code change; the owner's own requests and work that changed code are reported with resolved`
 
-const agentUsage = "usage: thread read <project> <number> | thread help [form|threads] | thread progress <project> <number> <agent> <run> (text on stdin) | thread reply <project> <number> <agent> <run> <you|resolved|failed> (text on stdin) | thread reply <project> <number> <agent> <run> done <reason> (optional message on stdin) | thread new <project> <number> <agent> <run> (title line, then body, on stdin) | thread link <project> <number> <agent> <run> <KEY-n> [related|duplicate|none] | thread merge <project> <number> <agent> <run> <KEY-n> | thread released <project> <number> <agent> <run> <version> | thread project <project> | thread describe <project> <number> <agent> <run> (description on stdin) | thread icon <project> <number> <agent> <run> <file.svg> [colour] | thread threads <project> | thread list <project> | thread retry <project> <number>"
+const agentUsage = "usage: thread read <workspace> <number> | thread help [form|threads] | thread progress <workspace> <number> <agent> <run> (text on stdin) | thread reply <workspace> <number> <agent> <run> <you|resolved|failed> (text on stdin) | thread reply <workspace> <number> <agent> <run> done <reason> (optional message on stdin) | thread new <workspace> <number> <agent> <run> (title line, then body, on stdin) | thread link <workspace> <number> <agent> <run> <KEY-n> [related|duplicate|none] | thread merge <workspace> <number> <agent> <run> <KEY-n> | thread released <workspace> <number> <agent> <run> <version> | thread workspace <workspace> | thread describe <workspace> <number> <agent> <run> (description on stdin) | thread icon <workspace> <number> <agent> <run> <file.svg> [colour] | thread threads <workspace> | thread list <workspace> | thread retry <workspace> <number>"
 
 // FormHelp is the inline form format for `thread form`. Run prompts point at
 // `thread help form` instead of carrying it (FEN-857); it keeps every rule
 // the prompt used to state.
-const FormHelp = `thread form <project> <number> <agent> <run> (in a thread run with FENNEC_THREAD_RUN set, just thread form) posts a question with an inline form in the channel. Send JSON on stdin:
+const FormHelp = `thread form <workspace> <number> <agent> <run> (in a thread run with FENNEC_THREAD_RUN set, just thread form) posts a question with an inline form in the channel. Send JSON on stdin:
 {"question":"...","form":{"kind":"form","fields":[{"id":"choice","label":"...","kind":"single","options":[{"id":"a","label":"..."}],"other":true}]}}
 Use kind decision for approval and task for an action the person must complete (done/cannot). Field kinds: single, multi, text; options are {id,label}, other permits a custom answer, stepwise asks one field at a time. For a native waiting question preserve its exact question_id and question/option order; its reply uses the existing thread answer path automatically. Password entry is unavailable; never request credentials or payment data in forms or messages.`
 
 // ThreadsHelp is how a run links its request to others, merges a repeat and
 // files a new request (`thread help threads`). Run prompts keep only "search
 // the thread mirror first; merge a repeat" (FEN-862).
-const ThreadsHelp = `Commands for this run's request; with FENNEC_THREAD_RUN set (thread runs) leave out <project> <number> <agent> <run>:
-thread link <project> <number> <agent> <run> <KEY-n> [related|duplicate|none]
-  links this request to another request of its project (default related; none removes the link). Mentioning KEY-n in your reply also links them.
-thread merge <project> <number> <agent> <run> <KEY-n>
+const ThreadsHelp = `Commands for this run's request; with FENNEC_THREAD_RUN set (thread runs) leave out <workspace> <number> <agent> <run>:
+thread link <workspace> <number> <agent> <run> <KEY-n> [related|duplicate|none]
+  links this request to another request of its workspace (default related; none removes the link). Mentioning KEY-n in your reply also links them.
+thread merge <workspace> <number> <agent> <run> <KEY-n>
   this request repeats KEY-n: merge it into that one instead of working on it twice.
-thread new <project> <number> <agent> <run>
-  files a new request in this project for the person: work they ask you to file, or a follow-up you both agreed on. Its title is the first line on stdin, its body the rest. It is theirs, starts at once, and links to this request.`
+thread new <workspace> <number> <agent> <run>
+  files a new request in this workspace for the person: work they ask you to file, or a follow-up you both agreed on. Its title is the first line on stdin, its body the rest. It is theirs, starts at once, and links to this request.`
 
 // helpTopics are what `thread help <topic>` prints, read on demand instead of
 // sent in every run prompt.

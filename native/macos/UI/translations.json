@@ -101,12 +101,12 @@
     "desktop.routine_edit": {"en-US": "Change in channel", "zh-CN": "在频道中修改"},
     "desktop.routine_builtins": {"en-US": "Builtins", "zh-CN": "内置监控"},
     "desktop.routine_archived": {"en-US": "Archived", "zh-CN": "已归档"},
-    "desktop.archive_project": {"en-US": "Archive project", "zh-CN": "归档项目"},
+    "desktop.archive_project": {"en-US":"Archive workspace","zh-CN":"归档工作区"},
     "desktop.unarchive_project": {"en-US": "Unarchive", "zh-CN": "恢复"},
     "desktop.archived_projects": {"en-US": "Archived", "zh-CN": "已归档"},
-    "desktop.archived_project_notice": {"en-US": "This project is archived", "zh-CN": "此项目已归档"},
-    "desktop.archive_project_failed": {"en-US": "Couldn't archive the project, try again", "zh-CN": "无法归档项目，请重试"},
-    "desktop.unarchive_project_failed": {"en-US": "Couldn't restore the project, try again", "zh-CN": "无法恢复项目，请重试"},
+    "desktop.archived_project_notice": {"en-US":"This workspace is archived","zh-CN":"此工作区已归档"},
+    "desktop.archive_project_failed": {"en-US":"Couldn't archive the workspace, try again","zh-CN":"无法归档工作区，请重试"},
+    "desktop.unarchive_project_failed": {"en-US":"Couldn't restore the workspace, try again","zh-CN":"无法恢复工作区，请重试"},
     "desktop.routine_edit_prompt": {"en-US": "Change the monitor “{name}”: ", "zh-CN": "修改监控「{name}」："},
     "desktop.routine_when": {"en-US": "When it runs", "zh-CN": "何时执行"},
     "desktop.routine_condition": {"en-US": "Runs automatically as needed", "zh-CN": "按需自动运行"},
@@ -116,7 +116,7 @@
     "desktop.routine_active": {"en-US": "Active", "zh-CN": "已启用"},
     "desktop.routine_failed": {"en-US": "Couldn't load monitors", "zh-CN": "监控加载失败"},
     "desktop.routine_action_failed": {"en-US": "Couldn't save the change. Try again.", "zh-CN": "修改未保存，请重试。"},
-    "desktop.routine_channel": {"en-US": "Project channel", "zh-CN": "项目频道"},
+    "desktop.routine_channel": {"en-GB":"Workspace channel","en-US":"Workspace channel","zh-CN":"工作区频道"},
     "desktop.routine_message": {"en-US": "Message Fennec", "zh-CN": "给 Fennec 发消息"},
     "desktop.routine_open": {"en-US": "View monitor", "zh-CN": "查看监控"},
     "desktop.connection_label": {"en-US": "Connection", "zh-CN": "连接状态"},
@@ -177,10 +177,10 @@
     "desktop.tabs_drop_split": {"en-US": "Drop here to split into a separate session", "zh-CN": "拖到此处拆成独立会话"},
     "desktop.tabs_save_failed": {"en-US": "Could not save tab layout, try moving the tab again", "zh-CN": "未能保存标签布局，请重新拖动"},
     "desktop.tabs_split": {"en-US": "Move to a separate session", "zh-CN": "拆成独立会话"},
-    "desktop.delete_project": {"en-GB":"Delete project","en-US":"Delete project","zh-CN":"删除项目"},
+    "desktop.delete_project": {"en-GB":"Delete workspace","en-US":"Delete workspace","zh-CN":"删除工作区"},
     "desktop.delete_project_title": {"en-GB":"Delete “{name}”?","en-US":"Delete “{name}”?","zh-CN":"删除“{name}”？"},
-    "desktop.delete_project_detail": {"en-GB":"This removes the project and its requests from your devices. Existing sessions and repository files are kept.","en-US":"This removes the project and its requests from your devices. Existing sessions and repository files are kept.","zh-CN":"这会从你的设备中移除项目及其请求。现有会话和仓库文件会保留。"},
-    "desktop.delete_project_failed": {"en-GB":"Could not delete this project. Please try again.","en-US":"Could not delete this project. Please try again.","zh-CN":"未能删除此项目，请重试。"},
+    "desktop.delete_project_detail": {"en-GB":"This removes the workspace and its requests from your devices. Existing sessions and repository files are kept.","en-US":"This removes the workspace and its requests from your devices. Existing sessions and repository files are kept.","zh-CN":"这会从你的设备中移除工作区及其请求。现有会话和仓库文件会保留。"},
+    "desktop.delete_project_failed": {"en-GB":"Could not delete this workspace. Please try again.","en-US":"Could not delete this workspace. Please try again.","zh-CN":"未能删除此工作区，请重试。"},
     "desktop.delete_request": {"en-GB":"Delete request","en-US":"Delete request","zh-CN":"删除请求"},
     "desktop.delete_request_title": {"en-GB":"Delete {reference}?","en-US":"Delete {reference}?","zh-CN":"删除 {reference}？"},
     "desktop.delete_request_detail": {"en-GB":"“{title}” and its thread are removed from your devices. An agent session already working on it is kept.","en-US":"“{title}” and its thread are removed from your devices. An agent session already working on it is kept.","zh-CN":"“{title}”及其讨论会从你的设备中移除。正在处理它的 Agent 会话会保留。"},
@@ -196,7 +196,7 @@
     "desktop.failure_could_not_start": {"en-GB":"The agent couldn't start · retry it","en-US":"The agent couldn't start · retry it","zh-CN":"Agent 没能启动 · 可以重试"},
     "desktop.failure_unconfirmed": {"en-GB":"Couldn't confirm that it ran","en-US":"Couldn't confirm that it ran","zh-CN":"无法确认是否已执行"},
     "desktop.failure_not_submitted": {"en-GB":"The message didn't reach the agent","en-US":"The message didn't reach the agent","zh-CN":"消息没有送达 Agent"},
-    "desktop.failure_no_agent": {"en-GB":"No agent is turned on in this project","en-US":"No agent is turned on in this project","zh-CN":"这个项目没有启用 Agent"},
+    "desktop.failure_no_agent": {"en-GB":"No agent is turned on in this workspace","en-US":"No agent is turned on in this workspace","zh-CN":"这个工作区没有启用 Agent"},
     "desktop.failure_images_missing": {"en-GB":"Its images didn't reach the computer running it · retry it","en-US":"Its images didn't reach the computer running it · retry it","zh-CN":"图片没有传到运行它的电脑 · 可以重试"},
     "desktop.failure_messages_missing": {"en-GB":"Its messages didn't reach the computer running it · retry it","en-US":"Its messages didn't reach the computer running it · retry it","zh-CN":"消息没有传到运行它的电脑 · 可以重试"},
     "desktop.failure_agent_sign_in": {"en-GB":"The agent isn't signed in · sign in from the menu bar, then retry","en-US":"The agent isn't signed in · sign in from the menu bar, then retry","zh-CN":"Agent 还没登录 · 在菜单栏登录后重试"},
@@ -274,8 +274,8 @@
     "desktop.app_prev_tab": {"en-US":"Previous tab","zh-CN":"上一个标签"},
     "desktop.app_next_tab": {"en-US":"Next tab","zh-CN":"下一个标签"},
     "desktop.shortcuts_session": {"en-US":"Session terminal","zh-CN":"会话终端"},
-    "desktop.shortcut_project_number": {"en-US":"Project 1–9 in the sidebar","zh-CN":"侧栏第 1–9 个项目"},
-    "desktop.shortcut_project_step": {"en-US":"Previous / next project","zh-CN":"上一个 / 下一个项目"},
+    "desktop.shortcut_project_number": {"en-GB":"Workspace 1–9 in the sidebar","en-US":"Workspace 1–9 in the sidebar","zh-CN":"侧栏第 1–9 个工作区"},
+    "desktop.shortcut_project_step": {"en-GB":"Previous / next workspace","en-US":"Previous / next workspace","zh-CN":"上一个 / 下一个工作区"},
     "desktop.shortcut_focus": {"en-US":"Move between buttons","zh-CN":"在按钮间移动"},
     "desktop.shortcut_close": {"en-US":"Close details or dialog","zh-CN":"关闭详情或对话框"},
     "desktop.app_troubleshooting": {"en-US":"Troubleshooting","zh-CN":"故障排查"},
@@ -323,16 +323,16 @@
     "desktop.back_to_requests": {"en-US": "Back to requests", "zh-CN": "返回请求列表"},
     "desktop.based_on": {"en-US": "Based on", "zh-CN": "来源"},
     "desktop.board_unavailable": {
-      "en-GB": "Projects are unavailable right now, Fennec keeps trying",
-      "en-US": "Projects are unavailable right now, Fennec keeps trying",
-      "zh-CN": "暂时无法读取项目，Fennec 会继续尝试"
+      "en-GB": "Workspaces are unavailable right now, Fennec keeps trying",
+      "en-US": "Workspaces are unavailable right now, Fennec keeps trying",
+      "zh-CN": "暂时无法读取工作区，Fennec 会继续尝试"
     },
     "desktop.cancel": {"en-US": "Cancel", "zh-CN": "取消"},
     "desktop.check_repository": {"en-US": "Check the name and repository (owner/repo)", "zh-CN": "请检查名称和仓库（owner/repo）"},
     "desktop.context_open_project": {
-      "en-GB": "Open project",
-      "en-US": "Open project",
-      "zh-CN": "打开项目"
+      "en-GB": "Open workspace",
+      "en-US": "Open workspace",
+      "zh-CN": "打开工作区"
     },
     "desktop.context_open_terminal": {"en-US": "Open terminal", "zh-CN": "打开终端"},
     "desktop.context_rename": {"en-US": "Rename", "zh-CN": "重命名"},
@@ -463,20 +463,21 @@
     "desktop.k_retry": {"en-US": "Retry", "zh-CN": "重试"},
     "desktop.key": {"en-US": "Key", "zh-CN": "编号前缀"},
     "desktop.key_hint": {"en-US": "Requests are numbered {key}-1, {key}-2, …", "zh-CN": "请求编号为 {key}-1、{key}-2…"},
-    "desktop.key_taken": {"en-US": "Another project already uses this key (deleted projects keep theirs). Choose a different one.", "zh-CN": "这个编号前缀已被其他项目使用（已删除的项目也会保留前缀），请换一个。"},
+    "desktop.key_taken": {"en-GB":"Another workspace already uses this key (deleted workspaces keep theirs). Choose a different one.","en-US":"Another workspace already uses this key (deleted workspaces keep theirs). Choose a different one.","zh-CN":"这个编号前缀已被其他工作区使用（已删除的工作区也会保留前缀），请换一个。"},
+    "desktop.name_taken": {"en-GB":"Another workspace already uses this name. Choose a different one.","en-US":"Another workspace already uses this name. Choose a different one.","zh-CN":"这个名称已被其他工作区使用，请换一个。"},
     "desktop.loading": {"en-US": "Loading…", "zh-CN": "加载中…"},
     "desktop.load_failed": {"en-US": "Can't load right now", "zh-CN": "暂时无法加载"},
     "desktop.minutes": {"en-US": "{n}m", "zh-CN": "{n} 分钟"},
     "desktop.more": {"en-US": "More", "zh-CN": "增加"},
     "desktop.name": {"en-US": "Name", "zh-CN": "名称"},
-    "desktop.name_project": {"en-GB": "Name your project", "en-US": "Name your project", "zh-CN": "给项目起个名字"},
-    "desktop.create_project_failed": {"en-GB": "Could not create this project. Please try again.", "en-US": "Could not create this project. Please try again.", "zh-CN": "未能创建项目，请重试。"},
+    "desktop.name_project": {"en-GB":"Name your workspace","en-US":"Name your workspace","zh-CN":"给工作区起个名字"},
+    "desktop.create_project_failed": {"en-GB":"Could not create this workspace. Please try again.","en-US":"Could not create this workspace. Please try again.","zh-CN":"未能创建工作区，请重试。"},
     "desktop.needs_you": {"en-US": "Needs you", "zh-CN": "需要你"},
     "desktop.new_organization": {"en-US": "New organization…", "zh-CN": "新建组织…"},
     "desktop.new_project": {
-      "en-GB": "New project",
-      "en-US": "New project",
-      "zh-CN": "新建项目"
+      "en-GB": "New workspace",
+      "en-US": "New workspace",
+      "zh-CN": "新建工作区"
     },
     "desktop.new_request": {"en-US": "New request", "en-GB": "New request", "zh-CN": "新建请求", "zh-TW": "新增請求", "ja": "新しいリクエスト", "ko": "새 요청"},
     "desktop.new_session": {"en-US": "New session", "zh-CN": "新建会话"},
@@ -491,7 +492,7 @@
     "desktop.ingestion_title_board_patrol": {"en-GB": "Task recovery", "en-US": "Task recovery", "zh-CN": "任务恢复"},
     "desktop.ingestion_tab_overview": {"en-US": "Overview", "zh-CN": "概览"},
     "desktop.ingestion_tab_events": {"en-US": "Activity", "zh-CN": "记录"},
-    "desktop.ingestion_about_board_patrol": {"en-GB": "Checks running tasks every {every} and privately asks the project owner to investigate when a task goes quiet (20 minutes by default), a command runs for an hour, a task stops, waits for approval, repeats errors or overlaps another task's edits. It cannot post to you directly. If the owner has not acted, checks continue as often as before. For a stalled task, it asks once per five-minute stage and asks again in the next stage until the task moves on. Previous automatic slowdowns and pauses are cleared.", "en-US": "Checks running tasks every {every} and privately asks the project owner to investigate when a task goes quiet (20 minutes by default), a command runs for an hour, a task stops, waits for approval, repeats errors or overlaps another task's edits. It cannot post to you directly. If the owner has not acted, checks continue as often as before. For a stalled task, it asks once per five-minute stage and asks again in the next stage until the task moves on. Previous automatic slowdowns and pauses are cleared.", "zh-CN": "每 {every} 检查正在进行的任务。任务长时间没动静（默认 20 分钟）、命令跑满一小时、意外停下、等确认、反复报错，或和别的任务改到同一份代码时，只叫项目总管去检查，不会直接给你发消息。总管还没处理，也照常检查。同一个卡住的任务，每五分钟阶段只提醒总管一次；到了下一阶段还没恢复，就再次提醒。以前因此被放慢或暂停的检查会自动恢复。"},
+    "desktop.ingestion_about_board_patrol": {"en-GB":"Checks running tasks every {every} and privately asks the workspace owner to investigate when a task goes quiet (20 minutes by default), a command runs for an hour, a task stops, waits for approval, repeats errors or overlaps another task's edits. It cannot post to you directly. If the owner has not acted, checks continue as often as before. For a stalled task, it asks once per five-minute stage and asks again in the next stage until the task moves on. Previous automatic slowdowns and pauses are cleared.","en-US":"Checks running tasks every {every} and privately asks the workspace owner to investigate when a task goes quiet (20 minutes by default), a command runs for an hour, a task stops, waits for approval, repeats errors or overlaps another task's edits. It cannot post to you directly. If the owner has not acted, checks continue as often as before. For a stalled task, it asks once per five-minute stage and asks again in the next stage until the task moves on. Previous automatic slowdowns and pauses are cleared.","zh-CN":"每 {every} 检查正在进行的任务。任务长时间没动静（默认 20 分钟）、命令跑满一小时、意外停下、等确认、反复报错，或和别的任务改到同一份代码时，只叫工作区总管去检查，不会直接给你发消息。总管还没处理，也照常检查。同一个卡住的任务，每五分钟阶段只提醒总管一次；到了下一阶段还没恢复，就再次提醒。以前因此被放慢或暂停的检查会自动恢复。"},
     "desktop.ingestion_about": {"en-GB": "Checks every {every} and fires when there is something for Fennec to act on.", "en-US": "Checks every {every} and fires when there is something for Fennec to act on.", "zh-CN": "每 {every} 检查一次，有需要处理的事就触发 Fennec。"},
     "desktop.ingestion_line_board_patrol": {"en-US": "Detect interrupted tasks and help them continue", "zh-CN": "发现中断或卡住的任务并恢复执行"},
     "desktop.ingestion_line_watcher_review": {"en-US": "Adjust monitors based on their results and your feedback", "zh-CN": "根据执行结果和你的反馈调整监控"},
@@ -620,19 +621,19 @@
     "desktop.pick_request": {"en-US": "Pick a request to read it here", "zh-CN": "选择一个请求在这里查看"},
     "desktop.post": {"en-US": "Post", "zh-CN": "发布"},
     "desktop.project": {
-      "en-GB": "Project",
-      "en-US": "Project",
-      "zh-CN": "项目"
+      "en-GB": "Workspace",
+      "en-US": "Workspace",
+      "zh-CN": "工作区"
     },
     "desktop.project_settings": {
-      "en-GB": "Project settings",
-      "en-US": "Project settings",
-      "zh-CN": "项目设置"
+      "en-GB": "Workspace settings",
+      "en-US": "Workspace settings",
+      "zh-CN": "工作区设置"
     },
     "desktop.projects": {
-      "en-GB": "Projects",
-      "en-US": "Projects",
-      "zh-CN": "项目"
+      "en-GB": "Workspaces",
+      "en-US": "Workspaces",
+      "zh-CN": "工作区"
     },
     "desktop.execution": {
       "en-GB": "Execution",
@@ -1615,11 +1616,11 @@
       "zh-TW": "一律允許將自動核准此配對裝置的後續存取。"
     },
     "permission.project": {
-      "en-US": "Choose a Git project this agent may sync. Files sync both ways with your cloud computer.",
-      "ja": "このエージェントに同期を許可する Git プロジェクトを選択してください。ファイルはクラウドと双方向に同期されます。",
-      "ko": "이 에이전트가 동기화할 Git 프로젝트를 선택하세요. 파일은 클라우드 컴퓨터와 양방향으로 동기화됩니다。",
-      "zh-CN": "选择允许此智能体同步的 Git 项目。文件会与您的云电脑双向同步。",
-      "zh-TW": "選擇允許此智慧代理同步的 Git 專案。檔案會與您的雲電腦雙向同步。"
+      "en-US": "Choose a Git workspace this agent may sync. Files sync both ways with your cloud computer.",
+      "ja": "このエージェントに同期を許可する Git ワークスペースを選択してください。ファイルはクラウドと双方向に同期されます。",
+      "ko": "이 에이전트가 동기화할 Git 워크스페이스를 선택하세요. 파일은 클라우드 컴퓨터와 양방향으로 동기화됩니다.",
+      "zh-CN": "选择允许此智能体同步的 Git 工作区。文件会与您的云电脑双向同步。",
+      "zh-TW": "選擇允許此智慧代理同步的 Git 工作區。檔案會與您的雲電腦雙向同步。"
     },
     "permission.title": {
       "en-US": "Local access request",
@@ -4316,12 +4317,12 @@
       "zh-TW": "了解權限模式"
     },
     "ui.permission_mode_tooltip": {
-      "en-GB": "Writable folders follow the projects you launch and credentials stay protected",
-      "en-US": "Writable folders follow the projects you launch and credentials stay protected",
-      "ja": "書き込み可能フォルダは起動したプロジェクトに従い、認証情報は保護されたままです",
-      "ko": "쓰기 가능 폴더는 실행한 프로젝트를 따르고 자격 증명은 보호됩니다",
-      "zh-CN": "可写目录跟随启动的项目，凭据保持受保护",
-      "zh-TW": "可寫目錄跟隨啟動的專案，憑證保持受保護"
+      "en-GB": "Writable folders follow the workspaces you launch and credentials stay protected",
+      "en-US": "Writable folders follow the workspaces you launch and credentials stay protected",
+      "ja": "書き込み可能フォルダは起動したワークスペースに従い、認証情報は保護されたままです",
+      "ko": "쓰기 가능 폴더는 실행한 워크스페이스를 따르고 자격 증명은 보호됩니다",
+      "zh-CN": "可写目录跟随启动的工作区，凭据保持受保护",
+      "zh-TW": "可寫目錄跟隨啟動的工作區，憑證保持受保護"
     },
     "ui.sandbox_mode_ask": {
       "en-GB": "Ask for approval",
@@ -4532,12 +4533,12 @@
       "zh-TW": "移除目錄"
     },
     "ui.synced_project_folders_writable": {
-      "en-GB": "Synced project folders are writable automatically",
-      "en-US": "Synced project folders are writable automatically",
-      "ja": "同期済みプロジェクトフォルダは自動的に書き込み可能です",
-      "ko": "동기화된 프로젝트 폴더는 자동으로 쓰기 가능합니다",
-      "zh-CN": "已同步的项目目录默认可写",
-      "zh-TW": "已同步的專案目錄預設可寫"
+      "en-GB": "Synced workspace folders are writable automatically",
+      "en-US": "Synced workspace folders are writable automatically",
+      "ja": "同期済みワークスペースフォルダは自動的に書き込み可能です",
+      "ko": "동기화된 워크스페이스 폴더는 자동으로 쓰기 가능합니다",
+      "zh-CN": "已同步的工作区目录默认可写",
+      "zh-TW": "已同步的工作區目錄預設可寫"
     },
     "ui.synced_badge": {
       "en-GB": "Synced",
@@ -4932,12 +4933,12 @@
     },
     "ui.archive_export": {"en-US": "Export data…", "en-GB": "Export data…", "zh-CN": "导出数据…", "zh-TW": "匯出資料…", "ja": "データを書き出す…", "ko": "데이터 내보내기…"},
     "desktop.archive_export": {"en-US": "Export data…", "en-GB": "Export data…", "zh-CN": "导出数据…"},
-    "ui.archive_export_description": {"en-US": "Moving to a new cloud computer? Save your projects and conversations here first", "en-GB": "Moving to a new cloud computer? Save your projects and conversations here first", "zh-CN": "要换一台云电脑？先把项目和对话保存下来", "zh-TW": "要換一台雲端電腦嗎？先將您的專案和對話儲存在這裡", "ja": "新しいクラウドコンピュータへ移行しますか？先にプロジェクトと会話を保存しましょう", "ko": "새 클라우드 컴퓨터로 옮기시나요? 먼저 프로젝트와 대화를 저장하세요"},
-    "desktop.archive_export_description": {"en-US": "Moving to a new cloud computer? Save your projects and conversations here first", "en-GB": "Moving to a new cloud computer? Save your projects and conversations here first", "zh-CN": "要换一台云电脑？先把项目和对话保存下来"},
+    "ui.archive_export_description": {"en-US":"Moving to a new cloud computer? Save your workspaces and conversations here first","en-GB":"Moving to a new cloud computer? Save your workspaces and conversations here first","zh-CN":"要换一台云电脑？先把工作区和对话保存下来","zh-TW":"要換一台雲端電腦嗎？先將您的工作區和對話儲存在這裡","ja":"新しいクラウドコンピュータへ移行しますか？先にワークスペースと会話を保存しましょう","ko":"새 클라우드 컴퓨터로 옮기시나요? 먼저 워크스페이스와 대화를 저장하세요"},
+    "desktop.archive_export_description": {"en-US":"Moving to a new cloud computer? Save your workspaces and conversations here first","en-GB":"Moving to a new cloud computer? Save your workspaces and conversations here first","zh-CN":"要换一台云电脑？先把工作区和对话保存下来"},
     "ui.archive_import": {"en-US": "Import data…", "en-GB": "Import data…", "zh-CN": "导入数据…", "zh-TW": "匯入資料…", "ja": "データを読み込む…", "ko": "데이터 가져오기…"},
     "desktop.archive_import": {"en-US": "Import data…", "en-GB": "Import data…", "zh-CN": "导入数据…"},
-    "ui.archive_import_description": {"en-US": "Bring in the projects and conversations you saved from your old cloud computer", "en-GB": "Bring in the projects and conversations you saved from your old cloud computer", "zh-CN": "把旧云电脑上保存的项目和对话搬到这里", "zh-TW": "將先前從舊雲端電腦儲存的專案與對話匯入這裡", "ja": "以前のクラウドコンピュータから保存したプロジェクトと会話を取り込みます", "ko": "이전 클라우드 컴퓨터에서 저장한 프로젝트와 대화를 가져옵니다"},
-    "desktop.archive_import_description": {"en-US": "Bring in the projects and conversations you saved from your old cloud computer", "en-GB": "Bring in the projects and conversations you saved from your old cloud computer", "zh-CN": "把旧云电脑上保存的项目和对话搬到这里"},
+    "ui.archive_import_description": {"en-US":"Bring in the workspaces and conversations you saved from your old cloud computer","en-GB":"Bring in the workspaces and conversations you saved from your old cloud computer","zh-CN":"把旧云电脑上保存的工作区和对话搬到这里","zh-TW":"將先前從舊雲端電腦儲存的工作區與對話匯入這裡","ja":"以前のクラウドコンピュータから保存したワークスペースと会話を取り込みます","ko":"이전 클라우드 컴퓨터에서 저장한 워크스페이스와 대화를 가져옵니다"},
+    "desktop.archive_import_description": {"en-US":"Bring in the workspaces and conversations you saved from your old cloud computer","en-GB":"Bring in the workspaces and conversations you saved from your old cloud computer","zh-CN":"把旧云电脑上保存的工作区和对话搬到这里"},
     "ui.archive_export_title": {"en-US": "Export data", "en-GB": "Export data", "zh-CN": "导出数据", "zh-TW": "匯出資料", "ja": "データを書き出す", "ko": "데이터 내보내기"},
     "desktop.archive_export_title": {"en-US": "Export data", "en-GB": "Export data", "zh-CN": "导出数据"},
     "ui.archive_import_title": {"en-US": "Import data", "en-GB": "Import data", "zh-CN": "导入数据", "zh-TW": "匯入資料", "ja": "データを読み込む", "ko": "데이터 가져오기"},
@@ -4946,10 +4947,10 @@
     "desktop.archive_counting": {"en-US": "Checking what’s on your cloud computer…", "en-GB": "Checking what’s on your cloud computer…", "zh-CN": "正在查看云电脑上的内容…"},
     "ui.archive_plan_unavailable": {"en-US": "The size shows once the export starts", "en-GB": "The size shows once the export starts", "zh-CN": "开始导出后会显示大小", "zh-TW": "開始匯出後會顯示大小", "ja": "書き出しを開始するとサイズが表示されます", "ko": "내보내기를 시작하면 크기가 표시됩니다"},
     "desktop.archive_plan_unavailable": {"en-US": "The size shows once the export starts", "en-GB": "The size shows once the export starts", "zh-CN": "开始导出后会显示大小"},
-    "ui.archive_projects": {"en-US": "Projects", "en-GB": "Projects", "zh-CN": "项目", "zh-TW": "專案", "ja": "プロジェクト", "ko": "프로젝트"},
-    "desktop.archive_projects": {"en-US": "Projects", "en-GB": "Projects", "zh-CN": "项目"},
-    "ui.archive_projects_detail": {"en-US": "{projects} projects · {requests} requests · {knowledge} knowledge entries", "en-GB": "{projects} projects · {requests} requests · {knowledge} knowledge entries", "zh-CN": "{projects} 个项目 · {requests} 个请求 · {knowledge} 条知识", "zh-TW": "{projects} 個專案 · {requests} 個請求 · {knowledge} 筆知識", "ja": "{projects} 件のプロジェクト · {requests} 件のリクエスト · {knowledge} 件のナレッジ", "ko": "프로젝트 {projects}개 · 요청 {requests}개 · 지식 {knowledge}개"},
-    "desktop.archive_projects_detail": {"en-US": "{projects} projects · {requests} requests · {knowledge} knowledge entries", "en-GB": "{projects} projects · {requests} requests · {knowledge} knowledge entries", "zh-CN": "{projects} 个项目 · {requests} 个请求 · {knowledge} 条知识"},
+    "ui.archive_projects": {"en-US":"Workspaces","en-GB":"Workspaces","zh-CN":"工作区","zh-TW":"工作區","ja":"ワークスペース","ko":"워크스페이스"},
+    "desktop.archive_projects": {"en-US":"Workspaces","en-GB":"Workspaces","zh-CN":"工作区"},
+    "ui.archive_projects_detail": {"en-US":"{projects} workspaces · {requests} requests · {knowledge} knowledge entries","en-GB":"{projects} workspaces · {requests} requests · {knowledge} knowledge entries","zh-CN":"{projects} 个工作区 · {requests} 个请求 · {knowledge} 条知识","zh-TW":"{projects} 個工作區 · {requests} 個請求 · {knowledge} 筆知識","ja":"{projects} 件のワークスペース · {requests} 件のリクエスト · {knowledge} 件のナレッジ","ko":"워크스페이스 {projects}개 · 요청 {requests}개 · 지식 {knowledge}개"},
+    "desktop.archive_projects_detail": {"en-US":"{projects} workspaces · {requests} requests · {knowledge} knowledge entries","en-GB":"{projects} workspaces · {requests} requests · {knowledge} knowledge entries","zh-CN":"{projects} 个工作区 · {requests} 个请求 · {knowledge} 条知识"},
     "ui.archive_include_sessions": {"en-US": "Include sessions", "en-GB": "Include sessions", "zh-CN": "包含会话", "zh-TW": "包含工作階段", "ja": "セッションを含める", "ko": "세션 포함"},
     "desktop.archive_include_sessions": {"en-US": "Include sessions", "en-GB": "Include sessions", "zh-CN": "包含会话"},
     "ui.archive_sessions_detail": {"en-US": "{sessions} sessions", "en-GB": "{sessions} sessions", "zh-CN": "{sessions} 个会话", "zh-TW": "{sessions} 個工作階段", "ja": "{sessions} 件のセッション", "ko": "세션 {sessions}개"},
@@ -5018,7 +5019,7 @@
     "desktop.archive_result_conflicts": {"en-US": "{n} knowledge entries were different here, so both versions are kept", "en-GB": "{n} knowledge entries were different here, so both versions are kept", "zh-CN": "{n} 条知识和这里的不一样，两个版本都保留了"},
     "ui.archive_import_failed": {"en-US": "Couldn’t import", "en-GB": "Couldn’t import", "zh-CN": "导入失败", "zh-TW": "無法匯入", "ja": "読み込めませんでした", "ko": "가져오지 못했습니다"},
     "desktop.archive_import_failed": {"en-US": "Couldn’t import", "en-GB": "Couldn’t import", "zh-CN": "导入失败"},
-    "desktop.board_other_computer": {"en-US": "This Mac’s projects belong to another cloud computer, so they don’t sync with this one. Import a backup to bring them here.", "en-GB": "This Mac’s projects belong to another cloud computer, so they don’t sync with this one. Import a backup to bring them here.", "zh-CN": "这台 Mac 的项目属于另一台云电脑，所以不会和当前云电脑同步。导入备份即可把它们带过来。"},
+    "desktop.board_other_computer": {"en-US":"This Mac’s workspaces belong to another cloud computer, so they don’t sync with this one. Import a backup to bring them here.","en-GB":"This Mac’s workspaces belong to another cloud computer, so they don’t sync with this one. Import a backup to bring them here.","zh-CN":"这台 Mac 的工作区属于另一台云电脑，所以不会和当前云电脑同步。导入备份即可把它们带过来。"},
     "desktop.archive_section": {"en-US": "Cloud computer", "en-GB": "Cloud computer", "zh-CN": "云电脑"},
     "desktop.board_import_backup": {"en-US": "Import backup", "en-GB": "Import backup", "zh-CN": "导入备份"},
     "ui.gs_import_backup": {"en-US": "Import from backup", "en-GB": "Import from backup", "zh-CN": "从备份导入", "zh-TW": "從備份匯入", "ja": "バックアップから読み込む", "ko": "백업에서 가져오기"},
@@ -5114,7 +5115,7 @@
     "ui.cloud_state_paused": {"en-US": "Paused", "en-GB": "Paused", "zh-CN": "已暂停", "zh-TW": "已暫停", "ja": "一時停止中", "ko": "일시 중지됨"},
     "ui.cloud_remove_button": {"en-US": "Delete", "en-GB": "Delete", "zh-CN": "删除", "zh-TW": "刪除", "ja": "削除", "ko": "삭제"},
     "ui.cloud_remove_title": {"en-US": "Delete cloud computer", "en-GB": "Delete cloud computer", "zh-CN": "删除云电脑", "zh-TW": "刪除雲端電腦", "ja": "クラウドコンピュータを削除", "ko": "클라우드 컴퓨터 삭제"},
-    "ui.cloud_remove_warning": {"en-US": "All projects, sessions, and files on this cloud computer will be permanently deleted.", "en-GB": "All projects, sessions, and files on this cloud computer will be permanently deleted.", "zh-CN": "这台云电脑上的所有项目、会话和文件都会永久删除，无法恢复。", "zh-TW": "這台雲端電腦上的所有專案、工作階段和檔案都會永久刪除，無法復原。", "ja": "このクラウドコンピュータ上のすべてのプロジェクト、セッション、ファイルが完全に削除されます。", "ko": "이 클라우드 컴퓨터의 모든 프로젝트, 세션 및 파일이 영구적으로 삭제됩니다."},
+    "ui.cloud_remove_warning": {"en-US":"All workspaces, sessions, and files on this cloud computer will be permanently deleted.","en-GB":"All workspaces, sessions, and files on this cloud computer will be permanently deleted.","zh-CN":"这台云电脑上的所有工作区、会话和文件都会永久删除，无法恢复。","zh-TW":"這台雲端電腦上的所有工作區、工作階段和檔案都會永久刪除，無法復原。","ja":"このクラウドコンピュータ上のすべてのワークスペース、セッション、ファイルが完全に削除されます。","ko":"이 클라우드 컴퓨터의 모든 워크스페이스, 세션 및 파일이 영구적으로 삭제됩니다."},
     "ui.cloud_remove_confirm": {"en-US": "Delete", "en-GB": "Delete", "zh-CN": "确认删除", "zh-TW": "確認刪除", "ja": "削除", "ko": "삭제"},
     "ui.cloud_remove_failed": {"en-US": "Could not delete the cloud computer", "en-GB": "Could not delete the cloud computer", "zh-CN": "暂时无法删除云电脑", "zh-TW": "暫時無法刪除雲端電腦", "ja": "クラウドコンピュータを削除できませんでした", "ko": "클라우드 컴퓨터를 삭제할 수 없습니다"},
     "desktop.cloud_new_button": {"en-US": "New cloud computer", "en-GB": "New cloud computer", "zh-CN": "新建云电脑", "zh-TW": "新增雲端電腦", "ja": "新しいクラウドコンピュータ", "ko": "새 클라우드 컴퓨터"},

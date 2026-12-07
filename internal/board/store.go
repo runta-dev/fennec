@@ -779,16 +779,23 @@ func validProject(p Project) error {
 	return nil
 }
 
-// CreateProject adds a project with the given worker. Its id comes from the name, made unique.
+// CreateProject adds a workspace with the given worker. Its immutable id comes
+// from the name, made unique; workspace names are globally unique across live
+// workspaces (FEN-1133).
 func (s Store) CreateProject(p Project) (Project, error) {
 	unlock, err := s.lock()
 	if err != nil {
 		return p, err
 	}
 	defer unlock()
+	if taken, err := s.nameTaken(p.Name, ""); err != nil {
+		return p, err
+	} else if taken {
+		return p, ErrNameTaken
+	}
 	base := slug(p.Name)
 	if base == "" {
-		base = "project"
+		base = "workspace"
 	}
 	p.ID = base
 	if s.Role != "" {
@@ -803,7 +810,14 @@ func (s Store) CreateProject(p Project) (Project, error) {
 	if p.TimeZone == "" {
 		p.TimeZone = s.timeZone()
 	}
-	return s.addProject(p)
+	created, err := s.addProject(p)
+	if err != nil {
+		return created, err
+	}
+	if _, err := s.EnsureWorkspaceDir(created.ID); err != nil {
+		return created, err
+	}
+	return created, nil
 }
 
 // StarterProjectID is the project a new board starts with (THI-177), so a new
@@ -985,6 +999,13 @@ func (s Store) UpdateProject(id string, change json.RawMessage) (Project, error)
 	}
 	if err = validProject(next); err != nil {
 		return p, err
+	}
+	if !strings.EqualFold(strings.TrimSpace(next.Name), strings.TrimSpace(p.Name)) {
+		if taken, err := s.nameTaken(next.Name, id); err != nil {
+			return p, err
+		} else if taken {
+			return p, ErrNameTaken
+		}
 	}
 	if next.Key != p.Key {
 		taken, err := s.takenKeys(id)

@@ -179,8 +179,10 @@ pub fn from_terminals(terminals: &[Value]) -> Vec<Session> {
                 agent,
                 title,
                 directory,
-                project: labels["fennec.project"]
+                project: labels["fennec.workspace"]
                     .as_str()
+                    .filter(|s| !s.is_empty())
+                    .or_else(|| labels["fennec.project"].as_str())
                     .unwrap_or_default()
                     .to_owned(),
                 request: labels["fennec.request"]

@@ -56,6 +56,10 @@ pub struct Worker {
     pub on: bool,
 }
 
+/// Workspace is the primary Fennec Desktop unit (FEN-1133). `Project` remains
+/// as a compatibility alias for wire and internal callers during migration.
+pub type Workspace = Project;
+
 #[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
 #[serde(default)]
 pub struct Project {

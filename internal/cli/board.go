@@ -876,6 +876,7 @@ func installBoard(ctx context.Context, s *daemonServices, c *controlplane.Contro
 			if json.Unmarshal(raw, &params) != nil {
 				return nil, &control.Fault{Code: "invalid_params", Message: "Invalid board request"}
 			}
+			params.Path = board.NormalizeWorkspacePath(params.Path)
 			var body any
 			if len(params.Body) > 0 && string(params.Body) != "null" {
 				body = params.Body

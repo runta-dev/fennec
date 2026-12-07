@@ -19,19 +19,19 @@ import (
 	"fennec/internal/control"
 )
 
-const sessionHelp = `Usage: fen session <command> --project <id> [--number <n>] [--json]
+const sessionHelp = `Usage: fen session <command> --workspace <id> [--number <n>] [--json]
   create  --title <title> (--body <text|-> | --body-file <path>) [--attach <file>...] [--agent <agent> [--model <model>]] [--cloud|--local]
   steer   --number <n> (--body <text|-> | --body-file <path>) [--attach <file>...]  (waits until the agent has submitted it, else fails with "queued, not submitted: <reason>")
-  download --number <n> <remote-path> [-o <local>] [--max-bytes N] [--force]  (copy one file from the session's workspace; sha256 verified end to end)
+  download --number <n> <remote-path> [-o <local>] [--max-bytes N] [--force]  (copy one file from the workspace directory; sha256 verified end to end)
   status  --number <n>  (state, waiting question, messages and reports; for a working/running execution session also input_pending / input_pending_kind / input_pending_preview when the TUI still holds an unsubmitted paste or follow-ups queue — preview is the placeholder only, never the draft body)
   output  --number <n>  (thread plus current terminal output)
   answer  --number <n> --question <id> [--text <text|-> | --picks '[[0]]' | --allow | --deny]
   stop    --number <n>  (stop its current session; poll status for reconciliation)
   retry   --number <n>  (retry failed, unknown or needs-you threads)
   done    --number <n>  (mark a review, needs-you, failed or unknown thread done)
-All commands return JSON. Use --body - or --text - to read stdin; --body-file to read a file.
---attach <file> (repeatable on create/steer) stages up to 8 regular files of 8 MiB each outside the 64 KiB body cap; each is put next to the session and named in the prompt so the agent can read it. Example: fen session create --project starter --title "Review PR" --body - --attach pr.diff < prompt.md
-download <remote-path> is relative to the session workspace (~/.fen/<session>); an absolute path must lie inside it. '..' and symlinks leaving the workspace are refused; only regular files are sent. The file is streamed to a temp file next to -o (default: its base name in the current directory), its sha256 is computed on the session and re-verified here, and only then is it renamed into place; a mismatch or truncated stream exits 1 and leaves nothing. An existing local file is never replaced unless --force. --max-bytes caps the size (default 64 MiB, at most 512 MiB; over the cap exits 2). Result: {project, number, session, path, bytes, sha256, remote_sha256, verified, local_path}. Example: fen session download --project starter --number 12 out/0001.mbox -o /tmp/p.mbox --json
+All commands return JSON. --project is accepted as a legacy alias for --workspace. Use --body - or --text - to read stdin; --body-file to read a file.
+--attach <file> (repeatable on create/steer) stages up to 8 regular files of 8 MiB each outside the 64 KiB body cap; each is put next to the session and named in the prompt so the agent can read it. Example: fen session create --workspace starter --title "Review PR" --body - --attach pr.diff < prompt.md
+download <remote-path> is relative to the workspace directory (~/.fen/workspaces/<id>, or ~/.fen/<session> for standalone sessions); an absolute path must lie inside it. '..' and symlinks leaving the workspace are refused; only regular files are sent. The file is streamed to a temp file next to -o (default: its base name in the current directory), its sha256 is computed on the session and re-verified here, and only then is it renamed into place; a mismatch or truncated stream exits 1 and leaves nothing. An existing local file is never replaced unless --force. --max-bytes caps the size (default 64 MiB, at most 512 MiB; over the cap exits 2). Result: {project, number, session, path, bytes, sha256, remote_sha256, verified, local_path}. Example: fen session download --workspace starter --number 12 out/0001.mbox -o /tmp/p.mbox --json
 Optional: --author <name> (default: me), --timeout <duration> (default: 60s; steer waits up to 2m30s for the agent to confirm; download waits 10m, longer for a larger --max-bytes).
 create --model runs the agent on that model (Claude Code, Codex, Kimi Code and Cursor take one);
 a model the agent lacks is refused with the models it has, never swapped for another.
@@ -163,7 +163,7 @@ func runSessionCommand(args []string, input io.Reader, output io.Writer, call se
 		return err
 	}
 	action := args[0]
-	allowed := map[string]bool{"project": true, "json": true, "timeout": true}
+	allowed := map[string]bool{"workspace": true, "project": true, "json": true, "timeout": true}
 	switch action {
 	case "create":
 		for _, name := range []string{"title", "body", "body-file", "attach", "agent", "model", "author", "cloud", "local"} {
@@ -186,6 +186,7 @@ func runSessionCommand(args []string, input io.Reader, output io.Writer, call se
 	}
 	flags := flag.NewFlagSet("session "+action, flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
+	workspaceFlag := flags.String("workspace", "", "")
 	project := flags.String("project", "", "")
 	number := flags.Int("number", 0, "")
 	title := flags.String("title", "", "")
@@ -246,8 +247,11 @@ func runSessionCommand(args []string, input io.Reader, output io.Writer, call se
 	if badFlag || flags.NArg() != 0 || action != "download" && len(positional) != 0 {
 		return invalid("Unexpected argument for this session command; run fen session --help")
 	}
+	if *workspaceFlag != "" && *project == "" {
+		*project = *workspaceFlag
+	}
 	if !sessionProjectID.MatchString(*project) || *timeout <= 0 {
-		return invalid("Supply --project <id> and a positive --timeout")
+		return invalid("Supply --workspace <id> and a positive --timeout")
 	}
 	if action != "create" && *number <= 0 {
 		return invalid("Supply --number with a positive thread number")

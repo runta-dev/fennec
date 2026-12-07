@@ -57,15 +57,20 @@ func (runtime *LocalRuntime) resumeArguments(request *LocalLaunch, executable st
 		if previous.Device != "" {
 			request.Device = previous.Device
 		}
+		if previous.Workspace != "" && request.Workspace == "" {
+			request.Workspace = previous.Workspace
+		}
 		if previous.ResumeFrom == "" {
-			break
+			cwd := filepath.Join(runtime.Home, ".fen", id)
+			if previous.Workspace != "" {
+				cwd = WorkspaceDir(runtime.Home, previous.Workspace)
+			}
+			_, args, err := ResumeArguments(cloudAgentHome(runtime.Home, request.Agent), request.Agent, cwd, request.ID, executable)
+			if err != nil {
+				return nil, "", err
+			}
+			return append(args, request.Arguments...), cwd, nil
 		}
 		id = previous.ResumeFrom
 	}
-	cwd := filepath.Join(runtime.Home, ".fen", id)
-	_, args, err := ResumeArguments(cloudAgentHome(runtime.Home, request.Agent), request.Agent, cwd, request.ID, executable)
-	if err != nil {
-		return nil, "", err
-	}
-	return append(args, request.Arguments...), cwd, nil
 }

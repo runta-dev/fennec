@@ -101,10 +101,18 @@ fn home() -> Option<PathBuf> {
 }
 
 fn caches() -> Option<PathBuf> {
-    if let Some(dir) = std::env::var_os("FENNEC_DESKTOP_PROJECT_CACHE_DIR").filter(|v| !v.is_empty()) {
+    if let Some(dir) = std::env::var_os("FENNEC_DESKTOP_WORKSPACE_CACHE_DIR")
+        .or_else(|| std::env::var_os("FENNEC_DESKTOP_PROJECT_CACHE_DIR"))
+        .filter(|v| !v.is_empty())
+    {
         return Some(PathBuf::from(dir));
     }
-    Some(home()?.join("Library/Caches/Fennec/projects"))
+    Some(home()?.join("Library/Caches/Fennec/workspaces"))
+}
+
+fn legacy_path(scope: &str) -> Option<PathBuf> {
+    valid_scope(scope).then_some(())?;
+    Some(home()?.join("Library/Caches/Fennec/projects").join(format!("{scope}.json")))
 }
 
 fn path(scope: &str) -> Option<PathBuf> {
@@ -131,12 +139,15 @@ pub(super) fn remembered_scope() -> Option<board::Scope> {
     valid_scope(&saved.namespace).then(|| board::Scope(saved.namespace))
 }
 
-/// The project list last read for `scope`; `None` when there is none.
+/// The workspace list last read for `scope`; falls back to the legacy
+/// `projects` cache dir on the first launch after upgrade (FEN-1133).
 pub(super) fn load(scope: &str) -> Option<Vec<Project>> {
     if off() {
         return None;
     }
-    let bytes = std::fs::read(path(scope)?).ok()?;
+    let bytes = std::fs::read(path(scope)?)
+        .ok()
+        .or_else(|| legacy_path(scope).and_then(|p| std::fs::read(p).ok()))?;
     let projects: Vec<Project> = serde_json::from_slice(&bytes).ok()?;
     (!projects.is_empty()).then_some(projects)
 }

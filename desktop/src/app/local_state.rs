@@ -13,8 +13,9 @@ use std::time::Duration;
 #[derive(Clone, Default, Deserialize, PartialEq, Serialize)]
 #[serde(default)]
 pub(crate) struct Saved {
-    /// The project (id) last shown.
-    pub last_project: Option<String>,
+    /// The workspace (id) last shown. Alias preserves pre-FEN-1133 state files.
+    #[serde(alias = "last_project")]
+    pub last_workspace: Option<String>,
     pub images: BTreeMap<String, Vec<crate::board::Attachment>>,
     /// FEN-294: the main channel box's unsent text, by channel key (see
     /// `MainState::key`); empty ones left out. Its images are in `images`
@@ -81,12 +82,12 @@ fn store(saved: &BTreeMap<String, Saved>) -> anyhow::Result<()> {
 impl FennecWindow {
     /// The state as it stands now, including the shown channel's box.
     fn local_snapshot(&self, cx: &App) -> Saved {
-        let last_project = match &self.route {
+        let last_workspace = match &self.route {
             Some(Route::Project(id) | Route::Settings(id, _)) => Some(id.clone()),
-            _ => self.local_state.last_project.clone(),
+            _ => self.local_state.last_workspace.clone(),
         };
         Saved {
-            last_project,
+            last_workspace,
             images: self
                 .request_images
                 .by_project
@@ -153,7 +154,7 @@ impl FennecWindow {
             self.route = None;
         }
         self.restored_project = None;
-        if let Some(id) = &saved.last_project {
+        if let Some(id) = &saved.last_workspace {
             self.route = Some(Route::Project(id.clone()));
             self.restored_project = Some(id.clone());
             // gpui keeps focus on a handle whose element is not drawn yet.

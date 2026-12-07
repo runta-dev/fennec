@@ -58,7 +58,13 @@ func FennecPrompt(home string, request LocalLaunch) (string, error) {
 	if len(workers) > 0 {
 		builds = strings.ReplaceAll(buildsSection, "{{WORKERS}}", strings.Join(workers, ", "))
 	}
-	return strings.NewReplacer("{{PRIMARY_WORKER}}", primary, "{{PRIMARY_WORKER_SECTION}}", section, "{{BUILDS_SECTION}}", builds, "{{SESSION_ID}}", request.ID, "{{SESSION}}", quote(request.ID), "{{CLOUD_DIRECTORY}}", quote(filepath.Join(home, ".fen", request.ID)), "{{SSH_HOST}}", quote(localssh.RegisteredAlias(home, request.Device)), "{{LOCAL_DIRECTORY}}", quote(request.LocalDirectory)).Replace(fennecPromptTemplate), nil
+	cloudDir := filepath.Join(home, ".fen", request.ID)
+	workspaceLine := ""
+	if request.Workspace != "" {
+		cloudDir = WorkspaceDir(home, request.Workspace)
+		workspaceLine = "- Workspace: " + quote(request.Workspace) + "\n"
+	}
+	return strings.NewReplacer("{{WORKSPACE_LINE}}", workspaceLine, "{{PRIMARY_WORKER}}", primary, "{{PRIMARY_WORKER_SECTION}}", section, "{{BUILDS_SECTION}}", builds, "{{SESSION_ID}}", request.ID, "{{SESSION}}", quote(request.ID), "{{CLOUD_DIRECTORY}}", quote(cloudDir), "{{SSH_HOST}}", quote(localssh.RegisteredAlias(home, request.Device)), "{{LOCAL_DIRECTORY}}", quote(request.LocalDirectory)).Replace(fennecPromptTemplate), nil
 }
 func prepareSessionWorkspace(home string, request LocalLaunch) (string, error) {
 	prompt, err := FennecPrompt(home, request)
@@ -71,6 +77,31 @@ func prepareSessionWorkspace(home string, request LocalLaunch) (string, error) {
 	}
 	if info, err := os.Lstat(root); err != nil || !info.IsDir() {
 		return "", fmt.Errorf("session root must be a directory")
+	}
+	if request.Workspace != "" {
+		workspacesRoot := filepath.Join(root, "workspaces")
+		if err := os.MkdirAll(workspacesRoot, 0700); err != nil {
+			return "", err
+		}
+		if info, err := os.Lstat(workspacesRoot); err != nil || !info.IsDir() {
+			return "", fmt.Errorf("workspaces root must be a directory")
+		}
+		cwd := filepath.Join(workspacesRoot, request.Workspace)
+		if err := os.Mkdir(cwd, 0700); err != nil && !os.IsExist(err) {
+			return "", err
+		}
+		if info, err := os.Lstat(cwd); err != nil || !info.IsDir() {
+			return "", fmt.Errorf("workspace directory must not be a symlink")
+		}
+		if err := writeWorkspaceInstructions(filepath.Join(cwd, "AGENTS.md"), []byte(prompt), "# Fennec\n"); err != nil {
+			return "", err
+		}
+		if request.Agent == "claude" {
+			if err := writeWorkspaceInstructions(filepath.Join(cwd, "CLAUDE.md"), []byte("@AGENTS.md\n"), "@AGENTS.md"); err != nil {
+				return "", err
+			}
+		}
+		return cwd, nil
 	}
 	cwd := filepath.Join(root, request.ID)
 	if err := os.Mkdir(cwd, 0700); err != nil && !os.IsExist(err) {
@@ -89,6 +120,59 @@ func prepareSessionWorkspace(home string, request LocalLaunch) (string, error) {
 		}
 	}
 	return cwd, nil
+}
+func writeWorkspaceInstructions(path string, data []byte, managedPrefix string) error {
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY|syscall.O_NOFOLLOW, 0600)
+	if os.IsExist(err) {
+		info, e := os.Lstat(path)
+		if e != nil || !info.Mode().IsRegular() {
+			return fmt.Errorf("existing workspace instructions are not a regular file")
+		}
+		existing, e := os.ReadFile(path)
+		if e != nil {
+			return e
+		}
+		if string(existing) == string(data) {
+			return nil
+		}
+		// Only refresh Fennec-managed instruction files; preserve any custom user file.
+		if !strings.HasPrefix(string(existing), managedPrefix) {
+			return nil
+		}
+		tmp, e := os.CreateTemp(filepath.Dir(path), ".fennec-instructions-*")
+		if e != nil {
+			return e
+		}
+		tmpPath := tmp.Name()
+		if _, e := tmp.Write(data); e != nil {
+			tmp.Close()
+			os.Remove(tmpPath)
+			return e
+		}
+		if e := tmp.Chmod(0600); e != nil {
+			tmp.Close()
+			os.Remove(tmpPath)
+			return e
+		}
+		if e := tmp.Close(); e != nil {
+			os.Remove(tmpPath)
+			return e
+		}
+		if e := os.Rename(tmpPath, path); e != nil {
+			os.Remove(tmpPath)
+			return e
+		}
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	_, err = file.Write(data)
+	closeErr := file.Close()
+	if err != nil {
+		return err
+	}
+	return closeErr
 }
 func writeSessionInstructions(path string, data []byte) error {
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY|syscall.O_NOFOLLOW, 0600)
