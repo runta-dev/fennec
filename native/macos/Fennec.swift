@@ -1398,7 +1398,9 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
                 if !self.popup.isVisible { self.planNotification(L10n.text("ui.plans_failed", language: self.nativeLanguage).replacingOccurrences(of: "{plan}", with: self.purchasingPlan.capitalized), id: "plan-result") }
                 self.resetPlanPurchase(); return
             }
-            if billing["plan"] as? String == self.purchasingPlan {
+            if billing["plan"] as? String == self.purchasingPlan,
+               billing["plan_cancel_at_period_end"] as? Bool != true,
+               (billing["plan_next"] as? String ?? "").isEmpty {
                 let plan = self.purchasingPlan
                 let state: [String:Any] = ["state": "success", "plan": plan, "billing": billing, "card": response["default_card"] ?? [:]]
                 self.resetPlanPurchase()

@@ -26,12 +26,14 @@
  const price = () => selected === 'starter' ? '30' : '50';
  const name = () => selected === 'starter' ? 'Starter' : 'Pro';
  const card = () => payload.default_card?.brand && /^\d{4}$/.test(payload.default_card?.last4 || '') ? payload.default_card : null;
+ const canSelect = plan => payload.billing?.plan !== plan || payload.billing?.plan_cancel_at_period_end || !!payload.billing?.plan_next;
  window.resetPlans = () => {
   selected = 'pro'; state = 'plans'; payload = {}; busy = false; continueAfterLoad = false; paymentAvailable = false;
   notice.replaceChildren(); notice.hidden = true; draw();
  };
  const start = (replaceCard = false) => {
   if (busy) return;
+  if (!canSelect(selected)) { state = 'plans'; draw(); return; }
   busy = true; paymentAvailable = false; state = 'waiting'; draw();
   send(`plan-purchase:${JSON.stringify({plan: selected, checkout: replaceCard || !card()})}`);
  };
@@ -63,7 +65,8 @@
   if (continueAfterLoad) {
    continueAfterLoad = false;
    if (!busy && payload.billing && !payload.error && !payload.reauth_required && !payload.web_only) {
-    if (card()) state = 'confirm'; else { start(); return; }
+    if (!canSelect(selected)) state = 'plans';
+    else if (card()) state = 'confirm'; else { start(); return; }
    }
   }
   draw();
@@ -136,7 +139,7 @@
   const next = button(text('[[i18n:ui.plans_continue]]', {price: price()}), () => {
    if (card()) { state = 'confirm'; draw(); } else start();
   }, true);
-  next.disabled = busy || !payload.billing || !!payload.error || !!payload.web_only || payload.billing.plan === selected;
+  next.disabled = busy || !payload.billing || !!payload.error || !!payload.web_only || !canSelect(selected);
   section.append(next);
  };
  window.renderCreditNotice = billing => {
