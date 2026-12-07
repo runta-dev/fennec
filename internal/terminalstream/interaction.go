@@ -13,6 +13,9 @@ type InteractionEncoder struct {
 	ImagePaste bool
 }
 
+// Pasting reports whether the encoder is currently inside a bracketed paste.
+func (e *InteractionEncoder) Pasting() bool { return e.pasted }
+
 func (e *InteractionEncoder) Frames(data []byte) []Frame {
 	var frames []Frame
 	start := 0

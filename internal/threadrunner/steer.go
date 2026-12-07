@@ -83,7 +83,7 @@ func (s Runner) steer(ctx context.Context, p board.Project, request board.Reques
 		os.Remove(marker)
 		return err
 	}
-	text := stagePrompt(attempt, querier.Query, terminal, promptFileName(request), board.SteerPrompt(p, request, messages, s.Command))
+	text := board.SteerPrompt(p, request, messages, s.Command)
 	if len(paths) > 0 {
 		text = strings.Join(paths, " ") + " \n\n" + text
 	}

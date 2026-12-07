@@ -126,7 +126,10 @@ func executeStream(plan LaunchPlan, intent LaunchIntent, home string, ready func
 	receiptReady := make(chan struct{})
 	pasteNotice := func() { fmt.Fprint(os.Stderr, "\a\r\nCould not paste image, try copying it again\r\n") }
 	sendInput := func(data []byte, stamp inputStamp) error {
-		frames := framesWithSequence(interaction.Frames(data), stamp, cadence.Load(), bytes.Contains(data, []byte("\x1b[200~")))
+		wasPasting := interaction.Pasting()
+		encoded := interaction.Frames(data)
+		pasted := wasPasting || interaction.Pasting() || bytes.Contains(data, []byte("\x1b[200~"))
+		frames := framesWithSequence(encoded, stamp, cadence.Load(), pasted)
 		for _, frame := range frames {
 			if frame.Type == "clipboard" {
 				select {
