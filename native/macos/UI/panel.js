@@ -1192,6 +1192,7 @@ window.renderApprovals = requests => {
 
 window.renderPreparation = state => {
   window.lastPreparationPayload = state;
+  window.renderPlanRecovery?.(state);
   const previousStage = window.fennecPreparationStage || '';
   window.fennecPreparationStage = state.stage || '';
   if (lastBillingPayload) window.renderCreditNotice?.(lastBillingPayload);
@@ -1397,7 +1398,9 @@ function renderBillingRows(payload,loading){
   if(money)content.append(row);else resources.append(row);
  }
  content.append(resources);
- if(!loading)renderPlanRows(content,payload);
+ let planSection=document.querySelector('#account-plan');
+ if(!planSection){planSection=document.createElement('div');planSection.id='account-plan';document.querySelector('#account .billing-card').after(planSection);}
+ if(!loading){planSection.replaceChildren();renderPlanRows(planSection,payload);}
  const reauthRequired=payload.reauth_required===true;
  const webOnly=payload.web_only===true;
  const offline=payload.offline===true;
@@ -1428,8 +1431,8 @@ function planName(plan){return plan==='starter'?"[[i18n:ui.plan_starter]]":plan=
 // (payload.plan is absent).
 function renderPlanRows(content,payload){
  if(typeof payload.plan!=='string')return;
- const plan=document.createElement('div');plan.className='billing-plan-detail';
- const title=document.createElement('div');title.className='billing-field-label billing-plan-heading';title.textContent="[[i18n:ui.saving_plan_title]]";plan.append(title);
+ const plan=document.createElement('div');plan.className='card plan-account-card';
+ const title=document.createElement('div');title.className='billing-field-label plan-account-heading';title.textContent=payload.plan?planName(payload.plan):"[[i18n:ui.saving_plan_title]]";content.append(title);
  const formatDate=value=>{const date=new Date(value);return Number.isNaN(date.getTime())?'':new Intl.DateTimeFormat(document.documentElement.lang,{month:'short',day:'numeric'}).format(date);};
  if(!payload.plan)window.renderPlanOverview?.(plan);
  if(payload.plan){
@@ -1440,11 +1443,9 @@ function renderPlanRows(content,payload){
   status.textContent=payload.plan_next?tr("[[i18n:ui.plan_changes_on]]").replace('{plan}',tr(planName(payload.plan_next))).replace('{date}',date)
    :payload.plan_cancel_at_period_end?tr("[[i18n:ui.plan_ends_on]]").replace('{date}',date)
    :tr("[[i18n:ui.plan_renews_on]]").replace('{date}',date);
-  if(date)plan.append(status);
+  if(date)title.append(document.createTextNode(' · '+status.textContent));
   const allowances=Array.isArray(payload.plan_allowances)?payload.plan_allowances:[];
   if(allowances.length){
-   const heading=document.createElement('div');heading.className='billing-field-label billing-plan-heading';heading.textContent="[[i18n:ui.plan_included_this_month]]";
-   plan.append(heading);
    const number=value=>{const parsed=Number(value);return Number.isFinite(parsed)?new Intl.NumberFormat(document.documentElement.lang,{maximumFractionDigits:0}).format(parsed):String(value);};
    const labels={cpu:'CPU',memory:"[[i18n:ui.memory]]",storage:"[[i18n:ui.disk]]"};
    for(const allowance of allowances){
@@ -1459,11 +1460,9 @@ function renderPlanRows(content,payload){
  }
  if(payload.plan){
   const action=document.createElement('button');action.type='button';action.className='billing-plan-action';
-  action.textContent="[[i18n:ui.manage_plan]]";
+  action.textContent="[[i18n:ui.plan_change_cancel]]";
   action.onclick=()=>window.openPlans();
   plan.append(action);
-  const updateCard=document.createElement('button');updateCard.type='button';updateCard.className='billing-plan-action';
-  updateCard.textContent='[[i18n:ui.plans_update_card]]';updateCard.onclick=()=>window.updatePaymentCard();plan.append(updateCard);
  }
  content.append(plan);
 }

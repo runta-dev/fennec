@@ -5,6 +5,7 @@
  let busy = false;
  let continueAfterLoad = false;
  let paymentAvailable = false;
+ let recovering = false;
  const text = (token, values = {}) => {
   let value = typeof translate === 'function' ? translate(token) : token;
   for (const [key, replacement] of Object.entries(values)) value = value.replaceAll(`{${key}}`, replacement);
@@ -38,6 +39,7 @@
   selected = 'pro'; state = 'plans'; payload = {}; busy = false; continueAfterLoad = false; paymentAvailable = false;
   notice.replaceChildren(); notice.hidden = true; draw();
   accountNotice.hidden = true;
+  recovering = false;
  };
  const start = (replaceCard = false) => {
   if (busy) return;
@@ -96,9 +98,21 @@
   if (value.card) payload.default_card = value.card;
   draw();
   if (state === 'success') {
-   accountNotice.textContent = text('[[i18n:ui.plans_success]]', {plan: name()});
+   recovering = true;
+   window.renderPlanRecovery({});
    accountNotice.hidden = false;
    tab('account');
+  }
+ };
+ window.renderPlanRecovery = preparation => {
+  if (!recovering) return;
+  const ready = preparation.session_service_ready === 'true' || preparation.stage === 'agents_installed';
+  const failed = ['failed', 'offline', 'disabled'].includes(preparation.stage);
+  accountNotice.replaceChildren(element('div', text('[[i18n:ui.plans_success]]', {plan: name()})),
+   element('span', text(ready ? '[[i18n:ui.cloud_computer_ready]]' : failed ? '[[i18n:ui.cloud_computer_is_not_ready]]' : '[[i18n:ui.retrying_setup]]')));
+  if (failed) {
+   const retry = button(text('[[i18n:ui.retry]]'), () => { window.renderPlanRecovery({}); send('retry-runtime'); });
+   retry.disabled = false; accountNotice.append(retry);
   }
  };
  const draw = () => {
@@ -111,7 +125,7 @@
    waiting: '[[i18n:ui.plans_wait]]', cancelled: '[[i18n:ui.plans_cancelled]]',
    declined: '[[i18n:ui.plans_declined]]', verification: '[[i18n:ui.plans_verify]]',
    slow: '[[i18n:ui.plans_slow]]', failed: '[[i18n:ui.plans_failed]]',
-   unknown: '[[i18n:ui.plans_unknown]]', success: '[[i18n:ui.plans_success]]', scheduled: '[[i18n:ui.plans_scheduled]]', card_updated: '[[i18n:ui.plans_card_updated]]'
+   unknown: '[[i18n:ui.plans_unknown]]', unconfirmed: '[[i18n:ui.plans_unconfirmed]]', success: '[[i18n:ui.plans_success]]', scheduled: '[[i18n:ui.plans_scheduled]]', card_updated: '[[i18n:ui.plans_card_updated]]'
   };
   if (state === 'scheduled' && payload.billing?.plan === 'pro' && selected === 'starter') messages.scheduled = '[[i18n:ui.plans_scheduled_downgrade]]';
   if (messages[state]) section.append(element('div', text(messages[state], {plan: name()}), 'plan-message'));

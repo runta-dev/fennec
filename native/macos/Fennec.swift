@@ -136,6 +136,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     private var planPolling = false
     private var planSavedCard = false
     private var updatingPaymentCard = false
+    private var planRecoveryEpoch = -1
     private var loadingProviders = false
     private var lastProvidersPoll = Date.distantPast
     private var loadingMetrics = false
@@ -289,7 +290,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
-        if authorized { loadPlan(); pollPlanPurchase() }
+        if authorized { loadPlan(); resumePlanPolling() }
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
@@ -306,14 +307,14 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             } else {
                 planSavedCard = true
                 render("renderPlanPurchase", [["state": "waiting", "plan": purchasingPlan, "pending": true]])
-                pollPlanPurchase()
+                resumePlanPolling()
             }
         }
     }
 
     @objc private func toggle() {
         if popup.isVisible || popupPresentationID != nil { popupPresentationID = nil; popup.orderOut(nil); return }
-        if authorized { loadPlan(); pollPlanPurchase() }
+        if authorized { loadPlan(); resumePlanPolling() }
         refreshAgents()
         if authorized, isOnline { loadRuntimes(); loadMetrics() }
         let request = UUID()
@@ -1361,7 +1362,18 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         let epoch = accountEpoch
         control.call("account.plan") { [weak self] result in
             guard let self, self.accountEpoch == epoch else { return }
-            if case .success(let value) = result { self.render("renderPlan", [value]) }
+            if case .success(let value) = result {
+                self.render("renderPlan", [value])
+                if self.planStarted == nil, self.planRecoveryEpoch != epoch,
+                   self.preparationState["status"] == "billing_restricted",
+                   let response = value as? [String:Any], let billing = response["billing"] as? [String:Any],
+                   let plan = billing["plan"] as? String, ["starter", "pro"].contains(plan),
+                   !["exhausted", "manual", "payment_failed", "plan_exhausted"].contains(billing["billing_notice"] as? String ?? "") {
+                    self.planRecoveryEpoch = epoch
+                    self.render("renderPlanPurchase", [["state": "success", "plan": plan, "billing": billing]])
+                    self.recoverCloudComputer()
+                }
+            }
             else { self.render("renderPlan", [["error": true]]) }
         }
     }
@@ -1370,6 +1382,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         popupPresentationID = nil
         popup.orderOut(nil)
         NSWorkspace.shared.open(url)
+        resumePlanPolling()
     }
     private func purchasePlan(_ request: [String:Any]) {
         let updatingCard = request["update_card"] as? Bool == true
@@ -1421,12 +1434,19 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         planTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.pollPlanPurchase() }
         pollPlanPurchase()
     }
+    private func resumePlanPolling() {
+        guard planStarted != nil else { return }
+        if planTimer == nil {
+            planDeadline = Date().addingTimeInterval(600)
+            startPlanPolling()
+        } else { pollPlanPurchase() }
+    }
     private func pollPlanPurchase() {
         guard let started = planStarted, !planPolling else { return }
         if let deadline = planDeadline, Date() >= deadline {
-            render("renderPlanPurchase", [["state": "unknown", "plan": purchasingPlan]])
-            if !popup.isVisible { planNotification(L10n.text("ui.plans_unknown", language: nativeLanguage), id: "plan-result") }
-            resetPlanPurchase(); return
+            planTimer?.invalidate(); planTimer = nil
+            render("renderPlanPurchase", [["state": "unconfirmed", "plan": purchasingPlan]])
+            return
         }
         planPolling = true
         let epoch = accountEpoch
@@ -1461,7 +1481,8 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
                     self.planNotification(L10n.text("ui.plans_success", language: self.nativeLanguage).replacingOccurrences(of: "{plan}", with: plan.capitalized), id: "plan-active")
                 }
                 self.showPopupInForeground()
-                self.control.call("runtime.retry") { [weak self] _ in self?.pollState() }; return
+                self.planRecoveryEpoch = epoch
+                self.recoverCloudComputer(); return
             }
             if billing["plan_next"] as? String == self.purchasingPlan {
                 self.render("renderPlanPurchase", [["state": "scheduled", "plan": self.purchasingPlan, "billing": billing]])
@@ -1477,6 +1498,16 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         return formatter.date(from: value) ?? ISO8601DateFormatter().date(from: value)
+    }
+    private func recoverCloudComputer() {
+        let epoch = accountEpoch
+        control.call("cloud.status") { [weak self] result in
+            guard let self, self.accountEpoch == epoch else { return }
+            if case .success(let value) = result, let status = value as? [String:Any], status["can_create"] as? Bool == true,
+               let runtime = status["runtime_id"] as? String, let request = status["request_id"] as? String, !runtime.isEmpty, !request.isEmpty {
+                self.mutate("cloud.create", ["confirm_runtime": runtime, "request_id": request])
+            } else { self.mutate("runtime.retry") }
+        }
     }
     private func loadSelfHosted() {
         let epoch = accountEpoch
@@ -2105,15 +2136,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         case "update-download": mutate("update.download") { [weak self] success,value in if success,let value { self?.render("renderUpdateState",[value]) } else { self?.lastState = nil; self?.pollState() } }
         case "update-install": mutate("update.install") { [weak self] success,value in if success,let value { self?.render("renderUpdateState",[value]) } else { self?.render("renderUpdateInstallFailed") } }
         case "retry-runtime":
-            control.call("cloud.status") { [weak self] res in
-                guard let self else { return }
-                if case .success(let val) = res, let st = val as? [String:Any], st["can_create"] as? Bool == true,
-                   let rt = st["runtime_id"] as? String, let req = st["request_id"] as? String, !rt.isEmpty, !req.isEmpty {
-                    self.mutate("cloud.create", ["confirm_runtime": rt, "request_id": req])
-                } else {
-                    self.mutate("runtime.retry")
-                }
-            }
+            recoverCloudComputer()
         case "cancel-session-read": sessionReadRevision += 1
         case "quit": quitApp()
         case "login-item:on": setLoginItem(true)
