@@ -321,3 +321,52 @@ func TestCodexAppServerAttachDisablesUpdateCheck(t *testing.T) {
 		t.Fatalf("Attach must not create or modify user config.toml, stat err=%v", err)
 	}
 }
+
+func TestResolveCodexBinaryMatchesAppServerPrecedence(t *testing.T) {
+	home := t.TempDir()
+	agentsBin := filepath.Join(home, ".local/fennec/agents/bin/codex")
+	nodeBin := filepath.Join(home, ".local/fennec/node/bin/codex")
+	writeExe := func(path string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	fallback := filepath.Join(home, "custom/codex")
+	lookup := func(name string) (string, error) {
+		if name == "codex" {
+			return fallback, nil
+		}
+		return "", os.ErrNotExist
+	}
+
+	rt := &LocalRuntime{Home: home, Lookup: lookup}
+	if got, err := rt.findCodexBinary(); err != nil || got != fallback {
+		t.Fatalf("fallback findCodexBinary() = %q, %v; want %q", got, err, fallback)
+	}
+
+	writeExe(agentsBin)
+	if got, err := rt.findCodexBinary(); err != nil || got != agentsBin {
+		t.Fatalf("managed-only findCodexBinary() = %q, %v; want %q", got, err, agentsBin)
+	}
+	if got, err := resolveCodexBinary(home, lookup); err != nil || got != agentsBin {
+		t.Fatalf("managed-only resolveCodexBinary() = %q, %v; want %q", got, err, agentsBin)
+	}
+
+	writeExe(nodeBin)
+	gotAttach, err := rt.findCodexBinary()
+	if err != nil || gotAttach != nodeBin {
+		t.Fatalf("both-present findCodexBinary() = %q, %v; want %q", gotAttach, err, nodeBin)
+	}
+	gotServer, err := resolveCodexBinary(home, lookup)
+	if err != nil || gotServer != nodeBin {
+		t.Fatalf("both-present resolveCodexBinary() = %q, %v; want %q", gotServer, err, nodeBin)
+	}
+	if gotAttach != gotServer {
+		t.Fatalf("attach binary %q != app-server binary %q", gotAttach, gotServer)
+	}
+}

@@ -617,18 +617,7 @@ func (r *LocalRuntime) codexAppServerTerminal(ctx context.Context, address, id s
 }
 
 func (r *LocalRuntime) findCodexBinary() (string, error) {
-	if r.Home != "" {
-		managed := filepath.Join(r.Home, ".local/fennec/agents/bin/codex")
-		if info, err := os.Stat(managed); err == nil && !info.IsDir() && info.Mode()&0111 != 0 {
-			return managed, nil
-		}
-	}
-	if r.Lookup != nil {
-		if found, err := r.Lookup("codex"); err == nil && found != "" {
-			return found, nil
-		}
-	}
-	return exec.LookPath("codex")
+	return resolveCodexBinary(r.Home, r.Lookup)
 }
 
 func codexAppServerAttachArgs(socket, cwd, uuid string) []string {

@@ -6,6 +6,7 @@ import (
 	"fennec/internal/cpusched"
 	"fennec/internal/gateway"
 	"fennec/internal/setup"
+	"fennec/internal/toolpath"
 	"fmt"
 	"net"
 	"os"
@@ -195,6 +196,27 @@ func DialCodexAppServer(ctx context.Context, home string) (net.Conn, error) {
 	return appServerConn{Conn: conn, mode: mode, codexHome: codexHome}, nil
 }
 
+// resolveCodexBinary resolves the codex executable in Fennec's standard
+// toolpath order (node/bin, agents/bin, bin, .local/bin) before falling back to
+// lookup/PATH, so codex app-server and app-server TUI attachments always use
+// the same version.
+func resolveCodexBinary(home string, lookup func(string) (string, error)) (string, error) {
+	if home != "" {
+		for _, dir := range toolpath.FennecDirs(home) {
+			candidate := filepath.Join(dir, "codex")
+			if info, err := os.Stat(candidate); err == nil && !info.IsDir() && info.Mode()&0111 != 0 {
+				return candidate, nil
+			}
+		}
+	}
+	if lookup != nil {
+		if found, err := lookup("codex"); err == nil && found != "" {
+			return found, nil
+		}
+	}
+	return exec.LookPath("codex")
+}
+
 func dialCodexAppServer(ctx context.Context, home, socket string, env, overrides []string, signature string, managed bool) (net.Conn, error) {
 	directory := filepath.Dir(socket)
 	signaturePath := filepath.Join(directory, "fennec-app-server.args")
@@ -241,7 +263,7 @@ func dialCodexAppServer(ctx context.Context, home, socket string, env, overrides
 			return nil, err
 		}
 	}
-	codex, err := exec.LookPath("codex")
+	codex, err := resolveCodexBinary(home, exec.LookPath)
 	if err != nil {
 		return nil, fmt.Errorf("codex is not installed in the runtime")
 	}
