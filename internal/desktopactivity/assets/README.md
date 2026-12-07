@@ -1,11 +1,18 @@
 # Message notification sound
 
-`message.wav` is the original Sand Step candidate selected in FEN-796 (#3185).
-It is byte-identical to `docs/design/fen-796-notification-sounds/04-sand-step.wav`.
-The generator and manifest in that directory document its mathematical modal
-synthesis and checksum. No third-party recording or sampled sound is used.
+`task-done.wav` is the default message notification sound (FEN-1152). It replaces
+the FEN-796 Sand Step sound. The source is the owner-supplied
+`fennec-task-done.mp3` (25,946 bytes, SHA256
+`fa6e64110e09045ed24b52558dd24ea727603addd5080278d10916d15b8cbe95`).
 
-The file is mono 48 kHz, 16-bit PCM WAV, approximately 0.58 seconds, and starts
-immediately. Desktop bundles it as `fennec-message.wav`; iOS bundles it as
-`message.wav`. Neither player should skip the first 38 ms as the old MP3 did.
-Message notification sound is controlled separately by each client's settings.
+Conversion: `ffmpeg -i fennec-task-done.mp3 -map_metadata -1 -af volume=-4dB
+-c:a pcm_s16le -ar 44100 -ac 2 -fflags +bitexact -flags:a +bitexact task-done.wav`.
+That gives 44.1 kHz stereo 16-bit PCM WAV, 0.48 seconds (21,168 frames, with the MP3
+encoder priming and padding removed), starting immediately. The only change to the
+audio is a uniform -4 dB gain, which brings the loudness in line with Sand Step:
+-22.5 LUFS against -23.2, and active RMS -22.2 dB against -22.4. The source measures
+-18.5 LUFS. The sample rate and channels are unchanged.
+
+macOS notification sounds cannot play MP3, so Desktop bundles the WAV as
+`fennec-task-done.wav` and also embeds it for direct `AVAudioPlayer` fallback.
+The message notification sound setting (on by default) controls it.

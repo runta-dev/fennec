@@ -1,8 +1,10 @@
 # FEN-796 notification sound candidates
 
-Status: feedback #3185 selected first-round `04-sand-step.wav`, superseding
-the earlier rejection (#3155). It is copied without transcoding to
-`internal/desktopactivity/assets/message.wav` for Desktop and iOS. Round 2
+Status: superseded by FEN-1152, which made the owner-supplied
+`fennec-task-done.mp3` the default (`internal/desktopactivity/assets/task-done.wav`;
+see that directory's README). Earlier, feedback #3185 selected first-round
+`04-sand-step.wav`, superseding the rejection (#3155), and it shipped as
+`internal/desktopactivity/assets/message.wav` until FEN-1152. Round 2
 is not selected. Message notification sound is enabled by default and can
 be disabled in each client's settings. The old preview links were reported
 to render as raw text and fail to open (#3152); use ordinary attachments.

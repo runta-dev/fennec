@@ -16,13 +16,13 @@ use std::time::Instant;
 
 /// Bundled default chime filename inside `Fennec.app/Contents/Resources/`.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-const BUNDLED_SOUND_NAME: &str = "fennec-message.wav";
+const BUNDLED_SOUND_NAME: &str = "fennec-task-done.wav";
 
-/// Embedded Sand Step chime (48 kHz mono PCM WAV) for direct fallback playback.
+/// Embedded task-done chime (FEN-1152; 44.1 kHz stereo 16-bit PCM WAV) for direct fallback playback.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-const DEFAULT_SOUND: &[u8] = include_bytes!("../../internal/desktopactivity/assets/message.wav");
+const DEFAULT_SOUND: &[u8] = include_bytes!("../../internal/desktopactivity/assets/task-done.wav");
 
-/// Sand Step starts immediately, with no leading MP3 padding to skip.
+/// The WAV is decoded with MP3 encoder padding removed, so it starts immediately.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 const DEFAULT_START_SECS: f64 = 0.0;
 

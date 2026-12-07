@@ -142,7 +142,8 @@ if [ "${FENNEC_BUILD_DESKTOP:-0}" = 1 ]; then
   cp desktop/target/release/fennec-desktop "$app/Contents/MacOS/fennec-desktop"
   sign_artifact "$app/Contents/MacOS/fennec-desktop"
   install -m 755 desktop/fennec-hc "$app/Contents/Resources/fennec-hc"
-  cp internal/desktopactivity/assets/message.wav "$app/Contents/Resources/fennec-message.wav"
+  cp internal/desktopactivity/assets/task-done.wav "$app/Contents/Resources/fennec-task-done.wav"
+  rm -f "$app/Contents/Resources/fennec-message.wav"
   rm -f "$app/Contents/Resources/fennec-done.mp3"
   cp desktop/LICENSE "$app/Contents/Resources/licenses/herdr-app-Apache-2.0.txt"
   cp desktop/licenses/LobeHub-icons.txt "$app/Contents/Resources/licenses/LobeHub-icons-MIT.txt"
@@ -150,7 +151,7 @@ if [ "${FENNEC_BUILD_DESKTOP:-0}" = 1 ]; then
   cp desktop/vendor/herdr-core/LICENSE "$app/Contents/Resources/licenses/herdr-core-Apache-2.0.txt"
 else
   for old_desktop_artifact in "$app/Contents/MacOS/fennec-desktop" "$app/Contents/MacOS/hc" "$app/Contents/Resources/fennec-hc" "$app/Contents/Resources/fennec-hc-local" \
-    "$app/Contents/Resources/fennec-done.mp3" "$app/Contents/Resources/fennec-message.wav" \
+    "$app/Contents/Resources/fennec-done.mp3" "$app/Contents/Resources/fennec-message.wav" "$app/Contents/Resources/fennec-task-done.wav" \
     "$app/Contents/Resources/licenses/herdr-app-Apache-2.0.txt" "$app/Contents/Resources/licenses/LobeHub-icons-MIT.txt" \
     "$app/Contents/Resources/licenses/herdr-app-THIRD-PARTY-NOTICES.txt" "$app/Contents/Resources/licenses/herdr-core-Apache-2.0.txt"; do
     if [ -e "$old_desktop_artifact" ]; then rm "$old_desktop_artifact"; fi
