@@ -2,9 +2,11 @@ package fenbase
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 
 	"golang.org/x/sys/unix"
 )
@@ -33,6 +35,23 @@ func privateConfig(home, name string, data []byte) error {
 }
 
 func wireHarnessTools(id, home, endpoint, token string, command []string) ([]string, error) {
+	return wireHarnessToolsEnvironment(id, home, endpoint, token, command, nil)
+}
+
+func wireHarnessToolsEnvironment(id, home, endpoint, token string, command, environment []string) ([]string, error) {
+	configPath := func(key, fallback, file string) (string, error) {
+		directory := filepath.Join(home, fallback)
+		for _, entry := range environment {
+			if value, ok := strings.CutPrefix(entry, key+"="); ok {
+				directory = value
+			}
+		}
+		name, err := filepath.Rel(home, filepath.Join(directory, file))
+		if err != nil || safeRelative(name) != nil {
+			return "", errors.New("agent configuration must stay in session home")
+		}
+		return name, nil
+	}
 	config := map[string]any{"mcpServers": map[string]any{"fenbase": map[string]any{"type": "http", "url": endpoint, "headers": map[string]string{"Authorization": "Bearer " + token}}}}
 	switch id {
 	case "codex", "codex-desktop":
@@ -44,12 +63,19 @@ func wireHarnessTools(id, home, endpoint, token string, command []string) ([]str
 		command = append(command, "--tools", "", "--allowedTools", "mcp__fenbase__*", "--strict-mcp-config", "--mcp-config", filepath.Join(home, "fenbase-mcp.json"))
 	case "pi":
 		config["mcpServers"].(map[string]any)["fenbase"].(map[string]any)["exposure"] = "direct"
-		if err := privateConfig(home, ".pi/agent/mcp.json", payload(config)); err != nil {
+		name, err := configPath("PI_CODING_AGENT_DIR", ".pi/agent", "mcp.json")
+		if err != nil {
+			return nil, err
+		}
+		if err := privateConfig(home, name, payload(config)); err != nil {
 			return nil, err
 		}
 		command = append(command, "--no-builtin-tools", "--no-extensions", "-e", "builtin:mcp", "--tools", "mcp__fenbase__*", "--session", filepath.Join(home, "trajectory.jsonl"))
 	case "opencode":
-		name := "opencode/opencode.json"
+		name, pathErr := configPath("XDG_CONFIG_HOME", "", "opencode/opencode.json")
+		if pathErr != nil {
+			return nil, pathErr
+		}
 		current := map[string]any{}
 		data, err := readFile(home, name, 0, MaxFileBytes)
 		if err == nil {

@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"fennec/internal/agentcmd"
 	"fennec/internal/localssh"
 	"fennec/internal/setup"
 	"fmt"
@@ -114,7 +115,8 @@ func parseClaudeResume(args []string) (resumeRequest, bool) {
 			at := i
 			return resumeRequest{latest: true, rewrite: func(id string) []string {
 				out := append([]string{}, args[:at]...)
-				out = append(out, "--resume", id)
+				resume, _ := agentcmd.ClaudeResume(id)
+				out = append(out, resume...)
 				return append(out, args[at+1:]...)
 			}}, true
 		}

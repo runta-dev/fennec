@@ -1,6 +1,7 @@
 package setup
 
 import (
+	"fennec/internal/agentconfig"
 	"path/filepath"
 
 	"github.com/pelletier/go-toml/v2"
@@ -17,10 +18,10 @@ func writeConfiguredKimiModel(home, model string) (bool, error) {
 	selected, _ := models["magpie/"+model].(map[string]any)
 	providers, _ := cfg["providers"].(map[string]any)
 	provider, _ := providers[stringValue(selected["provider"])].(map[string]any)
-	if stringValue(selected["model"]) != model || !isLocalMagpieGatewayURL(stringValue(provider["base_url"])) || stringValue(provider["api_key"]) == "" {
+	if !agentconfig.GatewayModelAvailable("kimi", model, cfg) || !isLocalMagpieGatewayURL(stringValue(provider["base_url"])) || stringValue(provider["api_key"]) == "" {
 		return false, nil
 	}
-	cfg["default_model"] = "magpie/" + model
+	agentconfig.SelectModel("kimi", model, cfg)
 	updated, err := toml.Marshal(cfg)
 	if err != nil {
 		return true, err

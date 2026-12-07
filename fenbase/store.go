@@ -2,10 +2,13 @@ package fenbase
 
 import (
 	"bufio"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fennec/internal/agentservice"
+	"fennec/internal/servicescope"
 	"fmt"
 	"hash/crc32"
 	"io"
@@ -38,16 +41,49 @@ type Workspace struct {
 	Grants map[string]bool `json:"grants"`
 	Quota  int64           `json:"nominal_quota_bytes"`
 }
-type Session struct {
-	ID        string    `json:"id"`
-	Workspace string    `json:"workspace"`
-	Harness   string    `json:"harness"`
-	Owner     string    `json:"owner"`
-	State     string    `json:"state"`
-	Created   time.Time `json:"created"`
-	NativeID  string    `json:"native_id,omitempty"`
-	Error     string    `json:"error,omitempty"`
+type Session = agentservice.Session
+
+func (store *Store) LoadSession(ctx context.Context, scope servicescope.Scope, id string) (Session, error) {
+	if err := ctx.Err(); err != nil {
+		return Session{}, err
+	}
+	session, exists := store.Snapshot().Sessions[id]
+	if !exists || session.Owner != scope.User || session.Workspace != scope.Workspace {
+		return Session{}, errors.New("session outside service scope")
+	}
+	return session, nil
 }
+
+func (store *Store) UpdateSession(ctx context.Context, scope servicescope.Scope, id string, change func(*Session) error) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return store.Update(func(state *State) error {
+		session, exists := state.Sessions[id]
+		if !exists || session.Owner != scope.User || session.Workspace != scope.Workspace {
+			return errors.New("session outside service scope")
+		}
+		origin, err := json.Marshal(session.Origin)
+		if err != nil {
+			return err
+		}
+		if err := change(&session); err != nil {
+			return err
+		}
+		if string(origin) != "null" {
+			updated, err := json.Marshal(session.Origin)
+			if err != nil || string(origin) != string(updated) {
+				return errors.New("session origin is immutable")
+			}
+		}
+		if session.ID != id || session.Owner != scope.User || session.Workspace != scope.Workspace {
+			return errors.New("session identity is immutable")
+		}
+		state.Sessions[id] = session
+		return nil
+	})
+}
+
 type State struct {
 	Users      map[string]User      `json:"users"`
 	Workspaces map[string]Workspace `json:"workspaces"`

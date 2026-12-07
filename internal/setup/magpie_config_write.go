@@ -3,6 +3,7 @@ package setup
 import (
 	"context"
 	"encoding/json"
+	"fennec/internal/agentconfig"
 	"os"
 	"path/filepath"
 	"strings"
@@ -112,7 +113,7 @@ func writeConfiguredMagpieModel(ctx context.Context, home, agentID, model string
 		if provider != "magpie" && !isLocalMagpieGatewayURL(baseURL) {
 			return false, nil
 		}
-		cfg["model"] = model
+		agentconfig.SelectModel("codex", model, cfg)
 		updated, err := toml.Marshal(cfg)
 		if err != nil {
 			return false, nil
@@ -141,12 +142,7 @@ func writeConfiguredMagpieModel(ctx context.Context, home, agentID, model string
 		if !isLocalMagpieGatewayURL(baseURL) {
 			return false, nil
 		}
-		cfg["model"] = model
-		for _, k := range []string{"ANTHROPIC_MODEL", "ANTHROPIC_DEFAULT_HAIKU_MODEL", "ANTHROPIC_DEFAULT_SONNET_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL", "ANTHROPIC_SMALL_FAST_MODEL"} {
-			if _, exists := env[k]; exists {
-				env[k] = model
-			}
-		}
+		agentconfig.SelectModel("claude", model, cfg)
 		updated, err := json.MarshalIndent(cfg, "", "  ")
 		if err != nil {
 			return false, nil
@@ -173,11 +169,7 @@ func writeConfiguredMagpieModel(ctx context.Context, home, agentID, model string
 		if defProv != "magpie" && !strings.HasPrefix(defModel, "magpie/") {
 			return false, nil
 		}
-		if strings.HasPrefix(defModel, "magpie/") {
-			cfg["defaultModel"] = "magpie/" + model
-		} else {
-			cfg["defaultModel"] = model
-		}
+		agentconfig.SelectModel("pi", model, cfg)
 		updated, err := json.MarshalIndent(cfg, "", "  ")
 		if err != nil {
 			return false, nil

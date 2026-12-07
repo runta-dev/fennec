@@ -155,6 +155,14 @@ func nativeSettings(root, agent string) (map[string]any, []byte, error) {
 	return value, raw, nil
 }
 func NativeModels(ctx context.Context, home, agent string, refresh bool) (NativeModelState, error) {
+	return nativeModels(ctx, home, agent, refresh, true)
+}
+
+func StoredNativeModels(ctx context.Context, home, agent string) (NativeModelState, error) {
+	return nativeModels(ctx, home, agent, false, false)
+}
+
+func nativeModels(ctx context.Context, home, agent string, refresh, execute bool) (NativeModelState, error) {
 	state := NativeModelState{Agent: agent, Models: []NativeModelChoice{{ID: "", Name: "Default"}}}
 	if agent == "zcode" {
 		return state, nil
@@ -301,6 +309,9 @@ func NativeModels(ctx context.Context, home, agent string, refresh bool) (Native
 		}
 	case "cursor":
 		// Effort is part of a Cursor model's id (e.g. -high), so none carry one.
+		if !execute {
+			break
+		}
 		listed, err := cursorListedModels(ctx, home, refresh)
 		if err != nil {
 			return state, err
@@ -519,6 +530,10 @@ func writeNativeSelection(home string, choice NativeModelSelection) error {
 	return atomicCredential(marker, raw)
 }
 func SetNativeModel(ctx context.Context, home string, choice NativeModelSelection) (NativeModelState, error) {
+	return SetNativeModelWithRefresh(ctx, home, choice, true)
+}
+
+func SetNativeModelWithRefresh(ctx context.Context, home string, choice NativeModelSelection, refresh bool) (NativeModelState, error) {
 	if !NativeAgent(home, choice.Agent) {
 		return NativeModelState{}, fmt.Errorf("native model settings require native mode")
 	}
@@ -551,11 +566,14 @@ func SetNativeModel(ctx context.Context, home string, choice NativeModelSelectio
 	if !NativeAgent(home, choice.Agent) {
 		return state, fmt.Errorf("native mode changed")
 	}
-	state, err = NativeModels(ctx, home, choice.Agent, false)
+	state, err = nativeModels(ctx, home, choice.Agent, false, refresh)
 	if err != nil {
 		return state, err
 	}
 	if err = ValidateNativeSelection(choice, state); err != nil {
+		if !refresh {
+			return state, err
+		}
 		state, err = NativeModels(ctx, home, choice.Agent, true)
 		if err != nil {
 			return state, err

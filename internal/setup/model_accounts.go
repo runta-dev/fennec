@@ -196,9 +196,16 @@ func ApplyModelAccounts(ctx context.Context, home string, request ModelAccountsR
 }
 
 func LocalGatewayModels(ctx context.Context) ([]string, error) {
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://127.0.0.1:3425/v1/models", nil)
+	return GatewayModels(ctx, "http://127.0.0.1:3425", "")
+}
+
+func GatewayModels(ctx context.Context, endpoint, token string) ([]string, error) {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(endpoint, "/")+"/v1/models", nil)
 	if err != nil {
 		return nil, err
+	}
+	if token != "" {
+		request.Header.Set("Authorization", "Bearer "+token)
 	}
 	client := &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	response, err := client.Do(request)

@@ -1,6 +1,7 @@
 package setup
 
 import (
+	"fennec/internal/agentconfig"
 	"path/filepath"
 
 	"github.com/pelletier/go-toml/v2"
@@ -18,33 +19,10 @@ func writeConfiguredGrokModel(home, model string) (bool, error) {
 	}
 	tables, _ := cfg["model"].(map[string]any)
 	selected, _ := tables["magpie/"+model].(map[string]any)
-	if stringValue(selected["model"]) != model || !isLocalMagpieGatewayURL(stringValue(selected["base_url"])) || stringValue(selected["api_key"]) == "" {
+	if !agentconfig.GatewayModelAvailable("grok", model, cfg) || !isLocalMagpieGatewayURL(stringValue(selected["base_url"])) || stringValue(selected["api_key"]) == "" {
 		return false, nil
 	}
-	defaults, _ := cfg["models"].(map[string]any)
-	if defaults == nil {
-		defaults = map[string]any{}
-		cfg["models"] = defaults
-	}
-	defaults["default"] = "magpie/" + model
-	if effort := stringValue(defaults["default_reasoning_effort"]); effort != "" {
-		valid := false
-		if efforts, ok := selected["reasoning_efforts"].([]any); ok {
-			for _, candidate := range efforts {
-				valid = valid || candidate == effort
-			}
-		}
-		if !valid {
-			delete(defaults, "default_reasoning_effort")
-		}
-	}
-	features, _ := cfg["features"].(map[string]any)
-	if features == nil {
-		features = map[string]any{}
-		cfg["features"] = features
-	}
-	// Grok's remote campaigns otherwise override the explicitly selected model.
-	features["campaigns"] = false
+	agentconfig.SelectModel("grok", model, cfg)
 	updated, err := toml.Marshal(cfg)
 	if err != nil {
 		return true, err

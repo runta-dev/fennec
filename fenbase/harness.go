@@ -5,6 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fennec/internal/agent"
+	"fennec/internal/agentcmd"
+	"fennec/internal/agentservice"
 	"fmt"
 	"io"
 	"net"
@@ -18,13 +21,9 @@ import (
 	"time"
 )
 
-type HarnessInfo struct {
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	Protocol string `json:"protocol"`
-	Host     string `json:"host"`
-}
+type HarnessInfo = agent.Harness
 type HarnessConfig struct {
+	Version         string            `json:"version,omitempty"`
 	Command         []string          `json:"command"`
 	ReadOnly        []string          `json:"read_only"`
 	Environment     map[string]string `json:"environment,omitempty"`
@@ -36,18 +35,7 @@ type HarnessConfig struct {
 }
 
 func HarnessCatalog() []HarnessInfo {
-	return []HarnessInfo{
-		{"codex-desktop", "Codex Desktop (ChatGPT)", "codex", "multi-session"},
-		{"codex", "Codex CLI", "codex", "multi-session"},
-		{"claude", "Claude Code", "claude", "single-session"},
-		{"agy", "Antigravity CLI", "acp", "multi-session"},
-		{"pi", "Pi", "pi", "single-session (RPC); multi-session SDK requires adapter"},
-		{"kimi", "Kimi Code", "acp", "multi-session"},
-		{"zcode", "ZCode", "zcode", "multi-session"},
-		{"opencode", "OpenCode", "acp", "multi-session"},
-		{"grok", "Grok Build", "acp", "multi-session"},
-		{"cursor", "Cursor CLI", "acp", "multi-session"},
-	}
+	return agent.HarnessCatalog()
 }
 func knownHarness(id string) bool {
 	for _, harness := range HarnessCatalog() {
@@ -82,6 +70,10 @@ type Host struct {
 	mcpURL    string
 	done      chan struct{}
 	secrets   []string
+	profile   HarnessConfig
+	key       agentservice.RuntimeKey
+	turn      string
+	unloaded  bool
 }
 
 type remoteTerminal struct {
@@ -90,7 +82,21 @@ type remoteTerminal struct {
 	result ToolResult
 }
 
-func (server *Server) startHost(session Session) (any, error) {
+func (server *Server) startHost(connection *peer, session Session) (any, error) {
+	service, err := server.service(session.Owner, session.Workspace)
+	if err != nil {
+		return nil, err
+	}
+	serviceLock := server.workspaceLock("services/" + service.Scope.Key())
+	serviceLock.Lock()
+	defer serviceLock.Unlock()
+	if _, err := server.authorize(connection, session.Workspace); err != nil {
+		return nil, err
+	}
+	session, err = server.Store.LoadSession(context.Background(), service.Scope, session.ID)
+	if err != nil {
+		return nil, err
+	}
 	server.mu.Lock()
 	defer server.mu.Unlock()
 	if server.closing {
@@ -98,6 +104,11 @@ func (server *Server) startHost(session Session) (any, error) {
 	}
 	if _, exists := server.hosts[session.ID]; exists {
 		return nil, errors.New("session already running")
+	}
+	state := server.Store.Snapshot()
+	owner, exists := state.Users[session.Owner]
+	if !exists || !canAccess(owner, state.Workspaces[session.Workspace]) {
+		return nil, errors.New("session owner's workspace access revoked")
 	}
 	config, exists := server.Config.Harnesses[session.Harness]
 	if !exists || len(config.Command) == 0 {
@@ -121,21 +132,27 @@ func (server *Server) startHost(session Session) (any, error) {
 		mcpURL = scheme + "://" + server.Config.Listen + "/mcp/"
 	}
 	render := strings.NewReplacer("{home}", home, "{workspace}", work, "{mcp_url}", mcpURL, "{mcp_token}", token)
+	if !server.Config.InsecureLoopback && len(config.Files) > 0 {
+		return nil, errors.New("provider files must be configured per user and workspace")
+	}
 	for name, content := range config.Files {
 		if err := privateConfig(home, name, []byte(render.Replace(content))); err != nil {
 			return nil, err
 		}
 	}
 	command := append([]string{}, config.Command...)
+	if session.Harness == "claude" && session.NativeID != "" {
+		resume, err := agentcmd.ClaudeResume(session.NativeID)
+		if err != nil {
+			return nil, err
+		}
+		command = append(command, resume...)
+	}
 	for index, value := range command {
 		command[index] = render.Replace(value)
 	}
 	if !filepath.IsAbs(command[0]) {
 		return nil, errors.New("harness executable must be an absolute pinned path")
-	}
-	command, err := wireHarnessTools(session.Harness, home, mcpURL, token, command)
-	if err != nil {
-		return nil, err
 	}
 	readOnly := append([]string{}, config.ReadOnly...)
 	for _, directory := range []string{"/usr", "/lib", "/lib64", "/etc/ssl", "/etc/ld.so.cache", "/dev/null", "/dev/urandom", work} {
@@ -146,9 +163,45 @@ func (server *Server) startHost(session Session) (any, error) {
 	environment := []string{"PATH=/usr/bin:/bin", "HOME=" + home, "TMPDIR=/tmp", "CODEX_HOME=" + home, "XDG_CONFIG_HOME=" + home, "XDG_CACHE_HOME=" + home, "FENBASE_SESSION_TOKEN=" + token, "FENBASE_WORKSPACE=" + work, "FENNEC_PURPOSE=isolated-v1"}
 	for key, value := range config.Environment {
 		if strings.HasPrefix(value, "env:") {
-			value = os.Getenv(strings.TrimPrefix(value, "env:"))
+			return nil, errors.New("host environment credentials are not available to tenant harnesses")
+		}
+		if !server.Config.InsecureLoopback && providerEnvironment(key) {
+			return nil, errors.New("provider credentials must be configured per user and workspace")
+		}
+		if key == "HOME" || key == "FENBASE_SESSION_TOKEN" || key == "FENBASE_WORKSPACE" {
+			return nil, errors.New("reserved harness environment")
 		}
 		environment = append(environment, key+"="+render.Replace(value))
+	}
+	profile, err := service.Profile(session.Harness)
+	if err != nil {
+		return nil, err
+	}
+	provenance, err := runtimeProvenance(service, session, profile, config, connection.epoch)
+	if err != nil {
+		return nil, err
+	}
+	var prepared agentservice.Prepared
+	if profile.Revision > 0 {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		prepared, err = service.Prepare(ctx, session.Harness, home, environment)
+		cancel()
+		if err != nil {
+			return nil, err
+		}
+		environment = prepared.Environment
+		for name, data := range prepared.Configuration.Files {
+			if err := privateConfig(home, name, data); err != nil {
+				return nil, err
+			}
+		}
+		if prepared.Configuration.SessionModel != nil {
+			config.SessionModel = prepared.Configuration.SessionModel
+		}
+	}
+	command, err = wireHarnessToolsEnvironment(session.Harness, home, mcpURL, token, command, environment)
+	if err != nil {
+		return nil, err
 	}
 	endpoint, err := url.Parse(mcpURL)
 	if err != nil {
@@ -162,6 +215,20 @@ func (server *Server) startHost(session Session) (any, error) {
 		}
 	}
 	network := append(append([]string{}, config.NetworkAllow...), net.JoinHostPort(endpoint.Hostname(), port))
+	if profile.Mode == "magpie" {
+		gateway, err := url.Parse(profile.Gateway)
+		if err != nil {
+			return nil, errors.New("invalid gateway")
+		}
+		gatewayPort := gateway.Port()
+		if gatewayPort == "" {
+			gatewayPort = "443"
+			if gateway.Scheme == "http" {
+				gatewayPort = "80"
+			}
+		}
+		network = append(network, net.JoinHostPort(gateway.Hostname(), gatewayPort))
+	}
 	var sidecar []string
 	if session.Harness == "opencode" {
 		readOnly = append(readOnly, command[0])
@@ -190,13 +257,23 @@ func (server *Server) startHost(session Session) (any, error) {
 		return nil, err
 	}
 	host := &Host{command: process, input: input, session: session, protocol: harnessProtocol(session.Harness), cleanup: cleanup, server: server, terminals: map[string]*remoteTerminal{}, token: token, mcpURL: mcpURL, done: make(chan struct{})}
-	host.secrets = []string{token}
+	host.profile = config
+	host.key = provenance.Key
+	host.secrets = append([]string{token}, prepared.Secrets...)
 	for _, entry := range environment {
 		key, value, _ := strings.Cut(entry, "=")
 		key = strings.ToUpper(key)
 		if len(value) >= 8 && (strings.Contains(key, "TOKEN") || strings.Contains(key, "PASSWORD") || strings.Contains(key, "API_KEY") || strings.Contains(key, "SECRET")) {
 			host.secrets = append(host.secrets, value)
 		}
+	}
+	if _, err = server.authorize(connection, session.Workspace); err != nil {
+		cleanup()
+		return nil, err
+	}
+	if err = server.recordRuntime(service, session, provenance); err != nil {
+		cleanup()
+		return nil, err
 	}
 	if err = process.Start(); err != nil {
 		cleanup()
@@ -205,6 +282,25 @@ func (server *Server) startHost(session Session) (any, error) {
 	server.hosts[session.ID] = host
 	server.hostWG.Add(1)
 	server.tokens[token] = session.ID
+	credentialContext, cancelCredentials := context.WithCancel(context.Background())
+	credentialDone := make(chan struct{})
+	go func() {
+		defer close(credentialDone)
+		if profile.Revision == 0 || profile.Mode != "native" {
+			return
+		}
+		err := agentservice.WatchRuntimeCredentials(credentialContext, home, func(secrets []string) error {
+			host.mu.Lock()
+			host.secrets = append(host.secrets, secrets...)
+			host.mu.Unlock()
+			serviceLock.Lock()
+			defer serviceLock.Unlock()
+			return service.Collect(credentialContext, prepared, home)
+		})
+		if err != nil && credentialContext.Err() == nil {
+			server.Store.AppendEvent(session, "provider.sync.deferred", map[string]string{"message": "live credential synchronization deferred"})
+		}
+	}()
 	var readers sync.WaitGroup
 	readers.Add(2)
 	go func() { defer readers.Done(); host.read(output, false) }()
@@ -215,12 +311,28 @@ func (server *Server) startHost(session Session) (any, error) {
 		readers.Wait()
 		err := process.Wait()
 		cleanup()
+		cancelCredentials()
+		<-credentialDone
+		if profile.Revision > 0 {
+			serviceLock.Lock()
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			collectErr := service.Collect(ctx, prepared, home)
+			cancel()
+			serviceLock.Unlock()
+			if collectErr != nil {
+				server.Store.AppendEvent(session, "provider.sync.deferred", map[string]string{"message": "credential refresh synchronization deferred"})
+			}
+		}
 		server.mu.Lock()
 		delete(server.hosts, session.ID)
 		delete(server.tokens, token)
+		delete(server.controllers, session.ID)
 		server.mu.Unlock()
 		state := "stopped"
-		if err != nil {
+		host.mu.Lock()
+		unloaded := host.unloaded
+		host.mu.Unlock()
+		if err != nil && !unloaded {
 			state = "failed"
 		}
 		server.Store.AppendEvent(session, "host.exit", map[string]any{"state": state})
@@ -257,6 +369,9 @@ func (server *Server) startHost(session Session) (any, error) {
 func (host *Host) write(value any) error {
 	host.mu.Lock()
 	defer host.mu.Unlock()
+	if err := host.authorized(); err != nil {
+		return err
+	}
 	return json.NewEncoder(host.input).Encode(value)
 }
 func (host *Host) initialize() error {
@@ -272,20 +387,14 @@ func (host *Host) initialize() error {
 	case "zcode":
 		work := host.server.Store.WorkPath(host.session.Workspace)
 		params := map[string]any{"workspace": map[string]string{"workspacePath": work, "workspaceKey": work}, "titleGenerationEnabled": false, "mcpServers": host.mcpServers(), "toolAllowlist": []string{"mcp__fenbase__remote_exec", "mcp__fenbase__workspace_read", "mcp__fenbase__workspace_write"}}
-		config := host.server.Config.Harnesses[host.session.Harness]
+		config := host.profile
 		if config.SessionModel != nil {
 			params["model"] = config.SessionModel
 		}
 		if config.ThoughtLevel != "" {
 			params["thoughtLevel"] = config.ThoughtLevel
 		}
-		method := "session/create"
-		if host.session.NativeID != "" {
-			method = "session/resume"
-			delete(params, "model")
-			delete(params, "titleGenerationEnabled")
-			params["sessionId"] = host.session.NativeID
-		}
+		method, params := agentcmd.SessionRequest("zcode", host.session.NativeID, params)
 		return host.write(map[string]any{"id": "new", "method": method, "params": params})
 	default:
 		return errors.New("installed protocol needs a verified adapter; central execution remains denied")
@@ -297,9 +406,7 @@ func (host *Host) read(reader io.Reader, stderr bool) {
 	scanner.Buffer(make([]byte, 4096), 1<<20)
 	for scanner.Scan() {
 		line := scanner.Text()
-		for _, secret := range host.secrets {
-			line = strings.ReplaceAll(line, secret, "[credential]")
-		}
+		line = host.redact(line)
 		kind := "harness.output"
 		if stderr {
 			kind = "harness.stderr"
@@ -315,11 +422,10 @@ func (host *Host) read(reader io.Reader, stderr bool) {
 		if json.Unmarshal(scanner.Bytes(), &message) != nil {
 			continue
 		}
+		host.observeTurn(message)
 		if (message["id"] == "init" || message["id"] == "new") && message["error"] != nil {
 			detail := string(payload(message["error"]))
-			for _, secret := range host.secrets {
-				detail = strings.ReplaceAll(detail, secret, "[credential]")
-			}
+			detail = host.redact(detail)
 			host.server.Store.AppendEvent(host.session, "session.error", map[string]string{"message": detail})
 			host.server.Store.Update(func(state *State) error {
 				session := state.Sessions[host.session.ID]
@@ -335,20 +441,12 @@ func (host *Host) read(reader io.Reader, stderr bool) {
 			switch host.protocol {
 			case "codex":
 				host.write(map[string]string{"method": "initialized"})
-				method := "thread/start"
 				params := map[string]any{"cwd": host.server.Store.WorkPath(host.session.Workspace), "approvalPolicy": "never", "sandbox": "read-only"}
-				if host.session.NativeID != "" {
-					method = "thread/resume"
-					params["threadId"] = host.session.NativeID
-				}
+				method, params := agentcmd.SessionRequest("codex", host.session.NativeID, params)
 				host.write(map[string]any{"id": "new", "method": method, "params": params})
 			case "acp":
-				method := "session/new"
 				params := map[string]any{"cwd": host.server.Store.WorkPath(host.session.Workspace), "mcpServers": host.mcpServers()}
-				if host.session.NativeID != "" {
-					method = "session/load"
-					params["sessionId"] = host.session.NativeID
-				}
+				method, params := agentcmd.SessionRequest("acp", host.session.NativeID, params)
 				host.write(map[string]any{"jsonrpc": "2.0", "id": "new", "method": method, "params": params})
 			case "pi":
 				host.markReady("")
@@ -377,7 +475,12 @@ func (host *Host) read(reader io.Reader, stderr bool) {
 			}
 		}
 		if host.protocol == "claude" && message["type"] == "control_response" {
-			host.markReady("")
+			host.markReady(host.session.NativeID)
+		}
+		if host.protocol == "claude" && message["type"] == "system" && message["subtype"] == "init" {
+			if native, ok := message["session_id"].(string); ok && agentcmd.ConversationID(native) {
+				host.markReady(native)
+			}
 		}
 		if method, ok := message["method"].(string); ok && message["id"] != nil {
 			go host.clientRequest(message["id"], method, message["params"])
@@ -412,10 +515,16 @@ func (host *Host) mcpServers() []any {
 }
 
 func (host *Host) Input(text string) error {
+	if err := host.authorized(); err != nil {
+		return err
+	}
 	host.mu.Lock()
 	ready, remote := host.ready, host.remote
 	host.sequence++
 	id := fmt.Sprintf("turn-%d", host.sequence)
+	if host.session.Harness == "opencode" {
+		host.turn = id
+	}
 	host.mu.Unlock()
 	if !ready {
 		return errors.New("harness is not ready")
@@ -447,6 +556,10 @@ func (host *Host) Stop() {
 }
 
 func (host *Host) clientRequest(id any, method string, raw any) {
+	if err := host.authorized(); err != nil {
+		host.write(map[string]any{"jsonrpc": "2.0", "id": id, "error": map[string]any{"code": -32000, "message": "session authority revoked"}})
+		return
+	}
 	params, _ := raw.(map[string]any)
 	name, _ := params["path"].(string)
 	work := host.server.Store.WorkPath(host.session.Workspace)
@@ -506,7 +619,7 @@ func (host *Host) clientRequest(id any, method string, raw any) {
 				defer cancel()
 				owner := host.server.Store.Snapshot().Users[host.session.Owner]
 				var failure error
-				terminal.result, failure = host.server.execute(ctx, &peer{user: owner, epoch: owner.Epoch}, host.session, arguments)
+				terminal.result, failure = host.server.execute(ctx, &peer{user: owner, epoch: host.key.PrincipalEpoch}, host.session, arguments)
 				if failure != nil {
 					terminal.result.Error = failure.Error()
 				}
@@ -553,12 +666,18 @@ func (host *Host) clientRequest(id any, method string, raw any) {
 	case "fs/read_text_file":
 		lock.Lock()
 		var data []byte
-		data, err = readFile(work, name, 0, MaxFileBytes)
+		if err = host.authorized(); err == nil {
+			data, err = readFile(work, name, 0, MaxFileBytes)
+		}
 		lock.Unlock()
 		result = map[string]string{"content": string(data)}
 	case "fs/write_text_file":
 		content, _ := params["content"].(string)
 		lock.Lock()
+		if err = host.authorized(); err != nil {
+			lock.Unlock()
+			break
+		}
 		var previous []byte
 		previous, err = readFile(work, name, 0, MaxFileBytes)
 		base := ""

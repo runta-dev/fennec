@@ -5,6 +5,7 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
+	"fennec/internal/agentservice"
 	"fmt"
 	"net/http"
 	"os"
@@ -26,6 +27,7 @@ type Config struct {
 	Harnesses        map[string]HarnessConfig `json:"harnesses,omitempty"`
 	Cloud            CloudConfig              `json:"cloud,omitempty"`
 	MCPURL           string                   `json:"mcp_url,omitempty"`
+	Gateways         []string                 `json:"gateways,omitempty"`
 }
 type Message struct {
 	Version   int             `json:"v"`
@@ -285,6 +287,7 @@ func (server *Server) dispatch(connection *peer, message Message) (any, error) {
 		Provider string     `json:"provider"`
 		Lease    string     `json:"lease"`
 		Seconds  int        `json:"seconds"`
+		Turn     string     `json:"turn"`
 	}
 	if len(message.Data) > 0 {
 		if err := json.Unmarshal(message.Data, &input); err != nil {
@@ -301,6 +304,11 @@ func (server *Server) dispatch(connection *peer, message Message) (any, error) {
 		return map[string]string{"protocol": "fenbase/1"}, nil
 	case "harness.list":
 		return HarnessCatalog(), nil
+	case "harness.capabilities":
+		if !knownHarness(input.Harness) {
+			return nil, errors.New("unknown harness")
+		}
+		return agentservice.AdapterCapabilities(input.Harness), nil
 	case "workspace.list":
 		workspaces := []Workspace{}
 		for _, workspace := range state.Workspaces {
@@ -321,6 +329,9 @@ func (server *Server) dispatch(connection *peer, message Message) (any, error) {
 		return nil, err
 	}
 	lock := server.workspaceLock(workspace.ID)
+	if strings.HasPrefix(message.Type, "provider.") {
+		return server.providerOperation(connection, workspace, message)
+	}
 	if strings.HasPrefix(message.Type, "compute.") && message.Type != "compute.execute" {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 		defer cancel()
@@ -442,7 +453,18 @@ func (server *Server) dispatch(connection *peer, message Message) (any, error) {
 	if !exists || session.Workspace != workspace.ID {
 		return nil, errors.New("session not found")
 	}
+	if session.Owner != current.ID && (message.Type == "session.start" || message.Type == "session.input" || message.Type == "session.stop" || message.Type == "session.unload" || message.Type == "session.interrupt" || message.Type == "session.archive" || message.Type == "session.delete" || message.Type == "compute.execute") {
+		return nil, errors.New("session owner required to use its provider account")
+	}
 	switch message.Type {
+	case "session.runtime":
+		server.mu.Lock()
+		host := server.hosts[session.ID]
+		server.mu.Unlock()
+		if host == nil {
+			return map[string]any{"loaded": false, "provenance": session.Runtime}, nil
+		}
+		return map[string]any{"loaded": true, "turn": host.currentTurn(), "compatibility": host.Compatibility(), "capabilities": host.Capabilities(), "provenance": session.Runtime}, nil
 	case "session.attach":
 		connection.mu.Lock()
 		connection.attached[session.ID] = input.After
@@ -457,7 +479,18 @@ func (server *Server) dispatch(connection *peer, message Message) (any, error) {
 	case "trajectory.export":
 		return server.Store.Events(session, input.After, 128)
 	case "session.start":
-		return server.startHost(session)
+		return server.startHost(connection, session)
+	case "session.interrupt":
+		server.mu.Lock()
+		host := server.hosts[session.ID]
+		server.mu.Unlock()
+		if host == nil {
+			return nil, errors.New("session is not running")
+		}
+		err := host.Interrupt(session.ID, input.Turn)
+		return map[string]bool{"accepted": err == nil}, err
+	case "session.archive", "session.delete":
+		return nil, errors.New("durable archive and deletion are not implemented by this adapter")
 	case "session.input":
 		server.mu.Lock()
 		if controller := server.controllers[session.ID]; controller != nil && controller != connection {
@@ -475,17 +508,19 @@ func (server *Server) dispatch(connection *peer, message Message) (any, error) {
 		if _, err = server.Store.AppendEvent(session, "input", map[string]string{"text": input.Text}); err != nil {
 			return nil, err
 		}
-		err = host.Input(input.Text)
+		err = host.Send(session.ID, input.Text)
 		if err != nil {
 			server.releaseControl(connection, session.ID)
 		}
 		return map[string]bool{"accepted": err == nil}, err
-	case "session.stop":
+	case "session.stop", "session.unload":
 		server.mu.Lock()
 		host := server.hosts[session.ID]
 		server.mu.Unlock()
 		if host != nil {
-			host.Stop()
+			if err := host.Unload(session.ID); err != nil {
+				return nil, err
+			}
 		}
 		return map[string]bool{"ok": true}, nil
 	case "compute.execute":
@@ -567,7 +602,10 @@ func (server *Server) tokenSession(token string) (Session, error) {
 		if subtle.ConstantTimeCompare([]byte(token), []byte(known)) == 1 {
 			session, exists := server.Store.Snapshot().Sessions[id]
 			if exists {
-				return session, nil
+				host := server.hosts[id]
+				if host != nil && host.authorized() == nil {
+					return session, nil
+				}
 			}
 		}
 	}

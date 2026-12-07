@@ -41,6 +41,8 @@ func run() error {
 	operation := flags.String("op", "workspace.list", "protocol operation")
 	session := flags.String("session", "", "session ID")
 	input := flags.String("json", "{}", "operation JSON")
+	inputFile := flags.String("json-file", "", "private operation JSON file; keeps credentials out of argv")
+	responseFile := flags.String("response-file", "", "create a private response file instead of printing JSON")
 	name := flags.String("name", "worker", "worker name")
 	work := flags.String("work", "", "dedicated worker scratch directory")
 	if err := flags.Parse(os.Args[2:]); err != nil {
@@ -119,6 +121,9 @@ func run() error {
 		}
 		return err
 	case "connect", "worker":
+		if *operation == "provider.credential.watch" && *responseFile == "" {
+			return errors.New("credential responses require --response-file")
+		}
 		raw := *uriValue
 		if raw == "" {
 			raw = os.Getenv("FENBASE_URI")
@@ -146,6 +151,20 @@ func run() error {
 			return fenbase.RunWorker(ctx, client, *name, *work)
 		}
 		var request any
+		if *inputFile != "" {
+			info, err := os.Lstat(*inputFile)
+			if err != nil {
+				return err
+			}
+			if !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 || info.Size() > 12<<20 {
+				return errors.New("operation file must be private, regular, and at most 12 MiB")
+			}
+			data, err := os.ReadFile(*inputFile)
+			if err != nil {
+				return err
+			}
+			*input = string(data)
+		}
 		if err = json.Unmarshal([]byte(*input), &request); err != nil {
 			return err
 		}
@@ -153,7 +172,20 @@ func run() error {
 		if err = client.Call(ctx, *operation, *session, request, &response); err != nil {
 			return err
 		}
-		if err = json.NewEncoder(os.Stdout).Encode(response); err != nil {
+		if *responseFile != "" {
+			output, err := os.OpenFile(*responseFile, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+			if err != nil {
+				return err
+			}
+			writeErr := json.NewEncoder(output).Encode(response)
+			closeErr := output.Close()
+			if writeErr != nil {
+				return writeErr
+			}
+			if closeErr != nil {
+				return closeErr
+			}
+		} else if err = json.NewEncoder(os.Stdout).Encode(response); err != nil {
 			return err
 		}
 		if *operation == "session.attach" {

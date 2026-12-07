@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fennec/internal/agentservice"
 	"fennec/internal/board"
 	"fennec/internal/gateway"
 	"fennec/internal/localssh"
@@ -72,9 +73,9 @@ func Operate(ctx context.Context, r *runtime.LocalRuntime, o Operation) (json.Ra
 	case "reconfigure_runtime":
 		return marshal(setup.ReconfigureRuntime(ctx, r.Home, *o.Configuration))
 	case "native_account":
-		return marshal(setup.NativeCloudAccount(r.Home, o.NativeModel.Agent))
+		return marshal(agentservice.Default(r.Home).Account(o.NativeModel.Agent))
 	case "native_account_logout":
-		return marshal(setup.ClearCloudNativeAccount(ctx, r.Home, o.NativeModel.Agent))
+		return marshal(agentservice.Default(r.Home).Logout(ctx, o.NativeModel.Agent))
 	case "native_login_status", "native_login_cancel":
 		return nativeLogin(ctx, r, o)
 	case "native_models", "native_model_set":
@@ -82,26 +83,26 @@ func Operate(ctx context.Context, r *runtime.LocalRuntime, o Operation) (json.Ra
 			return nil, fmt.Errorf("native models unavailable in gateway mode")
 		}
 		if o.Kind == "native_models" {
-			return marshal(setup.NativeModels(ctx, r.Home, o.NativeModel.Agent, true))
+			return marshal(agentservice.Default(r.Home).NativeModels(ctx, o.NativeModel.Agent, true))
 		}
-		return marshal(setup.SetNativeModel(ctx, r.Home, *o.NativeModel))
+		return marshal(agentservice.Default(r.Home).SetNativeModel(ctx, *o.NativeModel))
 	// One Mac credential applied with the same rules and baseline as a full
 	// sync, and the long-lived watch that reports cloud refreshes to the Mac.
 	case "native_credential_set":
-		return marshal(setup.ApplyNativeCredential(ctx, r.Home, *o.Credential))
+		return marshal(agentservice.Default(r.Home).ApplyCredential(ctx, *o.Credential))
 	case "native_credential_watch":
-		return marshal(setup.WatchNativeCredentials(ctx, r.Home, *o.CredentialWatch))
+		return marshal(agentservice.Default(r.Home).WatchCredentials(ctx, *o.CredentialWatch))
 	case "model_catalog":
 		return marshal(setup.LocalGatewayModels(ctx))
 	case "model_accounts":
 		return marshal(setup.ApplyModelAccounts(ctx, r.Home, *o.Accounts))
 	case "magpie_credentials_sync":
-		return marshal(setup.SyncMagpieCredentials(ctx, r.Home, o.MagpieCredentials))
+		return marshal(agentservice.Default(r.Home).SyncMagpie(ctx, o.MagpieCredentials))
 	case "connector_prepare":
 		return marshal(localssh.BootstrapExistingLink(ctx, r.Home, *o.Connector))
 	case "reconcile_routes":
 		if len(o.MagpieCredentials) > 0 {
-			if _, err := setup.SyncMagpieCredentials(ctx, r.Home, o.MagpieCredentials); err != nil {
+			if _, err := agentservice.Default(r.Home).SyncMagpie(ctx, o.MagpieCredentials); err != nil {
 				return nil, err
 			}
 		}

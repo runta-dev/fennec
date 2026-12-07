@@ -93,6 +93,10 @@ func ExecNativeAgent(home, agent string, args []string) error {
 }
 
 func nativeAgentEnvironment(home, agent string) ([]string, error) {
+	return NativeAgentEnvironmentWithBase(home, agent, os.Environ())
+}
+
+func NativeAgentEnvironmentWithBase(home, agent string, inherited []string) ([]string, error) {
 	root, _, err := NativeAccountRoot(home, agent)
 	if err != nil {
 		return nil, err
@@ -110,7 +114,7 @@ func nativeAgentEnvironment(home, agent string) ([]string, error) {
 		allowed[key] = true
 	}
 	env := []string{}
-	for _, entry := range os.Environ() {
+	for _, entry := range inherited {
 		key, _, _ := strings.Cut(entry, "=")
 		if !allowed[key] && key != "ZCODE_DATA_BASE_DIR" && key != "ZCODE_CREDENTIALS_FILE" && key != "ZCODE_CREDENTIAL_SECRET" && key != "ZCODE_CREDENTIAL_SECRET_FILE" && !nativeInheritedModelOverride(key) && key != "CODEX_HOME" && key != "CLAUDE_CONFIG_DIR" && key != "PI_CODING_AGENT_DIR" && key != kimiHomeEnv && key != "AGENT_CLI_CREDENTIAL_STORE" && !strings.HasPrefix(key, "CURSOR_") && !strings.HasPrefix(key, "GROK_") && !strings.HasPrefix(key, "OPENCODE_CONFIG") && key != "XDG_CONFIG_HOME" && key != "XDG_DATA_HOME" {
 			env = append(env, entry)

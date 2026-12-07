@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fennec/internal/agentcmd"
 	"fennec/internal/setup"
 	"fennec/internal/terminalinput"
 	"fennec/internal/terminalstate"
@@ -887,7 +888,8 @@ func (r *LocalRuntime) sendCodexAppServerSession(ctx context.Context, address, i
 	}
 	defer client.Close()
 	var resumeResp json.RawMessage
-	_ = client.call(sendCtx, "thread/resume", map[string]any{"threadId": uuid}, &resumeResp)
+	resumeMethod, resumeParams := agentcmd.SessionRequest("codex", uuid, nil)
+	_ = client.call(sendCtx, resumeMethod, resumeParams, &resumeResp)
 	var turnResp json.RawMessage
 	if err := client.call(sendCtx, "turn/start", map[string]any{
 		"threadId": uuid,

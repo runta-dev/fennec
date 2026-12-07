@@ -83,7 +83,11 @@ func (server *Server) serveMCP(writer http.ResponseWriter, request *http.Request
 			lock.Unlock()
 			value = map[string]string{"hash": digest([]byte(call.Arguments.Content))}
 		case "remote_exec":
-			value, err = server.execute(request.Context(), &peer{user: owner, epoch: owner.Epoch}, session, call.Arguments.Command)
+			epoch := owner.Epoch
+			if session.Runtime != nil {
+				epoch = session.Runtime.Key.PrincipalEpoch
+			}
+			value, err = server.execute(request.Context(), &peer{user: owner, epoch: epoch}, session, call.Arguments.Command)
 		default:
 			err = errors.New("unsupported tool")
 		}

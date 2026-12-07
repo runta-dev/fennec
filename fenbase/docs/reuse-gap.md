@@ -429,3 +429,122 @@ public listener. Client-side OS functions should remain client-side.
 These are future verification gates, not checks performed for this report.
 The next decision is which rows to implement first. No production code,
 client migration, deployment or credential movement is part of FEN-1138.
+
+## FEN-1140 implementation: shared service boundary (group 1)
+
+This section supersedes the A/B/C baseline descriptions above for the group 1
+implementation. It also incorporates the group 1 contracts in FEN-1143's
+`learn-from-codex-app-server.md`. Groups 2–5 remain separate integrations.
+
+### Packages and ownership
+
+| Shared API | Responsibilities and consumers |
+| --- | --- |
+| `internal/servicescope.Scope`, `Open`, `Default` | Immutable user/workspace IDs, private per-user/workspace service home, shared workspace storage namespace, traversal/symlink rejection. `Default(home)` preserves existing single-user roots. A scope is not an authorization grant. |
+| `internal/agent.HarnessCatalog`, `ConfigID` | One identity catalog for existing Fennec discovery/panel metadata and Fenbase adapters. Codex Desktop and CLI share the same account configuration, but keep distinct harness identities. |
+| `internal/agentcmd.ClaudeResume`, `SessionRequest` | Explicit native conversation resume and Codex/ACP/ZCode create/resume requests. Existing Fennec session import and app-server input and Fenbase use the same builders. No global-latest fallback. |
+| `internal/agentconfig.SelectModel`, `GatewayModelAvailable`, `Gateway` | Extracted model selection and model-table validation, consumed by existing setup writers and scoped Fenbase configuration. Gateway configuration is imported from Magpie's generated files; provider tables, model limits and reasoning metadata are retained rather than reimplemented. |
+| `internal/agentservice.Service` | Account views/logout, credential push/watch/merge, Magpie credential synchronization, native login source lifecycle, stored model selection, configuration CAS, scoped preparation and refresh reconciliation. Existing resident `cloudops` account/model/credential operations use `Default(home)`; Fenbase constructs a scope after authorization. |
+| `internal/agentservice.SessionStore`, `Session`, `Provenance` | Scoped session load/update, immutable origin and redacted effective-runtime provenance. `fenbase.Store` implements the repository interface using its existing journal; no replacement persistence engine. |
+| `internal/agentservice.RuntimeHost`, `RuntimeKey`, `Capabilities`, `SessionLifecycle` | Runtime compatibility, exact-turn interruption, runtime unload and distinct durable archive/delete contracts. `fenbase.Host` implements the runtime interface. Pooling and durable archive/delete are not advertised as implemented. |
+
+The shared service delegates to the existing `internal/setup` implementations
+for native credential conflicts, atomic writes, account summaries/logout,
+platform-source login preparation and Magpie store reconciliation. New setup
+entry points accept an explicit inherited environment, snapshot only one
+agent's files, reconcile a runtime refresh using the existing OAuth decision
+rules, and read stored native model metadata without executing a host CLI.
+Existing default callers retain their process environment, keychain and
+native CLI refresh behavior; tenant callers cannot opt into those implicitly.
+
+### Authorization, credentials and runtime identity
+
+- `fenbase/services.go` binds every `provider.*` request to the authenticated
+  user and currently authorized workspace. A payload cannot choose another
+  user's home. Credential watch rechecks grants before returning; account
+  mutations and host preparation serialize on the service-scope lock.
+- The server owns pinned executables, version identity, filesystem mounts,
+  network allowlists and remote-tools-only policy. Tenant profile edits do not
+  change these. Global `env:NAME` credential expansion is removed. Global
+  provider files/secrets are restricted to loopback development fixtures;
+  production imports provider material through the scoped account operations.
+- Profile responses omit tokens and exported credential-bearing configuration.
+  Profile edits require the previously read revision. Credential revisions
+  advance when synchronized credentials change; incompatible future runtimes
+  receive different compatibility keys. Configuration/logout unload only the
+  affected user's agent runtimes in that workspace.
+- Native session homes remain per session. Only that agent's files and
+  environment are staged. Existing credential watchers feed refreshes back
+  through the shared merge/CAS logic during runtime and at exit. A changed or
+  disconnected profile fences an old runtime's credential writeback.
+- A runtime key includes user, workspace, harness, executable/version identity,
+  opaque account reference, credential revision, configuration fingerprint,
+  authentication epoch and sandbox fingerprint. The current sandbox includes
+  session-specific isolation, so these keys deliberately do **not** permit
+  sharing a native process across sessions yet. Group 2 must introduce a
+  proven multiplexing adapter and keep session-specific tool capabilities.
+- First-prepared provenance cannot be rewritten through `SessionStore`.
+  Subsequent preparations persist the effective redacted profile and native
+  resume source. Queued host writes and tool operations recheck principal
+  epoch/grants; native IDs alone never address a Fenbase session or pool.
+- Fenbase SCRAM/HBA, owner/GRANT and kernel confinement remain authoritative.
+  An authenticated workspace member can read shared session metadata but
+  cannot start, send input, interrupt, unload or execute with another member's
+  provider account. Neither a native account nor a Magpie token grants
+  workspace access.
+
+Magpie connection uses an operator-approved HTTPS endpoint, a scoped token,
+the existing gateway model-catalog parser and Magpie-generated configuration.
+It does not start the resident machine-wide port-3425 service for every user,
+implement another Magpie provider, or copy stored provider credentials to an
+external gateway. Gateway provisioning and browser/Keychain consent remain
+explicit deployment/credential-source concerns. Native login preparation,
+activation and discard are shared service entry points; executing login and
+collecting consent stays with the existing trusted client or a future confined
+credential-source adapter, never an unconfined server process.
+
+### Lifecycle and continuation contracts
+
+`session.start` starts/resumes a runtime; `session.attach`/`session.detach`
+manage subscriptions. `session.interrupt` requests cancellation of a specific
+active turn (currently Codex and OpenCode); unsupported adapters report that
+capability as false. `session.unload` stops the process without deleting native
+history or durable events, and `session.stop` remains its compatibility alias.
+Archive and delete have separate durable service contracts and explicitly
+return unsupported until their later integration. An interrupt response means
+the request was sent, not that terminal native completion has been observed.
+
+Claude records native `system/init.session_id` and passes explicit `--resume`
+on restart. Codex/ACP/ZCode use the shared native-session request builder and
+Pi retains its private session file. Native restoration never replaces the
+Fenbase WAL, monotonically sequenced events, or `after` cursor replay. No
+history-snapshot substitution or new canonical client trajectory is introduced.
+
+### Entry points for groups 2–5
+
+| Group | Reuse directly | Work deliberately remaining |
+| --- | --- | --- |
+| 2 | `Scope`, `SessionStore`, immutable provenance, `RuntimeHost`/compatibility/capabilities, scoped provider operations and current sequenced events | Client adapters, atomic attach+cursor subscription, normalized turns/items, terminal interrupt receipts, operation deduplication/uncertainty, bounded queues and the first safe Codex pool. Retain process-per-session fallback. |
+| 3 | Authenticated scope plus `Scope.Storage`, session repository and runtime execution boundary | Board/thread/channel/form/owner adapters. Shared workspace storage is distinct from per-user credential home. Preserve default Fennec board paths; do not expose a resident handler as authentication. |
+| 4 | Immutable workspace identity, service/credential home, authorized runtime and existing Runta execution adapter | Worker/reverse-SSH, cloud/file/preview services, monitor/knowledge namespaces and diagnostics. Bind caches/watchers to the scope; do not resolve user-visible names into paths. |
+| 5 | Runtime unload separate from `SessionLifecycle.Archive/Delete`, scope and capability descriptors | Durable archive/delete/fork retention rules, push, computer/browser surfaces and build dispatch. Do not implement archive as stopping a native host or deleting an arbitrary directory. |
+
+Group 2 can begin against these concrete interfaces. It does not need another
+catalog, provider/account store or global-home abstraction. Pooling must still
+be gated on its own event/recovery and security work; group 1 does not claim
+existing-client Fenbase attach compatibility or measured multi-tenant pooling.
+
+### Review coverage and limitations
+
+Added focused tests for namespace traversal/symlinks, legacy path preservation,
+host-environment exclusion, cross-workspace credentials, redacted profiles,
+stale configuration edits, generated-model metadata preservation, native
+resume selection, GRANT/auth-epoch enforcement, identical native IDs across
+users, immutable provenance and exact-turn interruption. Existing setup and
+runtime tests continue to cover the extracted default behavior.
+
+Per the feature-thread delivery policy, these tests and compilation are not
+run in this request, and CI/deployment is not awaited. Formatting and diff
+inspection are not a substitute for the shared build/nightly checks. No
+production accounts, live credentials, paid runtimes or client installations
+are used as validation fixtures.
