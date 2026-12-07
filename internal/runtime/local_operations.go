@@ -18,6 +18,9 @@ func ValidSessionID(id string) bool {
 // Read returns a session's screen. With paint, a live terminal's screen comes
 // as the terminal draws it, colors included: a thread shows it.
 func (r *LocalRuntime) Read(ctx context.Context, address, id string, paint bool) (json.RawMessage, error) {
+	if IsCodexAppServerAddress(address) {
+		return r.readCodexAppServerSession(ctx, address, id)
+	}
 	terminal, err := r.Terminal(ctx, address, id)
 	if err != nil {
 		return nil, err
@@ -55,6 +58,9 @@ func ValidSendInput(text string) bool {
 // Send types text into a live session once; an unknown outcome is reported,
 // never retried. A lone Enter presses the Enter key without bracketed paste.
 func (r *LocalRuntime) Send(ctx context.Context, address, id, text string) (json.RawMessage, error) {
+	if IsCodexAppServerAddress(address) {
+		return r.sendCodexAppServerSession(ctx, address, id, text)
+	}
 	lookupStarted := time.Now()
 	terminal, err := r.Terminal(ctx, address, id)
 	lookupDuration := time.Since(lookupStarted)
@@ -140,6 +146,9 @@ func (r *LocalRuntime) List(ctx context.Context) (json.RawMessage, error) {
 			}
 		}
 		rows[i] = row
+	}
+	if extra := r.listCodexAppServerRows(ctx, rows); len(extra) > 0 {
+		rows = append(rows, extra...)
 	}
 	listing["terminals"], err = json.Marshal(rows)
 	if err != nil {

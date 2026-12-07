@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fennec/internal/control"
+	cloudruntime "fennec/internal/runtime"
 	"fennec/internal/sessionid"
 	"fmt"
 	"io"
@@ -64,6 +65,9 @@ func (s *daemonServices) desktopSessionSeen(ctx context.Context, raw json.RawMes
 	}
 	if !sessionid.Valid(id) || id != request.SessionID {
 		return nil, fmt.Errorf("session identity required")
+	}
+	if cloudruntime.IsCodexAppServerAddress(request.Address) {
+		return map[string]any{"seen": true}, nil
 	}
 	query := func(method string, params any) (json.RawMessage, error) {
 		conn, err := s.dialTransfer(ctx, epoch, scope)

@@ -17,6 +17,9 @@ func StopScript(address, sessionID string) (string, error) {
 }
 
 func (runtime *LocalRuntime) Stop(ctx context.Context, address, id string) (LocalTerminal, error) {
+	if IsCodexAppServerAddress(address) {
+		return runtime.stopCodexAppServerSession(ctx, address, id)
+	}
 	started := time.Now()
 	terminal, err := runtime.Terminal(ctx, address, id)
 	if err != nil {

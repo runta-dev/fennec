@@ -21,6 +21,9 @@ type SessionReferenceError struct{ Code, Message string }
 func (e SessionReferenceError) Error() string { return e.Message }
 
 func (runtime *LocalRuntime) Terminal(ctx context.Context, address, id string) (LocalTerminal, error) {
+	if IsCodexAppServerAddress(address) {
+		return runtime.codexAppServerTerminal(ctx, address, id)
+	}
 	if !sessionIDPattern.MatchString(id) || !regexp.MustCompile(`^t[0-9a-z]+$`).MatchString(address) {
 		return LocalTerminal{}, fmt.Errorf("invalid terminal identity")
 	}
@@ -61,6 +64,9 @@ func (runtime *LocalRuntime) Terminal(ctx context.Context, address, id string) (
 }
 
 func (runtime *LocalRuntime) Attach(ctx context.Context, address, id string, input io.Reader, output, diagnostics io.Writer) (int, error) {
+	if IsCodexAppServerAddress(address) {
+		return runtime.attachCodexAppServer(ctx, address, id, input, output, diagnostics)
+	}
 	terminal, err := runtime.Terminal(ctx, address, id)
 	if err != nil {
 		return 1, err
