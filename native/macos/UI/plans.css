@@ -6,9 +6,10 @@ main:has(> .plan-picker:not([hidden])) { display: flex; flex-direction: column; 
 .plan-picker-content { flex: 1; min-height: 0; overflow-y: auto; }
 .plan-picker-content > button:first-child { border: 0; background: transparent; color: var(--muted); padding-left: 0; }
 .plan-picker-footer { display: flex; flex-shrink: 0; justify-content: flex-end; padding: 10px 0 12px; }
-.plan-comparison { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; padding: 12px 0; }
+.plan-comparison { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; padding: 12px 0; }
 .plan-comparison > div + div { border-left: 1px solid var(--line); padding-left: 16px; }
 .plan-comparison button { font-size: 12px; }
+.plan-comparison strong, .plan-comparison .plan-detail:not(.plan-warning) { white-space: nowrap; }
 .billing-value.plan-allowance { white-space: normal; text-align: right; font-size: 12px; }
 .plan-page h3 { font-size: 15px; font-weight: 600; margin: 14px 0; }
 .plan-options { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
