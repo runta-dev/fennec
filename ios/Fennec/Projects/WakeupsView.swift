@@ -81,6 +81,7 @@ struct WakeupsView: View {
 
     @Environment(ProjectStore.self) private var projectStore
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var feed: WakeupsFeed?
     @State private var loading = false
@@ -541,7 +542,9 @@ struct WakeupsView: View {
         }()
 
         Button {
-            if expanded { expandedGroups.remove(key) } else { expandedGroups.insert(key) }
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) {
+                if expanded { expandedGroups.remove(key) } else { expandedGroups.insert(key) }
+            }
         } label: {
             HStack(spacing: 6) {
                 Text(headline)
@@ -554,9 +557,10 @@ struct WakeupsView: View {
                         .foregroundStyle(Theme.fg3.opacity(0.75))
                 }
                 if count > 1 {
-                    Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                    Image(systemName: "chevron.right")
                         .font(.system(size: 9.5, weight: .regular))
                         .foregroundStyle(Theme.fg3.opacity(0.75))
+                        .rotationEffect(.degrees(expanded ? 90 : 0))
                 }
             }
         }
@@ -586,6 +590,7 @@ struct WakeupsView: View {
                 }
             }
             .padding(.top, 2)
+            .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
         } else if count == 1, let threads = items[0].threads, !threads.isEmpty {
             HStack(spacing: 10) {
                 ForEach(threads, id: \.ref) { tr in

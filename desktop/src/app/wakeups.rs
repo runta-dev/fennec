@@ -8,6 +8,7 @@ use super::*;
 use crate::board::{WakeHeatmapHour, WakeRecord, WakeupsFeed};
 use crate::ui::c;
 use chrono::{Local, NaiveDate};
+use gpui::{Animation, AnimationExt as _, Transformation, radians};
 
 const PAGE_LIMIT: usize = 50;
 
@@ -782,6 +783,7 @@ impl FennecWindow {
     ) -> AnyElement {
         let count = items.len();
         let expanded = self.wakeups_expanded.contains(&key);
+        let toggle_gen = self.wakeups_toggle_gen.get(&key).copied().unwrap_or(0);
         let headline = if count == 1 {
             items[0].summary.clone()
         } else {
@@ -794,6 +796,7 @@ impl FennecWindow {
         let rel_time = items.first().map(|e| format_relative_time(&e.at)).unwrap_or_default();
         let full_time = items.first().map(|e| format_full_local_time(&e.at)).unwrap_or_default();
         let toggle_key = key.clone();
+        let chevron_key = key.clone();
 
         let header = h_flex()
             .id(SharedString::from(format!("wake-agg-{key}")))
@@ -805,6 +808,8 @@ impl FennecWindow {
                 if !this.wakeups_expanded.remove(&toggle_key) {
                     this.wakeups_expanded.insert(toggle_key.clone());
                 }
+                let entry = this.wakeups_toggle_gen.entry(toggle_key.clone()).or_insert(0);
+                *entry = entry.wrapping_add(1).max(1);
                 cx.notify();
             }))
             .child(
@@ -830,7 +835,32 @@ impl FennecWindow {
                     .child(rel_time),
             )
             .when(count > 1, |row| {
-                row.child(ui::icon("chevron", 10.0, c("f_muted").opacity(0.6)))
+                let icon = ui::icon("chevron", 10.0, c("f_muted").opacity(0.6));
+                let collapsed_angle = -std::f32::consts::FRAC_PI_2;
+                let chevron: AnyElement = if toggle_gen == 0 || ui::reduce_motion() {
+                    if expanded {
+                        icon.into_any_element()
+                    } else {
+                        icon.with_transformation(Transformation::rotate(radians(collapsed_angle)))
+                            .into_any_element()
+                    }
+                } else {
+                    icon.with_animation(
+                        SharedString::from(format!("wake-agg-chev-{chevron_key}-{toggle_gen}")),
+                        Animation::new(Duration::from_millis(180))
+                            .with_easing(|t| motion::EASE_IN_OUT.at(t)),
+                        move |el, t| {
+                            let angle = if expanded {
+                                collapsed_angle * (1.0 - t)
+                            } else {
+                                collapsed_angle * t
+                            };
+                            el.with_transformation(Transformation::rotate(radians(angle)))
+                        },
+                    )
+                    .into_any_element()
+                };
+                row.child(chevron)
             });
 
         let mut body = v_flex().w_full().gap(px(4.0)).child(header);
@@ -852,23 +882,38 @@ impl FennecWindow {
                 }
             }
             if !preview_refs.is_empty() {
-                body = body.child(
-                    h_flex().flex_wrap().gap(px(10.0)).children(
-                        preview_refs.into_iter().enumerate().map(|(i, (num, ref_key))| {
-                            let p = project.to_owned();
-                            div()
-                                .id(SharedString::from(format!("wake-agg-ref-{key}-{i}")))
-                                .cursor_pointer()
-                                .text_size(px(11.0))
-                                .text_color(c("f_muted").opacity(0.7))
-                                .hover(|s| s.text_color(c("f_text")).underline())
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.open_thread(p.clone(), num, window, cx);
-                                }))
-                                .child(ref_key)
-                        }),
-                    ),
+                let preview = h_flex().flex_wrap().gap(px(10.0)).children(
+                    preview_refs.into_iter().enumerate().map(|(i, (num, ref_key))| {
+                        let p = project.to_owned();
+                        div()
+                            .id(SharedString::from(format!("wake-agg-ref-{key}-{i}")))
+                            .cursor_pointer()
+                            .text_size(px(11.0))
+                            .text_color(c("f_muted").opacity(0.7))
+                            .hover(|s| s.text_color(c("f_text")).underline())
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.open_thread(p.clone(), num, window, cx);
+                            }))
+                            .child(ref_key)
+                    }),
                 );
+                let preview_el: AnyElement = if toggle_gen == 0 {
+                    preview.into_any_element()
+                } else {
+                    let reduced = ui::reduce_motion();
+                    let dur = if reduced { motion::REDUCED } else { Duration::from_millis(180) };
+                    preview
+                        .with_animation(
+                            SharedString::from(format!("wake-agg-close-{key}-{toggle_gen}")),
+                            Animation::new(dur).with_easing(|t| motion::EASE_IN_OUT.at(t)),
+                            move |el, t| {
+                                let el = if reduced { el } else { el.relative().top(px(3.0 * (1.0 - t))) };
+                                el.opacity(t)
+                            },
+                        )
+                        .into_any_element()
+                };
+                body = body.child(preview_el);
             }
         } else if expanded || count == 1 {
             let rows = items.into_iter().enumerate().map(|(idx, ev)| {
@@ -919,14 +964,29 @@ impl FennecWindow {
                     )
             });
             if count > 1 {
-                body = body.child(
-                    v_flex()
-                        .w_full()
-                        .pt(px(2.0))
-                        .pl(px(2.0))
-                        .gap(px(4.0))
-                        .children(rows),
-                );
+                let detail = v_flex()
+                    .w_full()
+                    .pt(px(2.0))
+                    .pl(px(2.0))
+                    .gap(px(4.0))
+                    .children(rows);
+                let detail_el: AnyElement = if toggle_gen == 0 {
+                    detail.into_any_element()
+                } else {
+                    let reduced = ui::reduce_motion();
+                    let dur = if reduced { motion::REDUCED } else { Duration::from_millis(180) };
+                    detail
+                        .with_animation(
+                            SharedString::from(format!("wake-agg-open-{key}-{toggle_gen}")),
+                            Animation::new(dur).with_easing(|t| motion::EASE_IN_OUT.at(t)),
+                            move |el, t| {
+                                let el = if reduced { el } else { el.relative().top(px(-4.0 * (1.0 - t))) };
+                                el.opacity(t)
+                            },
+                        )
+                        .into_any_element()
+                };
+                body = body.child(detail_el);
             }
         }
 
