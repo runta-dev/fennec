@@ -9,10 +9,14 @@
 //! denied, falls back to the in-process `AVAudioPlayer` on a dedicated worker
 //! thread (0% idle CPU while idle).
 //!
-//! FEN-1152: the sound is always the bundled `fennec-task-done`. The Herdr-era
-//! `message` / `done` custom file paths in `desktop-sounds.json` are ignored: a
-//! stale `done = custom-sounds/herdr-soft-pair.mp3` there kept Macs playing
-//! Herdr's sound. Only the file's legacy `enabled: false` mute is still honored.
+//! FEN-1152: the sound is the bundled `fennec-task-done` unless the person chose
+//! a file in Settings › Custom sound. The daemon copies that file into
+//! `~/.config/fennec/sounds/` and records it as `notification_sound_file` in
+//! `desktop-settings.json`; it plays directly through `AVAudioPlayer`, and a copy
+//! that is missing or cannot be decoded falls back to the default. The Herdr-era
+//! `message` / `done` paths in `desktop-sounds.json` are ignored: a stale
+//! `done = custom-sounds/herdr-soft-pair.mp3` there kept Macs playing Herdr's
+//! sound. Only that file's legacy `enabled: false` mute is still honored.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -55,6 +59,31 @@ fn read_prefs(home: &Path) -> SoundPrefs {
         .ok()
         .and_then(|b| serde_json::from_slice(&b).ok())
         .unwrap_or_default()
+}
+
+/// The custom sound chosen in Settings, if one is set and its copy exists.
+/// Only a name the daemon writes (`custom-<hash>.<ext>`) is accepted, so the
+/// file cannot point outside `~/.config/fennec/sounds/`.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn custom_sound_in_home(home: &Path) -> Option<PathBuf> {
+    #[derive(serde::Deserialize, Default)]
+    struct Settings {
+        #[serde(default)]
+        notification_sound_file: String,
+    }
+    let config = home.join(".config").join("fennec");
+    let settings: Settings = std::fs::read(config.join("desktop-settings.json"))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default();
+    let name = settings.notification_sound_file;
+    let ext = name.rsplit_once('.').map(|(_, e)| e).unwrap_or("");
+    let safe = name.starts_with("custom-")
+        && !name.contains(['/', '\\'])
+        && !name.contains("..")
+        && ["mp3", "wav", "m4a", "aiff", "aif"].contains(&ext);
+    let path = config.join("sounds").join(name);
+    (safe && path.is_file()).then_some(path)
 }
 
 /// Evaluates the legacy `desktop-sounds.json` mute (the Settings toggle,
@@ -120,6 +149,14 @@ pub fn prewarm() {
     macos::prewarm();
 }
 
+/// FEN-1152: Settings › Custom sound › Preview. Plays the current sound (the
+/// chosen file, or the default) right away, even with sounds switched off.
+pub fn preview() {
+    if background_muted() { return; }
+    #[cfg(all(target_os = "macos", not(test)))]
+    macos::preview();
+}
+
 /// Triggers the notification chime for a newly arrived owner agent message.
 /// `triggered_at` should be captured at the moment the message is inserted into
 /// the UI state so we can measure and log the exact trigger-to-play interval.
@@ -181,6 +218,8 @@ mod macos {
         project: String,
         message_id: u64,
         triggered_at: Instant,
+        /// Settings' Preview: plays directly, whatever the switches say.
+        preview: bool,
     }
 
     static TX: OnceLock<Sender<PlayRequest>> = OnceLock::new();
@@ -219,7 +258,17 @@ mod macos {
 
     #[cfg_attr(test, allow(dead_code))]
     pub(super) fn trigger(project: String, message_id: u64, triggered_at: Instant) {
-        let _ = ensure_worker().send(PlayRequest { project, message_id, triggered_at });
+        let _ = ensure_worker().send(PlayRequest { project, message_id, triggered_at, preview: false });
+    }
+
+    #[cfg_attr(test, allow(dead_code))]
+    pub(super) fn preview() {
+        let _ = ensure_worker().send(PlayRequest {
+            project: "settings-preview".into(),
+            message_id: 0,
+            triggered_at: Instant::now(),
+            preview: true,
+        });
     }
 
     fn parent_available() -> bool {
@@ -269,10 +318,12 @@ mod macos {
     struct AvPlayer {
         obj: *mut AnyObject,
         start_secs: f64,
+        /// The custom file it was loaded from; None for the embedded default.
+        source: Option<PathBuf>,
     }
 
     impl AvPlayer {
-        fn new_from_bytes(bytes: &[u8], start_secs: f64) -> Option<Self> {
+        fn new_from_bytes(bytes: &[u8], start_secs: f64, source: Option<PathBuf>) -> Option<Self> {
             autoreleasepool(|_| unsafe {
                 let data: *mut AnyObject = msg_send![
                     class!(NSData),
@@ -290,7 +341,7 @@ mod macos {
                 }
                 let _: () = msg_send![obj, setCurrentTime: start_secs];
                 let _: Bool = msg_send![obj, prepareToPlay];
-                Some(Self { obj, start_secs })
+                Some(Self { obj, start_secs, source })
             })
         }
 
@@ -343,7 +394,14 @@ mod macos {
     }
 
     fn load_player() -> Option<AvPlayer> {
-        AvPlayer::new_from_bytes(DEFAULT_SOUND, DEFAULT_START_SECS)
+        AvPlayer::new_from_bytes(DEFAULT_SOUND, DEFAULT_START_SECS, None)
+    }
+
+    /// The chosen file's player; None when it cannot be read or decoded, so
+    /// the caller plays the default instead.
+    fn load_custom_player(path: &Path) -> Option<AvPlayer> {
+        let bytes = std::fs::read(path).ok()?;
+        AvPlayer::new_from_bytes(&bytes, 0.0, Some(path.to_path_buf()))
     }
 
     fn worker_loop(rx: mpsc::Receiver<PlayRequest>) {
@@ -386,19 +444,35 @@ mod macos {
             let Some(home) = home_dir() else {
                 continue;
             };
-            if !should_play_in_home(&home) {
+            if !req.preview && !should_play_in_home(&home) {
                 continue;
             }
-            if deliver_via_parent(&req) {
-                continue;
-            }
-            if !should_play_in_home(&home) {
-                continue;
-            }
-
-            // Direct AVAudioPlayer fallback with the embedded default sound.
-            if player.is_none() {
-                player = load_player();
+            // A chosen file plays directly; the bundled default goes through
+            // the parent's notification so Focus applies.
+            let custom = custom_sound_in_home(&home);
+            let custom_player = custom.as_deref().and_then(|path| {
+                if player.as_ref().and_then(|p| p.source.as_deref()) == Some(path) {
+                    return player.take();
+                }
+                let loaded = load_custom_player(path);
+                if loaded.is_none() {
+                    tracing::warn!(target: "fennec_desktop::sound", path = %path.display(), "custom sound unreadable; using the default");
+                }
+                loaded
+            });
+            if custom_player.is_some() {
+                player = custom_player;
+            } else {
+                if !req.preview && deliver_via_parent(&req) {
+                    continue;
+                }
+                if !req.preview && !should_play_in_home(&home) {
+                    continue;
+                }
+                // Direct AVAudioPlayer fallback with the embedded default sound.
+                if player.as_ref().is_none_or(|p| p.source.is_some()) {
+                    player = load_player();
+                }
             }
             let Some(p) = &player else {
                 continue;
@@ -407,12 +481,19 @@ mod macos {
                 let elapsed_us = req.triggered_at.elapsed().as_micros().max(1) as u64;
                 LAST_DELAY_US.store(elapsed_us, Ordering::Relaxed);
                 let delay_ms = elapsed_us as f64 / 1000.0;
+                let delivery = if p.source.is_some() { "custom_file" } else { "direct_fallback" };
+                let file = p
+                    .source
+                    .as_deref()
+                    .map(|s| s.display().to_string())
+                    .unwrap_or_else(|| BUNDLED_SOUND_NAME.to_owned());
                 tracing::info!(
                     target: "fennec_desktop::sound",
                     project = %req.project,
                     message_id = req.message_id,
                     delay_ms = format!("{delay_ms:.2}"),
-                    delivery = "direct_fallback",
+                    delivery,
+                    file = %file,
                     "notification sound played"
                 );
                 needs_reprepare = true;
@@ -432,6 +513,33 @@ mod tests {
         assert!(!parent_sound_reply(r#"{"command":"preview","url":"fennec-preview://test"}"#));
         assert!(!parent_sound_reply(r#"{"command":"notification-sound-result","delivered":"true"}"#));
         assert!(!parent_sound_reply("not json"));
+    }
+
+    #[test]
+    fn custom_sound_comes_only_from_settings_copies() {
+        let dir = std::env::temp_dir().join(format!("fen1152-custom-sound-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let config = dir.join(".config/fennec");
+        std::fs::create_dir_all(config.join("sounds")).unwrap();
+        assert_eq!(custom_sound_in_home(&dir), None);
+
+        // The legacy Herdr path in desktop-sounds.json is never a custom sound.
+        std::fs::write(config.join("desktop-sounds.json"), r#"{"done":"custom-sounds/herdr-soft-pair.mp3"}"#).unwrap();
+        assert_eq!(custom_sound_in_home(&dir), None);
+
+        let settings = config.join("desktop-settings.json");
+        std::fs::write(&settings, r#"{"notification_sound_file":"custom-0123456789abcdef.mp3"}"#).unwrap();
+        // Missing copy: the default plays.
+        assert_eq!(custom_sound_in_home(&dir), None);
+        std::fs::write(config.join("sounds/custom-0123456789abcdef.mp3"), b"x").unwrap();
+        assert_eq!(custom_sound_in_home(&dir), Some(config.join("sounds/custom-0123456789abcdef.mp3")));
+
+        // Names the daemon never writes are refused.
+        for bad in ["../desktop-sounds.json", "custom-a/../../x.mp3", "custom-x.txt", "herdr.mp3"] {
+            std::fs::write(&settings, format!(r#"{{"notification_sound_file":"{bad}"}}"#)).unwrap();
+            assert_eq!(custom_sound_in_home(&dir), None, "{bad}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

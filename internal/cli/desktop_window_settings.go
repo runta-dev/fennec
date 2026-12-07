@@ -14,8 +14,13 @@ import (
 )
 
 type desktopWindowPreferences struct {
-	NotificationSounds bool   `json:"notification_sounds"`
-	Revision           uint64 `json:"revision"`
+	NotificationSounds bool `json:"notification_sounds"`
+	// NotificationSoundFile is the custom sound's copy in
+	// ~/.config/fennec/sounds/ and NotificationSoundName the picked file's
+	// name; both empty play the bundled fennec-task-done (FEN-1152).
+	NotificationSoundFile string `json:"notification_sound_file"`
+	NotificationSoundName string `json:"notification_sound_name"`
+	Revision              uint64 `json:"revision"`
 	// Theme and Language are the app's shared setting (settings.json, see
 	// desktopPreferences): filled in for the Desktop window's reads, not
 	// stored in desktop-settings.json since FEN-588.
@@ -65,6 +70,9 @@ func newDesktopWindowSettings(home string, shared *desktopSettings) *desktopWind
 			saved.RailWidth, saved.RailDefault = 0, desktopRailDefault
 		}
 		saved.Theme, saved.Language = "", ""
+		if !validDesktopSound(saved.NotificationSoundFile, saved.NotificationSoundName) {
+			saved.NotificationSoundFile, saved.NotificationSoundName = "", ""
+		}
 		if validDesktopWindowPreferences(saved) {
 			s.value = saved
 		}
@@ -72,7 +80,7 @@ func newDesktopWindowSettings(home string, shared *desktopSettings) *desktopWind
 	return s
 }
 func validDesktopWindowPreferences(p desktopWindowPreferences) bool {
-	return p.FontSize >= 8 && p.FontSize <= 32 && p.PaddingX >= 0 && p.PaddingX <= 32 && p.PaddingY >= 0 && p.PaddingY <= 32 && p.SidebarWidth >= 180 && p.SidebarWidth <= 480 && (p.ListWidth == 0 || p.ListWidth >= 240 && p.ListWidth <= 720) && (p.RailWidth == 0 || p.RailWidth >= desktopRailMin && p.RailWidth <= desktopRailMax)
+	return validDesktopSound(p.NotificationSoundFile, p.NotificationSoundName) && p.FontSize >= 8 && p.FontSize <= 32 && p.PaddingX >= 0 && p.PaddingX <= 32 && p.PaddingY >= 0 && p.PaddingY <= 32 && p.SidebarWidth >= 180 && p.SidebarWidth <= 480 && (p.ListWidth == 0 || p.ListWidth >= 240 && p.ListWidth <= 720) && (p.RailWidth == 0 || p.RailWidth >= desktopRailMin && p.RailWidth <= desktopRailMax)
 }
 func (s *desktopWindowSettings) get() desktopWindowPreferences {
 	s.mu.Lock()
@@ -128,21 +136,33 @@ func (s *desktopWindowSettings) watch(ctx context.Context, raw json.RawMessage) 
 }
 func (s *desktopWindowSettings) set(ctx context.Context, raw json.RawMessage) (any, error) {
 	var p struct {
-		NotificationSounds *bool   `json:"notification_sounds"`
-		ExpectedRevision   *uint64 `json:"expected_revision"`
-		Theme              *string `json:"theme"`
-		Language           *string `json:"language"`
-		FontSize           *int    `json:"font_size"`
-		PaddingX           *int    `json:"padding_x"`
-		PaddingY           *int    `json:"padding_y"`
-		SidebarWidth       *int    `json:"sidebar_width"`
-		ListWidth          *int    `json:"list_width"`
-		RailWidth          *int    `json:"rail_width"`
+		NotificationSounds *bool `json:"notification_sounds"`
+		// NotificationSoundSource is a file to copy in as the custom sound;
+		// "" restores the default.
+		NotificationSoundSource *string `json:"notification_sound_source"`
+		ExpectedRevision        *uint64 `json:"expected_revision"`
+		Theme                   *string `json:"theme"`
+		Language                *string `json:"language"`
+		FontSize                *int    `json:"font_size"`
+		PaddingX                *int    `json:"padding_x"`
+		PaddingY                *int    `json:"padding_y"`
+		SidebarWidth            *int    `json:"sidebar_width"`
+		ListWidth               *int    `json:"list_width"`
+		RailWidth               *int    `json:"rail_width"`
 	}
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
 	if decoder.Decode(&p) != nil || decoder.Decode(new(any)) != io.EOF {
 		return nil, &control.Fault{Code: "invalid_params", Message: "Check the settings"}
+	}
+	// Copy a picked sound before taking the lock; an unused copy is pruned
+	// by the next change.
+	var soundFile, soundName string
+	if p.NotificationSoundSource != nil && *p.NotificationSoundSource != "" {
+		var err error
+		if soundFile, soundName, err = importDesktopSound(desktopSoundsDir(s.path), *p.NotificationSoundSource); err != nil {
+			return nil, &control.Fault{Code: "invalid_sound_file", Message: "Choose an MP3, WAV, M4A or AIFF file"}
+		}
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -158,6 +178,9 @@ func (s *desktopWindowSettings) set(ctx context.Context, raw json.RawMessage) (a
 	next := s.value
 	if p.NotificationSounds != nil {
 		next.NotificationSounds = *p.NotificationSounds
+	}
+	if p.NotificationSoundSource != nil {
+		next.NotificationSoundFile, next.NotificationSoundName = soundFile, soundName
 	}
 	if p.FontSize != nil {
 		next.FontSize = *p.FontSize
@@ -218,6 +241,7 @@ func (s *desktopWindowSettings) set(ctx context.Context, raw json.RawMessage) (a
 		return nil, err
 	}
 	s.value = next
+	pruneDesktopSounds(desktopSoundsDir(s.path), next.NotificationSoundFile)
 	close(s.changed)
 	s.changed = make(chan struct{})
 	return s.withShared(next), nil

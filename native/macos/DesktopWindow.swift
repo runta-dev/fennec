@@ -88,25 +88,58 @@ final class DesktopWindow: NSObject {
 }
 
 /// FEN-1152: every sound Fennec plays on macOS is the bundled fennec-task-done,
-/// and the Settings "Message notification sound" switch (desktop-settings.json
-/// `notification_sounds`, default on) or the legacy desktop-sounds.json
-/// `enabled: false` silences all of them.
+/// or the file chosen in Desktop Settings › Custom sound file (copied by the
+/// daemon to ~/.config/fennec/sounds/ and named in desktop-settings.json
+/// `notification_sound_file`). The Settings "Message notification sound"
+/// switch (`notification_sounds`, default on) or the legacy desktop-sounds.json
+/// `enabled: false` silences all of them. Old desktop-sounds.json paths are
+/// never a custom sound.
 enum FennecNotificationSound {
     static let name = UNNotificationSoundName(rawValue: "fennec-task-done.wav")
-
-    static var enabled: Bool {
-        let config = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".config/fennec")
-        func flag(_ file: String, _ key: String) -> Bool? {
-            guard let data = try? Data(contentsOf: config.appendingPathComponent(file)),
-                  let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
-            return object[key] as? Bool
-        }
-        return flag("desktop-settings.json", "notification_sounds") != false
-            && flag("desktop-sounds.json", "enabled") != false
+    private static var config: URL {
+        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".config/fennec")
+    }
+    private static func setting(_ file: String, _ key: String) -> Any? {
+        guard let data = try? Data(contentsOf: config.appendingPathComponent(file)),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        return object[key]
     }
 
-    /// The sound for a Fennec notification, or nil when sounds are switched off.
-    static var current: UNNotificationSound? { enabled ? UNNotificationSound(named: name) : nil }
+    static var enabled: Bool {
+        setting("desktop-settings.json", "notification_sounds") as? Bool != false
+            && setting("desktop-sounds.json", "enabled") as? Bool != false
+    }
+
+    /// The chosen file's copy, when one is set and it exists.
+    static var customFile: URL? {
+        guard let file = setting("desktop-settings.json", "notification_sound_file") as? String,
+              file.hasPrefix("custom-"), file == (file as NSString).lastPathComponent, !file.contains("..") else { return nil }
+        let url = config.appendingPathComponent("sounds").appendingPathComponent(file)
+        return FileManager.default.isReadableFile(atPath: url.path) ? url : nil
+    }
+
+    private static var playing: NSSound?
+
+    /// For a Menubar notification: plays the chosen file itself (macOS only
+    /// loads notification sounds from its own folders) and returns nil, or
+    /// returns fennec-task-done; nil too when sounds are off.
+    static func notificationSound() -> UNNotificationSound? {
+        if playCustom() { return nil }
+        return enabled ? UNNotificationSound(named: name) : nil
+    }
+
+    /// Plays the chosen file when sounds are on; returns false when there is
+    /// none or it cannot be decoded, so the caller keeps the default sound.
+    @discardableResult
+    static func playCustom() -> Bool {
+        guard enabled, let url = customFile, let sound = NSSound(contentsOf: url, byReference: false) else { return false }
+        DispatchQueue.main.async {
+            playing?.stop()
+            playing = sound
+            sound.play()
+        }
+        return true
+    }
 }
 
 private final class DesktopSoundBridge: NSObject, UNUserNotificationCenterDelegate {
