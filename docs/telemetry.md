@@ -133,7 +133,7 @@ Analytics Engine dataset, and analysis-sharing switch described here.
 | `first` | For `project_create`: whether this was the first project created on this install; for `owner_reply_persisted`: whether this was the run's first saved reply | `true`, `false` |
 | `attempts` | For `preparation`: how many passes it took | number |
 | `method` | For `login`: how you signed in | `apple`, `google`, `github`, `email`, `browser` |
-| `step` | Sub-classification for some operations: `update_download` last stage; `channel_open_fresh` and `project_switch_fresh` cache status (`cache_hit` or `cache_miss`) | see `enums.step` |
+| `step` | Sub-classification for some operations: `login` timeout cause (`code_expired` when browser authorization was not completed before expiry, `poll_network` when token polling failed on network errors until expiry, `other` for server retryable errors or other timeouts; FEN-1113); `update_download` last stage; `channel_open_fresh` and `project_switch_fresh` cache status (`cache_hit` or `cache_miss`) | see `enums.step` |
 
 Operations (`op`):
 

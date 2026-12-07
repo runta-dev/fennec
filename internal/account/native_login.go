@@ -166,6 +166,7 @@ func (m *Manager) loginNativeWith(provider string, config NativeOAuthConfig, ema
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		if m.state.Epoch == epoch && m.state.Status == "authorizing" {
+			m.endLoginLocked(epoch, "authorization_expired")
 			m.native = nil
 			m.state = Snapshot{Epoch: epoch, Status: "signed_out", Error: "authorization_expired"}
 			m.notifyLocked()

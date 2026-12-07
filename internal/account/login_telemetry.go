@@ -6,11 +6,20 @@ import (
 	"fennec/internal/telemetry"
 )
 
+const (
+	// Login timeout reasons recorded in operation_finished's step field (FEN-1113).
+	// website/deploy/telemetry-schema.json enums.step must list each value.
+	loginTimeoutCodeExpired = "code_expired"
+	loginTimeoutPollNetwork = "poll_network"
+	loginTimeoutOther       = "other"
+)
+
 // loginTiming is the sign-in being timed for telemetry's login operation.
 type loginTiming struct {
-	epoch   uint64
-	method  string
-	started time.Time
+	epoch         uint64
+	method        string
+	started       time.Time
+	timeoutReason string
 }
 
 func (m *Manager) beginLoginLocked(epoch uint64, method string) {
@@ -18,6 +27,14 @@ func (m *Manager) beginLoginLocked(epoch uint64, method string) {
 		method = "browser"
 	}
 	m.login = loginTiming{epoch: epoch, method: method, started: time.Now()}
+}
+
+func (m *Manager) setLoginTimeoutReason(epoch uint64, reason string) {
+	m.mu.Lock()
+	if m.login.epoch == epoch && !m.login.started.IsZero() {
+		m.login.timeoutReason = reason
+	}
+	m.mu.Unlock()
 }
 
 // endLoginLocked records how the sign-in begun for epoch ended: code is ""
@@ -33,11 +50,23 @@ func (m *Manager) endLoginLocked(epoch uint64, code string) {
 	if code != "" {
 		fields["outcome"], fields["error"] = "failed", loginErrorKind(code)
 		switch fields["error"] {
-		case "timeout", "canceled":
-			fields["outcome"] = fields["error"]
+		case "timeout":
+			fields["outcome"] = "timeout"
+			fields["step"] = loginTimeoutStep(login.timeoutReason)
+		case "canceled":
+			fields["outcome"] = "canceled"
 		}
 	}
 	telemetry.Record("operation_finished", fields)
+}
+
+func loginTimeoutStep(reason string) string {
+	switch reason {
+	case loginTimeoutCodeExpired, loginTimeoutPollNetwork, loginTimeoutOther:
+		return reason
+	default:
+		return loginTimeoutOther
+	}
 }
 
 func loginErrorKind(code string) string {

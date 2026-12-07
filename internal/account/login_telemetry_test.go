@@ -1,7 +1,15 @@
 package account
 
 import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"slices"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"fennec/internal/telemetry/telemetrytest"
 )
@@ -22,9 +30,115 @@ func TestLoginTelemetry(t *testing.T) {
 	if e := events[0]; e["op"] != "login" || e["method"] != "apple" || e["outcome"] != "ok" {
 		t.Fatalf("ok: %v", e)
 	}
-	if e := events[1]; e["method"] != "browser" || e["outcome"] != "timeout" || e["error"] != "timeout" {
+	if _, hasStep := events[0]["step"]; hasStep {
+		t.Fatalf("ok should not set step: %v", events[0])
+	}
+	if e := events[1]; e["method"] != "browser" || e["outcome"] != "timeout" || e["error"] != "timeout" || e["step"] != loginTimeoutOther {
 		t.Fatalf("expired: %v", e)
 	}
+}
+
+func TestLoginTimeoutStepInSchema(t *testing.T) {
+	raw, err := os.ReadFile("../../website/deploy/telemetry-schema.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var schema struct {
+		Enums map[string][]string `json:"enums"`
+	}
+	if err := json.Unmarshal(raw, &schema); err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range []string{loginTimeoutCodeExpired, loginTimeoutPollNetwork, loginTimeoutOther} {
+		if !slices.Contains(schema.Enums["step"], step) {
+			t.Errorf("step %q is not in telemetry-schema.json", step)
+		}
+	}
+}
+
+func TestLoginTimeoutClassification(t *testing.T) {
+	prev := minPollInterval
+	minPollInterval = 15 * time.Millisecond
+	t.Cleanup(func() { minPollInterval = prev })
+
+	t.Run("code_expired_after_pending", func(t *testing.T) {
+		r := telemetrytest.Start(t)
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": "authorization_pending"})
+		}))
+		defer server.Close()
+
+		m := New(context.Background(), &memoryCredentials{}, server.URL)
+		m.mu.Lock()
+		session, epoch := m.resetLocked("authorizing")
+		m.beginLoginLocked(epoch, "browser")
+		m.mu.Unlock()
+		ctx, cancel := context.WithTimeout(session, 60*time.Millisecond)
+		defer cancel()
+		m.pollTokenFrom(ctx, epoch, "code", 0, minPollInterval)
+
+		events := r.Take()
+		if len(events) != 1 || events[0]["outcome"] != "timeout" || events[0]["error"] != "timeout" || events[0]["step"] != loginTimeoutCodeExpired {
+			t.Fatalf("got %v", events)
+		}
+	})
+
+	t.Run("poll_network_retries_until_expiry", func(t *testing.T) {
+		r := telemetrytest.Start(t)
+		var polls atomic.Int32
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			polls.Add(1)
+			if hj, ok := w.(http.Hijacker); ok {
+				conn, _, err := hj.Hijack()
+				if err == nil {
+					_ = conn.Close()
+					return
+				}
+			}
+			w.WriteHeader(http.StatusBadGateway)
+		}))
+		defer server.Close()
+
+		m := New(context.Background(), &memoryCredentials{}, server.URL)
+		m.mu.Lock()
+		session, epoch := m.resetLocked("authorizing")
+		m.beginLoginLocked(epoch, "browser")
+		m.mu.Unlock()
+		ctx, cancel := context.WithTimeout(session, 80*time.Millisecond)
+		defer cancel()
+		m.pollTokenFrom(ctx, epoch, "code", 0, minPollInterval)
+
+		if polls.Load() < 2 {
+			t.Fatalf("expected network poll retries, got %d polls", polls.Load())
+		}
+		events := r.Take()
+		if len(events) != 1 || events[0]["outcome"] != "timeout" || events[0]["error"] != "timeout" || events[0]["step"] != loginTimeoutPollNetwork {
+			t.Fatalf("got %v", events)
+		}
+	})
+
+	t.Run("other_on_server_5xx", func(t *testing.T) {
+		r := telemetrytest.Start(t)
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			w.WriteHeader(http.StatusServiceUnavailable)
+		}))
+		defer server.Close()
+
+		m := New(context.Background(), &memoryCredentials{}, server.URL)
+		m.mu.Lock()
+		session, epoch := m.resetLocked("authorizing")
+		m.beginLoginLocked(epoch, "browser")
+		m.mu.Unlock()
+		ctx, cancel := context.WithTimeout(session, 60*time.Millisecond)
+		defer cancel()
+		m.pollTokenFrom(ctx, epoch, "code", 0, minPollInterval)
+
+		events := r.Take()
+		if len(events) != 1 || events[0]["outcome"] != "timeout" || events[0]["error"] != "timeout" || events[0]["step"] != loginTimeoutOther {
+			t.Fatalf("got %v", events)
+		}
+	})
 }
 
 func TestLoginErrorKinds(t *testing.T) {

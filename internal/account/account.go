@@ -600,9 +600,15 @@ func (m *Manager) pollTokenFrom(ctx context.Context, epoch uint64, deviceCode st
 			// A dropped connection (Wi-Fi blip, waking from sleep) while the
 			// person approves in the browser: keep the code and poll again
 			// until it expires, instead of ending the sign-in (FEN-662).
+			if status == 0 || errors.Is(err, context.DeadlineExceeded) || (status < 500 && errors.Is(err, io.ErrUnexpectedEOF)) {
+				m.setLoginTimeoutReason(epoch, loginTimeoutPollNetwork)
+			} else {
+				m.setLoginTimeoutReason(epoch, loginTimeoutOther)
+			}
 			continue
 		}
 		if status >= 500 || status == http.StatusTooManyRequests || status == http.StatusRequestTimeout {
+			m.setLoginTimeoutReason(epoch, loginTimeoutOther)
 			continue
 		}
 		if status >= 200 && status < 300 && response.Token != "" {
@@ -634,7 +640,9 @@ func (m *Manager) pollTokenFrom(ctx context.Context, epoch uint64, deviceCode st
 			m.fail(epoch, "account_access_blocked")
 			return
 		case "authorization_pending":
+			m.setLoginTimeoutReason(epoch, loginTimeoutCodeExpired)
 		case "slow_down":
+			m.setLoginTimeoutReason(epoch, loginTimeoutCodeExpired)
 			interval += 5 * time.Second
 			if hinted := time.Duration(response.Interval * float64(time.Second)); hinted > interval {
 				interval = hinted
@@ -644,6 +652,7 @@ func (m *Manager) pollTokenFrom(ctx context.Context, epoch uint64, deviceCode st
 			m.fail(epoch, "access_denied")
 			return
 		case "expired_token":
+			m.setLoginTimeoutReason(epoch, loginTimeoutCodeExpired)
 			m.fail(epoch, "authorization_expired")
 			return
 		default:
