@@ -90,6 +90,7 @@
  };
  const draw = () => {
   section.replaceChildren();
+  section.classList.remove('plan-picker');
   section.append(button(text(state === 'plans' ? '[[i18n:ui.account]]' : '[[i18n:ui.plans_back]]'), () => { if (state === 'plans') tab('account'); else { state = 'plans'; draw(); } }));
   const messages = {
    waiting: '[[i18n:ui.plans_wait]]', cancelled: '[[i18n:ui.plans_cancelled]]',
@@ -153,7 +154,12 @@
    if (card()) { state = 'confirm'; draw(); } else start();
   }, true);
   next.disabled = busy || !payload.billing || !!payload.error || !!payload.web_only || !canSelect(selected);
-  section.append(next);
+  section.classList.add('plan-picker');
+  const content = element('div', '', 'plan-picker-content');
+  content.append(...section.childNodes);
+  const footer = element('div', '', 'plan-picker-footer');
+  footer.append(next);
+  section.append(content, footer);
  };
  window.renderCreditNotice = billing => {
   const stage = billing.billing_notice;

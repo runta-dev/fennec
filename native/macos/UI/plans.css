@@ -1,6 +1,11 @@
 .plan-page { padding: 0 0 12px; }
 .plan-page > button:first-child { border: 0; background: transparent; color: var(--muted); padding-left: 0; }
 .plan-page > .plan-primary { display: block; margin: 12px 0 0 auto; }
+main:has(> .plan-picker:not([hidden])) { display: flex; flex-direction: column; overflow: hidden; }
+.plan-page.plan-picker { display: flex; flex-direction: column; flex: 1; min-height: 0; padding: 0; }
+.plan-picker-content { flex: 1; min-height: 0; overflow-y: auto; }
+.plan-picker-content > button:first-child { border: 0; background: transparent; color: var(--muted); padding-left: 0; }
+.plan-picker-footer { display: flex; flex-shrink: 0; justify-content: flex-end; padding: 10px 0 12px; }
 .plan-comparison { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; padding: 12px 0; }
 .plan-comparison > div + div { border-left: 1px solid var(--line); padding-left: 16px; }
 .plan-comparison button { font-size: 12px; }
