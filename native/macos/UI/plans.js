@@ -21,6 +21,8 @@
  };
  const section = element('section', '', 'plan-page'); section.id = 'plans'; section.hidden = true;
  document.querySelector('main').append(section);
+ const accountNotice = element('div', '', 'plan-status'); accountNotice.hidden = true; accountNotice.setAttribute('role', 'status');
+ document.querySelector('#account').prepend(accountNotice);
  const notice = element('div', '', 'credit-notice'); notice.hidden = true; notice.setAttribute('role', 'status');
  document.querySelector('#sessions').prepend(notice);
  const price = () => selected === 'starter' ? '30' : '50';
@@ -35,6 +37,7 @@
  window.resetPlans = () => {
   selected = 'pro'; state = 'plans'; payload = {}; busy = false; continueAfterLoad = false; paymentAvailable = false;
   notice.replaceChildren(); notice.hidden = true; draw();
+  accountNotice.hidden = true;
  };
  const start = (replaceCard = false) => {
   if (busy) return;
@@ -91,6 +94,11 @@
   if (payload.billing) window.renderBilling(payload.billing);
   if (value.card) payload.default_card = value.card;
   draw();
+  if (state === 'success') {
+   accountNotice.textContent = text('[[i18n:ui.plans_success]]', {plan: name()});
+   accountNotice.hidden = false;
+   tab('account');
+  }
  };
  const draw = () => {
   section.replaceChildren();

@@ -298,8 +298,8 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
                   ["/checkout/success", "/checkout/cancel"].contains(url.path),
                   let requestID = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "request_id" })?.value,
                   !planRequestID.isEmpty, requestID == planRequestID, planStarted != nil else { continue }
-            showPopupInForeground()
             if url.path == "/checkout/cancel" {
+                showPopupInForeground()
                 render("renderPlanPurchase", [["state": "cancelled", "plan": purchasingPlan]])
                 resetPlanPurchase()
                 loadPlan()
@@ -1365,6 +1365,12 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             else { self.render("renderPlan", [["error": true]]) }
         }
     }
+    private func openPlanPayment() {
+        guard let url = planCheckoutURL else { return }
+        popupPresentationID = nil
+        popup.orderOut(nil)
+        NSWorkspace.shared.open(url)
+    }
     private func purchasePlan(_ request: [String:Any]) {
         let updatingCard = request["update_card"] as? Bool == true
         guard authorized, !selfHosted, planStarted == nil,
@@ -1392,7 +1398,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             if let address = response["checkout_url"] as? String, let url = URL(string: address),
                url.scheme == "https", url.host == "checkout.stripe.com", url.user == nil {
                 self.planCheckoutURL = url
-                NSWorkspace.shared.open(url)
+                self.openPlanPayment()
             }
             self.startPlanPolling()
         }
@@ -1438,9 +1444,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
                 let state: [String:Any] = ["state": "success", "plan": plan, "billing": billing, "card": response["default_card"] ?? [:]]
                 self.resetPlanPurchase()
                 self.render("renderPlanPurchase", [state])
-                if !self.popup.isVisible {
-                    self.planNotification(L10n.text("ui.plans_success", language: self.nativeLanguage).replacingOccurrences(of: "{plan}", with: plan.capitalized), id: "plan-active")
-                }
+                self.showPopupInForeground()
                 self.control.call("runtime.retry") { [weak self] _ in self?.pollState() }; return
             }
             if billing["plan_next"] as? String == self.purchasingPlan {
@@ -2067,7 +2071,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             }
         case "load-billing": loadBilling(); loadMetrics()
         case "load-plan": loadPlan()
-        case "plan-payment-open": if let url = planCheckoutURL { NSWorkspace.shared.open(url) }
+        case "plan-payment-open": openPlanPayment()
         case "load-providers": loadProviders()
         case "provider-complete": if authorized { showPopupInForeground() }
         case "load-metrics": loadMetrics(); loadHostMetrics()
