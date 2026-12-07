@@ -35,7 +35,11 @@ func TestPropertyChatGPTConfigTakesRoutingFromGatewayAndDropsDesktopServers(t *t
 		gateway := map[string]any{}
 		for _, key := range chatgptRoutingKeys {
 			if r.Intn(2) == 0 {
-				gateway[key] = "gateway-" + proptest.Word(r, 5)
+				if key == "model_catalog_json" {
+					gateway[key] = proptest.Pick(r, "gateway-"+proptest.Word(r, 5), magpieCatalogName, filepath.Join(directory, magpieCatalogName))
+				} else {
+					gateway[key] = "gateway-" + proptest.Word(r, 5)
+				}
 			}
 		}
 		if r.Intn(3) != 0 {
@@ -129,7 +133,8 @@ func TestPropertyChatGPTConfigTakesRoutingFromGatewayAndDropsDesktopServers(t *t
 			}
 		}
 		providers, _ := gateway["model_providers"].(map[string]any)
-		if _, named := gateway["model_catalog_json"]; !named && catalog != nil && catalogPath != "" && providers["magpie"] != nil {
+		namedCatalog, hasNamed := gateway["model_catalog_json"].(string)
+		if (!hasNamed || isGatewayMagpieCatalog(gatewayPath, namedCatalog)) && catalog != nil && catalogPath != "" && providers["magpie"] != nil {
 			want["model_catalog_json"] = catalogPath
 		}
 		want = filter(want, func(command string) bool {

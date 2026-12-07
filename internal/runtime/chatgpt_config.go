@@ -29,9 +29,12 @@ func desktopOnlyCommand(command string) bool {
 //
 // ChatGPT runs with the magpie provider (gatewayOverrides), for which Codex
 // does not fetch the gateway's model list, so like Magpie on the Mac it reads
-// Magpie's model catalog from model_catalog_json. A catalog the gateway file
-// names itself wins; otherwise catalog supplies Fennec's copy of Magpie's
-// catalog ("" when none is available).
+// Magpie's model catalog from model_catalog_json. A custom catalog the gateway
+// file names itself wins; when the gateway names none or names Magpie's own
+// catalog file beside gatewayPath (which on the cloud computer is written
+// without the native CODEX_HOME credentials and therefore misses codex/*
+// models), catalog supplies Fennec's copy refreshed from the live gateway
+// (falling back to any existing gateway value when none is available).
 func syncChatGPTConfig(path, gatewayPath string, catalog func() string) error {
 	gatewayData, err := os.ReadFile(gatewayPath)
 	if err != nil {
@@ -67,7 +70,8 @@ func syncChatGPTConfig(path, gatewayPath string, catalog func() string) error {
 			delete(config, key)
 		}
 	}
-	if _, named := gateway["model_catalog_json"]; !named && catalog != nil && magpieProvider(gateway) {
+	namedCatalog, hasNamed := gateway["model_catalog_json"].(string)
+	if (!hasNamed || isGatewayMagpieCatalog(gatewayPath, namedCatalog)) && catalog != nil && magpieProvider(gateway) {
 		if catalogPath := catalog(); catalogPath != "" {
 			config["model_catalog_json"] = catalogPath
 		}
@@ -90,6 +94,16 @@ func syncChatGPTConfig(path, gatewayPath string, catalog func() string) error {
 		return nil
 	}
 	return writeFileAtomic(path, updated)
+}
+
+func isGatewayMagpieCatalog(gatewayPath, named string) bool {
+	if named == "" {
+		return false
+	}
+	if !filepath.IsAbs(named) {
+		named = filepath.Join(filepath.Dir(gatewayPath), named)
+	}
+	return filepath.Clean(named) == filepath.Clean(filepath.Join(filepath.Dir(gatewayPath), magpieCatalogName))
 }
 
 func magpieProvider(config map[string]any) bool {

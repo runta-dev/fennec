@@ -146,14 +146,19 @@ func TestInstalledCodexVersionReadsNpmPackage(t *testing.T) {
 	}
 }
 
-// ChatGPT's config names Fennec's catalog only when it runs with the magpie
-// provider and the gateway names none; a catalog the gateway names wins, and
-// a missing catalog leaves the key out.
+// ChatGPT's config names Fennec's catalog when it runs with the magpie
+// provider and the gateway names none or names Magpie's own catalog beside the
+// gateway config; a custom catalog the gateway names wins, and a missing
+// catalog falls back to the gateway's value or leaves the key out.
 func TestChatGPTConfigNamesMagpieCatalog(t *testing.T) {
 	directory := t.TempDir()
-	gateway := filepath.Join(directory, "gateway.toml")
-	chatgpt := filepath.Join(directory, "chatgpt.toml")
-	catalog := filepath.Join(directory, magpieCatalogName)
+	gatewayDir := filepath.Join(directory, "gateway-home")
+	chatgptDir := filepath.Join(directory, "chatgpt-home")
+	os.MkdirAll(gatewayDir, 0700)
+	os.MkdirAll(chatgptDir, 0700)
+	gateway := filepath.Join(gatewayDir, "config.toml")
+	chatgpt := filepath.Join(chatgptDir, "config.toml")
+	catalog := filepath.Join(chatgptDir, magpieCatalogName)
 	read := func() string {
 		data, _ := os.ReadFile(chatgpt)
 		return string(data)
@@ -178,12 +183,34 @@ func TestChatGPTConfigNamesMagpieCatalog(t *testing.T) {
 	if strings.Contains(read(), "model_catalog_json") {
 		t.Fatal("unavailable catalog still named")
 	}
-	os.WriteFile(gateway, []byte("model = 'zai/glm-5.3'\nmodel_catalog_json = '/gateway/magpie-models.json'\n\n[model_providers.magpie]\nbase_url = 'http://127.0.0.1:3425/v1'\n"), 0600)
+	// A custom catalog path outside the gateway directory is preserved.
+	os.WriteFile(gateway, []byte("model = 'zai/glm-5.3'\nmodel_catalog_json = '/custom/models.json'\n\n[model_providers.magpie]\nbase_url = 'http://127.0.0.1:3425/v1'\n"), 0600)
 	if err := syncChatGPTConfig(chatgpt, gateway, func() string { return catalog }); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(read(), "model_catalog_json = '/gateway/magpie-models.json'") {
-		t.Fatal("gateway catalog not kept:", read())
+	if !strings.Contains(read(), "model_catalog_json = '/custom/models.json'") {
+		t.Fatal("custom gateway catalog not kept:", read())
+	}
+	// Magpie's default catalog beside the gateway config (absolute or relative)
+	// is replaced with Fennec's live catalog from the gateway so Codex's own
+	// codex/* models stay visible even when ~/.codex/magpie-models.json was
+	// written without the native CODEX_HOME credentials.
+	gatewayDefault := filepath.Join(gatewayDir, magpieCatalogName)
+	for _, value := range []string{gatewayDefault, magpieCatalogName} {
+		os.WriteFile(gateway, []byte("model = 'codex/gpt-6-astra'\nmodel_catalog_json = '"+value+"'\n\n[model_providers.magpie]\nbase_url = 'http://127.0.0.1:3425/v1'\n"), 0600)
+		if err := syncChatGPTConfig(chatgpt, gateway, func() string { return catalog }); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(read(), "model_catalog_json = '"+catalog+"'") {
+			t.Fatalf("gateway default catalog %q not replaced with live catalog: %s", value, read())
+		}
+		// If the live gateway catalog is unavailable, keep the gateway's path as fallback.
+		if err := syncChatGPTConfig(chatgpt, gateway, func() string { return "" }); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(read(), "model_catalog_json = '"+value+"'") {
+			t.Fatalf("gateway default catalog %q not kept as fallback: %s", value, read())
+		}
 	}
 }
 
