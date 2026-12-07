@@ -46,12 +46,14 @@ jobs:
     name: Desktop compile check
     if: github.ref == 'refs/heads/main'
     runs-on: [self-hosted, macOS, ARM64]
-    timeout-minutes: 75
+    timeout-minutes: 30
     env:
       CARGO_BUILD_JOBS: '4'
+      FENNEC_DEV_LOCK_TIMEOUT: '600'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - name: Checkout native dependencies
         run: git submodule update --init --depth 1 desktop/vendor/ghostty desktop/vendor/herdr-core
       - name: Desktop cargo test --no-run
-        run: exec sh scripts/ci-guard.sh --label desktop-compile -- sh scripts/check-macos.sh desktop-compile
+        timeout-minutes: 25
+        run: exec sh scripts/ci-guard.sh --label desktop-compile --timeout 1500 -- sh scripts/check-macos.sh desktop-compile
