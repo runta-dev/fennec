@@ -1373,8 +1373,21 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     }
     private func purchasePlan(_ request: [String:Any]) {
         let updatingCard = request["update_card"] as? Bool == true
-        guard authorized, !selfHosted, planStarted == nil,
+        guard authorized, !selfHosted,
               let plan = request["plan"] as? String, (updatingCard && plan.isEmpty) || ["starter", "pro"].contains(plan) else { return }
+        if planStarted != nil {
+            if let url = planCheckoutURL, !planSavedCard {
+                if purchasingPlan == plan && updatingPaymentCard == updatingCard {
+                    render("renderPlanPurchase", [["state": "waiting", "plan": plan, "pending": true, "checkout_url": url.absoluteString]])
+                    openPlanPayment()
+                    return
+                }
+                resetPlanPurchase()
+            } else {
+                render("renderPlanPurchase", [["state": "waiting", "plan": purchasingPlan, "pending": true]])
+                return
+            }
+        }
         purchasingPlan = plan; planStarted = Date(); planSavedCard = false
         updatingPaymentCard = updatingCard
         let epoch = accountEpoch

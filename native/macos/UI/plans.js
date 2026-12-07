@@ -47,6 +47,7 @@
  };
  window.openPlans = (plan, proceed = false) => {
   if (busy) { tab('plans'); draw(); send('load-plan'); return; }
+  state = 'plans';
   continueAfterLoad = proceed;
   if (plan === 'starter' || plan === 'pro') selected = plan;
   tab('plans'); draw(); send('load-plan');
@@ -87,7 +88,7 @@
  window.renderPlanPurchase = value => {
   if (value.checkout_url) paymentAvailable = true;
   if (['success', 'cancelled', 'card_updated', 'failed', 'declined', 'scheduled'].includes(value.state)) paymentAvailable = false;
-  busy = value.pending === true || ['waiting', 'slow'].includes(value.state);
+  busy = !paymentAvailable && (value.pending === true || ['waiting', 'slow'].includes(value.state));
   state = value.state || 'unknown';
   if (value.plan === 'starter' || value.plan === 'pro') selected = value.plan;
   if (value.billing) payload.billing = value.billing;
