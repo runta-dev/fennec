@@ -43,6 +43,7 @@
   send(`plan-purchase:${JSON.stringify({plan: selected, checkout: replaceCard || !card()})}`);
  };
  window.openPlans = (plan, proceed = false) => {
+  if (busy) { tab('plans'); draw(); send('load-plan'); return; }
   continueAfterLoad = proceed;
   if (plan === 'starter' || plan === 'pro') selected = plan;
   tab('plans'); draw(); send('load-plan');
@@ -56,9 +57,11 @@
   const comparison = element('div', '', 'plan-comparison');
   for (const plan of ['starter', 'pro']) {
    const column = element('div');
+   const upgrade = button(text('[[i18n:ui.plans_upgrade_to]]', {plan: plan === 'starter' ? 'Starter' : 'Pro'}), () => window.openPlans(plan, true), plan === 'pro');
+   upgrade.disabled = false;
    column.append(element('strong', `${plan === 'starter' ? 'Starter · $30' : 'Pro · $50'} ${text('[[i18n:ui.plans_month]]')}`),
     element('p', text(plan === 'starter' ? '[[i18n:ui.plans_starter_spec]]' : '[[i18n:ui.plans_pro_spec]]'), 'plan-detail'),
-    button(text('[[i18n:ui.plans_upgrade_to]]', {plan: plan === 'starter' ? 'Starter' : 'Pro'}), () => window.openPlans(plan, true), plan === 'pro'));
+    upgrade);
    if (plan === 'starter') { const warning = storageWarning(); if (warning) column.append(warning); }
    comparison.append(column);
   }
@@ -66,6 +69,7 @@
  };
  window.renderPlan = value => {
   payload = value || {};
+  if (payload.reauth_required) busy = false;
   if (payload.billing) window.renderBilling(payload.billing);
   if (state === 'scheduled' && payload.billing?.plan === selected && !payload.billing?.plan_next) state = 'success';
   if (continueAfterLoad) {
@@ -83,14 +87,17 @@
   busy = value.pending === true || ['waiting', 'slow'].includes(value.state);
   state = value.state || 'unknown';
   if (value.plan === 'starter' || value.plan === 'pro') selected = value.plan;
-  if (value.billing) { payload.billing = value.billing; window.renderBilling(value.billing); }
+  if (value.billing) payload.billing = value.billing;
+  if (payload.billing) window.renderBilling(payload.billing);
   if (value.card) payload.default_card = value.card;
   draw();
  };
  const draw = () => {
   section.replaceChildren();
   section.classList.remove('plan-picker');
-  section.append(button(text(state === 'plans' ? '[[i18n:ui.account]]' : '[[i18n:ui.plans_back]]'), () => { if (state === 'plans') tab('account'); else { state = 'plans'; draw(); } }));
+  const back = button(text(state === 'plans' || busy ? '[[i18n:ui.account]]' : '[[i18n:ui.plans_back]]'), () => { if (state === 'plans' || busy) tab('account'); else { state = 'plans'; draw(); } });
+  back.disabled = false;
+  section.append(back);
   const messages = {
    waiting: '[[i18n:ui.plans_wait]]', cancelled: '[[i18n:ui.plans_cancelled]]',
    declined: '[[i18n:ui.plans_declined]]', verification: '[[i18n:ui.plans_verify]]',

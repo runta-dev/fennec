@@ -313,6 +313,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
 
     @objc private func toggle() {
         if popup.isVisible || popupPresentationID != nil { popupPresentationID = nil; popup.orderOut(nil); return }
+        if authorized { loadPlan(); pollPlanPurchase() }
         refreshAgents()
         if authorized, isOnline { loadRuntimes(); loadMetrics() }
         let request = UUID()
