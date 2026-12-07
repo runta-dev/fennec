@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"fennec/internal/telemetry"
 	"fennec/internal/telemetry/telemetrytest"
 )
 
@@ -23,18 +24,26 @@ func TestLoginTelemetry(t *testing.T) {
 	m.endLoginLocked(1, "authorization_failed") // an older sign-in: ignored
 	m.endLoginLocked(2, "authorization_expired")
 	m.endLoginLocked(2, "") // already ended
+	// FEN-1115: the successful sign-in waits for the account ID.
 	events := r.Take()
-	if len(events) != 2 {
+	if len(events) != 1 {
 		t.Fatalf("events: %v", events)
 	}
-	if e := events[0]; e["op"] != "login" || e["method"] != "apple" || e["outcome"] != "ok" {
+	if e := events[0]; e["method"] != "browser" || e["outcome"] != "timeout" || e["error"] != "timeout" || e["step"] != loginTimeoutOther {
+		t.Fatalf("expired: %v", e)
+	}
+	const account = "11111111-2222-4333-8444-555555555555"
+	telemetry.SetUser(account)
+	defer telemetry.SetUser("")
+	events = r.Take()
+	if len(events) != 1 {
+		t.Fatalf("events: %v", events)
+	}
+	if e := events[0]; e["op"] != "login" || e["method"] != "apple" || e["outcome"] != "ok" || e["user_id"] != account {
 		t.Fatalf("ok: %v", e)
 	}
 	if _, hasStep := events[0]["step"]; hasStep {
 		t.Fatalf("ok should not set step: %v", events[0])
-	}
-	if e := events[1]; e["method"] != "browser" || e["outcome"] != "timeout" || e["error"] != "timeout" || e["step"] != loginTimeoutOther {
-		t.Fatalf("expired: %v", e)
 	}
 }
 

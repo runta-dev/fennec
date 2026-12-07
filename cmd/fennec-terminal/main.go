@@ -345,6 +345,8 @@ func run() (int, error) {
 			telemetry.Flush(flush)
 		}()
 		defer telemetry.Service(ctx)()
+		// FEN-1115: agent sessions that run on this cloud computer.
+		go cloudruntime.WatchSessionTelemetry(ctx, home)
 		if err := setup.PruneTerminalBinaries(home); err != nil {
 			log.Printf("terminal build cleanup: %v", err)
 		}

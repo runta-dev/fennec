@@ -79,6 +79,14 @@ type sender struct {
 	checkedAt       time.Time
 	enabled         bool
 	client          *http.Client
+	// held are sign-in events waiting for the account ID (RecordWhenSignedIn).
+	held      []heldEvent
+	heldTimer *time.Timer
+}
+
+type heldEvent struct {
+	event  string
+	fields Fields
 }
 
 var global = &sender{wake: make(chan struct{}, 1), client: &http.Client{Timeout: 10 * time.Second}}
@@ -481,6 +489,44 @@ func SetUser(id string) {
 	global.mu.Lock()
 	global.user = id
 	global.mu.Unlock()
+	releaseHeld()
+}
+
+// signInWait is how long RecordWhenSignedIn waits for the account ID.
+var signInWait = 2 * time.Minute
+
+// RecordWhenSignedIn records a sign-in's own event once SetUser gives the
+// account ID, so it carries user_id like the events after it (FEN-1115: a
+// Mac's sign-in used to be sent a moment before the ID was read, so it could
+// not be joined to the steps after it by account). Already known, it is
+// recorded now; if the ID does not come within signInWait, or the account is
+// cleared, it is recorded without one.
+func RecordWhenSignedIn(event string, fields Fields) {
+	global.mu.Lock()
+	if global.user != "" {
+		global.mu.Unlock()
+		Record(event, fields)
+		return
+	}
+	global.held = append(global.held, heldEvent{event, fields})
+	if global.heldTimer == nil {
+		global.heldTimer = time.AfterFunc(signInWait, releaseHeld)
+	}
+	global.mu.Unlock()
+}
+
+func releaseHeld() {
+	global.mu.Lock()
+	held := global.held
+	global.held = nil
+	if global.heldTimer != nil {
+		global.heldTimer.Stop()
+		global.heldTimer = nil
+	}
+	global.mu.Unlock()
+	for _, h := range held {
+		global.record("", h.event, h.fields)
+	}
 }
 
 // EnvFromAPI maps a Runta API URL, hostname, or environment name to the

@@ -139,7 +139,8 @@ Operations (`op`):
 
 | `op` | Measured from … to … |
 | --- | --- |
-| `login` | starting sign-in to signed in (or the failure) |
+| `login` | starting sign-in to signed in (or the failure). A successful sign-in is sent once the account ID is known, so it carries `user_id` (FEN-1115; sent without it if the ID does not come within two minutes on a Mac) |
+| `agent_location` | switching an agent's run location in the menu bar app or with `fen takeover`; `step` is `cloud` (to the cloud computer) or `local` (back to this Mac). The agent's name is not sent |
 | `preparation` | starting to prepare the cloud computer to ready (or giving up) |
 | `project_create` | asking for a new project to it existing |
 | `project_switch` | choosing another project to its content showing (cache or first load) |
@@ -163,10 +164,61 @@ model decoding after a successful reply is outside this measurement.
 
 | Client | Operations and events |
 | --- | --- |
-| Menu bar app (and its Fennec service) | `app_started`, `login`, `preparation`, `preparation_failed`, `preparation_slow`, `preparation_step`, `credential_import`, `reconnect`, `request`, `project_create`, `projects_load`, `threads_load`, `messages_load`, `message_send`, `ui_hang`, `relay_disconnected`, `relay_reconnected` |
+| Menu bar app (and its Fennec service) | `app_started`, `login`, `agent_location`, `preparation`, `preparation_failed`, `preparation_slow`, `preparation_step`, `credential_import`, `reconnect`, `request`, `project_create`, `projects_load`, `threads_load`, `messages_load`, `message_send`, `ui_hang`, `relay_disconnected`, `relay_reconnected` |
 | Fennec Desktop | `project_switch`, `project_switch_fresh`, `channel_open`, `channel_open_fresh`, and the service's operations above for the requests it makes (in-flight timings are discarded when the app goes to background or the window is minimized/hidden) |
 | `fen` command line | the same service operations, as `client` = `cli` |
-| iOS | nothing yet |
+| iOS | `app_started`, `login`, `channel_open`, `project_switch`, `message_send`, `projects_load`, `threads_load`, `messages_load`, `client_reply_received`, `client_reply_displayed` |
+| Cloud computer (`client` = `cloud`) | owner events ([Owner telemetry](owner-telemetry.md)), `cloud_session_started`, `cloud_sessions_active` |
+
+### `cloud_session_started` and `cloud_sessions_active`
+
+Sent by the cloud computer itself (`client` = `cloud`, with the signed-in
+account's `user_id` and the same sharing switch as the device that set it up),
+so agent sessions are counted however they were started: an agent command on
+a Mac whose run location is the cloud computer, Fennec Desktop, iOS, Codex
+Desktop or a thread (FEN-1115).
+
+- `cloud_session_started`: an agent session was launched there. `step` is
+  `interactive` (a person's agent session), `background` (an agent a program
+  started without a terminal, such as Codex Desktop's) or `thread` (a board
+  thread's run). Login shells are not counted. A launch that then fails to
+  start is still counted once.
+- `cloud_sessions_active`: once an hour while any run, `in_flight` is how many
+  agent sessions of kind `step` (`interactive` or `thread`) are running.
+
+Never the agent, folder, prompt, title or session ID.
+
+### The sign-in → cloud agent funnel
+
+The main path (FEN-1115, #5186) is: sign in → switch one or more agents' run
+location to the cloud computer → agent sessions that run on the cloud computer.
+
+| Step | Event | Sent by |
+| --- | --- | --- |
+| Sign in | `operation_finished`, `op` = `login`, `outcome` = `ok` | Menu bar app / `fen` (Mac), iOS |
+| Run location to cloud | `operation_finished`, `op` = `agent_location`, `step` = `cloud` | Menu bar app / `fen` (Mac); Desktop and iOS have no such setting |
+| Cloud agent session | `cloud_session_started` (`step` `interactive` or `background`), `cloud_sessions_active` | The cloud computer |
+
+The steps come from different devices, so join them by `user_id` (blob16),
+not `install_id`. Opening a project, the channel's messages and replies
+(`project_switch`, `channel_open`, channel `message_send`, `client_reply_*`)
+belong to the alpha setup and are not part of this funnel.
+
+```sql
+SELECT
+  SUM(IF(login_at < toDateTime('2100-01-01 00:00:00'), 1, 0)) AS signed_in,
+  SUM(IF(login_at <= cloud_at AND cloud_at < toDateTime('2100-01-01 00:00:00'), 1, 0)) AS switched_to_cloud,
+  SUM(IF(login_at <= cloud_at AND cloud_at <= session_at AND session_at < toDateTime('2100-01-01 00:00:00'), 1, 0)) AS cloud_session
+FROM (
+  SELECT blob16 AS account,
+    MIN(IF(blob1 = 'operation_finished' AND blob9 = 'login' AND blob10 = 'ok', timestamp, toDateTime('2100-01-01 00:00:00'))) AS login_at,
+    MIN(IF(blob1 = 'operation_finished' AND blob9 = 'agent_location' AND blob12 = 'cloud' AND blob10 = 'ok', timestamp, toDateTime('2100-01-01 00:00:00'))) AS cloud_at,
+    MIN(IF(blob1 = 'cloud_session_started' AND blob12 IN ('interactive', 'background'), timestamp, toDateTime('2100-01-01 00:00:00'))) AS session_at
+  FROM fennec_telemetry
+  WHERE timestamp > NOW() - INTERVAL '7' DAY AND blob16 != '' AND blob4 = 'stable'
+  GROUP BY account
+)
+```
 
 ### `preparation_failed`
 

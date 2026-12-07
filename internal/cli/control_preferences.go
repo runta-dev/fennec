@@ -11,6 +11,7 @@ import (
 	"fennec/internal/setup"
 	"fennec/internal/sshcarrier"
 	"path/filepath"
+	"time"
 )
 
 func (s *daemonServices) handlers(controller *controlplane.Controller) map[string]control.Handler {
@@ -82,7 +83,9 @@ func (s *daemonServices) handlers(controller *controlplane.Controller) map[strin
 			return s.publicFields("selected", "active", "broker_ready", "selection_known", "coverage"), nil
 		},
 		"takeover.routing": s.claimRouting,
-		"takeover.set": func(ctx context.Context, raw json.RawMessage) (any, error) {
+		"takeover.set": func(ctx context.Context, raw json.RawMessage) (_ any, resultErr error) {
+			started := time.Now()
+			defer func() { recordAgentLocation(raw, started, resultErr) }()
 			if desktop, handled, err := s.setCodexDesktop(raw); handled {
 				return desktop, err
 			}

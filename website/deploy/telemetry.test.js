@@ -258,3 +258,19 @@ test('accepts desktop fresh-data channel_open_fresh and project_switch_fresh wit
     assert.equal(p.doubles[schema.columns.doubles.indexOf('duration_ms')], 345);
   }
 });
+
+test('happy-path funnel events keep only their kind and counts (FEN-1115)', () => {
+  const location = sanitizeEvent({ ...base, event: 'operation_finished', op: 'agent_location', step: 'cloud', outcome: 'ok', duration_ms: 12, agent: 'claude' });
+  assert.equal(location.op, 'agent_location');
+  assert.equal(location.step, 'cloud');
+  assert.equal(location.agent, undefined);
+  for (const step of ['interactive', 'background', 'thread']) {
+    const started = sanitizeEvent({ ...base, client: 'cloud', os: 'linux', event: 'cloud_session_started', step, cwd: '/home/alice', title: 'secret' });
+    assert.equal(started.step, step);
+    assert.equal(started.cwd, undefined);
+    assert.equal(started.title, undefined);
+  }
+  const active = sanitizeEvent({ ...base, client: 'cloud', os: 'linux', event: 'cloud_sessions_active', step: 'interactive', in_flight: 3 });
+  assert.equal(active.in_flight, 3);
+  assert.equal(sanitizeEvent({ ...base, event: 'cloud_session_started', step: '/home/alice' }).step, undefined);
+});

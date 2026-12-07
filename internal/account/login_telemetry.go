@@ -57,6 +57,11 @@ func (m *Manager) endLoginLocked(epoch uint64, code string) {
 			fields["outcome"] = "canceled"
 		}
 	}
+	if code == "" {
+		// FEN-1115: the funnel's first step, joined to the next by account ID.
+		telemetry.RecordWhenSignedIn("operation_finished", fields)
+		return
+	}
 	telemetry.Record("operation_finished", fields)
 }
 

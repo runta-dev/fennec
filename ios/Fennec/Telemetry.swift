@@ -19,6 +19,9 @@ final class Telemetry {
     @ObservationIgnored var syncCloud: (() async -> Void)?
     @ObservationIgnored private var seenReplies: Set<String> = []
     @ObservationIgnored private var sentMessages: Set<String> = []
+    /// FEN-1115: a successful sign-in waits here for the account ID
+    /// (`identify`), so it carries user_id like the events after it.
+    @ObservationIgnored private var heldLogin: [String: Any]?
     func sent(_ trace: Trace) {
         if sentMessages.count >= 4096 { sentMessages.removeAll() }
         sentMessages.insert(trace.message_id)
@@ -156,6 +159,10 @@ final class Telemetry {
         #if DEBUG
         if Self.ownerQABridge != nil { userID = "11111111-2222-4333-8444-555555555555" }
         #endif
+        if let login = heldLogin {
+            heldLogin = nil
+            record(event: "operation_finished", fields: login, identity: userID)
+        }
         Task { await syncCloud?() }
     }
 
@@ -195,6 +202,10 @@ final class Telemetry {
             let category = Self.category(error)
             fields["error"] = category
             fields["outcome"] = category == "timeout" || category == "canceled" ? category : "failed"
+        }
+        if span.operation == .login, error == nil, userID == nil {
+            heldLogin = fields
+            return
         }
         record(event: "operation_finished", fields: fields, identity: span.operation == .login ? userID : span.userID)
     }
