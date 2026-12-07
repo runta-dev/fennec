@@ -87,6 +87,28 @@ final class DesktopWindow: NSObject {
     }
 }
 
+/// FEN-1152: every sound Fennec plays on macOS is the bundled fennec-task-done,
+/// and the Settings "Message notification sound" switch (desktop-settings.json
+/// `notification_sounds`, default on) or the legacy desktop-sounds.json
+/// `enabled: false` silences all of them.
+enum FennecNotificationSound {
+    static let name = UNNotificationSoundName(rawValue: "fennec-task-done.wav")
+
+    static var enabled: Bool {
+        let config = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".config/fennec")
+        func flag(_ file: String, _ key: String) -> Bool? {
+            guard let data = try? Data(contentsOf: config.appendingPathComponent(file)),
+                  let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+            return object[key] as? Bool
+        }
+        return flag("desktop-settings.json", "notification_sounds") != false
+            && flag("desktop-sounds.json", "enabled") != false
+    }
+
+    /// The sound for a Fennec notification, or nil when sounds are switched off.
+    static var current: UNNotificationSound? { enabled ? UNNotificationSound(named: name) : nil }
+}
+
 private final class DesktopSoundBridge: NSObject, UNUserNotificationCenterDelegate {
     let input = Pipe()
     let output = Pipe()
@@ -129,13 +151,7 @@ private final class DesktopSoundBridge: NSObject, UNUserNotificationCenterDelega
         if buffer.count > 65536 { buffer.removeAll() }
     }
 
-    private var enabled: Bool {
-        let path = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(".config/fennec/desktop-sounds.json")
-        guard let data = try? Data(contentsOf: path),
-              let prefs = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return true }
-        return prefs["enabled"] as? Bool != false
-    }
+    private var enabled: Bool { FennecNotificationSound.enabled }
 
     private func reply(_ delivered: Bool) {
         guard !closed else { return }
@@ -171,7 +187,7 @@ private final class DesktopSoundBridge: NSObject, UNUserNotificationCenterDelega
                 case .authorized, .provisional:
                     guard settings.soundSetting == .enabled else { self.reply(false); return }
                     let content = UNMutableNotificationContent()
-                    content.sound = UNNotificationSound(named: UNNotificationSoundName(rawValue: sound))
+                    content.sound = UNNotificationSound(named: FennecNotificationSound.name)
                     let request = UNNotificationRequest(identifier: "fennec-sound-\(UUID().uuidString)", content: content, trigger: nil)
                     center.add(request) { [weak self] error in
                         DispatchQueue.main.async {

@@ -49,7 +49,8 @@ stereo dependency or sharp high-frequency noise is used.
 
 ## Existing playback inventory
 
-Inspected source base: `c75924b7` (2026-12-03).
+Inspected source base: `c75924b7` (2026-12-03). Historical: since FEN-1152,
+`done.mp3` is deleted and `desktop-sounds.json` custom paths are ignored.
 
 - Shared default: `internal/desktopactivity/assets/done.mp3`.
 - Desktop: `desktop/src/sound.rs` embeds that file in `DEFAULT_SOUND`.

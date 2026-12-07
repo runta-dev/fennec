@@ -1325,7 +1325,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             center.getNotificationSettings { settings in
                 guard settings.alertSetting == .enabled else { return }
                 let content = UNMutableNotificationContent()
-                content.title = "Fennec"; content.body = body; content.sound = .default
+                content.title = "Fennec"; content.body = body; content.sound = FennecNotificationSound.current
                 content.userInfo = ["fennec_action": "billing-plans"]
                 center.add(UNNotificationRequest(identifier: id, content: content, trigger: nil)) { error in
                     if remember && error == nil { UserDefaults.standard.set(true, forKey: id) }

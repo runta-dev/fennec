@@ -234,9 +234,12 @@ reply, including while the permission prompt is open; the UI remains responsive.
 The parent PID in `FENNEC_DESKTOP_SOUND_BRIDGE` prevents terminal descendants from
 mistaking an inherited marker for their own connection. Desktop logs use stderr.
 macOS enforces Focus for accepted notifications. Denied permission, submission
-errors, a missing/disconnected parent, and external custom sounds retain direct
-playback; the application sound switch is checked again before delayed delivery
-or fallback. There is no direct fallback merely because Focus suppresses a sound.
+errors and a missing/disconnected parent retain direct playback of the embedded
+sound; the application sound switch is checked again before delayed delivery
+or fallback. The sound is always the bundled `fennec-task-done.wav` (FEN-1152):
+`desktop-sounds.json` only keeps its legacy `enabled: false` mute, and its old
+Herdr-era `message` / `done` custom paths are ignored. The Menubar's own
+notifications use the same sound and the same switch. There is no direct fallback merely because Focus suppresses a sound.
 
 Acceptance must use a signed, packaged `Fennec.app` with Desktop launched by its
 main executable. A standalone notification probe cannot validate this identity
