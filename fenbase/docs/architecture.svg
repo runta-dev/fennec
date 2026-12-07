@@ -47,7 +47,7 @@
 
   <text x="64" y="291" class="section">CLIENTS</text>
   <rect x="64" y="311" width="368" height="38" rx="9" fill="#eeeff1"/>
-  <text x="80" y="336" font-size="16" fill="#656a72">fennec://host/workspace</text>
+  <text x="80" y="336" font-size="16" fill="#656a72">fennec://user:pass@host/workspace</text>
 
   <path id="control-mini" d="M250 398 C410 398 422 423 540 423" class="control"/>
   <path id="workload-mini" d="M250 412 C410 412 422 437 540 437" class="workload"/>
