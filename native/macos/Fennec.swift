@@ -1444,6 +1444,9 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
                 let state: [String:Any] = ["state": "success", "plan": plan, "billing": billing, "card": response["default_card"] ?? [:]]
                 self.resetPlanPurchase()
                 self.render("renderPlanPurchase", [state])
+                if !self.popup.isVisible {
+                    self.planNotification(L10n.text("ui.plans_success", language: self.nativeLanguage).replacingOccurrences(of: "{plan}", with: plan.capitalized), id: "plan-active")
+                }
                 self.showPopupInForeground()
                 self.control.call("runtime.retry") { [weak self] _ in self?.pollState() }; return
             }
