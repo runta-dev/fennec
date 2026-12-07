@@ -10,6 +10,8 @@ const context=vm.createContext({window:{renderAgents(){},renderBilling(){}},auth
 context.expandedProviders=new Set();
 context.clearTimeout=clearTimeout;
 context.translate=value=>value;
+let providerRenders=0;
+context.window.renderProviders=()=>{providerRenders++};
 vm.runInContext(fs.readFileSync('native/macos/UI/providers.js','utf8'),context);
 vm.runInContext("providerManagement={providers:[{id:'codex'}]}; providerEditors.set('codex',{}); expandedProviders.add('codex'); const pendingFlow={stopped:false}; providerFlows.add(pendingFlow);",context);
 {
@@ -29,6 +31,8 @@ assert.equal(element('#notice').children[0].style.whiteSpace,'pre-line');
 assert.equal(element('.header-login').disabled,true);
 assert.deepEqual(actions,[],'login feedback must not switch tabs');
 context.window.renderAuthorized();
+assert.equal(providerRenders,1,'sign-in renders the provider loading state');
+assert.equal(vm.runInContext('providerManagementLoading',context),true,'sign-in preloads the provider catalog');
 assert.equal(element('.header-login').attributes['data-i18n'],'ui.account');
 context.window.renderProfile('[[i18n:ui.account]]');
 assert.equal(element('.header-login').textContent,'[[i18n:ui.account]]');
