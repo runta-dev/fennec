@@ -109,6 +109,23 @@ func (c *Controller) Handlers() map[string]control.Handler {
 			return map[string]string{"path": path}, nil
 		},
 		"account.billing": func(ctx context.Context, _ json.RawMessage) (any, error) { return c.Account.Billing(ctx) },
+		"account.plan":    func(ctx context.Context, _ json.RawMessage) (any, error) { return c.Account.Plan(ctx) },
+		"account.plan.purchase": func(ctx context.Context, raw json.RawMessage) (any, error) {
+			var request account.PlanPurchase
+			if err := json.Unmarshal(raw, &request); err != nil {
+				return nil, err
+			}
+			return c.Account.PurchasePlan(ctx, request)
+		},
+		"account.billing.dismiss": func(ctx context.Context, raw json.RawMessage) (any, error) {
+			var request struct {
+				Stage string `json:"stage"`
+			}
+			if err := json.Unmarshal(raw, &request); err != nil {
+				return nil, err
+			}
+			return nil, c.Account.DismissBillingNotice(ctx, request.Stage)
+		},
 		"account.login": func(ctx context.Context, raw json.RawMessage) (any, error) {
 			for !c.authActions.TryLock() {
 				select {

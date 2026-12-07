@@ -1264,7 +1264,7 @@ window.renderPreparation = state => {
     const topUp = document.createElement('button');
     // Someone who has a plan and used up its hours needs credits, not a plan.
     topUp.textContent = lastBillingPayload && lastBillingPayload.plan ? "[[i18n:ui.add_credits]]" : "[[i18n:ui.choose_a_plan]]";
-    topUp.onclick = () => send('open-billing');
+    topUp.onclick = () => lastBillingPayload?.plan ? send('open-billing') : window.openPlans();
     panel.append(topUp);
   }
   if (updateRequired) {
@@ -1374,6 +1374,7 @@ function renderPlanRows(content,payload){
  const plan=document.createElement('div');plan.className='billing-plan-detail';
  const title=document.createElement('div');title.className='billing-field-label billing-plan-heading';title.textContent="[[i18n:ui.saving_plan_title]]";plan.append(title);
  const formatDate=value=>{const date=new Date(value);return Number.isNaN(date.getTime())?'':new Intl.DateTimeFormat(document.documentElement.lang,{month:'short',day:'numeric'}).format(date);};
+ if(!payload.plan)window.renderPlanOverview?.(plan);
  if(payload.plan){
   const date=formatDate(payload.plan_period_end);
   const status=document.createElement('div');status.className='billing-status';
@@ -1393,19 +1394,24 @@ function renderPlanRows(content,payload){
     const row=document.createElement('div');row.className='billing-row';
     const label=document.createElement('span');label.className='billing-field-label';label.textContent=labels[allowance.resource]||allowance.resource;
     const value=document.createElement('span');value.className='billing-value';
-    value.textContent=`${number(allowance.remaining)} / ${number(allowance.included)} ${allowance.unit||''}`.trim();
+    value.classList.add('plan-allowance');
+    value.textContent=translate('[[i18n:ui.plans_allowance]]').replace('{used}',number(Math.max(0,Number(allowance.included)-Number(allowance.remaining)))).replace('{total}',number(allowance.included)).replace('{remaining}',number(allowance.remaining)).replace('{unit}',allowance.unit||'');
     row.append(label,value);plan.append(row);
    }
   }
  }
  const action=document.createElement('button');action.type='button';action.className='billing-plan-action';
  action.textContent=payload.plan?"[[i18n:ui.manage_plan]]":"[[i18n:ui.choose_a_plan]]";
- action.onclick=()=>send('open-billing');
+ action.onclick=()=>window.openPlans();
  plan.append(action);
+ if(payload.plan){
+  const updateCard=document.createElement('button');updateCard.type='button';updateCard.className='billing-plan-action';
+  updateCard.textContent='[[i18n:ui.plans_update_card]]';updateCard.onclick=()=>window.updatePaymentCard();plan.append(updateCard);
+ }
  content.append(plan);
 }
 window.renderBillingLoading = () => { if (!selfHosted) renderBillingRows(lastBillingPayload,true); };
-window.renderBilling = payload => {lastBillingPayload=payload;if(!selfHosted)renderBillingRows(payload,false);};
+window.renderBilling = payload => {lastBillingPayload=payload;if(!selfHosted){renderBillingRows(payload,false);window.renderCreditNotice?.(payload);}};
 // The Account tab of a paired self-hosted computer: where it is and how this Mac
 // recognizes it, using the billing card's rows.
 window.renderSelfHosted = status => {
@@ -1603,7 +1609,7 @@ function drawRuntimeMetrics() {
    btn.className = 'version-action';
    if (st === 'billing_restricted') {
     btn.textContent = lastBillingPayload && lastBillingPayload.plan ? t('[[i18n:ui.add_credits]]') : t('[[i18n:ui.choose_a_plan]]');
-    btn.onclick = () => send('open-billing');
+    btn.onclick = () => lastBillingPayload?.plan ? send('open-billing') : window.openPlans();
    } else if (st === 'setup_failed') {
     btn.textContent = t('[[i18n:ui.retry]]');
     btn.onclick = () => {

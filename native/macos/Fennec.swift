@@ -4,6 +4,7 @@ import Foundation
 import WebKit
 import ServiceManagement
 import UniformTypeIdentifiers
+import UserNotifications
 
 final class PopupPanel: NSPanel {
     override var canBecomeKey: Bool { true }
@@ -43,7 +44,7 @@ final class PermissionScroller: NSScroller {
     }
 }
 
-final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavigationDelegate {
+final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavigationDelegate, UNUserNotificationCenterDelegate {
     private let control = ControlClient()
     private var hangWatch: HangWatch?
     private var stateTimer: Timer?
@@ -124,6 +125,15 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     private var loadingRuntimes = false
     private var lastSessionsPoll = Date.distantPast
     private var loadingBilling = false
+    private var lastBillingPoll = Date.distantPast
+    private let planPayment = PlanPaymentWindow()
+    private var planTimer: Timer?
+    private var planStarted: Date?
+    private var planDeadline: Date?
+    private var purchasingPlan = ""
+    private var planPolling = false
+    private var planSavedCard = false
+    private var updatingPaymentCard = false
     private var loadingProviders = false
     private var lastProvidersPoll = Date.distantPast
     private var loadingMetrics = false
@@ -176,6 +186,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     private var foxMotionFrames: [[Double]] { foxMotion.frames }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        UNUserNotificationCenter.current().delegate = self
         NSApp.setActivationPolicy(.accessory)
         let launch = NSAppleEventManager.shared().currentAppleEvent
         let atLogin = launch?.eventID == AEEventID(kAEOpenApplication)
@@ -202,7 +213,8 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             let agent = (note.object as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             self.refreshAgents()
             self.showPopupInForeground()
-            self.render("openAgentsTab", [agent])
+            if agent == "billing-plans" { self.render("openPlans") }
+            else { self.render("openAgentsTab", [agent]) }
         }
 	    prepareApplicationInstallation { [weak self] application in
 	        guard let self,let application else{return}
@@ -986,6 +998,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         web.evaluateJavaScript("window.\(function)(...\(String(decoding: data, as: UTF8.self)))", completionHandler: nil)
     }
     private func pollState() {
+        if authorized && !selfHosted && Date().timeIntervalSince(lastBillingPoll) >= 30 { loadBilling() }
         guard controlReady,!stateLoading else { return }
         if popup.isVisible { loadIOSUsage() }
         if popup.isVisible, authorized, Date().timeIntervalSince(lastProvidersPoll) >= 120 { loadProviders() }
@@ -1044,6 +1057,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         let account = state["account"] as? [String:Any] ?? [:]
         let epoch = account["epoch"] as? Int ?? 0
         let epochChanged = epoch != accountEpoch
+        if epochChanged { resetPlanPurchase(); render("resetPlans"); render("renderCreditNotice", [["billing_notice": ""]]) }
         if epochChanged {
             iosUsageLoading = false
             hasUsedIOS = false
@@ -1249,19 +1263,165 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             render("renderBilling", [["offline": true]])
             return
         }
-        render("renderBillingLoading")
+        lastBillingPoll = Date()
         loadingBilling = true; renderRefreshActivity()
         let epoch = accountEpoch
         control.call("account.billing") { [weak self] result in
             guard let self else { return }; self.loadingBilling = false; self.renderRefreshActivity()
             guard self.accountEpoch == epoch else { return }
             switch result {
-            case .success(let value): self.render("renderBilling", [value])
+            case .success(let value):
+                self.render("renderBilling", [value])
+                if let billing = value as? [String:Any] { self.notifyBilling(billing) }
             case .failure:
                 if self.isOnline { self.render("renderBilling", [["error":"[[i18n:ui.unable_to_load_account_usage]]"]]) }
                 else { self.render("renderBilling", [["offline": true]]) }
             }
         }
+    }
+    private func resetPlanPurchase() {
+        planTimer?.invalidate(); planTimer = nil; planStarted = nil; planDeadline = nil
+        purchasingPlan = ""; planPolling = false; planSavedCard = false
+        updatingPaymentCard = false
+        planPayment.finish()
+    }
+    private func planNotification(_ body: String, id: String, remember: Bool = false) {
+        let center = UNUserNotificationCenter.current()
+        center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
+            guard granted else { return }
+            let content = UNMutableNotificationContent()
+            content.title = "Fennec"; content.body = body; content.sound = .default
+            content.userInfo = ["fennec_action": "billing-plans"]
+            center.add(UNNotificationRequest(identifier: id, content: content, trigger: nil)) { error in
+                if remember && error == nil { UserDefaults.standard.set(true, forKey: id) }
+            }
+        }
+    }
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification, withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.banner, .sound])
+    }
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {
+        if response.notification.request.content.userInfo["fennec_action"] as? String == "billing-plans" {
+            DispatchQueue.main.async { [weak self] in self?.showPopupInForeground(); self?.render("openPlans") }
+        }
+        completionHandler()
+    }
+    private func notifyBilling(_ billing: [String:Any]) {
+        guard let stage = billing["billing_notice"] as? String, ["low", "critical", "exhausted"].contains(stage),
+              let identity = billing["billing_identity"] as? String else { return }
+        let key = "billing-notified.\(identity).\(stage)"
+        guard !UserDefaults.standard.bool(forKey: key) else { return }
+        let amount = String(format: "$%.2f", Double((billing["balance"] as? NSNumber)?.int64Value ?? 0) / 100)
+        let body = L10n.text(stage == "exhausted" ? "ui.credit_exhausted" : "ui.credit_low", language: nativeLanguage).replacingOccurrences(of: "{amount}", with: amount)
+        planNotification(body, id: key, remember: true)
+    }
+    private func loadPlan() {
+        guard authorized, !selfHosted else { return }
+        let epoch = accountEpoch
+        control.call("account.plan") { [weak self] result in
+            guard let self, self.accountEpoch == epoch else { return }
+            if case .success(let value) = result { self.render("renderPlan", [value]) }
+            else { self.render("renderPlan", [["error": true]]) }
+        }
+    }
+    private func purchasePlan(_ request: [String:Any]) {
+        let updatingCard = request["update_card"] as? Bool == true
+        guard authorized, !selfHosted, planStarted == nil,
+              let plan = request["plan"] as? String, (updatingCard && plan.isEmpty) || ["starter", "pro"].contains(plan) else { return }
+        purchasingPlan = plan; planStarted = Date(); planSavedCard = false
+        updatingPaymentCard = updatingCard
+        let epoch = accountEpoch
+        var parameters = request; parameters["request_id"] = UUID().uuidString
+        planPayment.returnOrigin = activeDashboardURL
+        planPayment.onClose = { [weak self] in
+            if self?.planDeadline == nil { self?.planDeadline = Date().addingTimeInterval(600) }
+            self?.render("renderPlanPurchase", [["state": "unknown", "plan": plan, "pending": true]])
+        }
+        planPayment.onReturn = { [weak self] cancelled in
+            guard let self else { return }
+            self.planSavedCard = !cancelled
+            self.planDeadline = Date().addingTimeInterval(600)
+            self.render("renderPlanPurchase", [["state": cancelled ? "cancelled" : "waiting", "plan": plan, "pending": !cancelled]])
+            if cancelled { self.resetPlanPurchase(); return }
+            self.pollPlanPurchase()
+        }
+        control.call("account.plan.purchase", parameters, timeout: 30) { [weak self] result in
+            guard let self, self.accountEpoch == epoch else { return }
+            guard case .success(let value) = result, let response = value as? [String:Any] else {
+                self.planDeadline = Date().addingTimeInterval(600)
+                self.render("renderPlanPurchase", [["state": "unknown", "plan": plan, "pending": true]])
+                self.startPlanPolling(); return
+            }
+            if response["reauth_required"] as? Bool == true {
+                self.resetPlanPurchase(); self.render("renderPlan", [response]); return
+            }
+            var presentation = response
+            presentation["pending"] = !["declined", "failed", "verification"].contains(response["state"] as? String ?? "")
+            self.render("renderPlanPurchase", [presentation])
+            if request["checkout"] as? Bool != true || response["state"] as? String == "unknown" { self.planDeadline = Date().addingTimeInterval(600) }
+            if ["declined", "failed", "verification"].contains(response["state"] as? String ?? "") { self.resetPlanPurchase(); return }
+            if let address = response["checkout_url"] as? String, let url = URL(string: address) { self.planPayment.open(url) }
+            self.startPlanPolling()
+        }
+    }
+    private func startPlanPolling() {
+        planTimer?.invalidate()
+        planTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.pollPlanPurchase() }
+        pollPlanPurchase()
+    }
+    private func pollPlanPurchase() {
+        guard let started = planStarted, !planPolling else { return }
+        if let deadline = planDeadline, Date() >= deadline {
+            render("renderPlanPurchase", [["state": "unknown", "plan": purchasingPlan]])
+            if !popup.isVisible { planNotification(L10n.text("ui.plans_unknown", language: nativeLanguage), id: "plan-result") }
+            resetPlanPurchase(); return
+        }
+        planPolling = true
+        let epoch = accountEpoch
+        control.call("account.plan") { [weak self] result in
+            guard let self, self.accountEpoch == epoch, self.planStarted == started else { return }
+            self.planPolling = false
+            guard case .success(let value) = result, let response = value as? [String:Any],
+                  let billing = response["billing"] as? [String:Any] else { return }
+            self.render("renderBilling", [billing])
+            if self.updatingPaymentCard {
+                if self.planSavedCard, let card = response["default_card"] as? [String:Any] {
+                    self.resetPlanPurchase()
+                    self.render("renderPlanPurchase", [["state": "card_updated", "billing": billing, "card": card]])
+                }
+                return
+            }
+            if let attempt = billing["plan_last_change"] as? [String:Any], attempt["plan"] as? String == self.purchasingPlan,
+               let stamp = attempt["updated_at"] as? String, let updated = self.planTimestamp(stamp), updated >= started.addingTimeInterval(-1),
+               attempt["status"] as? String == "failed" {
+                self.render("renderPlanPurchase", [["state": "failed", "plan": self.purchasingPlan, "billing": billing, "card": response["default_card"] ?? [:]]])
+                if !self.popup.isVisible { self.planNotification(L10n.text("ui.plans_failed", language: self.nativeLanguage).replacingOccurrences(of: "{plan}", with: self.purchasingPlan.capitalized), id: "plan-result") }
+                self.resetPlanPurchase(); return
+            }
+            if billing["plan"] as? String == self.purchasingPlan {
+                let plan = self.purchasingPlan
+                let state: [String:Any] = ["state": "success", "plan": plan, "billing": billing, "card": response["default_card"] ?? [:]]
+                self.resetPlanPurchase()
+                if self.popup.isVisible { self.render("renderPlanPurchase", [state]) }
+                else {
+                    self.render("renderPlanPurchase", [["state": "plans"]])
+                    self.planNotification(L10n.text("ui.plans_success", language: self.nativeLanguage).replacingOccurrences(of: "{plan}", with: plan.capitalized), id: "plan-active")
+                }
+                self.control.call("runtime.retry") { [weak self] _ in self?.pollState() }; return
+            }
+            if billing["plan_next"] as? String == self.purchasingPlan {
+                self.render("renderPlanPurchase", [["state": "scheduled", "plan": self.purchasingPlan, "billing": billing]])
+                self.resetPlanPurchase(); return
+            }
+            if let deadline = self.planDeadline, Date() > deadline.addingTimeInterval(-540) {
+                self.render("renderPlanPurchase", [["state": "slow", "plan": self.purchasingPlan]])
+            }
+        }
+    }
+    private func planTimestamp(_ value: String) -> Date? {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter.date(from: value) ?? ISO8601DateFormatter().date(from: value)
     }
     private func loadSelfHosted() {
         let epoch = accountEpoch
@@ -1561,6 +1721,12 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     }
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.frameInfo.isMainFrame, message.frameInfo.request.url?.isFileURL == true, let action = message.body as? String else { return }
+        if action.hasPrefix("plan-purchase:"), let data = String(action.dropFirst(14)).data(using: .utf8),
+           let request = (try? JSONSerialization.jsonObject(with: data)) as? [String:Any] { purchasePlan(request); return }
+        if action.hasPrefix("billing-dismiss:") {
+            control.call("account.billing.dismiss", ["stage": String(action.dropFirst(16))]) { [weak self] _ in self?.loadBilling() }
+            return
+        }
         if action.hasPrefix("{") {
             if let data = action.data(using:.utf8),let value = (try? JSONSerialization.jsonObject(with:data)) as? [String:Any] { handleTerminal(value) }
             return
@@ -1865,6 +2031,8 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
                 mutate("account.logout")
             }
         case "load-billing": loadBilling(); loadMetrics()
+        case "load-plan": loadPlan()
+        case "plan-payment-open": planPayment.show()
         case "load-providers": loadProviders()
         case "provider-complete": if authorized { showPopupInForeground() }
         case "load-metrics": loadMetrics(); loadHostMetrics()

@@ -43,6 +43,8 @@ final class AccountUsage {
         var reauth_required: Bool?
         var access_state: String?
         var restriction_reason: String?
+        var billing_notice: String?
+        var balance_hours: Int?
         /// "starter", "pro", or "" without a plan; nil where plans are off.
         var plan: String?
         var plan_next: String?
@@ -53,7 +55,7 @@ final class AccountUsage {
 
         /// Out of credits: the cloud computer cannot run until the user picks a
         /// plan or adds credits.
-        var outOfCredits: Bool { access_state == "restricted" && restriction_reason == "balance_exhausted" }
+        var outOfCredits: Bool { billing_notice == "exhausted" || billing_notice == "plan_exhausted" || (access_state == "restricted" && restriction_reason == "balance_exhausted") }
 
         var hasAccessIssue: Bool { access_state == "past_due" || access_state == "restricted" }
 
@@ -234,9 +236,6 @@ private struct Sparkline: View {
 struct BillingCard: View {
     var billing: AccountUsage.Billing?
     var failed: Bool
-    var openDashboard: () -> Void
-    /// Opens the Runta billing page, where plans are chosen and changed.
-    var openBilling: () -> Void = {}
 
     private var planName: String? { Self.planName(billing?.plan) }
 
@@ -304,18 +303,16 @@ struct BillingCard: View {
             }
             if billing?.web_only == true || billing?.reauth_required == true || (failed && billing == nil) {
                 Divider().overlay(Theme.line)
-                Button(action: openDashboard) {
-                    HStack {
-                        Text(L10n.text("ios.billing")).foregroundStyle(Theme.fg2)
-                        Spacer()
-                        Text(L10n.text("ios.open_dashboard")).foregroundStyle(Theme.accent)
-                        Image(systemName: "arrow.up.right").regularIconWeight().font(.system(size: 12)).foregroundStyle(Theme.accent)
-                    }
-                    .font(.system(size: 15)).padding(.horizontal, 16).padding(.vertical, 13)
-                }
-                .buttonStyle(.plain)
+                Text(L10n.text("ui.unable_to_load_account_usage"))
+                    .font(.system(size: 15)).foregroundStyle(Theme.fg2)
+                    .padding(.horizontal, 16).padding(.vertical, 13)
             } else {
                 row(icon: "wallet.bifold", title: L10n.text("ui.available_balance"), value: money(billing?.balance))
+                if let hours = billing?.balance_hours, (billing?.plan ?? "").isEmpty, hours > 0 {
+                    Text(L10n.text("ios.balance_time_remaining", values: ["hours": String(hours)]))
+                        .font(.system(size: 12)).foregroundStyle(Theme.fg2)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.bottom, 12)
+                }
                 row(icon: "chart.line.uptrend.xyaxis", title: L10n.text("ui.last_30_days_spend"), value: money(billing?.spend))
                 Divider().overlay(Theme.line)
                 HStack(spacing: 0) {
@@ -368,16 +365,6 @@ struct BillingCard: View {
             }
         }
         Divider().overlay(Theme.line)
-        Button(action: openBilling) {
-            HStack {
-                Text(L10n.text(hasPlan ? "ui.manage_plan" : "ui.choose_a_plan")).foregroundStyle(Theme.accent)
-                Spacer()
-                Image(systemName: "arrow.up.right").regularIconWeight().font(.system(size: 12)).foregroundStyle(Theme.accent)
-            }
-            .font(.system(size: 15)).padding(.horizontal, 16).padding(.vertical, 13)
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("billing-plan-action")
     }
 
     private func row(icon: String, title: String, value: String?) -> some View {
@@ -420,22 +407,12 @@ struct BillingCard: View {
 /// Shown above the cloud computer when credits have run out: the computer is
 /// paused until the user picks a plan or adds credits on the Runta billing page.
 struct OutOfCreditsCard: View {
-    var hasPlan: Bool
-    var openBilling: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(L10n.text("ios.cloud_computer_paused")).font(.system(size: 15.5, weight: .semibold))
-            Text(L10n.text("ui.choose_plan_or_add_credits_to_create_cloud_computer"))
+            Text(L10n.text("ios.credit_exhausted_detail"))
                 .font(.system(size: 14)).foregroundStyle(Theme.fg2).fixedSize(horizontal: false, vertical: true)
-            Button(action: openBilling) {
-                Text(L10n.text(hasPlan ? "ui.add_credits" : "ui.choose_a_plan"))
-                    .font(.system(size: 15, weight: .semibold)).frame(maxWidth: .infinity).padding(.vertical, 11)
-                    .foregroundStyle(Color.black.opacity(0.85))
-                    .background(Theme.accent, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("out-of-credits-action")
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)

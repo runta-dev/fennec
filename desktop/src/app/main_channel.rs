@@ -1620,6 +1620,7 @@ impl FennecWindow {
             .bg(c("background"))
             .border_1()
             .border_color(gpui::transparent_black())
+            .children(self.credit_notice(cx))
             .when(!is_archived, |d| {
                 d.drag_over::<ExternalPaths>(|style, _, _, _| {
                     style.border_color(c("f_text").opacity(0.4)).bg(c("f_card"))
@@ -1645,6 +1646,49 @@ impl FennecWindow {
                 self.main_composer(has_text, focused, &key, window, cx).into_any_element()
             })
             .into_any_element()
+    }
+
+    pub(crate) fn show_plan_picker() { readiness::open_menubar_panel(Some("billing-plans")); }
+
+    fn credit_notice(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let billing = self.app_preferences.billing.as_ref()?;
+        let stage = billing["billing_notice"].as_str()?.to_owned();
+        if stage.is_empty() || billing["billing_notice_dismissed"] == true { return None; }
+        let amount = format!("${:.2}", billing["balance"].as_f64().unwrap_or(0.0) / 100.0);
+        let hours = billing["balance_hours"].as_i64();
+        let key = match stage.as_str() {
+            "manual" => "credit_manual", "payment_failed" => "credit_payment_failed",
+            "exhausted" => "credit_exhausted", "plan_exhausted" => "credit_plan_exhausted",
+            "plan_ending" => "credit_plan_ending",
+            _ if hours.is_some_and(|hours| hours <= 24) => "credit_hours",
+            _ if hours.is_some() => "credit_days", _ => "credit_low",
+        };
+        let title = t(key).replace("{amount}", &amount)
+            .replace("{hours}", &hours.unwrap_or(0).to_string())
+            .replace("{days}", &((hours.unwrap_or(0) + 23) / 24).to_string())
+            .replace("{plan}", billing["plan"].as_str().unwrap_or(""))
+            .replace("{date}", billing["plan_period_end"].as_str().unwrap_or("").get(..10).unwrap_or(""));
+        let dismissible = matches!(stage.as_str(), "low" | "critical" | "plan_ending");
+        let topup = matches!(stage.as_str(), "exhausted" | "plan_exhausted");
+        let dashboard = self.app_preferences.dashboard_url.clone();
+        Some(v_flex().w_full().flex_none().px(px(18.0)).py(px(12.0)).gap(px(8.0))
+            .bg(c("orange").opacity(0.08)).border_b_1().border_color(c("orange").opacity(0.25))
+            .child(div().text_size(px(13.0)).child(title))
+            .when(stage == "exhausted", |notice| notice.child(div().text_size(px(12.0)).text_color(c("f_muted")).child(t("credit_out_detail"))))
+            .child(h_flex().gap(px(14.0)).justify_end()
+                .when(dismissible, |actions| actions.child(div().id("dismiss-credit-notice").cursor_pointer().text_size(px(12.0)).child(t("close"))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        let stage = stage.clone();
+                        this._tasks.push(cx.spawn_in(window, async move |this, cx| {
+                            let result = cx.background_spawn(async move { crate::control::call("account.billing.dismiss", serde_json::json!({"stage": stage})) }).await;
+                            if result.is_ok() { let _ = this.update(cx, |this, cx| { if let Some(billing) = this.app_preferences.billing.as_mut() { billing["billing_notice_dismissed"] = true.into(); } cx.notify(); }); }
+                        }));
+                    }))))
+                .when(topup, |actions| actions.child(div().id("credit-topup").cursor_pointer().text_size(px(12.0)).child(t("add_credits"))
+                    .on_click(move |_, _, cx| { if let Some(base) = &dashboard { cx.open_url(&format!("{}/billing", base.trim_end_matches('/'))); } })))
+                .when(key != "credit_manual" && key != "credit_plan_exhausted", |actions| actions.child(div().id("credit-choose-plan").cursor_pointer().text_size(px(12.0)).text_color(c("orange")).child(t("choose_a_plan"))
+                    .on_click(|_, _, _| readiness::open_menubar_panel(Some("billing-plans"))))))
+            .into_any_element())
     }
 
     /// FEN-619: read-only footer shown in place of the composer when viewing an

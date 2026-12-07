@@ -66,8 +66,10 @@ type Manager struct {
 	forgetRejected bool
 
 	// The signed-in identity (/v2/me), shared by profile and billing.
-	meMu    sync.Mutex
-	meCache meEntry
+	meMu             sync.Mutex
+	meCache          meEntry
+	noticeDismissals map[string]map[string]bool
+	planMutation     sync.Mutex
 
 	// onlineCheck probes local route availability before starting sign-in (FEN-1085).
 	onlineCheck func() bool

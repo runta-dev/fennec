@@ -1,0 +1,118 @@
+package account
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+func TestPlanCheckoutTrustAndIdempotency(t *testing.T) {
+	for _, address := range []string{"https://checkout.stripe.com/c/pay/test", "https://checkout.stripe.com.evil.example/pay", "http://checkout.stripe.com/pay", "https://user@checkout.stripe.com/pay"} {
+		t.Run(address, func(t *testing.T) {
+			writes := 0
+			server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+				if request.Header.Get("Authorization") != "Bearer private" {
+					t.Error("missing credential")
+				}
+				if request.URL.Path == "/v2/me" {
+					json.NewEncoder(writer).Encode(map[string]any{"data": map[string]any{"organization_id": "org", "role": "owner", "scopes": []string{"billing:read", "billing:plan"}}})
+					return
+				}
+				writes++
+				if request.Method != "POST" || request.URL.Path != "/v2/organizations/org/billing/checkout" {
+					t.Errorf("unexpected request: %s %s", request.Method, request.URL.Path)
+				}
+				if request.Header.Get("Idempotency-Key") != "fen1156-request-key" {
+					t.Error("missing idempotency key")
+				}
+				var body map[string]string
+				json.NewDecoder(request.Body).Decode(&body)
+				if body["plan"] != "starter" || !strings.HasSuffix(body["cancel_url"], "fennec_checkout=cancel") {
+					t.Errorf("unexpected checkout body: %v", body)
+				}
+				json.NewEncoder(writer).Encode(map[string]any{"data": map[string]any{"url": address, "secret": "must-not-leak"}})
+			}))
+			defer server.Close()
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			manager := New(ctx, &memoryCredentials{token: "private"}, server.URL)
+			if err := manager.Restore(ctx); err != nil {
+				t.Fatal(err)
+			}
+			result, err := manager.PurchasePlan(ctx, PlanPurchase{Plan: "starter", Checkout: true, RequestID: "fen1156-request-key"})
+			trusted := address == "https://checkout.stripe.com/c/pay/test"
+			if trusted != (err == nil) {
+				t.Fatalf("trusted=%v result=%v error=%v", trusted, result, err)
+			}
+			if result["secret"] != nil || writes != 1 {
+				t.Fatalf("unsafe projection or repeated write: %v writes=%d", result, writes)
+			}
+		})
+	}
+}
+
+func TestPlanUncertainWriteIsNotRetried(t *testing.T) {
+	writes := 0
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if request.URL.Path == "/v2/me" {
+			json.NewEncoder(writer).Encode(map[string]any{"data": map[string]any{"organization_id": "org", "scopes": []string{"billing:read"}}})
+			return
+		}
+		writes++
+		writer.WriteHeader(http.StatusServiceUnavailable)
+		writer.Write([]byte(`{"error":{"code":"unavailable"}}`))
+	}))
+	defer server.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	manager := New(ctx, &memoryCredentials{token: "private"}, server.URL)
+	if err := manager.Restore(ctx); err != nil {
+		t.Fatal(err)
+	}
+	result, err := manager.PurchasePlan(ctx, PlanPurchase{Plan: "pro", RequestID: "fen1156-request-key"})
+	if err != nil || result["state"] != "unknown" || writes != 1 {
+		t.Fatalf("result=%v error=%v writes=%d", result, err, writes)
+	}
+}
+
+func TestPaymentMethodUpdateDoesNotChangePlan(t *testing.T) {
+	writes := 0
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if request.URL.Path == "/v2/me" {
+			json.NewEncoder(writer).Encode(map[string]any{"data": map[string]any{"organization_id": "org", "scopes": []string{"billing:read", "billing:plan"}}})
+			return
+		}
+		writes++
+		if request.Method != http.MethodPost || request.URL.Path != "/v2/organizations/org/billing/checkout" {
+			t.Errorf("unexpected payment method request: %s %s", request.Method, request.URL.Path)
+		}
+		var body map[string]any
+		if err := json.NewDecoder(request.Body).Decode(&body); err != nil {
+			t.Error(err)
+			writer.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		if _, exists := body["plan"]; exists {
+			t.Error("updating the card must not request a plan change")
+		}
+		json.NewEncoder(writer).Encode(map[string]any{"data": map[string]any{"url": "https://checkout.stripe.com/c/pay/setup"}})
+	}))
+	defer server.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	manager := New(ctx, &memoryCredentials{token: "private"}, server.URL)
+	if err := manager.Restore(ctx); err != nil {
+		t.Fatal(err)
+	}
+	_, err := manager.PurchasePlan(ctx, PlanPurchase{Checkout: true, UpdateCard: true, RequestID: "fen1156-card-update"})
+	if err != nil || writes != 1 {
+		t.Fatalf("error=%v writes=%d", err, writes)
+	}
+	_, err = manager.PurchasePlan(ctx, PlanPurchase{Plan: "pro", Checkout: true, UpdateCard: true, RequestID: "fen1156-invalid-card-update"})
+	if err == nil || writes != 1 {
+		t.Fatalf("conflicting card update accepted: error=%v writes=%d", err, writes)
+	}
+}

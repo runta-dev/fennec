@@ -188,6 +188,12 @@ private final class DesktopSoundBridge: NSObject, UNUserNotificationCenterDelega
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
                                 withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
-        completionHandler([.sound])
+        completionHandler(notification.request.content.userInfo["fennec_action"] as? String == "billing-plans" ? [.banner, .sound] : [.sound])
+    }
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {
+        if response.notification.request.content.userInfo["fennec_action"] as? String == "billing-plans" {
+            DistributedNotificationCenter.default().postNotificationName(NSNotification.Name("com.runta.fennec.open-panel"), object: "billing-plans", userInfo: nil, deliverImmediately: true)
+        }
+        completionHandler()
     }
 }

@@ -38,6 +38,8 @@ struct ProjectDestinations: ViewModifier {
 /// 18 Home: the cloud computer's live sessions, or (homeMode "tasks") a
 /// project's Activities.
 struct ProjectsView: View {
+    @Environment(AppModel.self) private var app
+    @State private var creditUsage = AccountUsage()
     @Environment(ProjectStore.self) private var projectStore
     @Environment(SessionStore.self) private var store
     @Environment(RuntaAuth.self) private var auth
@@ -93,6 +95,20 @@ struct ProjectsView: View {
                 }
             }
             .pageBackground()
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if creditUsage.billing?.outOfCredits == true {
+                    OutOfCreditsCard().padding(.horizontal, 16).padding(.bottom, 8)
+                } else if let status = creditUsage.billing?.accountStatus {
+                    Text(status).font(.system(size: 14)).foregroundStyle(Theme.fg2).padding(16)
+                }
+            }
+            .task(id: "credits/\(path.isEmpty)/\(scenePhase == .active)") {
+                guard !app.preview, path.isEmpty, scenePhase == .active else { return }
+                while !Task.isCancelled {
+                    await creditUsage.loadBilling(auth.core)
+                    do { try await Task.sleep(for: .seconds(30)) } catch { return }
+                }
+            }
             .refreshable { if showingSessions { await store.refresh() } else { await projectStore.refresh() } }
             .task(id: "\(showingSessions)/\(path.isEmpty)/\(scenePhase == .active)") {
                 // The sessions home reads the list, and each changed session's

@@ -333,11 +333,11 @@ impl FennecWindow {
             loop {
                 let (billing, dashboard) = cx.background_spawn(async move { fetch_billing() }).await;
                 let profile = cx.background_spawn(async move { fetch_profile() }).await;
-                if this.update(cx, |this, _| this.app_preferences.set_billing(billing, dashboard)).is_err() {
+                if this.update(cx, |this, cx| { this.app_preferences.set_billing(billing, dashboard); cx.notify(); }).is_err() {
                     break;
                 }
                 read_profile(&this, profile, cx).await;
-                cx.background_executor().timer(std::time::Duration::from_secs(600)).await;
+                cx.background_executor().timer(std::time::Duration::from_secs(30)).await;
             }
         }));
     }
@@ -446,6 +446,18 @@ impl FennecWindow {
             }
         }
         let has_plan = plan.is_some_and(|p| !p.is_empty());
+        if plan == Some("") {
+            let mut comparison = h_flex().gap(px(20.0)).py(px(14.0));
+            for (name, price, spec, hours) in [
+                ("Starter", "$30", "plans_starter_spec", "plans_starter_hours"),
+                ("Pro", "$50", "plans_pro_spec", "plans_pro_hours"),
+            ] {
+                comparison = comparison.child(v_flex().flex_1().gap(px(8.0))
+                    .child(div().font_weight(FontWeight::SEMIBOLD).text_color(if name == "Pro" { c("orange") } else { c("f_text") }).child(format!("{name} · {price} {}", t("plans_month"))))
+                    .child(muted(t(spec))).child(muted(t(hours))));
+            }
+            rows.push(comparison);
+        }
         if plan.is_some() {
             let url = self.app_preferences.dashboard_url.clone();
             rows.push(row(
@@ -462,11 +474,7 @@ impl FennecWindow {
                     .text_size(px(12.5))
                     .opacity(if url.is_some() { 1.0 } else { 0.45 })
                     .when(url.is_some(), |d| d.hover(|s| s.bg(c("f_line"))).active(|s| s.bg(ui::press_bg())))
-                    .on_click(move |_, _, cx| {
-                        if let Some(url) = &url {
-                            cx.open_url(&format!("{}/billing", url.trim_end_matches('/')));
-                        }
-                    })
+                    .on_click(move |_, _, _| FennecWindow::show_plan_picker())
                     .child(t(if has_plan { "manage_plan" } else { "choose_plan" }))
                     .into_any_element(),
             ));

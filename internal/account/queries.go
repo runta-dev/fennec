@@ -340,6 +340,13 @@ func (m *Manager) billing(parent context.Context, apiOrigin string) (map[string]
 		}
 	}
 	addPlan(result, plan)
+	addBillingNotice(result, account, usage, time.Now())
+	result["billing_identity"] = endpoint + "/" + id
+	m.mu.Lock()
+	if stage, _ := result["billing_notice"].(string); m.noticeDismissals[endpoint+"/"+id][stage] {
+		result["billing_notice_dismissed"] = true
+	}
+	m.mu.Unlock()
 	return result, nil
 }
 
@@ -352,6 +359,15 @@ func addPlan(result, plan map[string]any) {
 	}
 	name, _ := plan["plan"].(string)
 	result["plan"] = name
+	if attempt, ok := plan["last_change"].(map[string]any); ok {
+		public := map[string]any{}
+		for _, key := range []string{"plan", "status", "reason", "updated_at"} {
+			if value, ok := attempt[key].(string); ok {
+				public[key] = value
+			}
+		}
+		result["plan_last_change"] = public
+	}
 	if next, _ := plan["next_plan"].(string); next != "" {
 		result["plan_next"] = next
 	}

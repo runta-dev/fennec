@@ -101,19 +101,13 @@ struct AccountView: View {
                 }
                 // Governance and agent settings live on the Mac; here, what the account is using.
                 if let billing = usage.billing, billing.outOfCredits {
-                    OutOfCreditsCard(hasPlan: !(billing.plan ?? "").isEmpty) {
-                        if let url = URL(string: auth.core.dashboardURL()) { openURL(url.appendingPathComponent("billing")) }
-                    }
+                    OutOfCreditsCard()
                 }
                 CloudComputerCard(metrics: usage.metrics)
                 if !workers.workers.isEmpty {
                     WorkerComputersCard(workers: workers.workers)
                 }
-                BillingCard(billing: usage.billing, failed: usage.billingFailed) {
-                    if let url = URL(string: auth.core.dashboardURL()) { openURL(url) }
-                } openBilling: {
-                    if let url = URL(string: auth.core.dashboardURL()) { openURL(url.appendingPathComponent("billing")) }
-                }
+                BillingCard(billing: usage.billing, failed: usage.billingFailed)
                 systemSettings
                 // FEN-650: the models Fennec replies on, in order.
                 ModelOrderSection()
