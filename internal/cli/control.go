@@ -289,6 +289,7 @@ func registerControlApplication(ctx context.Context, services *daemonServices, e
 	}
 	installBrowserTerminal(ctx, services, controller)
 	installMagpiePanel(ctx, services, controller, settings)
+	installFenbase(ctx, services, controller)
 	installPreviewCache(ctx, services, controller)
 	installBoard(ctx, services, controller)
 	installSessionsWait(services, controller)

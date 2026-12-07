@@ -5,15 +5,15 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fennec/fenbase"
 	"fennec/internal/agentservice"
-	"fennec/internal/control"
+	"fennec/internal/fenbaselink"
 	"flag"
 	"fmt"
 	"io"
 	"os"
 	"os/signal"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"unicode"
@@ -27,154 +27,97 @@ func fenbaseAttach(arguments []string, input io.Reader, output io.Writer) error 
 	after := flags.Uint64("after", 0, "last applied durable event sequence")
 	jsonOutput := flags.Bool("json", false, "emit durable events as JSON")
 	insecure := flags.Bool("insecure-loopback", false, "allow loopback without TLS")
+	uriFlag := flags.String("uri", "", "fennec connection URI (prefer FENBASE_URI or fen fenbase connect)")
 	if err := flags.Parse(arguments); err != nil {
 		return err
 	}
 	if flags.NArg() != 1 {
-		return errors.New("usage: fen attach --fenbase [--after sequence] [--json] <session-id>; set FENBASE_URI")
+		return errors.New("usage: fen attach --fenbase [--uri URI] [--after sequence] [--json] <session-id>; or set FENBASE_URI, or run fen fenbase connect")
 	}
-	session := flags.Arg(0)
-	identity, err := uuid.Parse(session)
+	identity, err := uuid.Parse(flags.Arg(0))
 	if err != nil {
 		return errors.New("invalid Fenbase session ID")
 	}
-	session = identity.String()
-	uri, err := fenbase.ParseURI(os.Getenv("FENBASE_URI"), *insecure)
+	session := identity.String()
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	settings, err := fenbaselink.Resolve(home, *uriFlag, *insecure)
+	if err != nil {
+		return err
+	}
+	link, err := fenbaselink.New(settings)
 	if err != nil {
 		return err
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
-	lines := make(chan string)
-	inputErrors := make(chan error, 1)
+	link.Start(ctx)
+	defer link.Close()
+	diagnostics := output
+	if *jsonOutput {
+		diagnostics = os.Stderr
+	}
 	go func() {
-		defer close(lines)
+		defer cancel()
 		scanner := bufio.NewScanner(input)
 		scanner.Buffer(make([]byte, 4096), 1<<20)
 		for scanner.Scan() {
-			select {
-			case lines <- scanner.Text():
-			case <-ctx.Done():
-				return
-			}
-		}
-		inputErrors <- scanner.Err()
-	}()
-	cursor := *after
-	displayed := map[string]string{}
-	delay := time.Second
-	for {
-		client, err := fenbase.Dial(ctx, uri)
-		if err != nil {
-			if ctx.Err() != nil {
-				return nil
-			}
-			if errors.Is(err, fenbase.ErrAuthentication) || strings.Contains(err.Error(), "does not support") || strings.Contains(err.Error(), "invalid challenge") {
-				return err
-			}
-		} else {
-			callCtx, stop := context.WithTimeout(ctx, 20*time.Second)
-			var attached agentservice.AttachResult
-			err = client.Call(callCtx, "session.attach", session, agentservice.AttachParams{After: cursor}, &attached)
-			stop()
-			if err != nil {
-				client.Close()
-				var fault *control.Fault
-				if errors.As(err, &fault) && !fault.Retryable {
-					return err
-				}
-				if ctx.Err() != nil {
-					return nil
-				}
-			} else {
-				if !*jsonOutput {
-					fmt.Fprintf(output, "Attached at sequence %d. /approve <request> <decision>, /interrupt <turn>, /operation <id>, /quit\n", attached.Cursor)
-					for _, request := range attached.Pending {
-						printFenbaseApproval(output, request)
-					}
-				}
-				delay = time.Second
-				finished, failure := followFenbase(ctx, client, session, lines, inputErrors, output, *jsonOutput, &cursor, displayed, attached.Cursor)
-				client.Close()
-				if failure != nil {
-					return failure
-				}
-				if finished {
-					return nil
-				}
-			}
-		}
-		if !*jsonOutput {
-			fmt.Fprintf(output, "Reconnecting after sequence %d…\n", cursor)
-		}
-		timer := time.NewTimer(delay)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return nil
-		case <-timer.C:
-		}
-		delay = min(2*delay, 10*time.Second)
-	}
-}
-
-func followFenbase(ctx context.Context, client *fenbase.Client, session string, lines <-chan string, inputErrors <-chan error, output io.Writer, jsonOutput bool, cursor *uint64, displayed map[string]string, boundary uint64) (bool, error) {
-	diagnostics := output
-	if jsonOutput {
-		diagnostics = os.Stderr
-	}
-	for {
-		select {
-		case <-ctx.Done():
-			return true, nil
-		case line, open := <-lines:
-			if !open {
-				return true, <-inputErrors
-			}
+			line := scanner.Text()
 			if line == "/quit" {
-				return true, nil
+				return
 			}
 			method, params, err := fenbaseInput(line)
 			if err != nil {
 				fmt.Fprintln(diagnostics, err)
 				continue
 			}
-			callCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+			callCtx, stop := context.WithTimeout(ctx, 20*time.Second)
 			var response json.RawMessage
-			err = client.Call(callCtx, method, session, params, &response)
-			cancel()
+			err = link.Call(callCtx, method, session, params, &response)
+			stop()
 			if err != nil {
 				fmt.Fprintln(diagnostics, err)
-			} else if !jsonOutput {
+			} else if !*jsonOutput {
 				fmt.Fprintln(output, string(response))
 			}
-		case message, open := <-client.Events():
-			if !open {
-				return false, nil
-			}
-			if message.Session != session || message.Type != "session.output" {
-				continue
-			}
-			var event agentservice.SessionEvent
-			if err := json.Unmarshal(message.Data, &event); err != nil {
-				return true, err
-			}
-			if event.Sequence <= *cursor {
-				continue
-			}
-			if event.Sequence != *cursor+1 {
-				return true, errors.New("session event sequence gap")
-			}
-			if !jsonOutput && event.Sequence <= boundary && strings.HasPrefix(event.Kind, "request.") {
-				*cursor = event.Sequence
-				continue
-			}
-			if err := printFenbaseEvent(output, event, jsonOutput, displayed); err != nil {
-				return true, err
-			}
-			*cursor = event.Sequence
 		}
-	}
+	}()
+	var printing sync.Mutex
+	displayed := map[string]string{}
+	var boundary uint64
+	_, err = link.Follow(ctx, fenbaselink.Follow{
+		Session: session,
+		After:   *after,
+		OnAttach: func(attached agentservice.AttachResult) {
+			printing.Lock()
+			defer printing.Unlock()
+			boundary = attached.Cursor
+			if *jsonOutput {
+				return
+			}
+			fmt.Fprintf(output, "Attached at sequence %d. /approve <request> <decision>, /interrupt <turn>, /operation <id>, /quit\n", attached.Cursor)
+			for _, request := range attached.Pending {
+				printFenbaseApproval(output, request)
+			}
+		},
+		OnEvent: func(event agentservice.SessionEvent) error {
+			printing.Lock()
+			defer printing.Unlock()
+			// Pending requests up to the attach cursor were already listed.
+			if !*jsonOutput && event.Sequence <= boundary && strings.HasPrefix(event.Kind, "request.") {
+				return nil
+			}
+			return printFenbaseEvent(output, event, *jsonOutput, displayed)
+		},
+		OnDetach: func(cursor uint64) {
+			if !*jsonOutput {
+				fmt.Fprintf(output, "Reconnecting after sequence %d…\n", cursor)
+			}
+		},
+	})
+	return err
 }
 
 func fenbaseInput(line string) (string, map[string]string, error) {

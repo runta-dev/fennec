@@ -38,6 +38,7 @@ mod rail;
 mod project_panel;
 mod usage_panel;
 mod model_order;
+mod fenbase;
 mod segment_slide;
 pub(crate) mod screen_motion;
 mod summary_panel;
@@ -251,6 +252,8 @@ pub struct FennecWindow {
     rail_drag: rail::RailDrag,
     /// Settings → the models Fennec replies on, in order (FEN-650).
     model_order: model_order::ModelOrder,
+    /// Settings → Fenbase, the daemon's connection (FEN-1170).
+    fenbase: fenbase::Fenbase,
     /// FEN-203: the places visited, for back and forward.
     history: nav_history::History,
     /// Request cards easing to a new place after their status moved them.
@@ -488,6 +491,7 @@ impl FennecWindow {
             rail_hover: Default::default(),
             rail_drag: Default::default(),
             model_order: Default::default(),
+            fenbase: Default::default(),
             history: Default::default(),
             list_glide: Default::default(),
             list_ghosts: Default::default(),
@@ -2117,6 +2121,7 @@ impl FennecWindow {
         self.go(Route::AppSettings, window, cx);
         self.load_billing(window, cx);
         self.load_model_order(window, cx);
+        self.load_fenbase(window, cx);
         self.focus.focus(window, cx);
     }
 

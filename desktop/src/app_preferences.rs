@@ -563,6 +563,7 @@ impl FennecWindow {
         crate::interaction::reveal("app-settings-ready", true);
         // FEN-650: built first; the closures below hold `cx`.
         let model_order = self.model_order_section(cx);
+        let fenbase = self.fenbase_section(cx);
         let p = &self.app_preferences.value;
         let busy = self.app_preferences.saving;
         let choice = |id: &'static str, label: String, on: bool, change: Value| {
@@ -793,6 +794,8 @@ impl FennecWindow {
                             )
                             // FEN-650: the models Fennec replies on, in order.
                             .children(model_order)
+                            // FEN-1170: the Fenbase server, through the daemon.
+                            .children(fenbase)
                             .child(
                                 div()
                                     .mt(px(8.0))

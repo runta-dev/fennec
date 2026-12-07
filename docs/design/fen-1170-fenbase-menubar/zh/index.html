@@ -1,0 +1,86 @@
+<!doctype html><html lang=zh-CN><meta charset=utf-8><title>FEN-1170 Menubar 接入 Fenbase（设计稿）</title><style>/* FEN-1149 mockups. Tokens copied from desktop/src/settings.rs (dark, Grok palette)
+   and native/macos/UI/panel.css (menubar dark) and ios Theme.swift. */
+:root{
+  --chrome:#0e0e0e;--bg:#111111;--raised:#1f1f1f;--popover:#1c1c1c;
+  --fg:#fafafa;--muted:#adadad;--line:#ffffff12;--sep:#ffffff0d;
+  --orange:#f38d25;--tint:#392c21;--accent-text:#f6aa5c;--bug:#ee5b51;--ok:#5fc081;--blue:#116dd2;
+  --page:#0a0a0a;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--page);color:var(--fg);
+  font:13px/1.45 "Noto Sans CJK SC","Noto Sans",-apple-system,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+.sheet{display:flex;gap:28px;padding:28px;align-items:flex-start}
+.caption{font-size:12px;color:#7d7d7d;letter-spacing:.02em;margin:0 0 10px}
+.notes{width:380px;flex:none;font-size:12.5px;color:#cfcfcf}
+.notes h3{font-size:13px;margin:0 0 6px;color:var(--fg);font-weight:600}
+.notes section{padding:12px 0;border-top:1px solid #ffffff14}
+.notes section:first-child{border-top:0;padding-top:0}
+.notes dl{display:grid;grid-template-columns:78px 1fr;gap:5px 10px;margin:0}
+.notes dt{color:#8a8a8a}
+.notes dd{margin:0}
+.notes .en{color:#9a9a9a}
+.notes code{font-family:"JetBrains Mono",monospace;font-size:11.5px;color:#d8d8d8}
+
+/* Desktop window */
+.win{width:1180px;height:760px;border-radius:12px;overflow:hidden;display:flex;border:1px solid #ffffff1a;background:var(--bg);flex:none}
+.side{width:232px;background:var(--chrome);padding:44px 10px 10px;display:flex;flex-direction:column;gap:2px;border-right:1px solid var(--sep)}
+.side .lbl{font-size:11.5px;color:var(--muted);padding:12px 10px 6px}
+.side .row{display:flex;align-items:center;gap:9px;padding:6px 10px;border-radius:8px;color:#d6d6d6}
+.side .row.sel{background:var(--raised);color:var(--fg)}
+.pi{width:18px;height:18px;border-radius:5px;background:#2a2a2a;display:grid;place-items:center;font-size:10px;color:#cfcfcf}
+.side .foot{margin-top:auto;display:flex;align-items:center;gap:9px;padding:8px 10px;color:#d6d6d6;border-top:1px solid var(--sep)}
+.av{width:22px;height:22px;border-radius:50%;background:#2b2b2b;display:grid;place-items:center;font-size:11px}
+.center{flex:1;display:flex;flex-direction:column;min-width:0}
+.top{height:44px;display:flex;align-items:center;padding:0 18px;border-bottom:1px solid var(--sep);font-weight:500;gap:10px}
+.top .m{color:var(--muted);font-weight:400;font-size:12px}
+.msgs{flex:1;padding:16px 28px;display:flex;flex-direction:column;gap:14px;overflow:hidden}
+.bub{max-width:560px;padding:10px 13px;border-radius:14px;background:var(--popover);color:#e6e6e6;box-shadow:inset 0 0 0 .5px #ffffff14}
+.bub.me{align-self:flex-end;background:#262626}
+.who{font-size:11.5px;color:var(--muted);margin-bottom:3px}
+.composer{margin:0 22px 18px;border-radius:14px;background:var(--raised);padding:12px 14px;color:#7a7a7a;height:86px;border:1px solid var(--line)}
+.rp{width:300px;border-left:1px solid var(--sep);display:flex;flex-direction:column}
+.tabs{height:44px;display:flex;align-items:center;gap:16px;padding:0 14px;border-bottom:1px solid var(--sep);color:var(--muted);font-size:12.5px}
+.tabs .on{color:var(--fg)}
+.srow{padding:10px 14px;border-bottom:1px solid var(--sep)}
+.srow .t{color:#e8e8e8}
+.srow .s{font-size:11.5px;color:var(--muted);display:flex;gap:6px;align-items:center}
+.dot{width:6px;height:6px;border-radius:50%;display:inline-block}
+
+/* Notice strip (one per channel, under the header) */
+.notice{display:flex;align-items:center;gap:12px;padding:10px 14px 10px 16px;margin:12px 22px 0;border-radius:10px;background:var(--raised);border:1px solid var(--line)}
+.notice.warn{background:var(--tint);border-color:#f38d2540}
+.notice.err{background:#3a1f1d;border-color:#ee5b5140}
+.notice .tx{flex:1;min-width:0}
+.notice .h{font-weight:500;color:var(--fg)}
+.notice .d{font-size:12px;color:var(--muted)}
+.notice.warn .d{color:#d9c2aa}
+.btn{font:inherit;font-size:12.5px;border-radius:8px;padding:5px 12px;border:1px solid var(--line);background:var(--raised);color:var(--fg);white-space:nowrap}
+.btn.primary{background:var(--orange);border-color:var(--orange);color:#1b1006;font-weight:600}
+.btn.ghost{background:transparent;border-color:transparent;color:var(--muted)}
+.x{color:#8d8d8d;font-size:16px;line-height:1;padding:0 2px}
+.tag{font-size:11px;color:var(--accent-text);background:#f38d2518;border-radius:5px;padding:1px 6px}
+.mute{color:var(--muted)}
+.num{font-variant-numeric:tabular-nums}
+.mb{--bg:#1d1e22;--card:#25262c;--text:#eeeef0;--muted:#9c9ca6;--line:rgba(255,255,255,.08);
+width:400px;border-radius:16px;background:var(--bg);color:var(--text);border:1px solid #ffffff1f;overflow:hidden;display:flex;flex-direction:column;font-size:13.5px;flex:none}
+.mb header{height:52px;display:flex;align-items:center;padding:0 18px;gap:10px;font-weight:600;font-size:15px}
+.fox{width:22px;height:22px;border-radius:6px;background:#f38d25}
+.mb header .who{margin-left:auto;font-weight:400;background:#2a2b31;border-radius:8px;padding:4px 10px;font-size:13px}
+.mb header .ic{color:var(--muted);font-weight:400;font-size:15px;width:22px;text-align:center}
+.mb main{padding:0 14px 14px;display:flex;flex-direction:column;gap:10px}
+.back{color:var(--muted);font-size:13px;padding:0 4px 2px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.r{display:flex;align-items:center;gap:10px;padding:12px 14px;border-top:1px solid var(--line)}
+.r:first-child{border-top:0}.r .v{margin-left:auto;color:var(--muted)}
+.r .tx{flex:1;min-width:0}.r .s{font-size:12px;color:var(--muted);margin-top:1px}
+.r .ico{width:16px;height:16px;border:1.4px solid var(--muted);border-radius:4px;flex:none}
+.mb .btn{font-size:12.5px;border-radius:8px}
+.mb .btn.wide{width:100%;padding:7px}
+.link{color:var(--muted);font-size:12.5px;text-align:center;padding:2px 0 0}
+.bar{height:3px;border-radius:2px;background:#ffffff14;overflow:hidden}.bar i{display:block;height:100%;width:42%;background:#f38d25}
+.field{flex:1;height:30px;border:1px solid #ffffff24;border-radius:7px;padding:0 9px;display:flex;align-items:center;color:#7d7d86;font-size:12.5px;font-family:"JetBrains Mono",monospace;min-width:0;overflow:hidden;white-space:nowrap}
+.mono{font-family:"JetBrains Mono",monospace;font-size:12px}
+.err{font-size:12px;color:#e9a29c}
+.grid{display:grid;grid-template-columns:repeat(3,400px);gap:22px 22px}
+.cap{font-size:12px;color:#7d7d7d;margin:0 0 8px}
+</style><body style='width:1300px'><div style='padding:28px'><h2 style='margin:0 0 18px;font-weight:600;font-size:17px'>FEN-1170 Menubar 接入 Fenbase（设计稿）</h2><div class=grid><div><p class=cap>1 未连接（默认路径：一键新建）</p><div class=mb><header><span class=fox></span>Fennec<span class=who>Shiqi Mei</span><span class=ic>◔</span><span class=ic>⚙</span></header><main><div class=back>‹ 账户</div><div class=card><div class=r>Shiqi Mei<span class=badge style='margin-left:auto;font-size:12px;color:#e8b878;border:1px solid #f38d2566;background:#392c2180;border-radius:7px;padding:3px 9px'>Pro</span></div></div><div class=card><div class=r><div class=tx>Fenbase<div class=s>会话和工作区放在一台一直在线的服务器上</div></div></div><div class=r style='flex-direction:column;align-items:stretch;gap:8px'><button class='btn primary wide'>在 Runta 上新建</button><div class=link>已有服务器？输入连接串</div></div></div></main></div></div><div><p class=cap>2 新建中</p><div class=mb><header><span class=fox></span>Fennec<span class=who>Shiqi Mei</span><span class=ic>◔</span><span class=ic>⚙</span></header><main><div class=back>‹ 账户</div><div class=card><div class=r>Shiqi Mei<span class=badge style='margin-left:auto;font-size:12px;color:#e8b878;border:1px solid #f38d2566;background:#392c2180;border-radius:7px;padding:3px 9px'>Pro</span></div></div><div class=card><div class=r><div class=tx>Fenbase<div class=s>正在 Runta 上新建，约 1 分钟</div></div></div><div class=r><div class=bar style='flex:1'><i></i></div></div></div></main></div></div><div><p class=cap>3 已连接</p><div class=mb><header><span class=fox></span>Fennec<span class=who>Shiqi Mei</span><span class=ic>◔</span><span class=ic>⚙</span></header><main><div class=back>‹ 账户</div><div class=card><div class=r>Shiqi Mei<span class=badge style='margin-left:auto;font-size:12px;color:#e8b878;border:1px solid #f38d2566;background:#392c2180;border-radius:7px;padding:3px 9px'>Pro</span></div></div><div class=card><div class=r><div class=tx>Fenbase<div class=s>已连接</div></div><button class='btn ghost'>断开</button></div><div class=r><div class=tx><span class=mono>fennec://shiqi@fb-7k2q.runta.cloud/default</span><div class=s>Runta 托管 · 新加坡</div></div></div><div class=r><div class=tx>连接串</div><button class=btn>复制</button></div></div></main></div></div><div><p class=cap>4 输入连接串（次要入口）</p><div class=mb><header><span class=fox></span>Fennec<span class=who>Shiqi Mei</span><span class=ic>◔</span><span class=ic>⚙</span></header><main><div class=back>‹ 账户</div><div class=card><div class=r>Shiqi Mei<span class=badge style='margin-left:auto;font-size:12px;color:#e8b878;border:1px solid #f38d2566;background:#392c2180;border-radius:7px;padding:3px 9px'>Pro</span></div></div><div class=card><div class=r><div class=tx>Fenbase</div></div><div class=r><div class=field>fennec://user:••••@host/workspace</div><button class='btn primary'>连接</button></div><div class=r style='border-top:0;padding-top:0'><div class=link style='text-align:left'>改用 Runta 一键新建</div></div></div></main></div></div><div><p class=cap>5 连接失败</p><div class=mb><header><span class=fox></span>Fennec<span class=who>Shiqi Mei</span><span class=ic>◔</span><span class=ic>⚙</span></header><main><div class=back>‹ 账户</div><div class=card><div class=r>Shiqi Mei<span class=badge style='margin-left:auto;font-size:12px;color:#e8b878;border:1px solid #f38d2566;background:#392c2180;border-radius:7px;padding:3px 9px'>Pro</span></div></div><div class=card><div class=r><div class=tx>Fenbase</div></div><div class=r><div class=field>fennec://shiqi:••••@fb.example.com/default</div><button class='btn primary'>连接</button></div><div class=r style='border-top:0;padding-top:0'><span class=err>用户名或密码不对</span></div></div></main></div></div><div><p class=cap>6 新建失败</p><div class=mb><header><span class=fox></span>Fennec<span class=who>Shiqi Mei</span><span class=ic>◔</span><span class=ic>⚙</span></header><main><div class=back>‹ 账户</div><div class=card><div class=r>Shiqi Mei<span class=badge style='margin-left:auto;font-size:12px;color:#e8b878;border:1px solid #f38d2566;background:#392c2180;border-radius:7px;padding:3px 9px'>Pro</span></div></div><div class=card><div class=r><div class=tx>Fenbase<div class=s>Runta 暂时无法新建，稍后再试或输入连接串</div></div></div><div class=r style='gap:8px;justify-content:flex-end'><button class='btn ghost'>输入连接串</button><button class='btn primary'>重试</button></div></div></main></div></div></div><div class=notes style='width:auto;max-width:1244px;margin-top:26px'><section><h3>位置</h3>账户页里，账户卡下面一张 Fenbase 卡。不加新标签页：大多数人只在第一次设置时来这里。</section><section><h3>默认路径</h3>一个按钮「在 Runta 上新建」：Runta 建好托管 Fenbase，把连接串交给 Fennec，守护进程保存并连上；CLI 和 Desktop 同时生效，用户不碰连接串。</section><section><h3>次要入口</h3>一行灰色文字链接打开输入框；连接串遮住密码。连接前先验证，密码错不会替换已能用的连接。</section><section><h3>状态</h3>只用一行灰色副标题说明（已连接 / 正在重连 / 用户名或密码不对），不加圆点、图标或提示条。进度条沿用 Machines 页细橙色样式。</section><section><h3>现在</h3>Runta 还没有托管 Fenbase 接口，所以实现前 1、2、6 只能先隐藏按钮、直接显示 4。需要 Runta 提供什么见 runta-hosting.md。</section></div></div></body></html>

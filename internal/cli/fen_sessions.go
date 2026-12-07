@@ -125,6 +125,9 @@ func fenCommand(arguments []string, output io.Writer) error {
 	if len(arguments) >= 2 && arguments[0] == "attach" && arguments[1] == "--fenbase" {
 		return fenbaseAttach(arguments[2:], os.Stdin, output)
 	}
+	if len(arguments) > 0 && arguments[0] == "fenbase" {
+		return fenbaseCommand(arguments[1:], os.Stdin, output)
+	}
 	if len(arguments) > 0 && arguments[0] == "agent" {
 		return fenAgentLogin(arguments[1:], output)
 	}
