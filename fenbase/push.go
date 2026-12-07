@@ -102,6 +102,16 @@ func (server *Server) notifyCanonicalAsync(userID, workspaceID, key string, noti
 	if userID == "" || workspaceID == "" {
 		return
 	}
+	state := server.Store.Snapshot()
+	user, userOK := state.Users[userID]
+	workspace, wsOK := state.Workspaces[workspaceID]
+	if !userOK || !wsOK || !canAccess(user, workspace) {
+		return
+	}
+	store, err := server.scopedPushStore(userID, workspaceID)
+	if err != nil || len(store.PushDeviceNames()) == 0 {
+		return
+	}
 	if key != "" {
 		dedupKey := userID + "\x00" + workspaceID + "\x00" + key
 		if _, exists := server.notified.LoadOrStore(dedupKey, true); exists {
@@ -109,6 +119,6 @@ func (server *Server) notifyCanonicalAsync(userID, workspaceID, key string, noti
 		}
 	}
 	go func() {
-		_, _ = server.notifyCanonicalEvent(userID, workspaceID, "", notification)
+		_ = store.Notify(notification)
 	}()
 }
