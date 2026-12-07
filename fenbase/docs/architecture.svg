@@ -45,7 +45,7 @@
     <rect y="22" width="20" height="16" rx="4" fill="#e9eef2" stroke="#678495" stroke-width="2"/>
     <text x="32" y="37" class="small">System of record</text>
     <rect y="53" width="20" height="16" rx="4" class="platform"/>
-    <text x="32" y="68" class="small">Runta-provided</text>
+    <text x="32" y="68" class="small">Runs on Runta</text>
   </g>
 
   <rect x="540" y="150" width="500" height="100" rx="22" class="external"/>
@@ -138,9 +138,9 @@
   <text x="1262" y="451" class="label">OCI image registry</text>
   <rect x="1240" y="611" width="296" height="68" rx="18" class="external"/>
   <text x="1262" y="651" class="label">Object storage</text>
-  <rect x="1216" y="751" width="344" height="124" rx="22" class="platform"/>
-  <rect x="1352" y="739" width="72" height="24" fill="#f8f8f9"/>
-  <text x="1388" y="757" text-anchor="middle" class="small muted">Runta</text>
+  <rect x="516" y="270" width="1044" height="605" rx="22" class="platform"/>
+  <rect x="1352" y="258" width="72" height="24" fill="#f8f8f9"/>
+  <text x="1388" y="276" text-anchor="middle" class="small muted">Runta</text>
   <rect x="1240" y="781" width="296" height="68" rx="18" class="external compute"/>
   <text x="1262" y="821" class="label compute-label">Runta VMs</text>
 
