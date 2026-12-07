@@ -21,6 +21,9 @@ type draftWaitExecutor struct {
 }
 
 func (e *draftWaitExecutor) Query(ctx context.Context, method string, params any) (json.RawMessage, error) {
+	if method == "terminal.list" {
+		return e.terminals()
+	}
 	if method == "terminal.send" {
 		e.sends++
 		deadline, ok := ctx.Deadline()
@@ -34,9 +37,15 @@ func (e *draftWaitExecutor) Query(ctx context.Context, method string, params any
 
 func TestSteerTimeoutIsNotSilentlyRecordedAsDelivered(t *testing.T) {
 	s, store, project, request := steerFixture(t, &fakeAgent{status: "working", readable: true})
-	executor := &draftWaitExecutor{executorFixture: &executorFixture{}, t: t}
-	s.Executor = executor
 	request, _ = store.Request(project.ID, request.Number)
+	executor := &draftWaitExecutor{
+		executorFixture: &executorFixture{
+			sessions: []Session{{ID: request.ExecutionSession(), Address: "t1", State: "live"}},
+			handle:   board.RunHandle{Project: project.ID, Number: request.Number, Agent: request.Agent, Session: request.ExecutionSession()},
+		},
+		t: t,
+	}
+	s.Executor = executor
 	err := s.steer(context.Background(), project, request, "t1")
 	if !errors.Is(err, ErrInputUnconfirmed) || !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("unexpected send result: %v", err)

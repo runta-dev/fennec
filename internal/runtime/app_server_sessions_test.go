@@ -124,7 +124,13 @@ func startFakeCodexAppServer(t *testing.T, socketPath string, initial []codexApp
 }
 
 func TestCodexAppServerListReadSendStop(t *testing.T) {
-	home := t.TempDir()
+	// Use a short temp directory so the AF_UNIX control socket stays under the
+	// 104/108-byte sun_path limit on macOS and Linux.
+	home, err := os.MkdirTemp("/tmp", "fx-")
+	if err != nil {
+		t.Fatalf("MkdirTemp: %v", err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(home) })
 	sock := CodexAppServerSocket(filepath.Join(home, ".local/fennec/chatgpt/codex"))
 	tid := "01a24213-ee9a-7791-8d53-9fa1ed530705"
 	ephemeralID := "01a24213-ee9a-7791-8d53-9fa1ed530706"

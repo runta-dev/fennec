@@ -3,6 +3,7 @@ package board
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math/rand"
 	"slices"
 	"testing"
@@ -29,7 +30,7 @@ func TestPropertyProjectKeysStayUniqueAcrossTheBoard(t *testing.T) {
 			switch op := r.Intn(4); {
 			case op <= 1 || len(live) == 0:
 				p, err := s.CreateProject(Project{
-					Name: proptest.Pick(r, "Fennec", "Fennec project", "Fen", "Tasks", "Abcdefgh", "Watch TV"),
+					Name: fmt.Sprintf("%s %d", proptest.Pick(r, "Fennec", "Fennec project", "Fen", "Tasks", "Abcdefgh", "Watch TV"), step),
 					Key:  proptest.Pick(r, "", "", "FEN", "FEN2", "TASK", "ABCDEF", "TV"),
 				})
 				if err != nil {
