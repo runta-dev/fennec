@@ -142,7 +142,7 @@
   const stage = billing.billing_notice;
   notice.replaceChildren(); notice.hidden = !stage || !!billing.billing_notice_dismissed || !!billing.offline;
   if (notice.hidden) return;
-  const amount = new Intl.NumberFormat(document.documentElement.lang, {style: 'currency', currency: 'USD'}).format((billing.balance || 0) / 100);
+  const amount = new Intl.NumberFormat(document.documentElement.lang, {style: 'currency', currency: 'USD', currencyDisplay: 'narrowSymbol'}).format((billing.balance || 0) / 100);
   let title = '[[i18n:ui.credit_low]]';
   if (['low', 'critical'].includes(stage) && billing.balance_hours != null) title = billing.balance_hours <= 24 ? '[[i18n:ui.credit_hours]]' : '[[i18n:ui.credit_days]]';
   if (stage === 'exhausted') title = '[[i18n:ui.credit_exhausted]]';

@@ -104,6 +104,11 @@ final class AccountUsage {
                           net_rx_bytes: 1.31 * 1_073_741_824, net_tx_bytes: 286 * 1_048_576,
                           cpu_history: cpu, mem_history: cpu.map { 26 + $0 / 4 })
         billing = Billing(currency: "USD", balance: 2500, spend: 418, cpu: "61.40 vCPU-h", memory: "122.80 GiB-h", disk: "1,190.40 GiB-h")
+        #if DEBUG
+        if UserDefaults.standard.bool(forKey: "PreviewCreditExhausted") {
+            billing = Billing(currency: "USD", balance: 0, spend: 5000, access_state: "restricted", restriction_reason: "balance_exhausted", billing_notice: "exhausted", plan: "")
+        }
+        #endif
         billingFailed = false
     }
 

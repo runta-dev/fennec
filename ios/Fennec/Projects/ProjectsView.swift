@@ -103,7 +103,8 @@ struct ProjectsView: View {
                 }
             }
             .task(id: "credits/\(path.isEmpty)/\(scenePhase == .active)") {
-                guard !app.preview, path.isEmpty, scenePhase == .active else { return }
+                guard path.isEmpty, scenePhase == .active else { return }
+                if app.preview { creditUsage.showDemo(); return }
                 while !Task.isCancelled {
                     await creditUsage.loadBilling(auth.core)
                     do { try await Task.sleep(for: .seconds(30)) } catch { return }
