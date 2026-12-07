@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fennec/internal/agentservice"
+	"fennec/internal/control"
 	"fmt"
 	"net/http"
 	"os"
@@ -37,20 +38,23 @@ type Message struct {
 	Session   string          `json:"session,omitempty"`
 	Data      json.RawMessage `json:"data,omitempty"`
 	Error     string          `json:"error,omitempty"`
+	fault     *control.Fault
 }
 
 func payload(value any) json.RawMessage { data, _ := json.Marshal(value); return data }
 
 type peer struct {
-	conn      *websocket.Conn
-	write     sync.Mutex
-	user      User
-	workspace string
-	epoch     uint64
-	address   string
-	done      chan struct{}
-	attached  map[string]uint64
-	mu        sync.Mutex
+	conn            *websocket.Conn
+	write           sync.Mutex
+	user            User
+	workspace       string
+	epoch           uint64
+	address         string
+	done            chan struct{}
+	attached        map[string]uint64
+	mu              sync.Mutex
+	attachMu        sync.Mutex
+	controlProtocol bool
 }
 
 func (connection *peer) send(message Message) error {
@@ -150,11 +154,17 @@ func (server *Server) serveConnection(writer http.ResponseWriter, request *http.
 	conn.SetReadDeadline(time.Now().Add(20 * time.Second))
 	connection := &peer{conn: conn, done: make(chan struct{}), attached: map[string]uint64{}, address: request.RemoteAddr}
 	var requests sync.WaitGroup
+	var streamDone chan struct{}
 	registered := false
 	defer func() {
 		close(connection.done)
+		connection.conn.Close()
 		server.removeWorker(connection)
 		requests.Wait()
+		if streamDone != nil {
+			<-streamDone
+		}
+		server.releaseControl(connection, "")
 		if registered {
 			server.peerWG.Done()
 		}
@@ -167,6 +177,7 @@ func (server *Server) serveConnection(writer http.ResponseWriter, request *http.
 		Username  string `json:"username"`
 		Workspace string `json:"workspace"`
 		First     string `json:"first"`
+		Protocol  string `json:"protocol"`
 	}
 	if json.Unmarshal(hello.Data, &begin) != nil {
 		return
@@ -203,6 +214,7 @@ func (server *Server) serveConnection(writer http.ResponseWriter, request *http.
 	connection.user = user
 	connection.epoch = user.Epoch
 	connection.workspace = workspace.ID
+	connection.controlProtocol = begin.Protocol == "control/1"
 	server.mu.Lock()
 	if server.closing {
 		server.mu.Unlock()
@@ -213,34 +225,62 @@ func (server *Server) serveConnection(writer http.ResponseWriter, request *http.
 	server.mu.Unlock()
 	registered = true
 	defer func() {
-		server.releaseControl(connection, "")
 		server.mu.Lock()
 		delete(server.peers, connection)
 		server.mu.Unlock()
 	}()
-	connection.send(Message{Version: 1, Type: "auth.ok", Workspace: workspace.ID, Data: payload(map[string]string{"server": signature})})
+	connection.send(Message{Version: 1, Type: "auth.ok", Workspace: workspace.ID, Data: payload(map[string]string{"server": signature, "protocol": "control/1"})})
 	conn.SetReadDeadline(time.Time{})
-	go server.streamEvents(connection)
+	streamDone = make(chan struct{})
+	go func() { defer close(streamDone); server.streamEvents(connection) }()
 	slots := make(chan struct{}, 32)
 	for {
-		var message Message
-		if conn.ReadJSON(&message) != nil {
+		var raw json.RawMessage
+		if conn.ReadJSON(&raw) != nil {
 			return
 		}
-		if message.Version != 1 || message.ID == "" {
+		message, standard, decodeErr := decodeRequest(raw, connection.workspace)
+		if decodeErr != nil {
+			return
+		}
+		if message.Version != 1 || message.ID == "" || len(message.ID) > 128 {
 			return
 		}
 		select {
 		case slots <- struct{}{}:
 		default:
-			connection.send(Message{Version: 1, ID: message.ID, Type: "error", Error: "too many outstanding requests"})
+			if standard {
+				connection.sendControl(control.Response{Version: control.Version, ID: message.ID, Error: &control.Fault{Code: "busy", Message: "too many outstanding requests", Retryable: true}})
+			} else {
+				connection.send(Message{Version: 1, ID: message.ID, Type: "error", Error: "too many outstanding requests"})
+			}
 			continue
 		}
 		requests.Add(1)
-		go func(message Message) {
+		go func(message Message, standard bool) {
 			defer requests.Done()
 			defer func() { <-slots }()
+			if message.Type == "session.attach" || message.Type == "session.detach" {
+				connection.attachMu.Lock()
+				defer connection.attachMu.Unlock()
+			}
 			result, err := server.dispatch(connection, message)
+			if standard {
+				response := control.Response{Version: control.Version, ID: message.ID, Result: payload(result)}
+				if err != nil {
+					response.Result = nil
+					response.Error = &control.Fault{Code: "request_failed", Message: err.Error()}
+					var fault *control.Fault
+					if errors.As(err, &fault) {
+						response.Error = fault
+					}
+				}
+				err = connection.sendControl(response)
+				if err != nil {
+					connection.conn.Close()
+				}
+				return
+			}
 			response := Message{Version: 1, ID: message.ID, Type: "result", Data: payload(result)}
 			if err != nil {
 				response.Type = "error"
@@ -250,7 +290,7 @@ func (server *Server) serveConnection(writer http.ResponseWriter, request *http.
 			if connection.send(response) != nil {
 				connection.conn.Close()
 			}
-		}(message)
+		}(message, standard)
 	}
 }
 
@@ -272,22 +312,25 @@ func (server *Server) authorize(connection *peer, workspaceID string) (Workspace
 
 func (server *Server) dispatch(connection *peer, message Message) (any, error) {
 	var input struct {
-		Name     string     `json:"name"`
-		User     string     `json:"user"`
-		Harness  string     `json:"harness"`
-		Text     string     `json:"text"`
-		After    uint64     `json:"after"`
-		Path     string     `json:"path"`
-		Offset   int64      `json:"offset"`
-		Limit    int        `json:"limit"`
-		Change   FileWrite  `json:"change"`
-		Command  []string   `json:"command"`
-		Result   ToolResult `json:"result"`
-		Job      string     `json:"job"`
-		Provider string     `json:"provider"`
-		Lease    string     `json:"lease"`
-		Seconds  int        `json:"seconds"`
-		Turn     string     `json:"turn"`
+		Name      string     `json:"name"`
+		User      string     `json:"user"`
+		Harness   string     `json:"harness"`
+		Text      string     `json:"text"`
+		After     uint64     `json:"after"`
+		Path      string     `json:"path"`
+		Offset    int64      `json:"offset"`
+		Limit     int        `json:"limit"`
+		Change    FileWrite  `json:"change"`
+		Command   []string   `json:"command"`
+		Result    ToolResult `json:"result"`
+		Job       string     `json:"job"`
+		Provider  string     `json:"provider"`
+		Lease     string     `json:"lease"`
+		Seconds   int        `json:"seconds"`
+		Turn      string     `json:"turn"`
+		Operation string     `json:"operation_id"`
+		Request   string     `json:"request_id"`
+		Decision  string     `json:"decision"`
 	}
 	if len(message.Data) > 0 {
 		if err := json.Unmarshal(message.Data, &input); err != nil {
@@ -302,6 +345,8 @@ func (server *Server) dispatch(connection *peer, message Message) (any, error) {
 	switch message.Type {
 	case "ping":
 		return map[string]string{"protocol": "fenbase/1"}, nil
+	case "api.methods":
+		return map[string]any{"version": control.Version, "methods": []string{"sessions.list", "sessions.attach", "sessions.send", "sessions.read", "sessions.stop", "session.create", "session.start", "session.detach", "session.runtime", "session.respond", "session.request", "session.operation", "session.interrupt"}, "capabilities": []string{"cursor_attach_v1", "turn_item_v1", "pending_request_v1", "input_operation_v1"}}, nil
 	case "harness.list":
 		return HarnessCatalog(), nil
 	case "harness.capabilities":
@@ -429,12 +474,15 @@ func (server *Server) dispatch(connection *peer, message Message) (any, error) {
 		defer lock.Unlock()
 		err := writeFile(server.Store.WorkPath(workspace.ID), workspace.Quota, input.Change)
 		return map[string]any{"hash": digest(input.Change.Data)}, err
-	case "session.list":
+	case "session.list", "sessions.list":
 		sessions := []Session{}
 		for _, session := range state.Sessions {
 			if session.Workspace == workspace.ID {
 				sessions = append(sessions, session)
 			}
+		}
+		if message.Type == "sessions.list" {
+			return server.clientSessionListing(sessions), nil
 		}
 		return sessions, nil
 	case "session.create":
@@ -450,10 +498,15 @@ func (server *Server) dispatch(connection *peer, message Message) (any, error) {
 		return server.workerResult(connection, input.Job, input.Result)
 	}
 	session, exists := state.Sessions[message.Session]
+	if !exists {
+		if id, err := uuid.Parse(message.Session); err == nil {
+			session, exists = state.Sessions[id.String()]
+		}
+	}
 	if !exists || session.Workspace != workspace.ID {
 		return nil, errors.New("session not found")
 	}
-	if session.Owner != current.ID && (message.Type == "session.start" || message.Type == "session.input" || message.Type == "session.stop" || message.Type == "session.unload" || message.Type == "session.interrupt" || message.Type == "session.archive" || message.Type == "session.delete" || message.Type == "compute.execute") {
+	if session.Owner != current.ID && (message.Type == "session.start" || message.Type == "session.input" || message.Type == "session.respond" || message.Type == "session.stop" || message.Type == "session.unload" || message.Type == "session.interrupt" || message.Type == "session.archive" || message.Type == "session.delete" || message.Type == "compute.execute") {
 		return nil, errors.New("session owner required to use its provider account")
 	}
 	switch message.Type {
@@ -466,10 +519,21 @@ func (server *Server) dispatch(connection *peer, message Message) (any, error) {
 		}
 		return map[string]any{"loaded": true, "turn": host.currentTurn(), "compatibility": host.Compatibility(), "capabilities": host.Capabilities(), "provenance": session.Runtime}, nil
 	case "session.attach":
+		server.mu.Lock()
+		host := server.hosts[session.ID]
+		generation := ""
+		if host != nil {
+			generation = host.generation
+		}
+		result, err := server.Store.Attach(session, input.After, generation)
+		server.mu.Unlock()
+		if err != nil {
+			return nil, err
+		}
 		connection.mu.Lock()
 		connection.attached[session.ID] = input.After
 		connection.mu.Unlock()
-		return session, nil
+		return result, nil
 	case "session.detach":
 		server.releaseControl(connection, session.ID)
 		connection.mu.Lock()
@@ -478,6 +542,18 @@ func (server *Server) dispatch(connection *peer, message Message) (any, error) {
 		return map[string]bool{"ok": true}, nil
 	case "trajectory.export":
 		return server.Store.Events(session, input.After, 128)
+	case "session.operation":
+		return server.Store.Operation(session, input.Operation)
+	case "session.request":
+		return server.Store.Request(session, input.Request)
+	case "session.respond":
+		server.mu.Lock()
+		host := server.hosts[session.ID]
+		server.mu.Unlock()
+		if host == nil {
+			return nil, errors.New("approval callback expired with its runtime")
+		}
+		return host.respond(connection, input.Request, input.Decision)
 	case "session.start":
 		return server.startHost(connection, session)
 	case "session.interrupt":
@@ -492,6 +568,16 @@ func (server *Server) dispatch(connection *peer, message Message) (any, error) {
 	case "session.archive", "session.delete":
 		return nil, errors.New("durable archive and deletion are not implemented by this adapter")
 	case "session.input":
+		if input.Text == "" || len(input.Text) > 1<<20 {
+			return nil, errors.New("input must contain 1-1048576 bytes")
+		}
+		if input.Operation == "" {
+			return nil, errors.New("operation_id required; query session.operation before retrying uncertain input")
+		}
+		operation, fresh, err := server.Store.ReserveInput(session, input.Operation, input.Text)
+		if err != nil || !fresh {
+			return operation, err
+		}
 		server.mu.Lock()
 		if controller := server.controllers[session.ID]; controller != nil && controller != connection {
 			server.mu.Unlock()
@@ -505,14 +591,17 @@ func (server *Server) dispatch(connection *peer, message Message) (any, error) {
 		if host == nil {
 			return nil, errors.New("session is not running")
 		}
-		if _, err = server.Store.AppendEvent(session, "input", map[string]string{"text": input.Text}); err != nil {
-			return nil, err
-		}
 		err = host.Send(session.ID, input.Text)
 		if err != nil {
 			server.releaseControl(connection, session.ID)
 		}
-		return map[string]bool{"accepted": err == nil}, err
+		if err == nil {
+			operation.State = "submitted"
+		}
+		if _, persistErr := server.Store.AppendEvent(session, "operation.updated", operation); persistErr != nil {
+			return nil, persistErr
+		}
+		return operation, err
 	case "session.stop", "session.unload":
 		server.mu.Lock()
 		host := server.hosts[session.ID]
@@ -526,7 +615,7 @@ func (server *Server) dispatch(connection *peer, message Message) (any, error) {
 	case "compute.execute":
 		return server.execute(context.Background(), connection, session, input.Command)
 	}
-	return nil, errors.New("unsupported operation")
+	return nil, &control.Fault{Code: "unsupported_operation", Message: "unsupported operation"}
 }
 
 func (server *Server) streamEvents(connection *peer) {
@@ -538,41 +627,49 @@ func (server *Server) streamEvents(connection *peer) {
 			return
 		case <-ticker.C:
 		}
+		connection.attachMu.Lock()
+		if err := server.streamBatch(connection); err != nil {
+			connection.attachMu.Unlock()
+			connection.conn.Close()
+			return
+		}
+		connection.attachMu.Unlock()
+	}
+}
+
+func (server *Server) streamBatch(connection *peer) error {
+	connection.mu.Lock()
+	attached := map[string]uint64{}
+	for id, cursor := range connection.attached {
+		attached[id] = cursor
+	}
+	connection.mu.Unlock()
+	state := server.Store.Snapshot()
+	for id, cursor := range attached {
+		session, exists := state.Sessions[id]
+		if !exists {
+			continue
+		}
+		if _, err := server.authorize(connection, session.Workspace); err != nil {
+			return err
+		}
+		events, err := server.Store.Events(session, cursor, 32)
+		if err != nil {
+			return err
+		}
+		for _, event := range events {
+			if err = connection.sendEvent(session, event); err != nil {
+				return err
+			}
+			cursor = event.Sequence
+		}
 		connection.mu.Lock()
-		attached := map[string]uint64{}
-		for id, cursor := range connection.attached {
-			attached[id] = cursor
+		if previous, exists := connection.attached[id]; exists && previous == attached[id] {
+			connection.attached[id] = cursor
 		}
 		connection.mu.Unlock()
-		state := server.Store.Snapshot()
-		for id, cursor := range attached {
-			session, exists := state.Sessions[id]
-			if !exists {
-				continue
-			}
-			if _, err := server.authorize(connection, session.Workspace); err != nil {
-				connection.conn.Close()
-				return
-			}
-			events, err := server.Store.Events(session, cursor, 32)
-			if err != nil {
-				connection.conn.Close()
-				return
-			}
-			for _, event := range events {
-				if err = connection.send(Message{Version: 1, Type: "session.output", Session: id, Workspace: session.Workspace, Data: payload(event)}); err != nil {
-					connection.conn.Close()
-					return
-				}
-				cursor = event.Sequence
-			}
-			connection.mu.Lock()
-			if previous, exists := connection.attached[id]; exists && previous == attached[id] {
-				connection.attached[id] = cursor
-			}
-			connection.mu.Unlock()
-		}
 	}
+	return nil
 }
 
 func Init(directory, username, password string) error {

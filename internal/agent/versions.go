@@ -3,7 +3,6 @@ package agent
 import (
 	"context"
 	"fennec/internal/agentcmd"
-	"fennec/internal/launcher"
 	"fmt"
 	"os"
 	"os/exec"
@@ -67,7 +66,7 @@ func DetectVersions(ctx context.Context) []VersionInfo {
 			}
 			candidate := filepath.Join(dir, agentcmd.BinaryName(id))
 			if originalExecutable(home, candidate) {
-				path, err = launcher.OriginalEntry(candidate)
+				path, err = agentcmd.OriginalEntry(candidate)
 				if err != nil {
 					continue
 				}
@@ -109,7 +108,7 @@ func VersionAt(ctx context.Context, path string) (string, error) {
 	if !filepath.IsAbs(path) || !originalExecutable(home, path) {
 		return "", fmt.Errorf("invalid agent executable")
 	}
-	path, err = launcher.OriginalEntry(path)
+	path, err = agentcmd.OriginalEntry(path)
 	if err != nil {
 		return "", err
 	}

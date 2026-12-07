@@ -5,6 +5,8 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
+	"fennec/internal/agentservice"
+	"fennec/internal/control"
 	"fmt"
 	"strings"
 	"sync"
@@ -15,15 +17,19 @@ import (
 )
 
 type Client struct {
-	conn      *websocket.Conn
-	Workspace string
-	write     sync.Mutex
-	mu        sync.Mutex
-	pending   map[string]chan Message
-	events    chan Message
-	done      chan struct{}
-	next      atomic.Uint64
+	conn       *websocket.Conn
+	Workspace  string
+	write      sync.Mutex
+	mu         sync.Mutex
+	pending    map[string]chan Message
+	events     chan Message
+	eventQueue chan Message
+	eventBytes atomic.Int64
+	done       chan struct{}
+	next       atomic.Uint64
 }
+
+var ErrAuthentication = errors.New("authentication failed")
 
 func Dial(ctx context.Context, uri ConnectionURI) (*Client, error) {
 	conn, _, err := websocket.DefaultDialer.DialContext(ctx, uri.Endpoint, nil)
@@ -33,14 +39,18 @@ func Dial(ctx context.Context, uri ConnectionURI) (*Client, error) {
 	conn.SetReadLimit(12 << 20)
 	conn.SetReadDeadline(time.Now().Add(20 * time.Second))
 	first := "n=" + strings.ReplaceAll(strings.ReplaceAll(uri.Username, "=", "=3D"), ",", "=2C") + ",r=" + randomToken()
-	if err = conn.WriteJSON(Message{Version: 1, Type: "auth.begin", Data: payload(map[string]string{"username": uri.Username, "workspace": uri.Workspace, "first": first})}); err != nil {
+	if err = conn.WriteJSON(Message{Version: 1, Type: "auth.begin", Data: payload(map[string]string{"username": uri.Username, "workspace": uri.Workspace, "first": first, "protocol": "control/1"})}); err != nil {
 		conn.Close()
 		return nil, err
 	}
 	var response Message
-	if err = conn.ReadJSON(&response); err != nil || response.Type != "auth.challenge" {
+	if err = conn.ReadJSON(&response); err != nil {
 		conn.Close()
-		return nil, errors.New("authentication failed")
+		return nil, err
+	}
+	if response.Type != "auth.challenge" {
+		conn.Close()
+		return nil, ErrAuthentication
 	}
 	var challenge struct {
 		Server string `json:"server"`
@@ -52,36 +62,81 @@ func Dial(ctx context.Context, uri ConnectionURI) (*Client, error) {
 	final, expected, err := clientProof(uri.Password, first, challenge.Server)
 	if err != nil {
 		conn.Close()
-		return nil, err
+		return nil, fmt.Errorf("invalid challenge: %w", err)
 	}
 	if err = conn.WriteJSON(Message{Version: 1, Type: "auth.final", Data: payload(map[string]string{"final": final})}); err != nil {
 		conn.Close()
 		return nil, err
 	}
-	if err = conn.ReadJSON(&response); err != nil || response.Type != "auth.ok" {
+	if err = conn.ReadJSON(&response); err != nil {
 		conn.Close()
-		return nil, errors.New("authentication failed")
+		return nil, err
+	}
+	if response.Type != "auth.ok" {
+		conn.Close()
+		return nil, ErrAuthentication
 	}
 	var signature struct {
-		Server string `json:"server"`
+		Server   string `json:"server"`
+		Protocol string `json:"protocol"`
 	}
 	json.Unmarshal(response.Data, &signature)
 	if subtle.ConstantTimeCompare([]byte(signature.Server), []byte(expected)) != 1 {
 		conn.Close()
-		return nil, errors.New("server authentication failed")
+		return nil, fmt.Errorf("server %w", ErrAuthentication)
+	}
+	if signature.Protocol != "control/1" {
+		conn.Close()
+		return nil, errors.New("server does not support the required control/1 session protocol")
 	}
 	conn.SetReadDeadline(time.Time{})
-	client := &Client{conn: conn, Workspace: response.Workspace, pending: map[string]chan Message{}, events: make(chan Message, 128), done: make(chan struct{})}
+	client := &Client{conn: conn, Workspace: response.Workspace, pending: map[string]chan Message{}, events: make(chan Message), eventQueue: make(chan Message, 128), done: make(chan struct{})}
+	go client.publishEvents()
 	go client.read()
 	return client, nil
 }
 
 func (client *Client) read() {
 	defer close(client.done)
-	defer close(client.events)
+	defer client.conn.Close()
 	for {
+		var raw json.RawMessage
+		if client.conn.ReadJSON(&raw) != nil {
+			return
+		}
+		var header struct {
+			Version int `json:"v"`
+		}
+		if json.Unmarshal(raw, &header) != nil {
+			return
+		}
 		var message Message
-		if client.conn.ReadJSON(&message) != nil {
+		if header.Version == 0 {
+			var notification control.Request
+			if json.Unmarshal(raw, &notification) != nil {
+				return
+			}
+			if notification.Method != "" {
+				if notification.Version != control.Version || notification.Method != "sessions.event" || notification.ID != "" {
+					return
+				}
+				var value agentservice.SessionNotification
+				if json.Unmarshal(notification.Params, &value) != nil {
+					return
+				}
+				message = Message{Version: 1, Type: "session.output", Session: value.SessionID, Workspace: value.Workspace, Data: payload(value.Event)}
+			} else {
+				var response control.Response
+				if json.Unmarshal(raw, &response) != nil || response.Version != control.Version {
+					return
+				}
+				message = Message{Version: 1, ID: response.ID, Type: "result", Data: response.Result}
+				if response.Error != nil {
+					message.Type, message.Error = "error", response.Error.Message
+					message.fault = response.Error
+				}
+			}
+		} else if json.Unmarshal(raw, &message) != nil {
 			return
 		}
 		if message.ID != "" {
@@ -97,8 +152,11 @@ func (client *Client) read() {
 				}
 			}
 		} else {
+			if client.eventBytes.Add(int64(len(message.Data))) > 24<<20 {
+				return
+			}
 			select {
-			case client.events <- message:
+			case client.eventQueue <- message:
 			default:
 				client.conn.Close()
 				return
@@ -107,9 +165,45 @@ func (client *Client) read() {
 	}
 }
 
+func (client *Client) publishEvents() {
+	defer close(client.events)
+	for {
+		select {
+		case <-client.done:
+			return
+		case message := <-client.eventQueue:
+			select {
+			case <-client.done:
+				return
+			case client.events <- message:
+				client.eventBytes.Add(-int64(len(message.Data)))
+			}
+		}
+	}
+}
+
 func (client *Client) Close() error           { return client.conn.Close() }
 func (client *Client) Events() <-chan Message { return client.events }
 func (client *Client) Call(ctx context.Context, operation, session string, input, output any) error {
+	params := map[string]json.RawMessage{}
+	data, err := json.Marshal(input)
+	if err != nil {
+		return err
+	}
+	if string(data) != "null" {
+		if err := json.Unmarshal(data, &params); err != nil {
+			return err
+		}
+	}
+	params["session_id"] = payload(session)
+	operationID := ""
+	if operation == "session.input" || operation == "session.send" || operation == "sessions.send" {
+		json.Unmarshal(params["operation_id"], &operationID)
+		if operationID == "" {
+			operationID = randomToken()
+			params["operation_id"] = payload(operationID)
+		}
+	}
 	id := fmt.Sprint(client.next.Add(1))
 	reply := make(chan Message, 1)
 	client.mu.Lock()
@@ -118,23 +212,33 @@ func (client *Client) Call(ctx context.Context, operation, session string, input
 	defer func() { client.mu.Lock(); delete(client.pending, id); client.mu.Unlock() }()
 	client.write.Lock()
 	client.conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
-	err := client.conn.WriteJSON(Message{Version: 1, ID: id, Type: operation, Workspace: client.Workspace, Session: session, Data: payload(input)})
+	err = client.conn.WriteJSON(control.Request{Version: control.Version, ID: id, Method: operation, Params: payload(params)})
 	client.write.Unlock()
 	if err != nil {
-		return err
+		return uncertainOperation(operationID, err)
 	}
 	select {
 	case message := <-reply:
 		if message.Error != "" {
-			return errors.New(message.Error)
+			if message.fault != nil {
+				return uncertainOperation(operationID, message.fault)
+			}
+			return uncertainOperation(operationID, errors.New(message.Error))
 		}
 		if output != nil {
 			return json.Unmarshal(message.Data, output)
 		}
 		return nil
 	case <-ctx.Done():
-		return ctx.Err()
+		return uncertainOperation(operationID, ctx.Err())
 	case <-client.done:
-		return errors.New("connection closed; mutation outcome may be unknown")
+		return uncertainOperation(operationID, errors.New("connection closed; mutation outcome may be unknown"))
 	}
+}
+
+func uncertainOperation(id string, err error) error {
+	if id == "" {
+		return err
+	}
+	return fmt.Errorf("operation %s: outcome uncertain; query session.operation before retrying: %w", id, err)
 }

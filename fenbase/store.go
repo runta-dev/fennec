@@ -96,12 +96,7 @@ type record struct {
 	CRC      uint32          `json:"crc32c"`
 	Data     json.RawMessage `json:"data"`
 }
-type Event struct {
-	Sequence uint64          `json:"seq"`
-	Time     time.Time       `json:"time"`
-	Kind     string          `json:"kind"`
-	Data     json.RawMessage `json:"data"`
-}
+type Event = agentservice.SessionEvent
 type Store struct {
 	mu             sync.Mutex
 	Directory      string
@@ -110,6 +105,7 @@ type Store struct {
 	log            *os.File
 	lock           *os.File
 	eventSequences map[string]uint64
+	eventIndexes   map[string][]int64
 }
 
 func OpenStore(directory string) (*Store, error) {
@@ -169,12 +165,14 @@ func OpenStore(directory string) (*Store, error) {
 func (store *Store) Close() error { store.log.Close(); return store.lock.Close() }
 
 func replay(file *os.File, apply func([]byte) error) (uint64, error) {
-	if _, err := file.Seek(0, io.SeekStart); err != nil {
+	return replayFrom(file, 0, 0, func(data []byte, _ int64) error { return apply(data) })
+}
+
+func replayFrom(file *os.File, offset int64, sequence uint64, apply func([]byte, int64) error) (uint64, error) {
+	if _, err := file.Seek(offset, io.SeekStart); err != nil {
 		return 0, err
 	}
 	reader := bufio.NewReader(file)
-	var offset int64
-	var sequence uint64
 	for {
 		line, err := reader.ReadBytes('\n')
 		if err == io.EOF {
@@ -195,7 +193,7 @@ func replay(file *os.File, apply func([]byte) error) (uint64, error) {
 		if json.Unmarshal(line, &entry) != nil || entry.Version != 1 || entry.Sequence != sequence+1 || crc32.Checksum(entry.Data, crc32.MakeTable(crc32.Castagnoli)) != entry.CRC {
 			return sequence, fmt.Errorf("corrupt journal at byte %d", offset)
 		}
-		if err = apply(entry.Data); err != nil {
+		if err = apply(entry.Data, offset); err != nil {
 			return sequence, err
 		}
 		sequence = entry.Sequence
@@ -330,6 +328,10 @@ func (store *Store) SessionPath(workspace, id string) string {
 func (store *Store) AppendEvent(session Session, kind string, value any) (Event, error) {
 	store.mu.Lock()
 	defer store.mu.Unlock()
+	return store.appendEvent(session, kind, value)
+}
+
+func (store *Store) appendEvent(session Session, kind string, value any) (Event, error) {
 	directory := store.SessionPath(session.Workspace, session.ID)
 	if err := os.MkdirAll(directory, 0700); err != nil {
 		return Event{}, err
@@ -339,21 +341,33 @@ func (store *Store) AppendEvent(session Session, kind string, value any) (Event,
 		return Event{}, err
 	}
 	defer file.Close()
-	sequence, cached := store.eventSequences[session.ID]
-	if !cached {
-		sequence, err = replay(file, func([]byte) error { return nil })
-		if err != nil {
-			return Event{}, err
+	index, err := store.eventIndex(session, file)
+	if err != nil {
+		return Event{}, err
+	}
+	sequence := uint64(len(index))
+	when := time.Now().UTC()
+	if projection, ok := value.(agentservice.TurnItem); ok && projection.Item != nil {
+		if projection.Item.ID == 0 {
+			projection.Item.ID = int64(sequence + 1)
+		}
+		if projection.Item.Time == 0 {
+			projection.Item.Time = when.UnixMilli()
 		}
 	}
 	data, err := json.Marshal(value)
 	if err != nil {
 		return Event{}, err
 	}
-	event := Event{sequence + 1, time.Now().UTC(), kind, data}
+	event := Event{sequence + 1, when, kind, data}
+	offset, err := file.Seek(0, io.SeekEnd)
+	if err != nil {
+		return Event{}, err
+	}
 	err = appendRecord(file, sequence+1, event)
 	if err == nil {
 		store.eventSequences[session.ID] = sequence + 1
+		store.eventIndexes[session.ID] = append(index, offset)
 	}
 	return event, err
 }
@@ -361,6 +375,10 @@ func (store *Store) AppendEvent(session Session, kind string, value any) (Event,
 func (store *Store) Events(session Session, after uint64, limit int) ([]Event, error) {
 	store.mu.Lock()
 	defer store.mu.Unlock()
+	return store.events(session, after, limit)
+}
+
+func (store *Store) events(session Session, after uint64, limit int) ([]Event, error) {
 	if sequence, cached := store.eventSequences[session.ID]; cached && after >= sequence {
 		return []Event{}, nil
 	}
@@ -372,28 +390,56 @@ func (store *Store) Events(session Session, after uint64, limit int) ([]Event, e
 		return nil, err
 	}
 	defer file.Close()
+	index, err := store.eventIndex(session, file)
+	if err != nil {
+		return nil, err
+	}
+	if after >= uint64(len(index)) {
+		return []Event{}, nil
+	}
 	events := []Event{}
 	bytes := 0
-	full := false
-	sequence, err := replay(file, func(data []byte) error {
+	full := errors.New("page full")
+	_, err = replayFrom(file, index[after], after, func(data []byte, _ int64) error {
 		var event Event
 		if err := json.Unmarshal(data, &event); err != nil {
 			return err
 		}
-		if event.Sequence > after && !full {
-			if len(events) >= limit || (bytes > 0 && bytes+len(data) >= 11<<20) {
-				full = true
-			} else {
-				events = append(events, event)
-				bytes += len(data)
-			}
+		if len(events) >= limit || (bytes > 0 && bytes+len(data) >= 4<<20) {
+			return full
 		}
+		events = append(events, event)
+		bytes += len(data)
 		return nil
 	})
-	if err == nil {
-		store.eventSequences[session.ID] = sequence
+	if errors.Is(err, full) {
+		err = nil
 	}
 	return events, err
+}
+
+func (store *Store) eventIndex(session Session, file *os.File) ([]int64, error) {
+	if index, exists := store.eventIndexes[session.ID]; exists {
+		return index, nil
+	}
+	index := []int64{}
+	sequence, err := replayFrom(file, 0, 0, func(data []byte, offset int64) error {
+		var event Event
+		if json.Unmarshal(data, &event) != nil || event.Sequence != uint64(len(index)+1) {
+			return errors.New("invalid session event sequence")
+		}
+		index = append(index, offset)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	if store.eventIndexes == nil {
+		store.eventIndexes = map[string][]int64{}
+	}
+	store.eventIndexes[session.ID] = index
+	store.eventSequences[session.ID] = sequence
+	return index, nil
 }
 
 func digest(data []byte) string { sum := sha256.Sum256(data); return hex.EncodeToString(sum[:]) }

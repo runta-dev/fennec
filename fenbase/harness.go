@@ -8,7 +8,6 @@ import (
 	"fennec/internal/agent"
 	"fennec/internal/agentcmd"
 	"fennec/internal/agentservice"
-	"fmt"
 	"io"
 	"net"
 	"net/url"
@@ -55,25 +54,33 @@ func harnessProtocol(id string) string {
 }
 
 type Host struct {
-	command   *exec.Cmd
-	input     io.WriteCloser
-	mu        sync.Mutex
-	session   Session
-	protocol  string
-	remote    string
-	sequence  int
-	ready     bool
-	cleanup   func()
-	server    *Server
-	terminals map[string]*remoteTerminal
-	token     string
-	mcpURL    string
-	done      chan struct{}
-	secrets   []string
-	profile   HarnessConfig
-	key       agentservice.RuntimeKey
-	turn      string
-	unloaded  bool
+	command        *exec.Cmd
+	input          io.WriteCloser
+	mu             sync.Mutex
+	session        Session
+	protocol       string
+	remote         string
+	sequence       int
+	ready          bool
+	cleanup        func()
+	server         *Server
+	terminals      map[string]*remoteTerminal
+	token          string
+	mcpURL         string
+	done           chan struct{}
+	secrets        []string
+	profile        HarnessConfig
+	key            agentservice.RuntimeKey
+	turn           string
+	unloaded       bool
+	generation     string
+	trajectoryTurn string
+	promptID       string
+	itemSequence   uint64
+	itemIDs        map[string]int64
+	streamKind     string
+	streamItem     string
+	approvals      map[string]nativeApproval
 }
 
 type remoteTerminal struct {
@@ -104,6 +111,9 @@ func (server *Server) startHost(connection *peer, session Session) (any, error) 
 	}
 	if _, exists := server.hosts[session.ID]; exists {
 		return nil, errors.New("session already running")
+	}
+	if _, err := server.Store.Attach(session, 0, ""); err != nil {
+		return nil, err
 	}
 	state := server.Store.Snapshot()
 	owner, exists := state.Users[session.Owner]
@@ -257,6 +267,7 @@ func (server *Server) startHost(connection *peer, session Session) (any, error) 
 		return nil, err
 	}
 	host := &Host{command: process, input: input, session: session, protocol: harnessProtocol(session.Harness), cleanup: cleanup, server: server, terminals: map[string]*remoteTerminal{}, token: token, mcpURL: mcpURL, done: make(chan struct{})}
+	host.generation = randomToken()
 	host.profile = config
 	host.key = provenance.Key
 	host.secrets = append([]string{token}, prepared.Secrets...)
@@ -283,6 +294,8 @@ func (server *Server) startHost(connection *peer, session Session) (any, error) 
 	server.hostWG.Add(1)
 	server.tokens[token] = session.ID
 	credentialContext, cancelCredentials := context.WithCancel(context.Background())
+	approvalDone := make(chan struct{})
+	go func() { defer close(approvalDone); host.watchApprovalDeadlines(credentialContext) }()
 	credentialDone := make(chan struct{})
 	go func() {
 		defer close(credentialDone)
@@ -313,6 +326,8 @@ func (server *Server) startHost(connection *peer, session Session) (any, error) 
 		cleanup()
 		cancelCredentials()
 		<-credentialDone
+		<-approvalDone
+		host.finishRuntime()
 		if profile.Revision > 0 {
 			serviceLock.Lock()
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -369,8 +384,17 @@ func (server *Server) startHost(connection *peer, session Session) (any, error) 
 func (host *Host) write(value any) error {
 	host.mu.Lock()
 	defer host.mu.Unlock()
+	return host.writeLocked(value)
+}
+
+func (host *Host) writeLocked(value any) error {
 	if err := host.authorized(); err != nil {
 		return err
+	}
+	if writer, ok := host.input.(interface{ SetWriteDeadline(time.Time) error }); ok {
+		if err := writer.SetWriteDeadline(time.Now().Add(10 * time.Second)); err != nil {
+			return err
+		}
 	}
 	return json.NewEncoder(host.input).Encode(value)
 }
@@ -421,6 +445,10 @@ func (host *Host) read(reader io.Reader, stderr bool) {
 		var message map[string]any
 		if json.Unmarshal(scanner.Bytes(), &message) != nil {
 			continue
+		}
+		if err := host.recordTrajectory(line, message); err != nil {
+			host.Stop()
+			return
 		}
 		host.observeTurn(message)
 		if (message["id"] == "init" || message["id"] == "new") && message["error"] != nil {
@@ -483,7 +511,14 @@ func (host *Host) read(reader io.Reader, stderr bool) {
 			}
 		}
 		if method, ok := message["method"].(string); ok && message["id"] != nil {
-			go host.clientRequest(message["id"], method, message["params"])
+			if approvalMethod(method) {
+				if err := host.queueApproval(message["id"], method, message["params"]); err != nil {
+					host.Stop()
+					return
+				}
+			} else {
+				go host.clientRequest(message["id"], method, message["params"])
+			}
 		}
 	}
 	if scanner.Err() != nil {
@@ -520,15 +555,20 @@ func (host *Host) Input(text string) error {
 	}
 	host.mu.Lock()
 	ready, remote := host.ready, host.remote
+	if !ready || host.trajectoryTurn != "" {
+		host.mu.Unlock()
+		return errors.New("harness is not ready or a turn is already active")
+	}
 	host.sequence++
-	id := fmt.Sprintf("turn-%d", host.sequence)
+	id := randomToken()
+	if err := host.beginTurnLocked(host.redactInput(text), id); err != nil {
+		host.mu.Unlock()
+		return err
+	}
 	if host.session.Harness == "opencode" {
 		host.turn = id
 	}
 	host.mu.Unlock()
-	if !ready {
-		return errors.New("harness is not ready")
-	}
 	switch host.protocol {
 	case "codex":
 		return host.write(map[string]any{"id": id, "method": "turn/start", "params": map[string]any{"threadId": remote, "input": []any{map[string]string{"type": "text", "text": text}}}})
@@ -570,20 +610,6 @@ func (host *Host) clientRequest(id any, method string, raw any) {
 	var err error
 	lock := host.server.workspaceLock(host.session.Workspace)
 	switch method {
-	case "session/request_permission":
-		result = map[string]any{"outcome": map[string]string{"outcome": "cancelled"}}
-		tool, _ := params["toolCall"].(map[string]any)
-		title, _ := tool["title"].(string)
-		if title == "mcp__fenbase__remote_exec" || title == "mcp__fenbase__workspace_read" || title == "mcp__fenbase__workspace_write" || title == "fenbase_remote_exec" || title == "fenbase__remote_exec" || title == "Run mcp_fenbase_remote_exec" || title == "fenbase_remote_exec: remote_exec" {
-			options, _ := params["options"].([]any)
-			for _, entry := range options {
-				option, _ := entry.(map[string]any)
-				if option["kind"] == "allow_once" {
-					result = map[string]any{"outcome": map[string]any{"outcome": "selected", "optionId": option["optionId"]}}
-					break
-				}
-			}
-		}
 	case "session/requestRuntimePreferences":
 		result = map[string]any{"nativeSearchEnhancementsEnabled": false, "toolSearchMode": "off", "memoryEnabled": false, "agentAlwaysBackgroundEnabled": false}
 	case "terminal/create":

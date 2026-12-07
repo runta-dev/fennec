@@ -524,15 +524,15 @@ history-snapshot substitution or new canonical client trajectory is introduced.
 
 | Group | Reuse directly | Work deliberately remaining |
 | --- | --- | --- |
-| 2 | `Scope`, `SessionStore`, immutable provenance, `RuntimeHost`/compatibility/capabilities, scoped provider operations and current sequenced events | Client adapters, atomic attach+cursor subscription, normalized turns/items, terminal interrupt receipts, operation deduplication/uncertainty, bounded queues and the first safe Codex pool. Retain process-per-session fallback. |
+| 2 | FEN-1146 now adds the shared control adapter, atomic cursor attach, recoverable approvals, turn/item projection, durable input identities and indexed replay on top of group 1 | Runtime/client validation remains with batch/nightly. Multiplexed Codex pooling remains disabled until recovery is validated; retain process-per-session isolation. |
 | 3 | Authenticated scope plus `Scope.Storage`, session repository and runtime execution boundary | Board/thread/channel/form/owner adapters. Shared workspace storage is distinct from per-user credential home. Preserve default Fennec board paths; do not expose a resident handler as authentication. |
 | 4 | Immutable workspace identity, service/credential home, authorized runtime and existing Runta execution adapter | Worker/reverse-SSH, cloud/file/preview services, monitor/knowledge namespaces and diagnostics. Bind caches/watchers to the scope; do not resolve user-visible names into paths. |
 | 5 | Runtime unload separate from `SessionLifecycle.Archive/Delete`, scope and capability descriptors | Durable archive/delete/fork retention rules, push, computer/browser surfaces and build dispatch. Do not implement archive as stopping a native host or deleting an arbitrary directory. |
 
-Group 2 can begin against these concrete interfaces. It does not need another
-catalog, provider/account store or global-home abstraction. Pooling must still
-be gated on its own event/recovery and security work; group 1 does not claim
-existing-client Fenbase attach compatibility or measured multi-tenant pooling.
+FEN-1146 consumes these interfaces without another catalog, account store or
+global-home abstraction. Its implementation is detailed below. Pooling remains
+gated on event/recovery and security validation; no multi-tenant pooling capacity
+claim follows from either group.
 
 ### Review coverage and limitations
 
@@ -548,3 +548,116 @@ run in this request, and CI/deployment is not awaited. Formatting and diff
 inspection are not a substitute for the shared build/nightly checks. No
 production accounts, live credentials, paid runtimes or client installations
 are used as validation fixtures.
+
+## FEN-1146 implementation: sessions and recovery (group 2)
+
+Implemented 2026-12-07 (UTC+8), following FEN-1140 and the group-2 recommendations
+in `learn-from-codex-app-server.md`. This supersedes the group-2 missing-capability
+claims in the original audit, not the remaining group-3–5 work.
+
+### Shared interfaces and client entry
+
+- `/v1` retains SCRAM/HBA authentication. A client requests `control/1` in
+  `auth.begin`; `auth.ok` advertises support. Authenticated requests/responses
+  use the existing `internal/control.Request`, `Response` and `Fault`. Session
+  notifications use the same request envelope, with an empty ID and method
+  `sessions.event`. Old `v/type/data` requests and event subscriptions remain
+  readable; new input mutations require a durable `operation_id`.
+- `internal/agentservice.SessionParams` is now the shared source of the existing
+  `controlplane.SessionParams` alias. The same package owns `AttachParams`,
+  `AttachResult`, `SessionEvent`, `SessionNotification`, `TurnItem`,
+  `PendingRequest` and `Operation`. `fenbase.Event` aliases the shared event type.
+  `sessions.list/attach/resume/send/read/stop` map to the scoped Fenbase service;
+  resume maps to `session.start`, while attach only subscribes. The existing
+  `runtime.LocalTerminal` type supplies the client listing; compact UUID labels
+  and canonical Fenbase UUIDs address the same authorized session.
+- `fen attach --fenbase [--after sequence] [--json] <session-id>` reads the
+  connection from `FENBASE_URI`, authenticates through the existing Fenbase
+  client, and reconnects from the last successfully consumed event. Interactive
+  input, `/runtime`, `/interrupt`, `/approve`, `/request`, `/operation` and
+  `/quit` share that connection. JSON mode exposes the durable event stream.
+  This is the Fenbase transport adapter, not an emulation of a Herdr PTY or an
+  automatic migration of already-installed Desktop/iOS connection settings.
+- `internal/transcript.Live` reuses the existing `transcript.Item`, Claude/Pi
+  parsers and tool presentation for Codex, ACP (including OpenCode), Claude,
+  Pi and ZCode native events. Structured items retain stable IDs across deltas
+  and replacements. Clients replace a full item instead of appending its text
+  twice. Redacted raw native output remains diagnostic data in the same log.
+
+### Recovery contract
+
+- Attach captures session metadata, current canonical turn, pending requests
+  and a durable high-water cursor under the store lock, then installs the
+  subscription. A per-connection gate prevents events from overtaking the
+  attach reply and prevents old batches crossing a detach/reattach boundary.
+  `after` remains the last applied event: replay starts at `after + 1`, including
+  events preceding the returned high-water cursor. Metadata is not a history
+  snapshot and must not advance the client's applied cursor. Future cursors
+  are rejected. All retained events remain available; no retention expiry is
+  introduced here.
+- CRC-checked WAL recovery builds an in-memory sequence-to-offset index once;
+  subsequent cursor pages seek to the requested suffix. The same append/fsync
+  and torn-tail recovery implementation serves metadata and event journals.
+- Input operation IDs are separate from RPC IDs. An intent is persisted before
+  writing to the native host; repeated IDs return the existing outcome and
+  changed payloads are rejected. `submitted` means a write completed, not a
+  completed turn. `uncertain` survives process/server loss and is never
+  automatically resent. `session.operation` supplies uncertainty lookup.
+  Native writes have deadlines; the client reports the operation ID on an
+  uncertain result. This is not an exactly-once guarantee for remote tools.
+- `turn.started`, `item.updated`, `turn.interrupt_requested`, `turn.completed`
+  distinguish native acceptance from terminal completion. Interrupt targets the
+  canonical active turn and maps to its current native identity. Runtime loss
+  records an uncertain terminal state rather than inventing successful completion.
+- Approval requests persist owner, principal epoch, runtime generation,
+  turn/item, permitted decisions, deadline and resolution. Disconnecting a
+  subscriber does not discard a native callback. Another authenticated
+  connection of the same owner can answer through `session.respond`; WAL
+  compare-and-set selects one answer before delivery. A lost delivery is
+  `uncertain`, not silently retried; `session.request` and cursor replay expose
+  the result. Expired turns/runtimes invalidate their callbacks. A restarted
+  process never receives an old process's approval response. A deadline watcher
+  rejects expired live callbacks. Native local tools remain unapprovable;
+  allow-once applies only to the existing recognized Fenbase remote-tool choices.
+- Subscriber queues are bounded by 128 messages and 24 MiB. Event delivery
+  cannot block the reply reader; overflow closes only that client and its next
+  attach replays from its applied cursor. Pending native approvals are capped
+  at 128 and 4 MiB of parameters. Server output and native writes have deadlines.
+  Slow subscribers do not own a global event delivery lock.
+
+### Removed duplication, dependencies and remaining groups
+
+The new client uses shared control envelopes rather than another RPC dialect;
+session parameters and event types have one definition, and item presentation
+uses `internal/transcript`. The automatic ACP permission branch is replaced by
+the recoverable request path. Input text is recorded as a structured turn item,
+removing the separate raw `input` event. Cursor reads reuse WAL validation rather
+than rescanning every old event on each subscriber tick.
+
+Static import review also exposed a group-1 cycle:
+`agentservice -> agent -> launcher -> terminalstream -> cloudops -> agentservice`.
+The existing read-only `OriginalEntry` resolver and its sidecar type now live in
+`internal/agentcmd`; launcher delegates and version discovery calls that same
+implementation. This removes the cycle without duplicating wrapper resolution
+or changing installation behavior.
+
+- Group 3 owns board/thread/channel/form/owner integration. It should render
+  `PendingRequest` through existing forms and call `session.respond`, not
+  implement another approval store. No board or owner paths were changed here.
+- Group 4 owns workers/reverse SSH, cloud lifecycle, files/previews, monitors,
+  knowledge and diagnostics. Existing remote execution and sandbox boundaries
+  remain authoritative; no local central-service executor was introduced.
+- Group 5 owns push, browser/computer surfaces, archive/delete/fork retention and
+  build dispatch. Runtime unload remains distinct from those durable operations.
+- Process pooling remains deliberately disabled. Recovery fixtures must first
+  be exercised, then any multiplexing adapter must preserve user, workspace,
+  credential/revision, configuration, executable/version and sandbox isolation,
+  with process-per-session fallback. No shared native socket or global pool is
+  enabled by this change.
+
+Test sources cover two-client cursor replay, operation races/restart, stale
+approval generations, responder ownership/CAS, native projection fixtures,
+shared control envelopes, CLI input IDs and delta/full-item rendering. Per the
+owner's feature-thread policy, tests and compilation were not run, CI was not
+polled and no production account or native installation was used as a fixture.
+Formatting, whitespace and static import-graph review are not runtime validation.

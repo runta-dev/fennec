@@ -80,6 +80,38 @@ snapshot, runs in a temporary job directory, returns changes, and removes that
 temporary directory. Model credentials are never sent to it. A connected worker
 has no SSH listener requirement. Desktop enrollment remains separate work.
 
+## Client attach and recovery
+
+With `FENBASE_URI` set privately to the authenticated workspace connection, use
+`fen attach --fenbase <session-id>`. The optional `--after <sequence>` resumes
+from a previously consumed durable event; `--json` emits the original event
+sequence. `--insecure-loopback` is available only for explicit local development.
+Do not put connection passwords in command arguments or shared shell history.
+
+The interactive client accepts messages and `/approve <request-id>
+<reject|allow_once>`, `/request <request-id>`, `/operation <operation-id>`,
+`/runtime`, `/interrupt <turn-id>` and `/quit`. It reconnects subscriptions, but
+never automatically resends an uncertain input or approval. Query its durable
+identity before deciding what to do next. The session must be started through
+`session.start`; attach alone does not launch a process.
+
+After SCRAM, `/v1` accepts the existing Fennec control envelope:
+
+```json
+{"version":1,"id":"attach-1","method":"sessions.attach","params":{"session_id":"SESSION","after":42}}
+```
+
+The response uses `control.Response` and contains session metadata, `after`,
+`cursor`, `turn` and `pending`. `cursor` is a metadata high-water mark, not an
+acknowledgement: apply events from `after + 1`. Negotiate `protocol: "control/1"`
+in `auth.begin` to receive `sessions.event` notifications with shared
+`agentservice.SessionNotification` parameters. The client checks the advertised
+protocol before using these methods. The original Fenbase envelope remains a
+read/attach compatibility adapter; input requires `operation_id`.
+
+The implementation, safety boundaries, fixture coverage and remaining group-3–5
+work are documented in [reuse-gap.md](docs/reuse-gap.md#fen-1146-implementation-sessions-and-recovery-group-2).
+
 ## Harness setup
 
 `config.json.harnesses` maps the ten IDs returned by `fenbase harnesses` to:

@@ -3,30 +3,21 @@ package launcher
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
+	"fennec/internal/agentcmd"
 	"fmt"
 	"os"
 	"path/filepath"
 	"syscall"
 )
 
-type entryRecord struct {
-	Link           string `json:"link"`
-	Target         string `json:"target"`
-	Wrapper        string `json:"wrapper"`
-	PendingWrapper string `json:"pending_wrapper,omitempty"`
-	// Moved marks an entry that was a regular executable (Kimi Code's and
-	// OpenCode's installers write a single binary, not a link). Target is
-	// then a hard link of it beside the entry, MovedName(path).
-	Moved bool `json:"moved,omitempty"`
-}
+type entryRecord = agentcmd.EntryRecord
 
 // MovedName is where a regular-file entry's original stays while wrapped.
 func MovedName(path string) string {
 	return filepath.Join(filepath.Dir(path), "."+filepath.Base(path)+".fennec-original")
 }
 
-var errManagedLauncher = errors.New("managed launcher is not an original agent executable")
+var errManagedLauncher = agentcmd.ErrManagedLauncher
 
 // InstallEntry replaces only an executable symlink. Its target stays in place.
 // The sidecar is written exclusively before replacement, enabling recovery.
@@ -273,52 +264,7 @@ func installMovedEntry(path, daemon, agent string) error {
 
 // OriginalEntry resolves only an intact managed wrapper, without executing it.
 func OriginalEntry(path string) (string, error) {
-	file, err := os.Open(path)
-	if err != nil {
-		return "", err
-	}
-	header := make([]byte, 128)
-	n, _ := file.Read(header)
-	file.Close()
-	if bytes.Contains(header[:n], []byte("# Fennec managed launcher v1\n")) {
-		return "", errManagedLauncher
-	}
-	if !bytes.Contains(header[:n], []byte("# Fennec managed entry v1\n")) {
-		return path, nil
-	}
-	data, err := os.ReadFile(path + ".fennec-original.json")
-	if err != nil {
-		return "", fmt.Errorf("managed entry backup unavailable")
-	}
-	var record entryRecord
-	if len(data) > 65536 || json.Unmarshal(data, &record) != nil || !filepath.IsAbs(record.Target) {
-		return "", fmt.Errorf("invalid managed entry backup")
-	}
-	current, err := os.ReadFile(path)
-	if err != nil || (!bytes.Equal(current, []byte(record.Wrapper)) && (record.PendingWrapper == "" || !bytes.Equal(current, []byte(record.PendingWrapper)))) {
-		return "", fmt.Errorf("managed entry changed")
-	}
-	target, err := filepath.EvalSymlinks(record.Target)
-	if err != nil {
-		return "", err
-	}
-	info, err := os.Stat(target)
-	if err != nil || !info.Mode().IsRegular() || info.Mode()&0111 == 0 {
-		return "", fmt.Errorf("original executable unavailable")
-	}
-	if same, err := os.Stat(path); err == nil && os.SameFile(same, info) {
-		return "", fmt.Errorf("recursive entry")
-	}
-	f, err := os.Open(target)
-	if err != nil {
-		return "", err
-	}
-	n, _ = f.Read(header)
-	f.Close()
-	if bytes.Contains(header[:n], []byte("# Fennec managed")) {
-		return "", fmt.Errorf("nested managed entry")
-	}
-	return target, nil
+	return agentcmd.OriginalEntry(path)
 }
 
 func entryScript(daemon, agent, target string) string {

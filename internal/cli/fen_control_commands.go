@@ -400,6 +400,7 @@ func fenLoginCommand(args []string, output io.Writer) error {
 const fenControlHelp = `Fennec — one daemon, UI and CLI clients
 
 Usage: fen [attach [session-id]]
+  fen attach --fenbase [--after sequence] [--json] <session-id>  (FENBASE_URI)
 	fen start
 	fen install [--check] [--replace] [--destination <app-path>]
 	fen update [status | check | auto [on|off]]

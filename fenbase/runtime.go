@@ -2,7 +2,6 @@ package fenbase
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fennec/internal/agentservice"
 	"os"
@@ -48,12 +47,19 @@ func (host *Host) Capabilities() agentservice.Capabilities {
 func (host *Host) currentTurn() string {
 	host.mu.Lock()
 	defer host.mu.Unlock()
+	if host.trajectoryTurn != "" {
+		return host.trajectoryTurn
+	}
 	return host.turn
 }
 
 func (host *Host) redact(value string) string {
 	host.mu.Lock()
 	defer host.mu.Unlock()
+	return host.redactInput(value)
+}
+
+func (host *Host) redactInput(value string) string {
 	for _, secret := range host.secrets {
 		value = strings.ReplaceAll(value, secret, "[credential]")
 	}
@@ -78,13 +84,13 @@ func (host *Host) observeTurn(message map[string]any) {
 	}
 	turn, _ := params["turn"].(map[string]any)
 	id, _ := turn["id"].(string)
-	if message["method"] == "turn/started" && id != "" {
+	if message["method"] == "turn/started" && id != "" && host.trajectoryTurn != "" {
 		host.turn = id
 	}
 	if message["method"] == "turn/completed" && id == host.turn {
 		host.turn = ""
 	}
-	if result, ok := message["result"].(map[string]any); ok {
+	if result, ok := message["result"].(map[string]any); ok && message["id"] == host.promptID && host.trajectoryTurn != "" {
 		if turn, ok := result["turn"].(map[string]any); ok {
 			if id, ok := turn["id"].(string); ok {
 				host.turn = id
@@ -132,7 +138,11 @@ func (host *Host) Interrupt(session, turn string) error {
 	}
 	host.mu.Lock()
 	defer host.mu.Unlock()
-	if !host.ready || host.turn == "" || turn != host.turn {
+	active := host.trajectoryTurn
+	if active == "" {
+		active = host.turn
+	}
+	if !host.ready || host.turn == "" || turn != active {
 		return errors.New("active turn identity mismatch")
 	}
 	if err := host.authorized(); err != nil {
@@ -142,9 +152,13 @@ func (host *Host) Interrupt(session, turn string) error {
 	request := map[string]any{"jsonrpc": "2.0", "id": "interrupt", "method": "session/cancel", "params": map[string]any{"sessionId": host.remote}}
 	if host.protocol == "codex" {
 		request["method"] = "turn/interrupt"
-		request["params"] = map[string]any{"threadId": host.remote, "turnId": turn}
+		request["params"] = map[string]any{"threadId": host.remote, "turnId": host.turn}
 	}
-	return json.NewEncoder(host.input).Encode(request)
+	if err := host.writeLocked(request); err != nil {
+		return err
+	}
+	_, err := host.server.Store.AppendEvent(host.session, "turn.interrupt_requested", agentservice.TurnItem{Turn: host.trajectoryTurn, State: "requested"})
+	return err
 }
 
 func (server *Server) recordRuntime(service agentservice.Service, session Session, provenance agentservice.Provenance) error {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fennec/internal/agentservice"
 	"fennec/internal/control"
 	cloudruntime "fennec/internal/runtime"
 	"fennec/internal/sessionid"
@@ -15,15 +16,7 @@ import (
 
 // SessionParams contains client-controlled fields only. Runtime identity and
 // authorization always come from daemon-owned account/runtime state.
-type SessionParams struct {
-	ExpectedRuntimeID string   `json:"expected_runtime_id,omitempty"`
-	SessionID         string   `json:"session_id,omitempty"`
-	Agent             string   `json:"agent,omitempty"`
-	Directory         string   `json:"directory,omitempty"`
-	Address           string   `json:"address,omitempty"`
-	Text              string   `json:"text,omitempty"`
-	Arguments         []string `json:"arguments,omitempty"`
-}
+type SessionParams = agentservice.SessionParams
 
 func (c *Controller) sessionHandler(operation string) control.Handler {
 	return func(ctx context.Context, raw json.RawMessage) (result any, resultErr error) {
