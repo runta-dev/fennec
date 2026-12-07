@@ -3,9 +3,6 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
-concurrency:
-  group: static-checks-main
-  cancel-in-progress: false
 permissions:
   contents: read
 jobs:
@@ -13,6 +10,9 @@ jobs:
     name: Go and language checks
     if: github.ref == 'refs/heads/main'
     runs-on: [self-hosted, Linux, X64, fennec-ci]
+    concurrency:
+      group: static-checks-main-go
+      cancel-in-progress: true
     timeout-minutes: 15
     env:
       GOMAXPROCS: '2'
@@ -46,6 +46,9 @@ jobs:
     name: Desktop compile check
     if: github.ref == 'refs/heads/main'
     runs-on: [self-hosted, macOS, ARM64]
+    concurrency:
+      group: static-checks-main-desktop
+      cancel-in-progress: true
     timeout-minutes: 30
     env:
       CARGO_BUILD_JOBS: '4'
