@@ -1141,13 +1141,20 @@ window.renderApprovals = requests => {
 };
 
 window.renderPreparation = state => {
+  window.lastPreparationPayload = state;
   const previousStage = window.fennecPreparationStage || '';
   window.fennecPreparationStage = state.stage || '';
+  if (lastBillingPayload) window.renderCreditNotice?.(lastBillingPayload);
   const sessionServiceReady = state.session_service_ready === 'true';
   sessionListConnecting = !sessionServiceReady && !['agents_installed', 'disabled'].includes(state.stage);
   document.querySelector('#runtime-panel').hidden = !authorized || state.stage === 'disabled' || (sessionListConnecting && visibleSessionCount === 0);
   const panel = document.querySelector('#preparation');
   panel.replaceChildren();
+  if (state.stage !== 'offline' && ['manual', 'payment_failed', 'exhausted', 'plan_exhausted'].includes(lastBillingPayload?.billing_notice)) {
+    panel.hidden = true;
+    window.fennecPreparationVisible = false;
+    return;
+  }
 	if(state.stage==='disabled'){
 	 window.fennecPreparationVisible=true;
 	 document.querySelector('#runtime-panel').hidden=true;panel.hidden=false;panel.setAttribute('aria-busy','false');
@@ -1411,7 +1418,7 @@ function renderPlanRows(content,payload){
  content.append(plan);
 }
 window.renderBillingLoading = () => { if (!selfHosted) renderBillingRows(lastBillingPayload,true); };
-window.renderBilling = payload => {lastBillingPayload=payload;if(!selfHosted){renderBillingRows(payload,false);window.renderCreditNotice?.(payload);}};
+window.renderBilling = payload => {lastBillingPayload=payload;if(!selfHosted){renderBillingRows(payload,false);window.renderCreditNotice?.(payload);if(window.lastPreparationPayload)window.renderPreparation(window.lastPreparationPayload);}};
 // The Account tab of a paired self-hosted computer: where it is and how this Mac
 // recognizes it, using the billing card's rows.
 window.renderSelfHosted = status => {

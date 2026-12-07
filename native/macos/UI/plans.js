@@ -144,7 +144,7 @@
  };
  window.renderCreditNotice = billing => {
   const stage = billing.billing_notice;
-  notice.replaceChildren(); notice.hidden = !stage || !!billing.billing_notice_dismissed || !!billing.offline;
+  notice.replaceChildren(); notice.hidden = !stage || !!billing.billing_notice_dismissed || !!billing.offline || window.fennecPreparationStage === 'offline';
   if (notice.hidden) return;
   const amount = new Intl.NumberFormat(document.documentElement.lang, {style: 'currency', currency: 'USD', currencyDisplay: 'narrowSymbol'}).format((billing.balance || 0) / 100);
   let title = '[[i18n:ui.credit_low]]';
