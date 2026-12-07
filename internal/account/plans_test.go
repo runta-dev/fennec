@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 )
 
@@ -30,7 +29,7 @@ func TestPlanCheckoutTrustAndIdempotency(t *testing.T) {
 				}
 				var body map[string]string
 				json.NewDecoder(request.Body).Decode(&body)
-				if body["plan"] != "starter" || !strings.HasSuffix(body["cancel_url"], "fennec_checkout=cancel") {
+				if body["plan"] != "starter" || body["cancel_url"] != "fennec://billing/checkout/cancel?request_id=fen1156-request-key" || body["return_url"] != "fennec://billing/checkout/success?request_id=fen1156-request-key" {
 					t.Errorf("unexpected checkout body: %v", body)
 				}
 				json.NewEncoder(writer).Encode(map[string]any{"data": map[string]any{"url": address, "secret": "must-not-leak"}})

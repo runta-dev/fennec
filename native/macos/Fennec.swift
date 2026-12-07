@@ -127,7 +127,8 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     private var lastSessionsPoll = Date.distantPast
     private var loadingBilling = false
     private var lastBillingPoll = Date.distantPast
-    private let planPayment = PlanPaymentWindow()
+    private var planCheckoutURL: URL?
+    private var planRequestID = ""
     private var planTimer: Timer?
     private var planStarted: Date?
     private var planDeadline: Date?
@@ -285,6 +286,29 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         // Fennec Desktop is on, otherwise the menu bar panel.
         if fennecDesktopOn && authorized { openDesktop() } else { showPopupInForeground() }
         return false
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        if authorized { loadPlan(); pollPlanPurchase() }
+    }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls {
+            guard url.scheme == "fennec", url.host == "billing", url.user == nil,
+                  ["/checkout/success", "/checkout/cancel"].contains(url.path),
+                  let requestID = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "request_id" })?.value,
+                  !planRequestID.isEmpty, requestID == planRequestID, planStarted != nil else { continue }
+            showPopupInForeground()
+            if url.path == "/checkout/cancel" {
+                render("renderPlanPurchase", [["state": "cancelled", "plan": purchasingPlan]])
+                resetPlanPurchase()
+                loadPlan()
+            } else {
+                planSavedCard = true
+                render("renderPlanPurchase", [["state": "waiting", "plan": purchasingPlan, "pending": true]])
+                pollPlanPurchase()
+            }
+        }
     }
 
     @objc private func toggle() {
@@ -1291,7 +1315,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         planTimer?.invalidate(); planTimer = nil; planStarted = nil; planDeadline = nil
         purchasingPlan = ""; planPolling = false; planSavedCard = false
         updatingPaymentCard = false
-        planPayment.finish()
+        planCheckoutURL = nil; planRequestID = ""
     }
     private func planNotification(_ body: String, id: String, remember: Bool = false) {
         let center = UNUserNotificationCenter.current()
@@ -1347,20 +1371,9 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         purchasingPlan = plan; planStarted = Date(); planSavedCard = false
         updatingPaymentCard = updatingCard
         let epoch = accountEpoch
-        var parameters = request; parameters["request_id"] = UUID().uuidString
-        planPayment.returnOrigin = activeDashboardURL
-        planPayment.onClose = { [weak self] in
-            if self?.planDeadline == nil { self?.planDeadline = Date().addingTimeInterval(600) }
-            self?.render("renderPlanPurchase", [["state": "unknown", "plan": plan, "pending": true]])
-        }
-        planPayment.onReturn = { [weak self] cancelled in
-            guard let self else { return }
-            self.planSavedCard = !cancelled
-            self.planDeadline = Date().addingTimeInterval(600)
-            self.render("renderPlanPurchase", [["state": cancelled ? "cancelled" : "waiting", "plan": plan, "pending": !cancelled]])
-            if cancelled { self.resetPlanPurchase(); return }
-            self.pollPlanPurchase()
-        }
+        planRequestID = UUID().uuidString
+        var parameters = request; parameters["request_id"] = planRequestID
+        planDeadline = Date().addingTimeInterval(600)
         control.call("account.plan.purchase", parameters, timeout: 30) { [weak self] result in
             guard let self, self.accountEpoch == epoch else { return }
             guard case .success(let value) = result, let response = value as? [String:Any] else {
@@ -1374,9 +1387,12 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             var presentation = response
             presentation["pending"] = !["declined", "failed", "verification"].contains(response["state"] as? String ?? "")
             self.render("renderPlanPurchase", [presentation])
-            if request["checkout"] as? Bool != true || response["state"] as? String == "unknown" { self.planDeadline = Date().addingTimeInterval(600) }
             if ["declined", "failed", "verification"].contains(response["state"] as? String ?? "") { self.resetPlanPurchase(); return }
-            if let address = response["checkout_url"] as? String, let url = URL(string: address) { self.planPayment.open(url) }
+            if let address = response["checkout_url"] as? String, let url = URL(string: address),
+               url.scheme == "https", url.host == "checkout.stripe.com", url.user == nil {
+                self.planCheckoutURL = url
+                NSWorkspace.shared.open(url)
+            }
             self.startPlanPolling()
         }
     }
@@ -2050,7 +2066,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             }
         case "load-billing": loadBilling(); loadMetrics()
         case "load-plan": loadPlan()
-        case "plan-payment-open": planPayment.show()
+        case "plan-payment-open": if let url = planCheckoutURL { NSWorkspace.shared.open(url) }
         case "load-providers": loadProviders()
         case "provider-complete": if authorized { showPopupInForeground() }
         case "load-metrics": loadMetrics(); loadHostMetrics()

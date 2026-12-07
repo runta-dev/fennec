@@ -95,8 +95,8 @@ func (m *Manager) PurchasePlan(parent context.Context, request PlanPurchase) (ma
 	}
 	if request.Checkout {
 		method, path = http.MethodPost, "/billing/checkout"
-		body["return_url"] = m.DashboardURL() + "/billing?fennec_checkout=success"
-		body["cancel_url"] = m.DashboardURL() + "/billing?fennec_checkout=cancel"
+		body["return_url"] = "fennec://billing/checkout/success?request_id=" + url.QueryEscape(request.RequestID)
+		body["cancel_url"] = "fennec://billing/checkout/cancel?request_id=" + url.QueryEscape(request.RequestID)
 	}
 	encoded, err := json.Marshal(body)
 	if err != nil {

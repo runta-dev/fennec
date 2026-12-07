@@ -95,6 +95,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
 <plist version="1.0"><dict>
 <key>CFBundleIdentifier</key><string>com.runta.fennec</string>
 <key>CFBundleName</key><string>Fennec</string>
+<key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>com.runta.fennec.billing</string><key>CFBundleURLSchemes</key><array><string>fennec</string></array><key>CFBundleTypeRole</key><string>Viewer</string></dict></array>
 <key>CFBundleIconFile</key><string>AppIcon</string>
 <key>CFBundleIconName</key><string>AppIcon</string>
 <key>CFBundlePackageType</key><string>APPL</string>
