@@ -204,6 +204,12 @@ window.renderProviders = value => {
     const key = providerUsageKey(provider);
     if (!groups.has(key)) groups.set(key, [{provider:key, name:provider.name, windows:[]}]);
   }
+  // FEN-1167: Codex, Claude Code and Gemini first; the rest keep their order
+  // (Array.prototype.sort is stable). Accounts stay grouped under their provider.
+  const ordered = [...groups].map(([key, accounts], index) => [key, accounts, index, providerRank(key)])
+    .sort((a, b) => a[3] - b[3] || a[2] - b[2]);
+  groups.clear();
+  for (const [key, accounts] of ordered) groups.set(key, accounts);
   document.querySelector('#provider-count').textContent = groups.size;
   if (providerUsageError || providerManagementError) {
     status.hidden = false;

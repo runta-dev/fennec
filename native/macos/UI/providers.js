@@ -74,6 +74,15 @@ function providerUsageKey(provider) {
   return provider.id;
 }
 
+// FEN-1167: fixed Providers order, by the subscription's agent id.
+const PROVIDER_FIRST = ['codex', 'claude', 'gemini'];
+
+function providerRank(key) {
+  const managed = (providerManagement?.providers || []).find(item => providerUsageKey(item) === key);
+  const rank = PROVIDER_FIRST.indexOf(managed?.account?.agent || key);
+  return rank < 0 ? PROVIDER_FIRST.length : rank;
+}
+
 function providerRowIdentity(provider, fallbackName) {
   const loading = !providerManagement && providerManagementLoading;
   const identity = document.createElement('span');
