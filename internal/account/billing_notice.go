@@ -2,11 +2,72 @@ package account
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
+	"os"
+	"path/filepath"
 	"strconv"
 	"time"
 )
+
+func (m *Manager) SetBillingNoticePath(path string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.noticePath = path
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var notices map[string]map[string]bool
+	if err := json.Unmarshal(data, &notices); err != nil {
+		return err
+	}
+	m.noticeDismissals = notices
+	return nil
+}
+
+func (m *Manager) saveBillingNoticeLocked(identity, stage string) error {
+	notices := make(map[string]map[string]bool, len(m.noticeDismissals)+1)
+	for account, stages := range m.noticeDismissals {
+		notices[account] = make(map[string]bool, len(stages))
+		for name, dismissed := range stages {
+			notices[account][name] = dismissed
+		}
+	}
+	if notices[identity] == nil {
+		notices[identity] = make(map[string]bool)
+	}
+	notices[identity][stage] = true
+	if m.noticePath != "" {
+		data, err := json.Marshal(notices)
+		if err != nil {
+			return err
+		}
+		if err := os.MkdirAll(filepath.Dir(m.noticePath), 0700); err != nil {
+			return err
+		}
+		file, err := os.CreateTemp(filepath.Dir(m.noticePath), ".billing-notices-*")
+		if err != nil {
+			return err
+		}
+		defer os.Remove(file.Name())
+		_, writeErr := file.Write(data)
+		closeErr := file.Close()
+		if err := errors.Join(writeErr, closeErr); err != nil {
+			return err
+		}
+		if err := os.Rename(file.Name(), m.noticePath); err != nil {
+			return err
+		}
+	}
+	m.noticeDismissals = notices
+	return nil
+}
 
 func (m *Manager) DismissBillingNotice(ctx context.Context, stage string) error {
 	if stage != "low" && stage != "critical" && stage != "plan_ending" {
@@ -22,14 +83,7 @@ func (m *Manager) DismissBillingNotice(ctx context.Context, stage string) error 
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.noticeDismissals == nil {
-		m.noticeDismissals = make(map[string]map[string]bool)
-	}
-	if m.noticeDismissals[identity] == nil {
-		m.noticeDismissals[identity] = make(map[string]bool)
-	}
-	m.noticeDismissals[identity][stage] = true
-	return nil
+	return m.saveBillingNoticeLocked(identity, stage)
 }
 
 func addBillingNotice(result, account, usage map[string]any, now time.Time) {

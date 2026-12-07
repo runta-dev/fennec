@@ -215,6 +215,9 @@ func newControlApplication(ctx context.Context, home, executable string) (*accou
 		},
 	}
 	manager := account.New(ctx, credentials, initialEnv.API)
+	if err := manager.SetBillingNoticePath(filepath.Join(home, ".config/fennec/billing-notices.json")); err != nil {
+		log.Printf("load billing notice preferences: %v", err)
+	}
 	network := connectivity.NewMonitor(nil, 2*time.Second)
 	manager.SetOnlineCheck(network.Refresh)
 	// FEN-1132: a Runta API answer proves the network is back, so cloud

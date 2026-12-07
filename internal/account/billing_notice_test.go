@@ -1,9 +1,38 @@
 package account
 
 import (
+	"context"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 )
+
+func TestBillingNoticeDismissalPersistsByAccountAndStage(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "preferences", "billing-notices.json")
+	manager := New(context.Background(), nil, "https://api.runta.xyz")
+	if err := manager.SetBillingNoticePath(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := manager.saveBillingNoticeLocked("integration/account-one", "low"); err != nil {
+		t.Fatal(err)
+	}
+	restored := New(context.Background(), nil, "https://api.runta.xyz")
+	if err := restored.SetBillingNoticePath(path); err != nil {
+		t.Fatal(err)
+	}
+	if !restored.noticeDismissals["integration/account-one"]["low"] || restored.noticeDismissals["integration/account-one"]["critical"] || restored.noticeDismissals["integration/account-two"]["low"] {
+		t.Fatalf("dismissal must survive restart without hiding other stages or accounts: %v", restored.noticeDismissals)
+	}
+	info, err := os.Stat(path)
+	if err != nil || info.Mode().Perm() != 0600 {
+		t.Fatalf("notice preferences must be private: %v, %v", info, err)
+	}
+	restored.noticePath = filepath.Join(path, "not-a-directory", "notices.json")
+	if err := restored.saveBillingNoticeLocked("integration/account-one", "critical"); err == nil || restored.noticeDismissals["integration/account-one"]["critical"] {
+		t.Fatal("failed persistence must not dismiss the next stage")
+	}
+}
 
 func TestBillingNoticePriority(t *testing.T) {
 	for _, test := range []struct {

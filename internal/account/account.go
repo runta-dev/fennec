@@ -69,6 +69,7 @@ type Manager struct {
 	meMu             sync.Mutex
 	meCache          meEntry
 	noticeDismissals map[string]map[string]bool
+	noticePath       string
 	planMutation     sync.Mutex
 
 	// onlineCheck probes local route availability before starting sign-in (FEN-1085).
