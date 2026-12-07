@@ -221,9 +221,12 @@ func (client *Client) Call(ctx context.Context, operation, session string, input
 	case message := <-reply:
 		if message.Error != "" {
 			if message.fault != nil {
-				return uncertainOperation(operationID, message.fault)
+				if message.fault.Code == "operation_uncertain" {
+					return uncertainOperation(operationID, message.fault)
+				}
+				return message.fault
 			}
-			return uncertainOperation(operationID, errors.New(message.Error))
+			return errors.New(message.Error)
 		}
 		if output != nil {
 			return json.Unmarshal(message.Data, output)

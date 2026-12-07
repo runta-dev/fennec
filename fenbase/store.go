@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"sync"
 	"time"
 
@@ -445,6 +446,44 @@ func (store *Store) eventIndex(session Session, file *os.File) ([]int64, error) 
 	store.eventIndexes[session.ID] = index
 	store.eventSequences[session.ID] = sequence
 	return index, nil
+}
+
+func (store *Store) SnapshotWorkspaceSessions(workspaceID string) ([]Session, map[string][]byte, error) {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	sessions := []Session{}
+	for _, session := range store.state.Sessions {
+		if session.Workspace == workspaceID {
+			encoded, err := json.Marshal(session)
+			if err != nil {
+				return nil, nil, err
+			}
+			var cloned Session
+			if err := json.Unmarshal(encoded, &cloned); err != nil {
+				return nil, nil, err
+			}
+			sessions = append(sessions, cloned)
+		}
+	}
+	sort.Slice(sessions, func(i, j int) bool { return sessions[i].ID < sessions[j].ID })
+	trajectories := make(map[string][]byte, len(sessions))
+	for _, session := range sessions {
+		logPath := filepath.Join(store.SessionPath(workspaceID, session.ID), "trajectory.log")
+		data, err := os.ReadFile(logPath)
+		if err == nil {
+			trajectories[session.ID] = data
+		} else if !os.IsNotExist(err) {
+			return nil, nil, err
+		}
+	}
+	return sessions, trajectories, nil
+}
+
+func (store *Store) ResetSessionCache(sessionID string) {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	delete(store.eventSequences, sessionID)
+	delete(store.eventIndexes, sessionID)
 }
 
 func digest(data []byte) string { sum := sha256.Sum256(data); return hex.EncodeToString(sum[:]) }

@@ -342,11 +342,6 @@ func (server *Server) startHost(connection *peer, session Session) (any, error) 
 				server.Store.AppendEvent(session, "provider.sync.deferred", map[string]string{"message": "credential refresh synchronization deferred"})
 			}
 		}
-		server.mu.Lock()
-		delete(server.hosts, session.ID)
-		delete(server.tokens, token)
-		delete(server.controllers, session.ID)
-		server.mu.Unlock()
 		state := "stopped"
 		host.mu.Lock()
 		unloaded := host.unloaded
@@ -356,11 +351,19 @@ func (server *Server) startHost(connection *peer, session Session) (any, error) 
 		}
 		server.Store.AppendEvent(session, "host.exit", map[string]any{"state": state})
 		server.Store.Update(func(next *State) error {
-			item := next.Sessions[session.ID]
+			item, exists := next.Sessions[session.ID]
+			if !exists {
+				return nil
+			}
 			item.State = state
 			next.Sessions[item.ID] = item
 			return nil
 		})
+		server.mu.Lock()
+		delete(server.hosts, session.ID)
+		delete(server.tokens, token)
+		delete(server.controllers, session.ID)
+		server.mu.Unlock()
 	}()
 	if err = host.initialize(); err != nil {
 		host.Stop()

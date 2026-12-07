@@ -671,6 +671,16 @@ func (server *Server) dispatch(connection *peer, message Message) (any, error) {
 		if input.Operation == "" {
 			return nil, errors.New("operation_id required; query session.operation before retrying uncertain input")
 		}
+		server.mu.Lock()
+		if controller := server.controllers[session.ID]; controller != nil && controller != connection {
+			server.mu.Unlock()
+			return nil, errors.New("session input is controlled by another attached client")
+		}
+		host := server.hosts[session.ID]
+		server.mu.Unlock()
+		if host == nil {
+			return nil, errors.New("session is not running")
+		}
 		operation, fresh, err := server.Store.ReserveInput(session, input.Operation, input.Text)
 		if err != nil || !fresh {
 			return operation, err
@@ -680,7 +690,7 @@ func (server *Server) dispatch(connection *peer, message Message) (any, error) {
 			server.mu.Unlock()
 			return nil, errors.New("session input is controlled by another attached client")
 		}
-		host := server.hosts[session.ID]
+		host = server.hosts[session.ID]
 		if host != nil {
 			server.controllers[session.ID] = connection
 		}
@@ -696,9 +706,12 @@ func (server *Server) dispatch(connection *peer, message Message) (any, error) {
 			operation.State = "submitted"
 		}
 		if _, persistErr := server.Store.AppendEvent(session, "operation.updated", operation); persistErr != nil {
-			return nil, persistErr
+			return nil, &control.Fault{Code: "operation_uncertain", Message: persistErr.Error()}
 		}
-		return operation, err
+		if err != nil {
+			return operation, &control.Fault{Code: "operation_uncertain", Message: err.Error()}
+		}
+		return operation, nil
 	case "session.stop", "session.unload":
 		server.mu.Lock()
 		host := server.hosts[session.ID]
@@ -706,6 +719,13 @@ func (server *Server) dispatch(connection *peer, message Message) (any, error) {
 		if host != nil {
 			if err := host.Unload(session.ID); err != nil {
 				return nil, err
+			}
+			if host.done != nil {
+				select {
+				case <-host.done:
+				case <-connection.done:
+					return nil, errors.New("connection closed while waiting for session stop")
+				}
 			}
 		}
 		return map[string]bool{"ok": true}, nil
