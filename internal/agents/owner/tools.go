@@ -300,7 +300,7 @@ var toolList = []map[string]any{
 		"inputSchema": map[string]any{
 			"type": "object", "required": []string{"question", "form"}, "additionalProperties": false,
 			"properties": map[string]any{
-				"question": map[string]any{"type": "string"},
+				"question": map[string]any{"type": "string", "description": "User-facing prompt in the person's language (no #N message numbers; thread refs like FEN-12 are fine)."},
 				"previews": previewSchema(),
 				"form": map[string]any{"type": "object", "required": []string{"kind"}, "properties": map[string]any{
 					"entry":  actionEntrySchema(),
@@ -329,7 +329,7 @@ var toolList = []map[string]any{
 		"inputSchema": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"text": map[string]any{"type": "string", "description": "Message in the person's language."},
+				"text": map[string]any{"type": "string", "description": "Message in the person's language (no #N message numbers; thread refs like FEN-12 are fine)."},
 				"review": map[string]any{"type": "array", "items": map[string]any{"type": "string"},
 					"description": "Review-event thread refs (e.g. FEN-12) to attach Mark done buttons; [] for none."},
 				"items": map[string]any{"type": "array",
@@ -337,10 +337,10 @@ var toolList = []map[string]any{
 					"items": map[string]any{"type": "object", "additionalProperties": false, "required": []string{"ref", "text"},
 						"properties": map[string]any{
 							"ref":    map[string]any{"type": "string", "description": "Thread ref, e.g. FEN-12."},
-							"text":   map[string]any{"type": "string", "description": "Markdown: review=ref/title/background/result/verify; reopen=one short result line."},
+							"text":   map[string]any{"type": "string", "description": "Markdown: review=ref/title/background/result/verify; reopen=one short result line (no #N message numbers)."},
 							"action": map[string]any{"type": "string", "enum": []string{"review", "reopen"}},
 						}}},
-				"after":       map[string]any{"type": "string", "description": "Optional text after items."},
+				"after":       map[string]any{"type": "string", "description": "Optional text after items (no #N message numbers)."},
 				"replace":     map[string]any{"description": "Edit in place: \"review_list\" or message ID (#42 / 42)."},
 				"images":      map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Channel/request image or file IDs."},
 				"attachments": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Channel/request file or image IDs."},
@@ -363,7 +363,7 @@ var toolList = []map[string]any{
 				"action":   map[string]any{"type": "string", "enum": []string{"create", "status", "follow_up", "answer", "ask"}},
 				"kind":     map[string]any{"type": "string", "enum": []string{"approve", "action"}, "description": "ask: approve (Approve/Disagree, default) or action (I did it/Not now for manual steps)."},
 				"entry":    actionEntrySchema(),
-				"question": map[string]any{"type": "string", "description": "ask: 1–2 sentences (<=300 chars) in person's language; no headings/lists; don't name buttons."},
+				"question": map[string]any{"type": "string", "description": "ask: 1–2 sentences (<=300 chars) in person's language; no headings/lists, no #N message numbers; don't name buttons."},
 				"approve":  map[string]any{"type": "string", "description": "ask: follow-up text sent to worker on primary button (for session waits, pass answers/allow instead)."},
 				"answers":  map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "answer/ask: one answer per waiting question in order (multi-select joined with \" + \")."},
 				"allow":    map[string]any{"type": "boolean", "description": "answer/ask: permission prompt true/false."},
@@ -392,8 +392,8 @@ var toolList = []map[string]any{
 			"properties": map[string]any{
 				"action":    map[string]any{"type": "string", "enum": []string{"add", "edit", "remove", "list"}},
 				"id":        map[string]any{"type": "string", "description": "edit/remove: entry id (e.g. a-1)."},
-				"summary":   map[string]any{"type": "string", "description": "add/edit: short line in person's language."},
-				"detail":    map[string]any{"type": "string", "description": "Optional short card detail for highlights."},
+				"summary":   map[string]any{"type": "string", "description": "add/edit: short line in person's language (no #N message numbers; thread refs like FEN-12 are fine)."},
+				"detail":    map[string]any{"type": "string", "description": "Optional short card detail for highlights (no #N message numbers)."},
 				"kind":      map[string]any{"type": "string", "enum": []string{"highlight", "accepted", "filed", "answered", "fix", "decision", "update"}},
 				"highlight": map[string]any{"type": "boolean", "description": "True for key events worth an embedded card."},
 				"threads":   map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Thread refs (e.g. [\"FEN-926\"])."},

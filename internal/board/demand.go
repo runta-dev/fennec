@@ -127,7 +127,7 @@ func (s Store) ProposeDemand(project string, idea DemandIdea, body string, seen 
 		e := &idea.Evidence[i]
 		e.Ref, e.Text = strings.TrimSpace(e.Ref), oneLine(e.Text, 200)
 		if e.Ref == "" {
-			return MainMessage{}, fmt.Errorf("%w: evidence: each needs ref (FEN-12 or #12)", ErrInvalid)
+			return MainMessage{}, fmt.Errorf("%w: evidence: each needs a thread ref (e.g. FEN-12)", ErrInvalid)
 		}
 	}
 	if idea.Key == "" {

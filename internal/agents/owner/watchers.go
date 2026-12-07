@@ -41,7 +41,7 @@ var watcherTool = map[string]any{
 				"description": "create/update: script files map (<=8 files, <=32 KB total; replaces all on update)."},
 			"every": map[string]any{"type": "string", "description": "create/update: repeat interval after exit (e.g. 10m, 6h; >=1m, default 10m; omit for long-running)."},
 			"note":  map[string]any{"type": "string", "description": "create/update: what to do on fire (returned with each fire)."},
-			"why":   map[string]any{"type": "string", "description": "create/update/retire: 1–2 sentences in person's language shown on notice/card."},
+			"why":   map[string]any{"type": "string", "description": "create/update/retire: 1–2 sentences in person's language shown on notice/card (no #N message numbers)."},
 			"from":  map[string]any{"type": "string", "description": "create: source thread ref when making a one-off request standing."},
 			"fix": map[string]any{"type": "object", "additionalProperties": false, "required": []string{"title"},
 				"description": "create: standing fix—files a fix thread directly on fire (no wake) unless an open thread covers the same failure.",

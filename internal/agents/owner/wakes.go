@@ -113,7 +113,7 @@ func (w *wakeTracker) noteTool(name string, raw []byte, out string, err error) {
 	case "post":
 		w.posted = true
 		if len(w.personMsgIDs) > 0 {
-			w.addSummary(fmt.Sprintf("Answered your message #%d", w.personMsgIDs[0]))
+			w.addSummary("Answered your message")
 			w.setKind(board.WakeKindAnswered)
 		} else {
 			w.addSummary("Posted in channel")
@@ -217,7 +217,7 @@ func (w *wakeTracker) build(finished time.Time, tokens int, outcome string) boar
 	if summary == "" {
 		switch {
 		case len(w.personMsgIDs) > 0:
-			summary = fmt.Sprintf("Handled your message #%d", w.personMsgIDs[0])
+			summary = "Handled your message"
 		case len(w.threads) > 0:
 			summary = "Reviewed " + w.threads[0].Ref
 			kind = board.WakeKindUpdate

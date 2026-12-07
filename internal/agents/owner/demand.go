@@ -21,11 +21,11 @@ var demandTool = map[string]any{
 		"properties": map[string]any{
 			"action": map[string]any{"type": "string", "enum": []string{"propose"}},
 			"title":  map[string]any{"type": "string", "description": "Short title (person's language)."},
-			"what":   map[string]any{"type": "string", "description": "One plain sentence (person's language, no internal terms)."},
+			"what":   map[string]any{"type": "string", "description": "One plain sentence (person's language, no internal terms or #N message numbers)."},
 			"evidence": map[string]any{"type": "array", "description": "1–3 source refs with short summary (person's language).",
 				"items": map[string]any{"type": "object", "additionalProperties": false, "required": []string{"ref", "text"},
 					"properties": map[string]any{
-						"ref":  map[string]any{"type": "string", "description": "FEN-12 or #12."},
+						"ref":  map[string]any{"type": "string", "description": "Thread ref (e.g. FEN-12); do not use #N channel message numbers."},
 						"text": map[string]any{"type": "string"},
 					}}},
 		},

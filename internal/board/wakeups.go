@@ -688,10 +688,10 @@ func summarizeLegacyWake(causes []string, personMsgIDs []int, threads []WakeThre
 
 	if len(personMsgIDs) > 0 {
 		if hasPost {
-			parts = append(parts, fmt.Sprintf("Answered your message #%d", personMsgIDs[0]))
+			parts = append(parts, "Answered your message")
 			kind = WakeKindAnswered
 		} else {
-			parts = append(parts, fmt.Sprintf("Handled your message #%d", personMsgIDs[0]))
+			parts = append(parts, "Handled your message")
 		}
 	} else if slices.Contains(causes, WakeCausePerson) && hasPost {
 		parts = append(parts, "Answered your message")
