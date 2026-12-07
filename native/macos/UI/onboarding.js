@@ -475,6 +475,17 @@
       return;
     }
 
+    const billingBlocked = prepState.stage !== 'offline' && !lastBillingPayload?.offline &&
+      ['manual', 'payment_failed', 'exhausted', 'plan_exhausted'].includes(lastBillingPayload?.billing_notice);
+    if (billingBlocked) {
+      setupDismissedForSession = true;
+      signedInTransition = false;
+      if (finishTimer) { clearTimeout(finishTimer); finishTimer = null; }
+      if (asyncHandoffTimer) { clearTimeout(asyncHandoffTimer); asyncHandoffTimer = null; }
+      if (delayedSetupTimer) { clearTimeout(delayedSetupTimer); delayedSetupTimer = null; }
+      resetProgressBar();
+      stage.classList.remove('is-finishing');
+    }
     if (setupDismissedForSession) {
       stopStoryCarousel();
       stopFoxLoop();

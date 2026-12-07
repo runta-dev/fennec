@@ -1650,7 +1650,7 @@ impl FennecWindow {
 
     pub(crate) fn show_plan_picker() { readiness::open_menubar_panel(Some("billing-plans")); }
 
-    fn credit_notice(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn credit_notice(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let billing = self.app_preferences.billing.as_ref()?;
         let stage = billing["billing_notice"].as_str()?.to_owned();
         if stage.is_empty() || billing["billing_notice_dismissed"] == true { return None; }
