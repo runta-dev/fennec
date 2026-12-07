@@ -124,7 +124,7 @@
   const messages = {
    waiting: '[[i18n:ui.plans_wait]]', cancelled: '[[i18n:ui.plans_cancelled]]',
    declined: '[[i18n:ui.plans_declined]]', verification: '[[i18n:ui.plans_verify]]',
-   slow: '[[i18n:ui.plans_slow]]', failed: '[[i18n:ui.plans_failed]]', payment_method_required: '[[i18n:ui.plans_card_required]]',
+   slow: '[[i18n:ui.plans_slow]]', failed: '[[i18n:ui.plans_failed]]',
    unknown: '[[i18n:ui.plans_unknown]]', unconfirmed: '[[i18n:ui.plans_unconfirmed]]', success: '[[i18n:ui.plans_success]]', scheduled: '[[i18n:ui.plans_scheduled]]', card_updated: '[[i18n:ui.plans_card_updated]]'
   };
   if (state === 'scheduled' && payload.billing?.plan === 'pro' && selected === 'starter') messages.scheduled = '[[i18n:ui.plans_scheduled_downgrade]]';
