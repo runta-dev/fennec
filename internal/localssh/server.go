@@ -374,7 +374,6 @@ func RunWithApproval(ctx context.Context, directory string, input io.Reader, out
 			cmd.Env = append(cmd.Env, credentials.Env()...)
 		}
 		var stderrPreview boundedCapture
-		cmd.Stdin = session
 		cmd.Stdout = session
 		cmd.Stderr = io.MultiWriter(session.Stderr(), &stderrPreview)
 		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
@@ -395,7 +394,7 @@ func RunWithApproval(ctx context.Context, directory string, input io.Reader, out
 			}
 		}()
 		code := 0
-		runErr := cmd.Run()
+		runErr := runWithSessionStdin(cmd, session)
 		credentials.Close()
 		logRelayExec(command, started, code, runErr, operation.Err() != nil, runCtx.Err())
 		if e := runErr; e != nil {
@@ -724,4 +723,23 @@ func (c *boundedCapture) String() string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.buf.String()
+}
+
+// runWithSessionStdin copies SSH session stdin through a caller-owned pipe so
+// cmd.Wait does not block in os/exec.awaitGoroutines on session.Read after the
+// command exits when the client has not sent stdin EOF (FEN-1188).
+func runWithSessionStdin(cmd *exec.Cmd, stdin io.Reader) error {
+	pipe, err := cmd.StdinPipe()
+	if err != nil {
+		return err
+	}
+	if err := cmd.Start(); err != nil {
+		_ = pipe.Close()
+		return err
+	}
+	go func() {
+		defer pipe.Close()
+		_, _ = io.Copy(pipe, stdin)
+	}()
+	return cmd.Wait()
 }

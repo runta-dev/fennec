@@ -77,8 +77,13 @@ if [ "$cloud_start" -gt "$((end_epoch - 86400))" ]; then
   exit 75
 fi
 failure=report_failed
+cloud_for_report="$evidence/cloud.log"
+if [ "$(wc -c < "$evidence/cloud.log")" -gt 209715200 ]; then
+  grep -E 'dropped: no Mac bridge within|mac relay dial retry|mac relay dial failed:|mac relay reconnect wait:|mac relay reconnected| started: bridge ' "$evidence/cloud.log" > "$evidence/cloud.filtered.log" || true
+  cloud_for_report="$evidence/cloud.filtered.log"
+fi
 "$reporter" mac-relay-report --device "$device" --mac-log "$evidence/mac.log" \
-  --cloud-log "$evidence/cloud.log" --power-log "$evidence/power.log" \
+  --cloud-log "$cloud_for_report" --power-log "$evidence/power.log" \
   --window 24h --end "$end" > "$evidence/raw.json" 2> "$evidence/report.stderr"
 jq -ce --arg evidence "$evidence" --arg host "$host" '
   . + {status:(if .coverage_complete then "known" else "unknown" end),
