@@ -89,7 +89,16 @@ func EnsureRelayProtocol(ctx context.Context, home, device, revision string, for
 	if err != nil {
 		return current, err
 	}
-	if current.Ready && current.Revision == revision && (len(force) == 0 || !force[0]) {
+	forced := len(force) > 0 && force[0]
+	if current.Ready && current.Revision == revision {
+		if forced {
+			// A ready same-revision relay is still accepting loopback traffic
+			// on both bridge and agent listeners. Never SIGTERM it during a
+			// transient probe timeout or version rollout: active forwarding
+			// sessions must continue and binary upgrades wait for natural
+			// replacement (FEN-955, FEN-1142).
+			appendRelayLog(base, fmt.Sprintf("repair: keeping ready relay-serve %d (ready=true, forced=true, reason=already_ready)", current.PID))
+		}
 		return current, nil
 	}
 	path := filepath.Join(base, "state.json")
@@ -104,7 +113,11 @@ func EnsureRelayProtocol(ctx context.Context, home, device, revision string, for
 			if !relayProcessMatches(args, base, device) {
 				return current, fmt.Errorf("relay process identity mismatch")
 			}
-			appendRelayLog(base, fmt.Sprintf("repair: stopping relay-serve %d (ready=%v, forced=%v)", state.PID, current.Ready, len(force) > 0 && force[0]))
+			reason := "not_ready"
+			if current.Ready && current.Revision != revision {
+				reason = "revision_mismatch"
+			}
+			appendRelayLog(base, fmt.Sprintf("repair: stopping relay-serve %d (ready=%v, forced=%v, reason=%s)", state.PID, current.Ready, forced, reason))
 			if e = syscall.Kill(state.PID, syscall.SIGTERM); e != nil && e != syscall.ESRCH {
 				return current, e
 			}

@@ -18,8 +18,14 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
+// relayRepairCooldown limits how often Link may send Repair=true on
+// consecutive reachability failures, preventing rapid forced-repair storms
+// while a link is recovering (FEN-1142). A variable for tests.
+var relayRepairCooldown = 2 * time.Minute
+
 type LinkConfig struct {
 	repair       bool
+	lastRepairAt *time.Time
 	onlineBatch  *onlineBatch
 	Health       func(context.Context, LinkHealth) error `json:"-"`
 	Notify       func(context.Context, LinkHealth)       `json:"-"`
@@ -109,6 +115,8 @@ func Link(ctx context.Context, api *runta.Client, config LinkConfig, emit func(s
 	hostKey := string(ssh.MarshalAuthorizedKey(signer.PublicKey()))
 	batch := loadOnlineBatch(config.Directory)
 	config.onlineBatch = &batch
+	var lastRepairAt time.Time
+	config.lastRepairAt = &lastRepairAt
 	delay := time.Second
 	for ctx.Err() == nil {
 		if config.Network != nil && !config.Network.Online() {
@@ -134,7 +142,7 @@ func Link(ctx context.Context, api *runta.Client, config LinkConfig, emit func(s
 		if saveErr := saveOnlineBatch(config.Directory, batch); saveErr != nil {
 			return saveErr
 		}
-		config.repair = errors.Is(err, errMacUnreachable)
+		config.repair = errors.Is(err, errMacUnreachable) && (lastRepairAt.IsZero() || time.Since(lastRepairAt) >= relayRepairCooldown)
 		if connected {
 			delay = time.Second
 		}
@@ -213,6 +221,9 @@ func linkOnce(ctx context.Context, api *runta.Client, config LinkConfig, device,
 	var bridgePort, agentPort int
 	prepared := false
 	if config.Bootstrap != nil {
+		if config.repair && config.lastRepairAt != nil {
+			*config.lastRepairAt = time.Now()
+		}
 		phase := launchprofile.Begin("connector.resident")
 		result, prepareErr := config.Bootstrap(setupCtx, LinkBootstrap{Device: device, Alias: alias, HostKey: hostKey, Repair: config.repair, RelayRevision: relayRevision})
 		phase()

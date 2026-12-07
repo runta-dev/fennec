@@ -68,6 +68,16 @@ func TestRelayLifecycle(t *testing.T) {
 	if err != nil || again.PID != first.PID {
 		t.Fatalf("reuse: %+v %v", again, err)
 	}
+	forcedCtx, cancelForced := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancelForced()
+	kept, err := EnsureRelayProtocol(forcedCtx, home, device, first.Revision, true)
+	if err != nil || !kept.Ready || kept.PID != first.PID {
+		t.Fatalf("forced repair replaced ready relay: %+v %v", kept, err)
+	}
+	logRaw, err := os.ReadFile(filepath.Join(home, ".local/fennec/relay-"+device, "log"))
+	if err != nil || !strings.Contains(string(logRaw), "repair: keeping ready relay-serve") || !strings.Contains(string(logRaw), "reason=already_ready") {
+		t.Fatalf("missing keep log: %v %s", err, logRaw)
+	}
 	raw, err := os.ReadFile(statePath)
 	if err != nil {
 		t.Fatal(err)

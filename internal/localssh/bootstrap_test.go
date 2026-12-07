@@ -64,6 +64,18 @@ func TestExistingRelayRequiresRevisionProcessIdentityAndListener(t *testing.T) {
 		t.Fatal("stale relay revision reused", result, err)
 	}
 	state["revision"] = relayRevision
+	agentListener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	state["agent_port"] = agentListener.Addr().(*net.TCPAddr).Port
+	agentListener.Close()
+	save()
+	result, err = inspectExistingRelay(context.Background(), home, device, read)
+	if err != nil || !result.NeedsSetup {
+		t.Fatal("closed agent port reused", result, err)
+	}
+	state["agent_port"] = port
 	save()
 	listener.Close()
 	result, err = inspectExistingRelay(context.Background(), home, device, read)

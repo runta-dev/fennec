@@ -244,6 +244,54 @@ func TestLinkAutomaticallyRequestsRepairBeforePublishingConnected(t *testing.T) 
 	}
 }
 
+func TestLinkCooldownSuppressesRepeatedForcedRepair(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	directory := t.TempDir()
+	_, private, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := ssh.MarshalPrivateKey(private, "fixture")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(directory, "host_key"), pem.EncodeToMemory(key), 0600); err != nil {
+		t.Fatal(err)
+	}
+	identity := newSigner(t)
+	var repairs []bool
+	var checks int
+	config := LinkConfig{Directory: directory, RuntimeID: "owned", VerifiedOwner: "owner", Name: "Mac.local", LocalAddress: "127.0.0.1:1"}
+	config.SharedSSH = func(context.Context) (*ssh.Client, error) { return &ssh.Client{}, nil }
+	config.Bootstrap = func(_ context.Context, r LinkBootstrap) (LinkBootstrapResult, error) {
+		repairs = append(repairs, r.Repair)
+		return LinkBootstrapResult{Ready: true, BridgePort: 1234, AgentPort: 1235, PublicKey: string(ssh.MarshalAuthorizedKey(identity.PublicKey()))}, nil
+	}
+	config.RelayDial = func(c context.Context, _ string, _ int) (net.Conn, error) {
+		a, b := net.Pipe()
+		context.AfterFunc(c, func() { b.Close() })
+		return a, nil
+	}
+	config.Health = func(context.Context, LinkHealth) error {
+		checks++
+		if checks <= 2 {
+			return fmt.Errorf("transient probe timeout")
+		}
+		return nil
+	}
+	if err = Link(ctx, nil, config, func(stage, _ string) {
+		if stage == "connected" {
+			cancel()
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(repairs) != 3 || repairs[0] || !repairs[1] || repairs[2] {
+		t.Fatalf("repairs=%v want [false true false]", repairs)
+	}
+}
+
 func TestMonitorLinkSuppressesShortOutageNotifications(t *testing.T) {
 	for _, seconds := range []int{0, 29, 31} {
 		t.Run(fmt.Sprint(seconds), func(t *testing.T) {

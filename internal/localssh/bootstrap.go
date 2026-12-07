@@ -121,14 +121,16 @@ func inspectExistingRelay(ctx context.Context, home, device string, readProc fun
 	if !relayProcessMatches(cmdline, base, device) {
 		return LinkBootstrapResult{}, fmt.Errorf("relay process identity mismatch")
 	}
-	probe, err := (&net.Dialer{Timeout: 500 * time.Millisecond}).DialContext(ctx, "tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(state.Bridge)))
-	if err != nil {
-		if ctx.Err() != nil {
-			return LinkBootstrapResult{}, ctx.Err()
+	for _, port := range []int{state.Bridge, state.Agent} {
+		probe, err := (&net.Dialer{Timeout: 500 * time.Millisecond}).DialContext(ctx, "tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+		if err != nil {
+			if ctx.Err() != nil {
+				return LinkBootstrapResult{}, ctx.Err()
+			}
+			return LinkBootstrapResult{NeedsSetup: true}, nil
 		}
-		return LinkBootstrapResult{NeedsSetup: true}, nil
+		probe.Close()
 	}
-	probe.Close()
 	return LinkBootstrapResult{Ready: true, BridgePort: state.Bridge, AgentPort: state.Agent, PID: state.PID, Revision: state.Revision}, nil
 }
 
