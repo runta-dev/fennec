@@ -50,6 +50,7 @@ impl FennecWindow {
         let Some(project) = self.channel_project().map(str::to_owned) else {
             return;
         };
+        self.refresh_request_list_now(project.clone(), cx);
         self.fetch_wakeups(project, cx);
     }
 
@@ -204,6 +205,19 @@ impl FennecWindow {
     /// and currently running threads above the Activities history timeline,
     /// reusing the Threads tab's data and row look.
     fn wakeups_active_threads(&self, p: &Project, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let key = format!("requests:{}", p.id);
+        let unread = !self.requests.contains_key(&p.id);
+        let failed_empty = self.load_failed.contains(&key)
+            && self.requests.get(&p.id).is_none_or(Vec::is_empty);
+        if unread || failed_empty {
+            return Some(skeleton::reveal(
+                format!("activities-threads-reveal-{}", p.id),
+                None,
+                self.load_failed.shown(&key),
+                || skeleton::pulse("activities-threads-skeleton", "background", skeleton::sessions()).into_any_element(),
+                || skeleton::sessions().into_any_element(),
+            ).w_full().into_any_element());
+        }
         let mut all = self.requests.get(&p.id).cloned().unwrap_or_default();
         for r in all.iter_mut().filter(|r| self.is_just_done(&p.id, r.number)) {
             r.status = "review".to_owned();
@@ -216,6 +230,10 @@ impl FennecWindow {
             .iter()
             .filter(|r| !r.resolved() && r.status == "working")
             .collect();
+        if crate::shot::measuring_list() {
+            let shown: Vec<&Request> = needs_you.iter().chain(running.iter()).copied().collect();
+            crate::shot::measure_list_rows(&p.id, &shown, !self.side_hidden && !self.covers_panes());
+        }
         if needs_you.is_empty() && running.is_empty() {
             return None;
         }

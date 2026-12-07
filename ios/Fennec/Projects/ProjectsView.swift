@@ -2,7 +2,6 @@ import SwiftUI
 
 enum ProjectRoute: Hashable {
     case thread(String, Int)
-    case done(String)
     case settings(String)
     case workers(String)
     case wakeups(String)
@@ -22,7 +21,6 @@ struct ProjectDestinations: ViewModifier {
         content.navigationDestination(for: ProjectRoute.self) { route in
             switch route {
             case let .thread(project, number): RequestThreadView(projectID: project, number: number, path: $path)
-            case .done(let project): DoneView(projectID: project, path: $path)
             case .settings(let project): ProjectSettingsView(projectID: project, path: $path)
             case .workers(let project): ProjectWorkersView(projectID: project)
             case .wakeups(let project): WakeupsView(projectID: project, openThread: { path.append(.thread(project, $0)) })
@@ -38,7 +36,7 @@ struct ProjectDestinations: ViewModifier {
 }
 
 /// 18 Home: the cloud computer's live sessions, or (homeMode "tasks") a
-/// project's requests grouped like the desktop board.
+/// project's Activities.
 struct ProjectsView: View {
     @Environment(ProjectStore.self) private var projectStore
     @Environment(SessionStore.self) private var store
@@ -58,7 +56,6 @@ struct ProjectsView: View {
     /// -homeMode tasks.
     @AppStorage("homeMode") private var homeMode = "sessions"
     private var showingSessions: Bool { homeMode != "tasks" }
-    @State private var linking: BoardRequest?
     @State private var refreshTick = 0
     /// FEN-764: the board has been unreachable for `LoadFailure.after`.
     @State private var unavailableLong = false
@@ -85,7 +82,10 @@ struct ProjectsView: View {
                     case .loading: ListSkeleton()
                     case .ready:
                         if let project = projectStore.selected {
-                            if projectStore.requests[project.id] != nil { list(project) }
+                            if projectStore.requests[project.id] != nil {
+                                WakeupsView(projectID: project.id, openThread: { path.append(.thread(project.id, $0)) })
+                                    .id(project.id)
+                            }
                             else if projectStore.unavailable && unavailableLong { LoadFailedView() }
                             else { ListSkeleton() }
                         }
@@ -218,9 +218,6 @@ struct ProjectsView: View {
                     searching = false
                     path.append(route)
                 }
-            }
-            .sheet(item: $linking) { request in
-                if let project = projectStore.selected { LinkSheet(project: project, request: request) }
             }
             .projectActionAlert()
         }
@@ -366,61 +363,6 @@ struct ProjectsView: View {
     }
 
     // MARK: List (18, 21)
-
-    private func list(_ project: BoardProject) -> some View {
-        let all = projectStore.list(project.id)
-        let needs = all.filter { $0.status_.needsYou }.sorted { $0.updatedDate > $1.updatedDate }
-        let running = all.filter { $0.status_.running }.sorted { ($0.createdDate, $0.number) > ($1.createdDate, $1.number) }
-        let doneCount = projectStore.doneCount(project.id)
-        return List {
-            if needs.isEmpty && running.isEmpty {
-                Text(L10n.text("desktop.threads_empty")).font(.rowBody).foregroundStyle(Theme.fg2)
-                    .frame(maxWidth: .infinity).padding(.vertical, 40)
-                    .listRowSeparator(.hidden).listRowBackground(Theme.bg)
-            }
-            section(L10n.text("desktop.needs_you"), needs, project) { r in r.latestLine }
-            section(L10n.text("desktop.working"), running, project) { r in r.latestLine }
-            Button { path.append(.done(project.id)) } label: {
-                HStack(spacing: 6) {
-                    Text(L10n.text("desktop.done")).foregroundStyle(Theme.fg2)
-                    Text("\(doneCount)").foregroundStyle(Theme.fg3).monospacedDigit()
-                    Spacer()
-                    Image(systemName: "chevron.right").regularIconWeight().font(.system(size: 13)).foregroundStyle(Theme.fg3)
-                }
-                .font(.system(size: 14.5))
-                .padding(.horizontal, 18).padding(.vertical, 12)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .listRowInsets(EdgeInsets()).listRowSeparator(.hidden).listRowBackground(Theme.bg)
-            .accessibilityIdentifier("project-done")
-        }
-        .listStyle(.plain)
-        .listSectionSpacing(0)
-        .contentMargins(.top, 0, for: .scrollContent)
-        .environment(\.defaultMinListHeaderHeight, 0)
-        .environment(\.defaultMinListRowHeight, 0)
-        .scrollContentBackground(.hidden)
-        .animation(.snappy, value: all.map(\.number))
-    }
-
-    @ViewBuilder
-    private func section(_ title: String, _ rows: [BoardRequest], _ project: BoardProject, line: @escaping (BoardRequest) -> String) -> some View {
-        if !rows.isEmpty {
-            Section {
-                ForEach(rows) { r in
-                    Button { path.append(.thread(project.id, r.number)) } label: {
-                        RequestRow(request: r, project: project, line: line(r))
-                    }
-                    .buttonStyle(.plain)
-                    .listRowInsets(EdgeInsets()).listRowSeparator(.hidden).listRowBackground(Theme.bg)
-                    .requestActions(r, project: project, link: { linking = r })
-                }
-            } header: {
-                GroupHeader(title: title, count: rows.count).padding(.horizontal, -18).textCase(nil)
-            }
-        }
-    }
 
     // MARK: Banners (38)
 
@@ -626,64 +568,6 @@ private struct ProjectActionAlert: ViewModifier {
             get: { projectStore.actionError != nil }, set: { if !$0 { projectStore.actionError = nil } })) {
             Button(L10n.text("ui.ok"), role: .cancel) {}
         } message: { Text(projectStore.actionError ?? "") }
-    }
-}
-
-// MARK: Done (23)
-
-struct DoneView: View {
-    @Environment(ProjectStore.self) private var projectStore
-    var projectID: String
-    @Binding var path: [ProjectRoute]
-    @State private var linking: BoardRequest?
-
-    var body: some View {
-        let project = projectStore.project(projectID)
-        let done = projectStore.list(projectID).filter { $0.status_ == .resolved }
-            .sorted { $0.updatedDate > $1.updatedDate }
-        List {
-            if let project {
-                if done.isEmpty && !projectStore.hasMoreDoneRequests(projectID) && !projectStore.loadingMoreDone.contains(projectID) {
-                    Text(L10n.text("desktop.nothing_resolved")).font(.rowBody).foregroundStyle(Theme.fg2)
-                        .frame(maxWidth: .infinity).padding(.vertical, 40)
-                        .listRowSeparator(.hidden).listRowBackground(Theme.bg)
-                }
-                let tailNumbers = Set(done.suffix(3).map(\.number))
-                ForEach(done) { r in
-                    Button { path.append(.thread(projectID, r.number)) } label: {
-                        RequestRow(request: r, project: project, line: (r.latest?.displayBody ?? "").replacingOccurrences(of: "\n", with: " "))
-                    }
-                    .buttonStyle(.plain)
-                    .listRowInsets(EdgeInsets()).listRowSeparator(.hidden).listRowBackground(Theme.bg)
-                    .requestActions(r, project: project, link: { linking = r })
-                    .onAppear {
-                        if tailNumbers.contains(r.number), projectStore.hasMoreDoneRequests(projectID) {
-                            Task { await projectStore.loadMoreDone(projectID) }
-                        }
-                    }
-                }
-                if projectStore.loadingMoreDone.contains(projectID) {
-                    HStack {
-                        Spacer()
-                        ProgressView()
-                        Spacer()
-                    }
-                    .padding(.vertical, 12)
-                    .listRowInsets(EdgeInsets()).listRowSeparator(.hidden).listRowBackground(Theme.bg)
-                }
-            }
-        }
-        .task(id: projectID) {
-            if done.isEmpty && projectStore.hasMoreDoneRequests(projectID) {
-                await projectStore.loadMoreDone(projectID)
-            }
-        }
-        .listStyle(.plain)
-        .scrollContentBackground(.hidden)
-        .pageBackground()
-        .navigationTitle(L10n.text("desktop.done"))
-        .navigationBarTitleDisplayMode(.inline)
-        .sheet(item: $linking) { r in if let project { LinkSheet(project: project, request: r) } }
     }
 }
 

@@ -45,10 +45,8 @@ pub(crate) struct Saved {
 pub(crate) enum SideTab {
     /// FEN-926 (#4317): first, and where the pane opens.
     #[default]
-    #[serde(alias = "ingestions")]
+    #[serde(alias = "ingestions", alias = "sessions", alias = "threads")]
     Wakeups,
-    /// Threads list.
-    Sessions,
     /// FEN-470 (#659): the project's agenda (AGENDA.md).
     Agenda,
     /// FEN-472 (#699): what is left of the agents' subscriptions.

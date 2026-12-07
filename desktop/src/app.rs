@@ -74,8 +74,6 @@ mod load_failure_tests;
 #[cfg(test)]
 mod column_layout_tests;
 #[cfg(test)]
-mod list_motion_tests;
-#[cfg(test)]
 mod list_resize_tests;
 #[cfg(test)]
 mod rail_resize_tests;
@@ -246,11 +244,6 @@ pub struct FennecWindow {
     model_order: model_order::ModelOrder,
     /// FEN-203: the places visited, for back and forward.
     history: nav_history::History,
-    /// Request cards easing to a new place after their status moved them.
-    list_glide: glide::Shared,
-    /// FEN-430: what each Sessions card and group label showed when last
-    /// rendered, so one that leaves can fade out as it was.
-    list_ghosts: std::cell::RefCell<HashMap<String, ListGhost>>,
     /// The project's request list, scrolled back to its top by ⌘N (FEN-106).
     list_scroll: ScrollHandle,
     pub(crate) list_resize: list_resize::State,
@@ -479,8 +472,6 @@ impl FennecWindow {
             rail_drag: Default::default(),
             model_order: Default::default(),
             history: Default::default(),
-            list_glide: Default::default(),
-            list_ghosts: Default::default(),
             list_scroll: ScrollHandle::new(),
             list_resize: Default::default(),
             list_resize_from_auto: false,
@@ -681,7 +672,7 @@ impl FennecWindow {
                     "agenda" => ("roadmap", "agenda-reveal-", SideTab::Agenda),
                     "wakeups" | "ingestions" => ("wakeups", "wakeups-view", SideTab::Wakeups),
                     "usage" => ("usages", "usage-reveal", SideTab::Usage),
-                    _ => ("sessions", "sessions-reveal-", SideTab::Sessions),
+                    _ => ("wakeups", "wakeups-view", SideTab::Wakeups),
                 };
                 if let Some(project) = self.project_id() {
                     crate::interaction::begin_view(operation, &project, marker, false);
@@ -690,7 +681,6 @@ impl FennecWindow {
                         SideTab::Wakeups => self.wakeups_tab_opened(cx),
                         SideTab::Agenda => self.agenda_tab_opened(cx),
                         SideTab::Usage => self.usage_tab_opened(cx),
-                        _ => self.sessions_tab_opened(cx),
                     }
                     cx.notify();
                 }
@@ -747,10 +737,10 @@ impl FennecWindow {
                         self.request_lists.remove(id);
                         self.requests.remove(id);
                     }
-                    self.side_tab = SideTab::Sessions;
+                    self.side_tab = SideTab::Wakeups;
                     let same_project = self.route.as_ref() == Some(&Route::Project(id.into()));
                     self.go(Route::Project(id.into()), window, cx);
-                    if same_project { self.sessions_tab_opened(cx); }
+                    if same_project { self.wakeups_tab_opened(cx); }
                 }
             }
             // FEN-294: a project's channel (FEN-298: the project page with no
@@ -921,13 +911,12 @@ impl FennecWindow {
                     "wakeups" | "ingestions" | "builtins" | "archived" => SideTab::Wakeups,
                     "agenda" => SideTab::Agenda,
                     "usage" => SideTab::Usage,
-                    _ => SideTab::Sessions,
+                    _ => SideTab::Wakeups,
                 };
                 match self.side_tab {
                     SideTab::Wakeups => self.wakeups_tab_opened(cx),
                     SideTab::Agenda => self.agenda_tab_opened(cx),
                     SideTab::Usage => self.usage_tab_opened(cx),
-                    SideTab::Sessions => self.sessions_tab_opened(cx),
                 }
             }
             (Some("side-scroll"), Some(offset), _) if crate::preview::active() || crate::shot::background() => {
@@ -2627,14 +2616,11 @@ impl FennecWindow {
     // ---------- project ----------
 
     fn project(&self, p: &Project, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // FEN-296: beside the channel this column is a plain "Sessions" list
-        // of the open threads. Threads are filed by the owner agent, so there
-        // is no New Request box, no Active/Done switch and no tag filter.
-        // FEN-316: there is no thread page any more, so the project page is
-        // always the channel and this list; a card opens its session modal.
+        let visible: Vec<u64> = self.requests.get(&p.id).into_iter().flatten()
+            .filter(|request| !request.resolved() && (Self::can_mark_done(&request.status) || request.status == "working"))
+            .map(|request| request.number).collect();
         let wakeups = self.side_tab == SideTab::Wakeups;
         let agenda = self.side_tab == SideTab::Agenda;
-        let sessions = self.side_tab == SideTab::Sessions;
         let usage = self.side_tab == SideTab::Usage;
         // FEN-418: the segment's pill slides and the list fades up from
         // half opacity; frames only while that runs.
@@ -2645,150 +2631,6 @@ impl FennecWindow {
         }
         // FEN-436: frames come from the window's render (`screen_motion::running`).
         let project_in = screen_motion::project_opacity(std::time::Instant::now());
-        let q = self.query(cx);
-        // FEN-398: before the project's first read, a skeleton of the list.
-        let unread = !self.requests.contains_key(&p.id);
-        let mut all = self.requests.get(&p.id).cloned().unwrap_or_default();
-        // FEN-338: a card just marked done stays where it was, as In review,
-        // for a moment (its "✓ Done" row), then leaves. FEN-342: no Undo.
-        for r in all.iter_mut().filter(|r| self.is_just_done(&p.id, r.number)) {
-            r.status = "review".to_owned();
-        }
-        let mut shown: Vec<&Request> = all
-            .iter()
-            .filter(|r| !r.resolved())
-            .filter(|r| {
-                q.is_empty()
-                    || r.title.to_lowercase().contains(&q)
-                    || r.snippet.to_lowercase().contains(&q)
-                    || r.waiting.to_lowercase().contains(&q)
-            })
-            .collect();
-        let group = |status: &str| match status {
-            "you" => 0,
-            "failed" => 1,
-            "review" => 2,
-            "unknown" => 3,
-            "working" => 4,
-            _ => 5,
-        };
-        shown.sort_by_key(|r| group(&r.status));
-        let visible: Vec<u64> = shown.iter().map(|r| r.number).collect();
-        let now = sessions::now_ms();
-        let glide_scope = format!("{}|{q}", p.id);
-        let frame_at = glide::now();
-        // FEN-430: Reduce motion switches at once; a card changing group is
-        // lifted over the others unless something covers the list.
-        self.list_glide
-            .borrow_mut()
-            .frame(ui::reduce_motion(), !self.covers_panes());
-        let appear = |key: &str| self.list_glide.borrow_mut().appear(&glide_scope, key, frame_at);
-        if crate::shot::measuring_list() {
-            let visible = sessions && !slide.running && project_in >= 0.99
-                && shown.iter().take(3).all(|request| appear(&format!("req-{}", request.number)) >= 0.99);
-            crate::shot::measure_list_rows(&p.id, &shown, visible);
-        }
-        let mut live: HashSet<String> = HashSet::new();
-        let mut snapshots: HashMap<String, ListGhost> = HashMap::new();
-        let cards = shown.iter().enumerate().map(|(index, r)| {
-            let n = r.number;
-            let card_key = format!("req-{n}");
-            let just_done = self.is_just_done(&p.id, n);
-            let card = self.session_card(p, r, appear(&card_key), just_done, true, now, cx);
-            // FEN-430: the hairline under a card travels with it.
-            let last = shown.get(index + 1).is_none_or(|next| next.status != r.status);
-            let card = v_flex()
-                .w_full()
-                .child(card)
-                .when(!last, |d| d.child(Self::card_hairline()));
-            live.insert(card_key.clone());
-            snapshots.insert(card_key.clone(), ListGhost::Card { request: (*r).clone(), done: just_done });
-            let first = index == 0 || shown[index - 1].status != r.status;
-            let header = first.then(|| {
-                let header_key = format!("group-{}", r.status);
-                // FEN-422: the group's size after its label ("Running 9"),
-                // one step quieter than the label. Counted from `shown` in
-                // this render, so it follows threads starting and stopping
-                // with no state or redraw of its own. FEN-430: a new number
-                // rolls in over the old one.
-                let count = shown[index..].iter().take_while(|s| s.status == r.status).count();
-                let roll = self.list_glide.borrow_mut().count(&glide_scope, &header_key, count, frame_at);
-                live.insert(header_key.clone());
-                snapshots.insert(header_key.clone(), ListGhost::Label {
-                    status: r.status.clone(),
-                    count,
-                    top: if index == 0 { 0.0 } else { SIDE_LIST_TOP },
-                });
-                glide::glided(
-                    &self.list_glide,
-                    header_key.clone(),
-                    Self::group_label(&r.status, count, roll, if index == 0 { 0.0 } else { SIDE_LIST_TOP }).opacity(appear(&header_key)),
-                )
-                .into_any_element()
-            });
-            (header, glide::glided(&self.list_glide, card_key, card).group(r.status.clone()).into_any_element())
-        })
-        .collect::<Vec<_>>();
-        // FEN-318: each group (Needs you, In review, Running, ...) is a block
-        // under its label, its threads set apart by hairlines. FEN-394: no
-        // card fill, in either theme: the rows sit on the pane's background
-        // (light always looked like this, `f_card` = background there; the
-        // user wanted dark to match). The 4 px inset keeps the rows' hover
-        // fill where it was.
-        let mut groups: Vec<AnyElement> = Vec::new();
-        let mut rows: Vec<AnyElement> = Vec::new();
-        let flush = |rows: &mut Vec<AnyElement>, groups: &mut Vec<AnyElement>| {
-            if rows.is_empty() {
-                return;
-            }
-            groups.push(v_flex().w_full().p(px(CARD_INSET)).children(rows.drain(..)).into_any_element());
-        };
-        for (header, card) in cards {
-            if let Some(header) = header {
-                flush(&mut rows, &mut groups);
-                groups.push(header);
-            }
-            rows.push(card);
-        }
-        flush(&mut rows, &mut groups);
-        let cards = groups;
-        // FEN-430: what left the list (a thread done or gone, a group
-        // emptied) fades out where it was, under the cards gliding into its
-        // slot.
-        let leaving = self.list_glide.borrow_mut().leaving(&glide_scope, &live, frame_at);
-        let ghosts = {
-            let mut kept = self.list_ghosts.borrow_mut();
-            let ghosts: Vec<AnyElement> = leaving
-                .iter()
-                .filter_map(|l| {
-                    let ghost = kept.get(&l.key)?;
-                    let inset = if matches!(ghost, ListGhost::Card { .. }) { CARD_INSET } else { 0.0 };
-                    let content = match ghost {
-                        ListGhost::Card { request, done: true } => self.done_row(&p.key, request).into_any_element(),
-                        ListGhost::Card { request, done: false } => {
-                            self.session_card(p, request, 1.0, false, false, now, cx)
-                        }
-                        ListGhost::Label { status, count, top } => Self::group_label(status, *count, None, *top).into_any_element(),
-                    };
-                    Some(
-                        div()
-                            .absolute()
-                            .left(px(inset))
-                            .right(px(inset))
-                            .top(px(l.y - glide::LEAVE_RISE * l.progress))
-                            .opacity(1.0 - l.progress)
-                            .child(content)
-                            .into_any_element(),
-                    )
-                })
-                .collect();
-            kept.retain(|key, _| leaving.iter().any(|l| &l.key == key));
-            kept.extend(snapshots);
-            ghosts
-        };
-        if self.list_glide.borrow().fading() {
-            window.request_animation_frame();
-        }
         v_flex()
             .relative()
             .debug_selector(|| "list-column".into())
@@ -2832,71 +2674,15 @@ impl FennecWindow {
                     // FEN-470: the project's agenda.
                     .when(agenda, |d| d.child(self.agenda_view(p, cx)))
                     // FEN-472 (#699): the subscriptions' usage.
-                    .when(usage, |d| d.child(self.usage_view(window, cx)))
-                    // FEN-434: the skeleton crossfades into the cards.
-                    .when(sessions, |d| {
-                        // FEN-549: a read that failed with nothing to show is
-                        // not "Nothing in progress": it keeps the skeleton
-                        // while the reader tries again by itself, and FEN-764: only reads failing for
-                        // `skeleton::FAILED_AFTER` show `skeleton::failed`.
-                        let failed = self.load_failed.contains(&format!("requests:{}", p.id));
-                        let failed_long = self.load_failed.shown(&format!("requests:{}", p.id));
-                        let content = (!unread && !(failed && shown.is_empty())).then(|| {
-                            v_flex()
-                                .w_full()
-                                .when(shown.is_empty(), |d| {
-                                    // FEN-414: one light line under a faint icon, like
-                                    // the channel's empty state.
-                                    d.child(
-                                        v_flex()
-                                            .id("no-sessions")
-                                            .debug_selector(|| "no-sessions".to_owned())
-                                            .py(px(40.0))
-                                            .items_center()
-                                            .gap(px(10.0))
-                                            .child(ui::icon("layers", 20.0, c("f_muted").opacity(0.6)))
-                                            .child(div().text_size(px(12.5)).text_color(c("f_muted")).child(t("no_sessions"))),
-                                    )
-                                })
-                                // FEN-430: the fading copies are placed from
-                                // the list's top (the origin marker), under the cards.
-                                .child(
-                                    v_flex()
-                                        .relative()
-                                        .w_full()
-                                        .children(ghosts)
-                                        .child(glide::origin(&self.list_glide, glide_scope))
-                                        .children(cards),
-                                )
-                                .into_any_element()
-                        });
-                        d.child(
-                            skeleton::reveal(
-                                format!("sessions-reveal-{}", p.id),
-                                content,
-                                failed_long,
-                                || skeleton::pulse("sessions-skeleton", "background", skeleton::sessions()).into_any_element(),
-                                || skeleton::sessions().into_any_element(),
-                            )
-                            .w_full(),
-                        )
-                        .when(failed_long, |d| {
-                            let project = p.id.clone();
-                            d.child(secondary_button("retry-request-list", t("try_again"), false)
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.refresh_request_list(project.clone(), cx);
-                                })))
-                        })
-                    }),
+                    .when(usage, |d| d.child(self.usage_view(window, cx))),
                     ),
             )
             .child(self.list_resize_handle(cx))
-            // FEN-318: the hovered card's whole summary, left of the column.
-            .when(!sessions, |d| {
+            .when(!wakeups, |element| {
                 computer::occlude(None, window);
-                d
+                element
             })
-            .when(sessions, |d| d.children(self.summary_panel(p, &visible, window)))
+            .when(wakeups, |element| element.children(self.summary_panel(p, &visible, window)))
     }
 
     /// One Sessions card. `live: false` is the copy fading out after the
@@ -3391,8 +3177,6 @@ impl Render for FennecWindow {
         }
         if !matches!(route, Some(Route::Project(_))) {
             computer::retain(&[]);
-            // Hidden meanwhile: the list's cards are placed at once when it shows again.
-            self.list_glide.borrow_mut().reset();
         } else if self.channel_covered() {
             computer::hide_inline();
         }
@@ -3724,15 +3508,6 @@ const CARD_TITLE_LINE: f32 = 20.0;
 const CARD_META_LINE: f32 = 19.0;
 /// The Sessions group's inset around its cards (keeps their hover fill in place).
 const CARD_INSET: f32 = 4.0;
-
-/// FEN-430: a Sessions list item as last rendered, drawn fading out once it
-/// leaves the list.
-enum ListGhost {
-    /// A card; `done` is the one-line "✓ Done" row (FEN-338).
-    Card { request: Request, done: bool },
-    /// A group's label and its count, with its original spacing above.
-    Label { status: String, count: usize, top: f32 },
-}
 
 const TAB_ROW_HEIGHT: f32 = 46.0;
 

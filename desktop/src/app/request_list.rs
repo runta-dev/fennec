@@ -72,11 +72,6 @@ fn channel_view(list: &[Request]) -> Vec<(u64, &str, &str)> {
 }
 
 impl FennecWindow {
-    pub(super) fn sessions_tab_opened(&mut self, cx: &mut Context<Self>) {
-        self.side_tick(cx);
-        if let Some(project) = self.project_id() { self.refresh_request_list_now(project, cx); }
-    }
-
     pub(super) fn refresh_request_list(&mut self, project: String, cx: &mut Context<Self>) {
         self.refresh_request_list_with(project, false, cx);
     }
@@ -106,7 +101,7 @@ impl FennecWindow {
     }
 
     fn refresh_request_list_with(&mut self, project: String, foreground: bool, cx: &mut Context<Self>) {
-        if matches!(self.side_tab, super::local_state::SideTab::Sessions | super::local_state::SideTab::Wakeups) && !self.side_hidden { self.side_tick(cx); }
+        if matches!(self.side_tab, super::local_state::super::local_state::SideTab::Wakeups) && !self.side_hidden { self.side_tick(cx); }
         if crate::preview::active() || self.project_id().as_ref() != Some(&project) { return; }
         let Some(scope) = self.board_scope.clone() else { return; };
         let state = self.request_lists.entry(project.clone()).or_default();
@@ -370,7 +365,7 @@ mod tests {
         let (app, cx) = cx.add_window_view(|window, cx| {
             let (_, receive) = async_channel::unbounded();
             let mut app = FennecWindow::build(receive, window, cx, false);
-            app.side_tab = super::super::SideTab::Sessions;
+            app.side_tab = super::super::SideTab::Wakeups;
             app.projects = vec![Project { id:project.into(), name:"Fennec".into(), key:"FEN".into(), ..Default::default() }];
             app.requests.insert(project.into(), vec![Request { number: 1, title: "Running".into(), status: "working".into(), ..Default::default() }]);
             app.load_failed.insert(format!("requests:{project}"));
@@ -386,7 +381,7 @@ mod tests {
         assert!(cx.debug_bounds("request-list-retry").is_none(), "no Retry when nothing loaded");
         assert!(cx.debug_bounds("no-sessions").is_none(), "a failed read is not an empty list");
         assert!(cx.debug_bounds("load-failed").is_none(), "FEN-764: a fresh failure keeps the skeleton");
-        assert!(cx.debug_bounds("sessions-skeleton").is_some());
+        assert!(cx.debug_bounds("activities-threads-skeleton").is_some());
         cx.update(|_, cx| app.update(cx, |app, cx| {
             app.load_failed.backdate(&format!("requests:{project}"), super::super::skeleton::FAILED_AFTER);
             cx.notify();
@@ -396,7 +391,7 @@ mod tests {
         assert!(cx.debug_bounds("load-failed").is_some(), "a long failure shows one quiet line");
         cx.update(|_, cx| app.update(cx, |app, cx| { app.load_failed.clear(); cx.notify(); }));
         cx.run_until_parked();
-        assert!(cx.debug_bounds("no-sessions").is_some(), "a read that succeeded empty is empty");
+        assert!(cx.debug_bounds("wakeups-active-threads").is_none(), "a successful empty read has no active threads");
         assert!(cx.debug_bounds("request-list-retry").is_none());
     }
 }

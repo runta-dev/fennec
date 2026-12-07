@@ -144,7 +144,7 @@ fn the_side_panels_minute_tick_leaves_the_list_alone(cx: &mut TestAppContext) {
     app.update(cx, |app, _| {
         app.requests.insert("alpha".into(), vec![Request { number: 1, status: "working".into(), ..Default::default() }]);
     });
-    for tab in [super::local_state::SideTab::Usage, super::local_state::SideTab::Agenda, super::local_state::SideTab::Sessions] {
+    for tab in [super::local_state::SideTab::Usage, super::local_state::SideTab::Agenda, super::local_state::SideTab::Wakeups] {
         app.update(cx, |app, _| {
             app.side_tab = tab;
             app.side_hidden = false;
@@ -234,7 +234,7 @@ fn unfocused_visible_spinner_keeps_running_and_hidden_pauses(cx: &mut TestAppCon
         assert!(window.is_visible(), "window starts visible");
         app.update(cx, |app, cx| {
             // The spinner is on the Sessions row (Activities opens first since FEN-926).
-            app.side_tab = super::SideTab::Sessions;
+            app.side_tab = super::SideTab::Wakeups;
             app.requests.insert(
                 "alpha".into(),
                 vec![Request {

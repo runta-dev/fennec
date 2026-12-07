@@ -15,7 +15,7 @@ fn sessions_window<'a>(cx: &'a mut TestAppContext, project: &'static str) -> (En
     let (app, cx) = cx.add_window_view(move |window, cx| {
         let (_, receive) = async_channel::unbounded();
         let mut app = FennecWindow::build(receive, window, cx, false);
-        app.side_tab = SideTab::Sessions;
+        app.side_tab = SideTab::Wakeups;
         app.projects = vec![Project { id: project.into(), name: "Fennec".into(), key: "FEN".into(), ..Default::default() }];
         app.route = Some(Route::Project(project.into()));
         app.refresh_request_list(project.into(), cx);
@@ -36,7 +36,7 @@ fn sessions_keep_the_skeleton_while_the_cloud_reconnects(cx: &mut TestAppContext
     test_board::set(&index, json!({"test_error": "Connecting to the cloud computer"}));
     let (app, cx) = sessions_window(cx, project);
     cx.update(|_, cx| assert!(app.read(cx).load_failed.contains(&format!("requests:{project}"))));
-    assert!(cx.debug_bounds("sessions-skeleton").is_some(), "a failed first read keeps the skeleton");
+    assert!(cx.debug_bounds("activities-threads-skeleton").is_some(), "a failed first read keeps the skeleton");
     assert!(cx.debug_bounds("load-failed").is_none(), "no failure line during a reconnect");
     test_board::set(&index, json!({"at": 100, "revision": "one", "items": [{"number": 1, "title": "Back", "status": "working"}]}));
     cx.executor().advance_clock(Duration::from_secs(2));
@@ -83,7 +83,7 @@ fn a_failure_turning_long_is_drawn_without_another_change(cx: &mut TestAppContex
     let (app, cx) = cx.add_window_view(move |window, cx| {
         let (_, receive) = async_channel::unbounded();
         let mut app = FennecWindow::build(receive, window, cx, false);
-        app.side_tab = SideTab::Sessions;
+        app.side_tab = SideTab::Wakeups;
         app.projects = vec![Project { id: project.into(), name: "Fennec".into(), key: "FEN".into(), ..Default::default() }];
         app.route = Some(Route::Project(project.into()));
         app

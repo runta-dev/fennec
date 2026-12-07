@@ -35,7 +35,7 @@ fn window(cx: &mut TestAppContext) -> (Entity<FennecWindow>, &mut VisualTestCont
     let (app, cx) = cx.add_window_view(|window, cx| {
         let (_, receive) = async_channel::unbounded();
         let mut app = FennecWindow::build(receive, window, cx, false);
-        app.side_tab = super::SideTab::Sessions;
+        app.side_tab = super::SideTab::Wakeups;
         app.projects = [("fennec", "Fennec"), ("website", "Website"), ("blog", "Blog")]
             .map(|(id, name)| Project { id: id.into(), name: name.into(), key: "FEN".into(), ..Default::default() })
             .to_vec();

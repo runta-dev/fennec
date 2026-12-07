@@ -108,7 +108,6 @@ impl FennecWindow {
                         SideTab::Wakeups => this.wakeups_tab_opened(cx),
                         SideTab::Agenda => this.agenda_tab_opened(cx),
                         SideTab::Usage => this.usage_tab_opened(cx),
-                        SideTab::Sessions => this.sessions_tab_opened(cx),
                     }
                     cx.notify();
                 }))
@@ -158,7 +157,6 @@ impl FennecWindow {
                 .inset_0(),
             )
             .child(tab("tab-wakeups", t("wakeups"), SideTab::Wakeups))
-            .child(tab("tab-sessions", t("sessions"), SideTab::Sessions))
             .child(tab("tab-agenda", t("agenda"), SideTab::Agenda))
             .child(tab("tab-usage", t("usages"), SideTab::Usage))
     }
@@ -184,8 +182,7 @@ impl FennecWindow {
 pub(super) fn side_index(tab: SideTab) -> usize {
     match tab {
         SideTab::Wakeups => 0,
-        SideTab::Sessions => 1,
-        SideTab::Agenda => 2,
-        SideTab::Usage => 3,
+        SideTab::Agenda => 1,
+        SideTab::Usage => 2,
     }
 }
