@@ -68,6 +68,7 @@
  window.renderPlan = value => {
   payload = value || {};
   if (payload.billing) window.renderBilling(payload.billing);
+  if (state === 'scheduled' && payload.billing?.plan === selected && !payload.billing?.plan_next) state = 'success';
   if (continueAfterLoad) {
    continueAfterLoad = false;
    if (!busy && payload.billing && !payload.error && !payload.reauth_required && !payload.web_only) {
