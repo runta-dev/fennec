@@ -77,6 +77,9 @@ func localPath(address, sessionID string) (string, error) {
 		return "", errors.New("session not found")
 	}
 	pids := procDescendants(localProcRoot, terminal.PID)
+	if terminal.Labels["fennec.agent"] == "agy" && terminal.Labels["fennec.request"] != "" {
+		return agylog.Transcript(home, terminal.Cwd, sessionID, address)
+	}
 	return resolveLocalTranscript(localProcRoot, home, terminal.Labels["fennec.agent"], terminal.Cwd, pids), nil
 }
 

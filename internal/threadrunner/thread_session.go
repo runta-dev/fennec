@@ -111,6 +111,9 @@ func continueThread(ctx context.Context, runtime *r.LocalRuntime, store board.St
 		}
 		for _, t := range list.Terminals {
 			if t.Labels["fennec.session"] == run.Session && t.State == "live" && t.Labels["fennec.agent"] == agent {
+				if board.LabelProject(t.Labels) != project || t.Labels["fennec.request"] != fmt.Sprint(number) {
+					return r.LocalTerminal{}, false, false, rejectDelivery(project, request, t.Address)
+				}
 				terminal = t
 				break
 			}

@@ -4,14 +4,16 @@
 // <home>/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript_full.jsonl
 // and lists its conversations in conversation_summaries.db beside brain/,
 // one row each with workspace_uris (a JSON list of file:// URIs, the folder
-// it was started in) and last_modified_time. Fennec starts every session in
-// a folder of its own, so the newest conversation of that folder is the
-// session's. A conversation is listed once its first message is in.
+// it was started in) and last_modified_time. Thread sessions share workspaces,
+// so their first input must identify the session or its staged prompt path.
+// A conversation is listed once its first message is in.
 package agylog
 
 import (
+	"bufio"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -29,8 +31,8 @@ func Dir(home string) string { return filepath.Join(home, ".gemini", "antigravit
 
 // Transcript returns the log of the newest conversation agy started in cwd,
 // or "" when it has none yet.
-func Transcript(home, cwd string) (string, error) {
-	best, _, err := newest(home, cwd)
+func Transcript(home, cwd string, identity ...string) (string, error) {
+	best, _, err := newest(home, cwd, identity...)
 	if err != nil || best == "" {
 		return "", err
 	}
@@ -50,7 +52,7 @@ func Title(home, cwd string) (string, error) {
 }
 
 // newest finds the newest conversation agy started in cwd: its ID and title.
-func newest(home, cwd string) (string, string, error) {
+func newest(home, cwd string, identity ...string) (string, string, error) {
 	if !filepath.IsAbs(cwd) {
 		return "", "", nil
 	}
@@ -75,6 +77,7 @@ func newest(home, cwd string) (string, string, error) {
 	}
 	defer rows.Close()
 	best, bestTitle, bestTime := "", "", time.Time{}
+	owned := 0
 	for rows.Next() {
 		var id string
 		var title, uris sql.NullString
@@ -91,6 +94,15 @@ func newest(home, cwd string) (string, string, error) {
 				break
 			}
 		}
+		if matches && len(identity) > 0 {
+			if !ownsTranscript(home, id, identity) {
+				continue
+			}
+			owned++
+			if owned > 1 {
+				return "", "", fmt.Errorf("ambiguous agy conversation binding for session %s", identity[0])
+			}
+		}
 		if when := modified(last); matches && (best == "" || when.After(bestTime)) {
 			best, bestTitle, bestTime = id, title.String, when
 		}
@@ -98,7 +110,34 @@ func newest(home, cwd string) (string, string, error) {
 	if err := rows.Err(); err != nil {
 		return "", "", err
 	}
+	if best == "" && len(identity) > 0 {
+		return "", "", fmt.Errorf("no agy conversation bound to session %s", identity[0])
+	}
 	return best, strings.TrimSpace(bestTitle), nil
+}
+
+func ownsTranscript(home, id string, identity []string) bool {
+	file, err := os.Open(filepath.Join(Dir(home), "brain", id, ".system_generated", "logs", "transcript_full.jsonl"))
+	if err != nil {
+		return false
+	}
+	defer file.Close()
+	scanner := bufio.NewScanner(file)
+	scanner.Buffer(make([]byte, 4096), 8<<20)
+	for scanner.Scan() {
+		var step struct {
+			Type    string `json:"type"`
+			Content string `json:"content"`
+		}
+		if json.Unmarshal(scanner.Bytes(), &step) != nil || step.Type != "USER_INPUT" {
+			continue
+		}
+		if identity[0] != "" && strings.Contains(step.Content, identity[0]) {
+			return true
+		}
+		return len(identity) > 1 && identity[1] != "" && strings.Contains(step.Content, "/files/"+identity[1]+"/fennec-prompt-")
+	}
+	return false
 }
 
 // modified reads last_modified_time as the driver gives it: a time, or the

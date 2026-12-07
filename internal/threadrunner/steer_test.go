@@ -16,6 +16,9 @@ type steerExecutor struct {
 }
 
 func (e *steerExecutor) Query(_ context.Context, method string, params any) (json.RawMessage, error) {
+	if method == "terminal.list" {
+		return e.terminals()
+	}
 	if method == "terminal.send" {
 		e.sent = append(e.sent, params.(map[string]any)["text"].(string))
 	}
@@ -59,6 +62,9 @@ type agentSteerExecutor struct {
 }
 
 func (e *agentSteerExecutor) Query(ctx context.Context, method string, params any) (json.RawMessage, error) {
+	if method == "terminal.list" {
+		return e.terminals()
+	}
 	return e.agent.query(ctx, method, params)
 }
 

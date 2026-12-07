@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -15,6 +16,21 @@ import (
 // returns the text it typed.
 func sentText(t *testing.T, store board.Store, p board.Project, request board.Request, terminals string) string {
 	t.Helper()
+	var listing struct {
+		Terminals []r.LocalTerminal `json:"terminals"`
+	}
+	if err := json.Unmarshal([]byte(terminals), &listing); err != nil {
+		t.Fatal(err)
+	}
+	for index := range listing.Terminals {
+		listing.Terminals[index].Labels["fennec.project"] = p.ID
+		listing.Terminals[index].Labels["fennec.request"] = fmt.Sprint(request.Number)
+	}
+	raw, err := json.Marshal(listing)
+	if err != nil {
+		t.Fatal(err)
+	}
+	terminals = string(raw)
 	text := ""
 	backend := &r.LocalRuntime{Home: store.Home, Run: func(context.Context, ...string) ([]byte, error) { t.Fatal("launched a new session"); return nil, nil }}
 	backend.Query = func(_ context.Context, method string, args any) (json.RawMessage, error) {

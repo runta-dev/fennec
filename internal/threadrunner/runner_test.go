@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fennec/internal/board"
 	"fennec/internal/runtime"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -16,6 +17,7 @@ type executorFixture struct {
 	starts      int
 	lost        bool
 	unavailable bool
+	handle      board.RunHandle
 }
 
 func TestRunnerDoesNotAllocateRuns(t *testing.T) {
@@ -57,13 +59,25 @@ func (e *executorFixture) List(context.Context) ([]Session, error) {
 	}
 	return e.sessions, nil
 }
-func (e *executorFixture) Start(_ context.Context, _ board.Project, r board.Request, _ board.Prompt) error {
+func (e *executorFixture) Start(_ context.Context, project board.Project, r board.Request, _ board.Prompt) error {
+	e.handle = board.RunHandle{Project: project.ID, Number: r.Number, Agent: r.Agent, Session: r.ExecutionSession()}
 	e.starts++
 	e.sessions = append(e.sessions, Session{ID: r.Session, State: "live"})
 	if e.lost {
 		return errors.New("receipt lost")
 	}
 	return nil
+}
+
+func (e *executorFixture) terminals() (json.RawMessage, error) {
+	terminals := []map[string]any{}
+	for _, session := range e.sessions {
+		terminals = append(terminals, map[string]any{"address": session.Address, "labels": map[string]string{
+			"fennec.project": e.handle.Project, "fennec.request": fmt.Sprint(e.handle.Number),
+			"fennec.agent": e.handle.Agent, "fennec.session": session.ID,
+		}})
+	}
+	return json.Marshal(map[string]any{"terminals": terminals})
 }
 func syncStores(t *testing.T, a, b board.Store) {
 	t.Helper()

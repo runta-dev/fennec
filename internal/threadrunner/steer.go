@@ -31,6 +31,9 @@ func (s Runner) steer(ctx context.Context, p board.Project, request board.Reques
 	if len(messages) == 0 || !s.Store.AttachmentsReady(request) {
 		return nil
 	}
+	if err := verifyDelivery(ctx, s.Store, querier.Query, p.ID, request, terminal); err != nil {
+		return err
+	}
 	uids := make([]string, 0, len(messages))
 	for _, m := range messages {
 		uids = append(uids, m.UID)
@@ -83,6 +86,10 @@ func (s Runner) steer(ctx context.Context, p board.Project, request board.Reques
 	text := stagePrompt(attempt, querier.Query, terminal, promptFileName(request), board.SteerPrompt(p, request, messages, s.Command))
 	if len(paths) > 0 {
 		text = strings.Join(paths, " ") + " \n\n" + text
+	}
+	if err := verifyDelivery(attempt, s.Store, querier.Query, p.ID, request, terminal); err != nil {
+		os.Remove(marker)
+		return err
 	}
 	raw, err := querier.Query(attempt, "terminal.send", map[string]any{"terminal": terminal, "text": text, "force": false})
 	if err != nil {

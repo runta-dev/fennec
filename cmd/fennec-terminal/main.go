@@ -184,8 +184,8 @@ func run() (int, error) {
 		return 0, serveSFTP(ctx, home, input, output)
 	}
 	// The phone finds an Antigravity CLI session's log through this (mobile/transcript.go).
-	if len(os.Args) == 3 && os.Args[1] == "agy-transcript" {
-		path, err := agylog.Transcript(home, os.Args[2])
+	if (len(os.Args) == 3 || len(os.Args) == 5) && os.Args[1] == "agy-transcript" {
+		path, err := agylog.Transcript(home, os.Args[2], os.Args[3:]...)
 		if err != nil {
 			return 1, err
 		}

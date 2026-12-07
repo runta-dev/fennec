@@ -50,6 +50,9 @@ func (c CloudExecutor) Start(ctx context.Context, p board.Project, request board
 		note(ctx, "prompt", "command_line")
 		return nil
 	}
+	if err := verifyDelivery(ctx, c.Store, c.Runtime.Query, p.ID, request, terminal.Address); err != nil {
+		return err
+	}
 	return SendRequest(ctx, c.Store, c.Runtime.Query, terminal.Address, request, prompt.For(continued))
 }
 

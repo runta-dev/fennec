@@ -150,9 +150,12 @@ func (r *Reader) path(address, sessionID string) (string, error) {
 		fmt.Fprintf(&script, `c=%s; [ -n "$c" ] || c=$(readlink /proc/%s/cwd); h=$(tr '\0' '\n' < /proc/%s/environ 2>/dev/null | sed -n 's/^KIMI_CODE_HOME=//p'); h=${h:-$HOME/.kimi-code}; grep -F "\"workDir\":\"$c\"" "$h/session_index.jsonl" 2>/dev/null | tail -n 1 | sed -n 's/.*"sessionDir":"\([^"]*\)".*/kimi \1/p'; `, ShellQuote(terminal.Cwd), p, p)
 	}
 	if terminal.Labels["fennec.agent"] == "agy" {
-		// agy's own index names the newest conversation of its folder.
 		p := strconv.Itoa(pids[len(pids)-1])
-		fmt.Fprintf(&script, `c=$(readlink /proc/%s/cwd); "$HOME/.local/fennec/bin/fennec-terminal" agy-transcript "$c" 2>/dev/null | sed -n 's|^/|agy /|p'; `, p)
+		identity := ""
+		if terminal.Labels["fennec.request"] != "" {
+			identity = " " + ShellQuote(sessionID) + " " + ShellQuote(address)
+		}
+		fmt.Fprintf(&script, `c=$(readlink /proc/%s/cwd); "$HOME/.local/fennec/bin/fennec-terminal" agy-transcript "$c"%s 2>/dev/null | sed -n 's|^/|agy /|p'; `, p, identity)
 	}
 	if terminal.Labels["fennec.agent"] == "cursor" {
 		// Cursor CLI's data folder is CURSOR_DATA_DIR (set on a process of

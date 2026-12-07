@@ -52,6 +52,12 @@ func (runtime *LocalRuntime) resumeArguments(request *LocalLaunch, executable st
 		if previous.Agent != request.Agent {
 			return nil, "", fmt.Errorf("previous session does not match this agent")
 		}
+		if previous.Workspace != "" && request.Workspace != "" && previous.Workspace != request.Workspace || previous.Labels["fennec.project"] != "" && previous.Labels["fennec.project"] != request.Labels["fennec.project"] || previous.Labels["fennec.request"] != "" && previous.Labels["fennec.request"] != request.Labels["fennec.request"] {
+			return nil, "", fmt.Errorf("previous session does not belong to this thread")
+		}
+		if previous.Workspace != "" {
+			return nil, "", ErrResumeUnavailable
+		}
 		// Device is the Mac SSH alias from the original launch, not a check
 		// against the board's current routing.Device (which peers overwrite).
 		if previous.Device != "" {
