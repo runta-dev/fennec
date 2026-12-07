@@ -71,11 +71,29 @@ fn is_desktop_shell(s: &Session) -> bool {
     !s.address.starts_with("cloud:") && s.name.starts_with("desktop-")
 }
 
-/// The row title of a session outside every project: its working
-/// directory's name, else its session name (FEN-749).
+/// The row title of a session outside every project: a cloud agent's own
+/// title (FEN-1125), else its working directory's name, else its session
+/// name (FEN-749).
 pub fn other_session_title(session: &Session) -> String {
+    if let Some(title) = agent_title(session) {
+        return title.to_owned();
+    }
     let label = directory_label(&session.directory);
     if label.is_empty() { session.name.clone() } else { label }
+}
+
+/// FEN-1125: the title a cloud session's agent gave it (OSC title, or agy's
+/// conversation title the cloud fills in), as iOS and `fen sessions` show
+/// it. None until the agent names it: a title that is only the session's
+/// random name or a hex id is no title (`fenSessionTitle`).
+pub fn agent_title(session: &Session) -> Option<&str> {
+    // A plain shell's title ("root@host: ~") is not a session title.
+    if !session.address.starts_with("cloud:") || agent_icon(&session.agent).is_none() {
+        return None;
+    }
+    let title = session.title.trim();
+    let technical = title.len() >= 24 && title.chars().all(|c| c.is_ascii_hexdigit() || c == '-');
+    (!title.is_empty() && !title.eq_ignore_ascii_case(&session.name) && !technical).then_some(title)
 }
 
 /// A working directory as a sidebar row names it: its last folder, "~" for
@@ -482,5 +500,25 @@ mod other_session_tests {
                 ("thorn-hill".to_owned(), "thorn-hill".to_owned()),
             ]
         );
+    }
+
+    // FEN-1125: a cloud agent's own title names its row, as on iOS; the
+    // random session name only until the agent gives one.
+    #[test]
+    fn other_sessions_show_the_agents_title() {
+        let titled = |title: &str| {
+            let mut t = terminal("cloud:t1", "nut-right", "/root/.fen/nut-right", json!({}), "idle", 10);
+            t["title"] = json!(title);
+            other_session_title(&from_terminals(&[t])[0])
+        };
+        assert_eq!(titled("排查 Fennec Desktop 本地打不开问题 | nut-right"), "排查 Fennec Desktop 本地打不开问题");
+        assert_eq!(titled("⠋ 申请 HSBC US 账户"), "申请 HSBC US 账户");
+        assert_eq!(titled("nut-right"), "nut-right");
+        assert_eq!(titled(""), "nut-right");
+        assert_eq!(titled("0123456789abcdef0123456789abcdef"), "nut-right");
+        // A Mac shell keeps its folder name.
+        let mut local = terminal("t9", "desktop-1", "/Users/me/site", json!({}), "idle", 10);
+        local["title"] = json!("zsh");
+        assert_eq!(other_session_title(&from_terminals(&[local])[0]), "site");
     }
 }

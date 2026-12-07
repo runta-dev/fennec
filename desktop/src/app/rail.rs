@@ -1054,8 +1054,9 @@ impl FennecWindow {
     }
 
     /// FEN-749 (#2994, #3011): a Sessions row's title and icon, live as its
-    /// tab's: the current directory (`directories`, the foreground program's
-    /// cwd) as `directory_label` names it, else the session's name; an
+    /// tab's: a cloud agent's own title (FEN-1125, as iOS), else the current
+    /// directory (`directories`, the foreground program's cwd) as
+    /// `directory_label` names it, else the session's name; an
     /// agent's own icon, else the foreground program's from the activity
     /// service (`program_icon`, the tab's; zsh, vim, node, Python…, or the
     /// terminal glyph). As Fennec's early Sessions list (e0b8a066).
@@ -1063,7 +1064,11 @@ impl FennecWindow {
         let key = s.address.strip_prefix("local:").unwrap_or(&s.address);
         let path = self.directories.get(key).filter(|p| !p.is_empty()).map(String::as_str).unwrap_or(&s.directory);
         let label = sessions::directory_label(path);
-        let title = if label.is_empty() { s.name.clone() } else { label };
+        let title = match sessions::agent_title(s) {
+            Some(title) => title.to_owned(),
+            None if label.is_empty() => s.name.clone(),
+            None => label,
+        };
         let icon = match sessions::agent_icon(&s.agent) {
             Some(_) => RowIcon::Agent(s.agent.clone()),
             None => RowIcon::Program,
