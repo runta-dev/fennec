@@ -125,6 +125,7 @@ pool_reclaim_candidates() {
   if ! pool_user_compiler_busy; then
     for path in "$HOME"/.cache/fennec-ci-internal/*/target \
       "$HOME"/.cache/fennec-ci-internal/ios/DerivedData; do
+      [ -n "${CARGO_TARGET_DIR:-}" ] && [ "$path" = "$CARGO_TARGET_DIR" ] && continue
       [ -e "$path" ] && printf '%s\n' "$path"
     done
   fi
@@ -285,7 +286,7 @@ pool_acquire() {
       pool_last_log_at=$pool_wait_now
       printf '[%s] waiting for macOS build slot: %s\n' "$(date +%T)" "${pool_reason:-resource pressure}" >&2
     fi
-    if [ "${FENNEC_CI_GUARD_ACTIVE:-}" != 1 ] && [ "$(( $(date +%s) - pool_started ))" -ge "${FENNEC_DEV_LOCK_TIMEOUT:-5400}" ]; then
+    if [ "$(( $(date +%s) - pool_started ))" -ge "${FENNEC_DEV_LOCK_TIMEOUT:-5400}" ]; then
       pool_event deferred
       echo 'No macOS build slot with enough disk, memory and CPU headroom' >&2
       return 75
