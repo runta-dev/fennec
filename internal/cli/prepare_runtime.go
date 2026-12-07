@@ -602,14 +602,21 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 			raw, err := resident.Operate(catalogCtx, cloudops.Operation{Kind: "model_catalog"})
 			cancel()
 			var models []string
-			if err == nil && json.Unmarshal(raw, &models) == nil {
-				data, _ := json.Marshal(models)
-				catCtx, catCancel := context.WithTimeout(ctx, 2*time.Second)
-				catalog, _ := setup.LocalGatewayCatalog(catCtx, home)
-				catCancel()
-				catJSON, _ := json.Marshal(catalog)
-				catalogResult <- map[string]string{"type": "model_catalog", "models": string(data), "catalog": string(catJSON)}
+			if err == nil {
+				err = json.Unmarshal(raw, &models)
 			}
+			if err != nil {
+				// Without this the Menubar waits on an empty model picker
+				// forever (FEN-1182): say why, so it can offer a retry.
+				catalogResult <- map[string]string{"type": "model_catalog", "runtime_id": runtime.ID, "error": err.Error()}
+				return
+			}
+			data, _ := json.Marshal(models)
+			catCtx, catCancel := context.WithTimeout(ctx, 2*time.Second)
+			catalog, _ := setup.LocalGatewayCatalog(catCtx, home)
+			catCancel()
+			catJSON, _ := json.Marshal(catalog)
+			catalogResult <- map[string]string{"type": "model_catalog", "models": string(data), "catalog": string(catJSON)}
 		}()
 	}
 	if !installationReady {
@@ -711,10 +718,16 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 	if cacheable {
 		checkpoint := preparationCheckpoint{Fingerprint: fingerprint, ConfigurationFingerprint: inputs.configurationFingerprint, GatewayFingerprint: gatewayFingerprint}
 		decoder := json.NewDecoder(bytes.NewReader(recorded.Bytes()))
+		catalogFailed := false
 		for {
 			var event map[string]string
 			if decoder.Decode(&event) != nil {
 				break
+			}
+			if event["type"] == "model_catalog" && event["error"] != "" {
+				// A cached failure would bring the empty model picker back.
+				catalogFailed = true
+				continue
 			}
 			if event["type"] == "model_catalog" || event["type"] == "shared_services_ready" || event["stage"] == "agents_installed" {
 				checkpoint.Events = append(checkpoint.Events, event)
@@ -723,7 +736,9 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 		encoded, _ := json.Marshal(results)
 		checkpoint.Events = append(checkpoint.Events, map[string]string{"type": "route_results", "runtime_id": runtime.ID, "results": string(encoded)}, map[string]string{"type": "runtime_progress", "stage": "agents_installed", "runtime_id": runtime.ID, "status": status})
 		// Publish only after complete preparation; a missing marker forces repair.
-		_ = publishCheckpoint(checkpoint)
+		if !catalogFailed {
+			_ = publishCheckpoint(checkpoint)
+		}
 	}
 	emit("agents_installed", runtime.ID, status)
 	timingStep("finalize_preparation")

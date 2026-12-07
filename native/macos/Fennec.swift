@@ -1160,6 +1160,8 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             } else {
                 render("renderModelCatalog", [models])
             }
+        } else if let error = events["model_catalog"]?["error"], !error.isEmpty {
+            render("renderModelCatalogError", [error])
         }
         for (kind,field,function) in [("route_results","results","renderRouteResults"),("provider_catalog","candidates","renderProviderCatalog")] {
             if let text = events[kind]?[field], let data = text.data(using: .utf8), let value = try? JSONSerialization.jsonObject(with: data) { render(function,[value]) }

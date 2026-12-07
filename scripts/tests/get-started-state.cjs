@@ -73,6 +73,21 @@ t('a chip without a local sign-in to copy offers sign-in', () => {
   assert.equal(login, 'claude'); assert.deepEqual(s.sent, []);
 });
 
+t('with no model on the cloud computer the chip asks for a sign-in or provider, not a model (FEN-1182)', () => {
+  const s = load(); let opened = '';
+  s.ctx.openAgentDetail = id => { opened = id; };
+  s.ctx.cloudModelsMissing = () => true;
+  s.ctx.cloudAgentCanSignIn = id => id === 'codex';
+  s.ctx.detectedAgents = [codex, { id: 'opencode', name: 'OpenCode', icon: 'opencode.svg', installed: true, cloudSupported: true }];
+  s.ctx.fennecPreparationStage = 'agents_installed';
+  s.ctx.takeoverAgents = new Set(['codex', 'opencode']);
+  s.ctx.routeResults.set('codex', { status: 'model_selection_required' }); s.ctx.routeResults.set('opencode', { status: 'model_selection_required' }); s.prefs({});
+  const [chip, other] = s.card.byClass('gs-chip');
+  assert.match(chip.textContent, /gs_sign_in/); assert.doesNotMatch(chip.textContent, /choose_a_model/);
+  assert.match(other.textContent, /provider_add/);
+  chip.click(); assert.equal(opened, 'codex'); assert.deepEqual(s.sent, []);
+});
+
 t('a selected agent that still needs a model points at its model picker, not Connecting…', () => {
   for (const status of ['model_selection_required', 'model_unavailable']) {
     const s = load(); let opened = '';

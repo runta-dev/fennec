@@ -951,3 +951,11 @@ nav button{padding:3px 7px}
 .providers-empty-action{border:0;border-radius:4px;background:transparent;box-shadow:none;padding:2px 5px;font-size:12.5px;font-weight:500;line-height:1.5;color:var(--text);transition:background-color .12s ease}
 .providers-empty-action:hover{background:color-mix(in srgb,var(--text) 6%,transparent);filter:none}
 .providers-empty-action:active{background:color-mix(in srgb,var(--text) 12%,transparent)}
+/* FEN-1182: the cloud computer has no model yet; reason plus the way out, not a dead picker. */
+.agent-model-empty{margin-top:12px;padding:0 2px}
+.agent-model-empty-text{margin:0;color:var(--muted);font-size:12px;line-height:1.45}
+.agent-model-empty-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.agent-model-empty .agent-model-empty-action{flex:none;display:inline-flex;align-items:center;white-space:nowrap;width:auto;min-width:0;height:26px;margin:0;border:1px solid var(--line);border-radius:7px;background:transparent;box-shadow:none;padding:0 10px;font-size:12px;font-weight:500;line-height:24px;color:var(--text);transition:background-color .12s ease}
+.agent-model-empty .agent-model-empty-action:hover{background:color-mix(in srgb,var(--text) 6%,transparent);filter:none}
+.agent-model-empty .agent-model-empty-action:active{background:color-mix(in srgb,var(--text) 12%,transparent)}
+.agent-model-empty .agent-model-empty-action:disabled{opacity:.5}

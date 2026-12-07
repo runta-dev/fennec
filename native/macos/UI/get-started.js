@@ -120,6 +120,11 @@
         chip.append(el('span', 'gs-chip-note', "[[i18n:ui.gs_sign_in]]"));
         chip.title = "[[i18n:ui.gs_no_sign_in_to_copy]]";
         chip.onclick = () => window.startAgentLogin(agent.id);
+      } else if (selected && route && ['model_selection_required', 'model_unavailable'].includes(route.status) && window.cloudModelsMissing?.()) {
+        // No model exists on the cloud computer yet: picking one is impossible,
+        // so lead to the agent's row, which offers sign-in or a provider (FEN-1182).
+        chip.append(el('span', 'gs-chip-note', window.cloudAgentCanSignIn?.(agent.id) ? "[[i18n:ui.gs_sign_in]]" : "[[i18n:ui.provider_add]]"));
+        chip.onclick = () => window.openAgentDetail?.(agent.id);
       } else if (selected && route && ['model_selection_required', 'model_unavailable'].includes(route.status) && typeof window.openAgentDetail === 'function') {
         // Without a model the agent never connects: point at its model picker
         // instead of saying Connecting… forever (FEN-596).
@@ -216,7 +221,7 @@
     const key = JSON.stringify({
       ready, doneCount, finishing: !!finishing, checking: checking && !coverage, fixing, coverage: coverageShown,
       active: active.map(a => a.id),
-      changing: takeoverChanging, known: selectionKnown,
+      changing: takeoverChanging, known: selectionKnown, noModels: !!window.cloudModelsMissing?.(),
       agents: candidates().map(a => [a.id, a.name, a.icon, takeoverAgents.has(a.id), routeResults.get(a.id)?.status || '']),
     });
     if (key === shown && !card.hidden) return;

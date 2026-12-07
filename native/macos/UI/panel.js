@@ -18,6 +18,39 @@ let detectedAgents = [];
 let routeResults = new Map();
 let gatewayModels = [];
 let gatewayCatalogByID = new Map();
+// 'pending' until the cloud computer reports its models, then 'ready', or
+// 'error' when it could not list them (FEN-1182).
+let gatewayCatalogState = 'pending';
+let gatewayCatalogError = '';
+// Agents the cloud computer can sign in by itself (setup.NativeLogin).
+const cloudLoginAgents = new Set(['codex','claude','pi','kimi','zcode','cursor','grok']);
+window.cloudAgentCanSignIn = agent => cloudLoginAgents.has(agent);
+// The cloud computer has no model to offer: picking one is impossible until an
+// agent is signed in or a provider added. Undecided while the list is loading.
+window.cloudModelsMissing = () => gatewayModels.length === 0 && (gatewayCatalogState !== 'pending' || ['failed','offline'].includes(window.fennecPreparationStage));
+function cloudModelNotice(configAgent, name) {
+  const failed = gatewayCatalogState === 'error' || (gatewayCatalogState === 'pending' && ['failed','offline'].includes(window.fennecPreparationStage));
+  const canSignIn = cloudLoginAgents.has(configAgent) && typeof window.startAgentLogin === 'function';
+  const box = document.createElement('div'); box.className = 'agent-model-empty'; box.setAttribute('role', 'status');
+  const text = document.createElement('p'); text.className = 'agent-model-empty-text';
+  const message = failed ? "[[i18n:ui.cloud_models_failed]]" : canSignIn ? "[[i18n:ui.cloud_models_empty_sign_in]]" : "[[i18n:ui.cloud_models_empty]]";
+  text.textContent = (typeof translate === 'function' ? translate(message) : message).replace('{agent}', name);
+  if (failed && gatewayCatalogError) text.title = gatewayCatalogError;
+  const actions = document.createElement('div'); actions.className = 'agent-model-empty-actions';
+  const button = (label, onclick, primary) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'agent-model-empty-action' + (primary ? ' is-primary' : ''); b.textContent = label; b.onclick = event => { event.stopPropagation(); onclick(b); }; actions.append(b); return b; };
+  if (failed) {
+    button("[[i18n:ui.retry]]", b => { b.disabled = true; send('retry-runtime'); }, true);
+  } else {
+    if (canSignIn) {
+      const signIn = button("[[i18n:ui.sign_in_on_cloud]]", () => window.startAgentLogin(configAgent), true);
+      signIn.classList.add('native-account-login'); signIn.dataset.agent = configAgent;
+      window.configureAgentLoginControl?.(signIn, true);
+    }
+    button("[[i18n:ui.provider_add]]", () => window.openProviderAdd?.(), !canSignIn);
+  }
+  box.append(text, actions);
+  return box;
+}
 let localGatewayModels = new Map();
 let localGatewayPending = new Set();
 
@@ -621,6 +654,7 @@ window.renderAgents = agents => {
         const models=agentMagpie ? (localModel?.models?.length&&local?localModel.models:gatewayModels).map(id=>describeGatewayModel(id,local?localCatalogLookup:(gatewayCatalogByID.size?gatewayCatalogByID:localCatalogLookup))) : native?.models || [{id:'',name:"[[i18n:ui.default]]"}];
         const current=agentMagpie ? (local?localModel?.model:route?.model) || '' : native?.model || '';
         const row=document.createElement('div');row.className='agent-model-row';
+        const cloudPending=agentMagpie&&!local&&models.length===0&&!window.cloudModelsMissing();
         const select=document.createElement('select');select.hidden=true;select.setAttribute('aria-label',"[[i18n:ui.model]]");
         for(const model of models){
           const option=document.createElement('option');
@@ -643,6 +677,7 @@ window.renderAgents = agents => {
         const value=document.createElement('span');value.className='field-value';value.textContent= !agentMagpie && !native ? (nativeModelRequests.get(configAgent)==='failed'?"[[i18n:ui.retry]]":'') : currentEntry?.name || current || (agentMagpie?"[[i18n:ui.choose_a_model]]":"[[i18n:ui.default]]");
         if(local&&localModel?.error)value.textContent="[[i18n:ui.retry]]";
         if(!agentMagpie && !native && nativeModelRequests.get(configAgent)==='pending')value.classList.add('setting-skeleton');
+        if(cloudPending){value.textContent='';value.classList.add('setting-skeleton');value.setAttribute('aria-label',"[[i18n:ui.loading_settings]]");}
         let modelIconNode;
         const provider=agentMagpie ? (currentEntry?.provider || current.split('/')[0]) : currentEntry?.provider;
         const spec=gatewayProviderIconSpec(provider);
@@ -664,7 +699,10 @@ window.renderAgents = agents => {
         trigger.onclick=()=>{if(local&&localModel?.error){loadLocalGatewayModel(configAgent);trigger.disabled=true;}else if(!agentMagpie && !native){loadNativeModel(configAgent);window.renderAgents(detectedAgents);}else openChoiceMenu(select,trigger,{optimistic:false});};
         trigger.onkeydown=event=>{if(['ArrowDown','ArrowUp'].includes(event.key)){event.preventDefault();trigger.click();}};
         select.onchange=()=>{window.renderModelSaving(true);send('select-model:'+JSON.stringify({agent:configAgent,model:select.value,location:local?'local':'cloud'}));};
-        row.append(select,trigger);if(agentMagpie)detail.append(row);
+        row.append(select,trigger);
+        // An empty cloud catalog is not a choice: say why and offer the way out (FEN-1182).
+        if(agentMagpie&&!local&&window.cloudModelsMissing())detail.append(cloudModelNotice(configAgent,agent.name.split(' / ')[0]));
+        else if(agentMagpie)detail.append(row);
         const selected=models.find(m=>m.id===current);
         if(!agentMagpie && selected?.efforts?.length){
           const levels=['',...selected.efforts];
@@ -944,7 +982,7 @@ window.renderSignedOut = () => {
   visibleSessionCount = 0;
   routeResults.clear();
   takeoverAgents.clear();activeTakeoverAgents.clear();takeoverChanging=false;takeoverSelectionKnown=false;
-  gatewayModels = [];if(typeof gatewayCatalogByID!=='undefined')gatewayCatalogByID.clear();localGatewayModels.clear();localGatewayPending.clear();
+  gatewayModels = [];gatewayCatalogState='pending';gatewayCatalogError='';if(typeof gatewayCatalogByID!=='undefined')gatewayCatalogByID.clear();localGatewayModels.clear();localGatewayPending.clear();
   nativeModelStates.clear();nativeModelRequests.clear();nativeAccountStates.clear();nativeAccountPending.clear();
   modelSaving = false;
   window.renderBilling({error:"[[i18n:ui.sign_in_first]]"});
@@ -1883,9 +1921,17 @@ window.renderNativeModelFailure = agent => {nativeModelRequests.set(agent,'faile
 window.renderNativeModels = state => { if(!state || (magpieEnabled && !magpieOffAgents.has(state.agent) && state.agent!=='cursor') || !Array.isArray(state.models))return;nativeModelStates.set(state.agent,state);window.renderAgents(detectedAgents); };
 window.renderModelCatalog = (models, catalog) => {
   gatewayModels = Array.isArray(models) ? models : [];
+  gatewayCatalogState = 'ready'; gatewayCatalogError = '';
   if (Array.isArray(catalog)) {
     gatewayCatalogByID = new Map(catalog.filter(m => m?.id).map(m => [m.id, m]));
   }
+  window.renderAgents(detectedAgents);
+};
+
+// The cloud computer could not list its models. A list already shown stays.
+window.renderModelCatalogError = error => {
+  if (gatewayModels.length) return;
+  gatewayCatalogState = 'error'; gatewayCatalogError = typeof error === 'string' ? error : '';
   window.renderAgents(detectedAgents);
 };
 

@@ -641,6 +641,13 @@ let providerAddOpen = false;
 let providerAddSheet = null;
 let providerAddQuery = '';
 const providerModelsOpen = new Set();
+// Agents send the user here when the cloud computer has no model (FEN-1182).
+window.openProviderAdd = () => {
+  if (typeof tab === 'function') tab('providers');
+  providerAddOpen = true;
+  window.renderProviders?.();
+  document.querySelector('.provider-add-sheet input.provider-find')?.focus({preventScroll:true});
+};
 
 function providerAddIcon(name) {
   const key = String(name || '').replace(/-color$/, '');
