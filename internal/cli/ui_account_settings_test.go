@@ -71,8 +71,9 @@ func TestPanelLanguageSettingFollowsSystem(t *testing.T) {
 	if start < 0 || end <= start {
 		t.Fatal("language setup unavailable")
 	}
-	script := `const out=[];for(const [saved,system] of [[null,'ja-JP'],['system','zh-Hans-CN'],['ko','en-US'],['fr','en-GB']]){
-Object.defineProperty(globalThis,'navigator',{value:{language:system},configurable:true});
+	script := `const out=[];for(const [saved,system] of [[null,'ja-JP'],['system','zh-Hans-CN'],['ko','en-US'],['fr','en-GB'],[null,'en-US'],[null,'zh-Hans-CN'],[null,'fr-FR'],['zh-CN','en-US']]){
+globalThis.FennecSystemLanguage=system;
+Object.defineProperty(globalThis,'navigator',{value:{language:'zh-CN',languages:['zh-CN']},configurable:true});
 globalThis.localStorage={getItem:()=>saved};
 const languageSelect={value:''};
 ` + source[start:end] + `
@@ -86,7 +87,7 @@ process.stdout.write(JSON.stringify(out));`
 	if json.Unmarshal(output, &got) != nil {
 		t.Fatalf("invalid result %s", output)
 	}
-	want := [][]string{{"system", "ja", "system"}, {"system", "zh-CN", "system"}, {"ko", "ko", "ko"}, {"system", "en-GB", "system"}}
+	want := [][]string{{"system", "ja", "system"}, {"system", "zh-CN", "system"}, {"ko", "ko", "ko"}, {"system", "en-GB", "system"}, {"system", "en-US", "system"}, {"system", "zh-CN", "system"}, {"system", "en-US", "system"}, {"zh-CN", "zh-CN", "zh-CN"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v, want %v", got, want)
 	}

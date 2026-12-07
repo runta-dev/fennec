@@ -3,7 +3,7 @@ const messages = window.FennecMessages;
 const languageSelect = document.querySelector('#language');
 const supportedLanguages = ['zh-CN', 'zh-TW', 'en-US', 'en-GB', 'ja', 'ko'];
 // Until the saved setting arrives, follow the system language (FEN-29).
-function systemLanguage(tag = globalThis.navigator?.language || '') {
+function systemLanguage(tag = globalThis.FennecSystemLanguage ?? globalThis.navigator?.languages?.[0] ?? globalThis.navigator?.language ?? '') {
   tag = tag.toLowerCase().replace(/_/g, '-');
   if (/^zh-(hant|tw|hk|mo)/.test(tag)) return 'zh-TW';
   if (tag.startsWith('zh')) return 'zh-CN';

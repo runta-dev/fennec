@@ -1,6 +1,6 @@
 //! The window's copy: the `desktop.*` messages of the panel's catalog
-//! (native/macos/UI/translations.json), in the language the menu bar app
-//! passes as FENNEC_LANGUAGE (else the system's, else English).
+//! (native/macos/UI/translations.json), using the shared language setting
+//! or macOS's first preferred language, with English as the fallback.
 
 use serde_json::Value;
 use std::sync::LazyLock;
@@ -35,17 +35,28 @@ static CATALOG: LazyLock<Value> = LazyLock::new(|| {
 });
 
 static LANGUAGE: LazyLock<&'static str> = LazyLock::new(|| {
-    let wanted = std::env::var("FENNEC_LANGUAGE")
-        .ok()
-        .or_else(|| std::env::var("LANG").ok())
-        .unwrap_or_default()
-        .to_lowercase();
+    let wanted = system_language().to_lowercase();
     if wanted.starts_with("zh") {
         "zh-CN"
     } else {
         "en-US"
     }
 });
+
+#[cfg(target_os = "macos")]
+fn system_language() -> String {
+    objc2_foundation::NSLocale::preferredLanguages()
+        .firstObject()
+        .map(|language| language.to_string())
+        .unwrap_or_default()
+}
+
+#[cfg(not(target_os = "macos"))]
+fn system_language() -> String {
+    std::env::var("FENNEC_LANGUAGE")
+        .or_else(|_| std::env::var("LANG"))
+        .unwrap_or_default()
+}
 
 /// `desktop.<key>` in the current language (English when missing).
 pub fn t(key: &str) -> String {

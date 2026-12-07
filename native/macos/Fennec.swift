@@ -545,6 +545,8 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         let configuration = WKWebViewConfiguration()
         configuration.preferences.tabFocusesLinks = true
         configuration.userContentController.add(self, name: "fennec")
+        let preferredLanguage = L10n.shownLanguage("system")
+        configuration.userContentController.addUserScript(WKUserScript(source: "window.FennecSystemLanguage = '\(preferredLanguage)';", injectionTime: .atDocumentStart, forMainFrameOnly: true))
         web = PanelWebView(frame: NSRect(x: 0, y: 0, width: Self.defaultPopupWidth, height: Self.defaultPopupHeight), configuration: configuration)
         web.autoresizingMask = [.width, .height]
         web.navigationDelegate = self

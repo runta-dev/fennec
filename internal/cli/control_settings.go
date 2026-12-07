@@ -138,7 +138,7 @@ func newDesktopSettings(home string) *desktopSettings {
 	return newDesktopSettingsWithMagpie(home, func() bool { return installedMagpie(home, "/Applications", agent.ExecutableSearchPath(home)) })
 }
 func newDesktopSettingsWithMagpie(home string, installed func() bool) *desktopSettings {
-	settings := &desktopSettings{path: filepath.Join(home, ".config/fennec/settings.json"), value: desktopPreferences{Theme: "system", Language: "zh-CN"}, changed: make(chan struct{})}
+	settings := &desktopSettings{path: filepath.Join(home, ".config/fennec/settings.json"), value: desktopPreferences{Theme: "system", Language: "system"}, changed: make(chan struct{})}
 	if _, err := os.Lstat(settings.path); os.IsNotExist(err) {
 		// The menu bar follows the system and Desktop starts dark until an
 		// Appearance choice is saved; both follow the system language.
@@ -148,7 +148,7 @@ func newDesktopSettingsWithMagpie(home string, installed func() bool) *desktopSe
 		_ = initializeDesktopPreferences(settings.path, settings.value)
 	}
 	if raw, err := os.ReadFile(settings.path); err == nil {
-		var value desktopPreferences
+		value := desktopPreferences{Theme: "system", Language: "system"}
 		if json.Unmarshal(raw, &value) == nil && validDesktop(value) {
 			// Every settings file from before FEN-793 already contains the
 			// persisted theme; only newly initialized defaults leave it unset.
