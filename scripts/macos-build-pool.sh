@@ -57,7 +57,14 @@ pool_event() {
 }
 
 pool_disk_free_kib() {
-  df -Pk "${pool_storage_dir:-$pool_dir}" | awk 'NR==2 {print $4}'
+  # Reclaiming may remove the storage directory itself (for example the
+  # internal CI target directory). Measure its nearest existing parent so free
+  # space never reads as 0 and the build slot wait cannot hang until timeout.
+  pool_free_path=${pool_storage_dir:-$pool_dir}
+  while [ ! -e "$pool_free_path" ] && [ "$pool_free_path" != / ] && [ "$pool_free_path" != . ]; do
+    pool_free_path=$(dirname "$pool_free_path")
+  done
+  df -Pk "$pool_free_path" | awk 'NR==2 {print $4}'
 }
 
 pool_format_gib() {

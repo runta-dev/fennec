@@ -108,7 +108,14 @@ func (server *Server) notifyCanonicalAsync(userID, workspaceID, key string, noti
 			return
 		}
 	}
+	server.notifyMu.Lock()
+	defer server.notifyMu.Unlock()
+	if server.notifyClosed {
+		return
+	}
+	server.notifyWG.Add(1)
 	go func() {
+		defer server.notifyWG.Done()
 		_, _ = server.notifyCanonicalEvent(userID, workspaceID, "", notification)
 	}()
 }

@@ -13,8 +13,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/google/uuid"
 )
 
 var _ agentservice.SessionLifecycle = (*Store)(nil)
@@ -148,7 +146,6 @@ func (store *Store) Fork(ctx context.Context, scope servicescope.Scope, parent S
 	}
 	now := time.Now().UTC()
 	child := Session{
-		ID:           uuid.NewString(),
 		Workspace:    scope.Workspace,
 		Harness:      parent.Harness,
 		Owner:        scope.User,
@@ -163,6 +160,11 @@ func (store *Store) Fork(ctx context.Context, scope servicescope.Scope, parent S
 		if _, exists := state.Sessions[parent.ID]; !exists {
 			return errors.New("parent session no longer exists")
 		}
+		id, err := newSessionID(state)
+		if err != nil {
+			return err
+		}
+		child.ID = id
 		state.Sessions[child.ID] = child
 		return nil
 	}); err != nil {

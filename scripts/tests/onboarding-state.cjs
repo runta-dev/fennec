@@ -67,7 +67,9 @@ const context = vm.createContext({
     }
   },
   translate: s => s,
-  send: msg => sent.push(msg)
+  send: msg => sent.push(msg),
+  // panel.js loads before onboarding.js in index.html and declares this.
+  lastBillingPayload: {}
 });
 bodyEl.append = el => { stageEl = el; };
 
@@ -145,6 +147,7 @@ assert.equal(bodyEl.classList.contains('is-onboarding'), false);
   const rafBody = makeNode('body');
   rafBody.append = el => { rafStage = el; };
   const rafCtx = vm.createContext({
+    lastBillingPayload: {},
     window: {
       renderSignedOut() {},
       renderAuthorized() {},
@@ -216,6 +219,7 @@ for (const completedBefore of [true, false]) {
   const localBody = makeNode('body');
   localBody.append = el => { localStage = el; };
   const ctx = vm.createContext({
+    lastBillingPayload: {},
     window: { renderSignedOut() {}, renderAuthorized() {}, renderLogin() {}, renderPreparation() {}, renderPreferences() {}, renderDeveloperPreferences() {} },
     Date,
     setTimeout: fn => { fn(); return 1; },
@@ -248,6 +252,7 @@ console.log('PASS full-screen sign-in splash, peeking mascot setup stage, and fa
   const localBody = makeNode('body');
   localBody.append = el => { localStage = el; };
   const ctx = vm.createContext({
+    lastBillingPayload: {},
     window: { renderSignedOut() {}, renderAuthorized() {}, renderLogin() {}, renderPreparation() {}, renderPreferences() {}, renderDeveloperPreferences() {} },
     Date, setTimeout: fn => { fn(); return 1; }, clearTimeout() {}, setInterval: () => 2, clearInterval() {},
     localStorage: { getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = v; } },

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fennec/internal/agentservice"
 	"fennec/internal/servicescope"
+	"fennec/internal/sessionid"
 	"fmt"
 	"hash/crc32"
 	"io"
@@ -448,3 +449,17 @@ func (store *Store) eventIndex(session Session, file *os.File) ([]int64, error) 
 }
 
 func digest(data []byte) string { sum := sha256.Sum256(data); return hex.EncodeToString(sum[:]) }
+
+// newSessionID returns an unused session ID in the format the rest of Fennec
+// (previews, session names) accepts. Call it inside Store.Update.
+func newSessionID(state *State) (string, error) {
+	for {
+		id, err := sessionid.Random()
+		if err != nil {
+			return "", err
+		}
+		if _, taken := state.Sessions[id]; !taken {
+			return id, nil
+		}
+	}
+}

@@ -598,7 +598,7 @@ func (host *Host) Stop() {
 		terminal.cancel()
 	}
 	host.mu.Unlock()
-	if host.command.Process != nil {
+	if host.command != nil && host.command.Process != nil {
 		syscall.Kill(-host.command.Process.Pid, syscall.SIGKILL)
 	}
 }

@@ -276,3 +276,30 @@ pool_acquire
 		t.Fatalf("missing clear disk wait log line, got:\n%s", text)
 	}
 }
+
+func TestDiskFreeMeasuresNearestParentWhenStorageWasReclaimed(t *testing.T) {
+	script, err := filepath.Abs("../macos-build-pool.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := t.TempDir()
+	storage := filepath.Join(state, "ci", "target")
+	if err := os.MkdirAll(storage, 0700); err != nil {
+		t.Fatal(err)
+	}
+	// Reclaiming can delete the storage directory itself; df on it then fails
+	// and free space used to read as 0, so the slot wait hung until timeout.
+	body := `
+pool_resolve_storage
+[ "$pool_storage_dir" = "$2" ] || { echo "storage dir is $pool_storage_dir" >&2; exit 2; }
+rm -rf "$2"
+df() { [ -e "$2" ] || { echo "df: $2: No such file or directory" >&2; return 1; }; printf 'header\ndisk 99999999 0 41943040\n'; }
+pool_disk_free_kib
+`
+	command := exec.Command("sh", "-c", `. "$1"; `+body, "disk-free-test", script, storage)
+	command.Env = append(os.Environ(), "FENNEC_DEV_STATE_DIR="+state, "FENNEC_DEV_STORAGE_DIR="+storage)
+	output, err := command.CombinedOutput()
+	if err != nil || strings.TrimSpace(string(output)) != "41943040" {
+		t.Fatalf("expected free space of the nearest existing parent, got %v\n%s", err, output)
+	}
+}

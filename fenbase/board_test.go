@@ -68,7 +68,7 @@ func TestBoardUsesSharedWorkspaceAndAuthenticatedRunPrincipal(t *testing.T) {
 
 func TestBoardApprovalProjectionPreservesLiveCallbackAndOneWinner(t *testing.T) {
 	store, server, connection, _, _ := boardFixture(t)
-	session := store.Snapshot().Sessions["session"]
+	session := store.Snapshot().Sessions["quiet-river"]
 	input := &runtimeInput{}
 	host := &Host{session: session, server: server, input: input, generation: "runtime", key: agentservice.RuntimeKey{PrincipalEpoch: connection.epoch}, trajectoryTurn: "turn"}
 	server.hosts[session.ID] = host

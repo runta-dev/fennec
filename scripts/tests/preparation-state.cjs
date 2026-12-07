@@ -7,7 +7,7 @@ function node(tag){const el=element(tag);el.classList.owner=el;return el;}
 const panel=node('panel'),messages=[];
 const runtimePanel=node('runtime-panel');
 const runtimeMessage=node('runtime-message');
-const context=vm.createContext({window:{},authorized:true,visibleSessionCount:0,sessionListConnecting:true,routeResults:new Map(),document:{querySelector:selector=>selector==='#runtime-panel'?runtimePanel:selector==='#runtime-message'?runtimeMessage:panel,createElement:node},send:x=>messages.push(x)});
+const context=vm.createContext({window:{},authorized:true,visibleSessionCount:0,sessionListConnecting:true,routeResults:new Map(),document:{querySelector:selector=>selector==='#runtime-panel'?runtimePanel:selector==='#runtime-message'?runtimeMessage:panel,createElement:node},send:x=>messages.push(x),lastBillingPayload:{}});
 vm.runInContext(source.slice(start,end),context);
 for(const stage of ['installing_codex','connecting','configuring_routes']){
  context.window.renderPreparation({stage});

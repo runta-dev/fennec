@@ -17,7 +17,7 @@ import (
 
 func setupGroup5Fixture(t *testing.T) (*Server, *peer, *peer, Workspace) {
 	t.Helper()
-	store, err := OpenStore(t.TempDir())
+	store, err := OpenStore(filepath.Join(t.TempDir(), "data"))
 	if err != nil {
 		t.Fatal(err)
 	}
