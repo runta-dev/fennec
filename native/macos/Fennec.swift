@@ -1417,7 +1417,8 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
                 self.render("renderPlanPurchase", [["state": "scheduled", "plan": self.purchasingPlan, "billing": billing]])
                 self.resetPlanPurchase(); return
             }
-            if let deadline = self.planDeadline, Date() > deadline.addingTimeInterval(-540) {
+            if let deadline = self.planDeadline, Date() > deadline.addingTimeInterval(-540),
+               self.planSavedCard || response["default_card"] as? [String:Any] != nil {
                 self.render("renderPlanPurchase", [["state": "slow", "plan": self.purchasingPlan]])
             }
         }
