@@ -21,15 +21,15 @@ func queryAudit(home string, store *audit.Store, opts audit.QueryOptions) (audit
 	}
 	directory := connectorDirectory(home)
 	for i := range result.Entries {
-		if grant := result.Entries[i].Grant; grant != "" {
-			result.Entries[i].Allowed = localssh.Granted(directory, grant)
+		if entry := result.Entries[i]; entry.Grant != "" || len(entry.GrantKeys) > 0 {
+			result.Entries[i].Allowed = localssh.GrantedEntry(directory, entry.Grant, entry.GrantKeys)
 		}
 	}
 	return result, nil
 }
 
 // allowAudit lets the user overrule an auto-review refusal from Activity.
-// The grant covers that exact command from that paired device.
+// The grant covers that command and equivalent retries from that paired device.
 func allowAudit(home string, store *audit.Store) func(context.Context, json.RawMessage) (any, error) {
 	return func(_ context.Context, raw json.RawMessage) (any, error) {
 		var params struct {
@@ -43,7 +43,15 @@ func allowAudit(home string, store *audit.Store) func(context.Context, json.RawM
 		if !found || entry.Grant == "" || !localssh.Grantable(entry.Decision) {
 			return nil, &control.Fault{Code: "not_allowable", Message: "This activity cannot be allowed"}
 		}
-		if err := localssh.AllowGrant(connectorDirectory(home), entry.Grant); err != nil {
+		keys := make([]string, 0, 1+len(entry.GrantKeys))
+		seen := map[string]bool{}
+		for _, k := range append([]string{entry.Grant}, entry.GrantKeys...) {
+			if k != "" && !seen[k] {
+				seen[k] = true
+				keys = append(keys, k)
+			}
+		}
+		if err := localssh.AllowGrants(connectorDirectory(home), keys...); err != nil {
 			return nil, err
 		}
 		return queryAudit(home, store, audit.QueryOptions{Filter: params.Filter, Limit: 100})

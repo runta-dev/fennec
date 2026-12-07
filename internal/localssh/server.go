@@ -289,6 +289,7 @@ func RunWithApproval(ctx context.Context, directory string, input io.Reader, out
 		runPolicy := policy
 		rationale := ""
 		grant := GrantKey(fingerprint, inner)
+		grantKeys := GrantKeys(fingerprint, inner)
 		refuse := func(decision, message, detail string) {
 			entry := audit.Entry{
 				Kind:           "exec",
@@ -303,6 +304,7 @@ func RunWithApproval(ctx context.Context, directory string, input io.Reader, out
 			}
 			if Grantable(decision) {
 				entry.Grant = grant
+				entry.GrantKeys = grantKeys
 			}
 			broker.recordAudit(entry)
 			io.WriteString(session.Stderr(), message)

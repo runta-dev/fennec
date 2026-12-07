@@ -108,6 +108,13 @@ func BuildProfile(policy Policy, home string) (profile string, params []string) 
 			fmt.Fprintf(&b, "(deny file-read* (require-all (subpath (param %q)) (require-not (literal (param %q))) (require-not (regex #\"%s\"))))\n", param, param, sshPublicPattern(protected))
 			continue
 		}
+		if mode == ModeEscalated && strings.HasSuffix(protected, string(filepath.Separator)+".config"+string(filepath.Separator)+"gh") {
+			// An approved escalation (such as `gh pr create`) may read GitHub
+			// CLI config (~/.config/gh) while writes stay denied. Unescalated
+			// workspace commands still cannot read or write ~/.config/gh.
+			fmt.Fprintf(&b, "(deny file-write* (subpath (param %q)))\n", param)
+			continue
+		}
 		fmt.Fprintf(&b, "(deny file-read* file-write* (subpath (param %q)))\n", param)
 	}
 	if home != "" && mode != ModeEscalated {

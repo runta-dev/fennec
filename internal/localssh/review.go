@@ -52,7 +52,7 @@ func (b *Broker) authorize(ctx context.Context, request approvalRequest) approva
 	if policy.Approval == "never" {
 		return approvalOutcome{Allowed: true, Decision: "auto_sandbox"}
 	}
-	if Granted(b.directory, GrantKey(request.Fingerprint, request.Action.Command)) {
+	if GrantedCommand(b.directory, request.Fingerprint, request.Action.Command) {
 		b.resetBreaker(request.Fingerprint)
 		return approvalOutcome{Allowed: true, Decision: decisionUserAllowed}
 	}

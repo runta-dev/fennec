@@ -73,7 +73,12 @@
     return t('[[i18n:ui.audit_reason_outside_workspace]]');
   }
 
+  const GRANTABLE = new Set(['auto_review_denied', 'auto_review_timeout']);
+
   function decisionLabel(entry) {
+    if (entry.allowed && entry.grant && GRANTABLE.has(entry.decision)) {
+      return t('[[i18n:ui.audit_decision_user_allowed]]');
+    }
     switch (entry.decision) {
       case 'sandbox_blocked':
         return t('[[i18n:ui.audit_decision_seatbelt_blocked]]');
@@ -157,7 +162,8 @@
 
     const rows = auditEntries.map(entry => {
       const id = String(entry.id || entry.timestamp_ms || '');
-      const blocked = Boolean(entry.blocked || entry.decision === 'sandbox_blocked' || entry.decision === 'user_denied');
+      const overruled = Boolean(entry.allowed && entry.grant && GRANTABLE.has(entry.decision));
+      const blocked = !overruled && Boolean(entry.blocked || entry.decision === 'sandbox_blocked' || entry.decision === 'user_denied');
       const titleInfo = cleanCommandDisplay(entry);
       const reasonText = String(entry.reason || '').replace(/\[REDACTED\]/g, '••••').trim();
       const canExpand = (titleInfo.code && titleInfo.text.length > 44) || reasonText.length > 56;
@@ -280,8 +286,6 @@
     };
     auditListEl.replaceChildren(...rows, clear);
   }
-
-  const GRANTABLE = new Set(['auto_review_denied', 'auto_review_timeout']);
 
   function allowEntry(entry) {
     // Optimistic; the daemon's reply (or a reload on failure) replaces the list.
