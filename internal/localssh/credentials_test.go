@@ -57,7 +57,7 @@ func (f *fakeCredentials) calls() (int, int) {
 
 func TestInvokedPrograms(t *testing.T) {
 	cases := map[string][]string{
-		`cd /repo && GIT_TERMINAL_PROMPT=0 git push origin feature`:   {"cd", "git"},
+		`cd /repo && GIT_TERMINAL_PROMPT=0 git push origin feature`:    {"cd", "git"},
 		`set -e; /opt/homebrew/bin/gh pr create --draft --title "x;y"`: {"set", "gh"},
 		`env FOO=1 command git -C /r push`:                             {"git"},
 		`sh -c 'git fetch && echo done'`:                               {"git", "echo"},
