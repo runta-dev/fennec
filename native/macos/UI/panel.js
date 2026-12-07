@@ -1457,11 +1457,11 @@ function renderPlanRows(content,payload){
    }
   }
  }
- const action=document.createElement('button');action.type='button';action.className='billing-plan-action';
- action.textContent=payload.plan?"[[i18n:ui.manage_plan]]":"[[i18n:ui.choose_a_plan]]";
- action.onclick=()=>window.openPlans();
- plan.append(action);
  if(payload.plan){
+  const action=document.createElement('button');action.type='button';action.className='billing-plan-action';
+  action.textContent="[[i18n:ui.manage_plan]]";
+  action.onclick=()=>window.openPlans();
+  plan.append(action);
   const updateCard=document.createElement('button');updateCard.type='button';updateCard.className='billing-plan-action';
   updateCard.textContent='[[i18n:ui.plans_update_card]]';updateCard.onclick=()=>window.updatePaymentCard();plan.append(updateCard);
  }
