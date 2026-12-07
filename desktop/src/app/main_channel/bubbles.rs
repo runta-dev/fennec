@@ -240,7 +240,9 @@ pub(super) fn typing(rise: f32) -> AnyElement {
 /// show a restrained notice bubble with a menu-bar action instead of spinning
 /// the typing indicator forever.
 pub(super) fn agent_notice(message: String, action: AnyElement, rise: f32) -> AnyElement {
-    h_flex()
+    // FEN-1129: the notice is below every row, so its action comes first in
+    // the channel's newest-first Tab order (rows use `-(row_index)`, FEN-1080).
+    let notice = h_flex()
         .w_full()
         .pt(px(10.0))
         .child(lowered(
@@ -255,7 +257,13 @@ pub(super) fn agent_notice(message: String, action: AnyElement, rise: f32) -> An
                 .child(div().text_size(px(13.5)).text_color(c("f_text")).child(message))
                 .child(h_flex().w_full().justify_end().child(action)),
             rise,
-        ))
+        ));
+    div()
+        .w_full()
+        .tab_group()
+        .tab_index(crate::ui::tab_tier::CHANNEL)
+        .tab_stop(false)
+        .child(div().w_full().tab_group().tab_index(isize::MIN).tab_stop(false).child(notice))
         .into_any_element()
 }
 

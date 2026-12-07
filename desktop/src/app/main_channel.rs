@@ -2226,11 +2226,12 @@ impl FennecWindow {
                         None,
                     ),
                 };
-                let action = super::mark_done::message_button(
-                    SharedString::from(button_id),
-                    None,
-                    button_label,
-                    window,
+                // FEN-1129: a Tab stop like the channel's other buttons, so
+                // the keyboard reaches Open menu bar / Choose model.
+                let action = ui::key_stop(
+                    super::mark_done::message_button(SharedString::from(button_id), None, button_label, window),
+                    ui::tab_tier::CHANNEL,
+                    false,
                 )
                 .debug_selector(move || button_id.to_owned())
                 .on_click(cx.listener(move |this, _, _, cx| {

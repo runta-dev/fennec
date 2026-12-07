@@ -156,6 +156,15 @@ fn no_typing_bubble_when_no_agent_signed_in(cx: &mut TestAppContext) {
     assert!(notice.top() >= last.bottom(), "notice sits below the last message");
     assert!(notice.bottom() <= input.top(), "notice sits whole above the box");
 
+    // FEN-1129: Tab from the box reaches the notice's action first (the
+    // channel has no other stop here; before, Tab skipped to the pane tabs).
+    cx.update(|window, cx| app.read(cx).main.input.read(cx).focus_handle(cx).focus(window, cx));
+    cx.run_until_parked();
+    cx.simulate_keystrokes("tab");
+    cx.run_until_parked();
+    let tier = cx.update(|window, cx| window.focused(cx).map_or(0, |f| f.tab_index));
+    assert_eq!(tier, crate::ui::tab_tier::CHANNEL, "Tab lands on Open menu bar");
+
     // Once an agent becomes ready, the notice clears and typing resumes.
     app.update(cx, |app, cx| {
         app.main.agent_readiness = AgentReadiness::ReadyOrUnknown;
