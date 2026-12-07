@@ -75,6 +75,8 @@ mod load_failure_tests;
 #[cfg(test)]
 mod column_layout_tests;
 #[cfg(test)]
+mod list_motion_tests;
+#[cfg(test)]
 mod list_resize_tests;
 #[cfg(test)]
 mod rail_resize_tests;
@@ -251,6 +253,11 @@ pub struct FennecWindow {
     model_order: model_order::ModelOrder,
     /// FEN-203: the places visited, for back and forward.
     history: nav_history::History,
+    /// Request cards easing to a new place after their status moved them.
+    list_glide: glide::Shared,
+    /// FEN-430: what each active thread card and group label showed when last
+    /// rendered, so one that leaves can fade out as it was.
+    list_ghosts: std::cell::RefCell<HashMap<String, ListGhost>>,
     /// The project's request list, scrolled back to its top by ⌘N (FEN-106).
     list_scroll: ScrollHandle,
     pub(crate) list_resize: list_resize::State,
@@ -482,6 +489,8 @@ impl FennecWindow {
             rail_drag: Default::default(),
             model_order: Default::default(),
             history: Default::default(),
+            list_glide: Default::default(),
+            list_ghosts: Default::default(),
             list_scroll: ScrollHandle::new(),
             list_resize: Default::default(),
             list_resize_from_auto: false,
@@ -2651,6 +2660,10 @@ impl FennecWindow {
         let wakeups = self.side_tab == SideTab::Wakeups;
         let agenda = self.side_tab == SideTab::Agenda;
         let usage = self.side_tab == SideTab::Usage;
+        if !wakeups || self.side_hidden {
+            self.list_glide.borrow_mut().reset();
+            self.list_ghosts.borrow_mut().clear();
+        }
         // FEN-418: the segment's pill slides and the list fades up from
         // half opacity; frames only while that runs.
         let slide =
@@ -2699,7 +2712,7 @@ impl FennecWindow {
                                 d.opacity(tab * project_in)
                             })
                     // FEN-926: owner-agent wake heatmap and activity timeline.
-                    .when(wakeups, |d| d.child(self.wakeups_view(p, cx)))
+                    .when(wakeups, |d| d.child(self.wakeups_view(p, window, cx)))
                     // FEN-470: the project's agenda.
                     .when(agenda, |d| d.child(self.agenda_view(p, cx)))
                     // FEN-472 (#699): the subscriptions' usage.
@@ -3206,6 +3219,9 @@ impl Render for FennecWindow {
         }
         if !matches!(route, Some(Route::Project(_))) {
             computer::retain(&[]);
+            // Hidden meanwhile: the list's cards are placed at once when it shows again.
+            self.list_glide.borrow_mut().reset();
+            self.list_ghosts.borrow_mut().clear();
         } else if self.channel_covered() {
             computer::hide_inline();
         }
@@ -3537,6 +3553,15 @@ const CARD_TITLE_LINE: f32 = 20.0;
 const CARD_META_LINE: f32 = 19.0;
 /// The Sessions group's inset around its cards (keeps their hover fill in place).
 const CARD_INSET: f32 = 4.0;
+
+/// FEN-430: an active thread list item as last rendered, drawn fading out once
+/// it leaves the list.
+pub(super) enum ListGhost {
+    /// A card; `done` is the one-line "✓ Done" row (FEN-338).
+    Card { request: Request, done: bool },
+    /// A group's label and its count, with its original spacing above.
+    Label { status: String, count: usize, top: f32 },
+}
 
 const TAB_ROW_HEIGHT: f32 = 46.0;
 

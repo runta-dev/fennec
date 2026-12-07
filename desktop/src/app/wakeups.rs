@@ -12,6 +12,15 @@ use gpui::{Animation, AnimationExt as _, Transformation, radians};
 
 const PAGE_LIMIT: usize = 50;
 
+enum ActiveThreads {
+    Loading(AnyElement),
+    Ready {
+        glide_scope: String,
+        section: Option<AnyElement>,
+        ghosts: Vec<AnyElement>,
+    },
+}
+
 impl FennecWindow {
     /// Prefetches the active project's wakeups once and refreshes every 15 s
     /// while the Wakeups tab is open.
@@ -150,14 +159,34 @@ impl FennecWindow {
         .detach();
     }
 
-    pub(super) fn wakeups_view(&self, p: &Project, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn wakeups_view(&self, p: &Project, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let project = p.id.as_str();
-        let active = self.wakeups_active_threads(p, cx);
-        let Some(feed) = self.wakeups_feeds.get(project) else {
+        let feed = self.wakeups_feeds.get(project);
+        let has_timeline = feed.is_some_and(|f| !f.events.is_empty());
+        let active = self.wakeups_active_threads(p, has_timeline, window, cx);
+        let Some(feed) = feed else {
             let tail = if self.load_failed.contains(&format!("wakeups:{project}")) {
                 self.wakeups_error(project, cx)
             } else {
                 self.wakeups_skeleton()
+            };
+            let active = match active {
+                ActiveThreads::Loading(el) => Some(el),
+                ActiveThreads::Ready { glide_scope, section, ghosts } => {
+                    if section.is_none() && ghosts.is_empty() {
+                        None
+                    } else {
+                        Some(
+                            v_flex()
+                                .relative()
+                                .w_full()
+                                .children(ghosts)
+                                .child(glide::origin(&self.list_glide, glide_scope))
+                                .when_some(section, |d, el| d.child(el))
+                                .into_any_element(),
+                        )
+                    }
+                }
             };
             let Some(active) = active else {
                 return tail;
@@ -173,14 +202,20 @@ impl FennecWindow {
                 .into_any_element();
         };
         let no_activity = feed_has_no_activity(feed);
-        if no_activity && active.is_none() {
+        let has_active_or_ghost = match &active {
+            ActiveThreads::Loading(_) => true,
+            ActiveThreads::Ready { section, ghosts, .. } => section.is_some() || !ghosts.is_empty(),
+        };
+        if no_activity && !has_active_or_ghost {
             return wakeups_empty();
         }
         let dark = c("f_bg").l < 0.5;
         let loading_more = self.wakeups_loading_more.contains(project);
         let project_owned = project.to_owned();
+        let timeline = (!feed.events.is_empty())
+            .then(|| self.wakeups_timeline(&project_owned, feed, loading_more, cx));
 
-        v_flex()
+        let mut view = v_flex()
             .id("wakeups-view")
             .debug_selector(|| "wakeups-view".into())
             .w_full()
@@ -188,35 +223,69 @@ impl FennecWindow {
             .gap(px(14.0))
             .when(!no_activity, |d| {
                 d.child(div().w_full().px(px(12.0)).child(self.wakeups_heatmap(feed, dark)))
-            })
-            .when_some(active, |d, el| d.child(el))
-            .when(!feed.events.is_empty(), |d| {
-                d.child(
-                    div()
-                        .w_full()
-                        .px(px(12.0))
-                        .child(self.wakeups_timeline(&project_owned, feed, loading_more, cx)),
-                )
-            })
-            .into_any_element()
+            });
+
+        match active {
+            ActiveThreads::Loading(el) => {
+                view = view.child(el).when_some(timeline, |d, el| {
+                    d.child(div().w_full().px(px(12.0)).child(el))
+                });
+            }
+            ActiveThreads::Ready { glide_scope, section, ghosts } => {
+                let has_active = section.is_some();
+                if has_active || !ghosts.is_empty() || timeline.is_some() {
+                    view = view.child(
+                        v_flex()
+                            .relative()
+                            .w_full()
+                            .children(ghosts)
+                            .child(glide::origin(&self.list_glide, glide_scope))
+                            .when_some(section, |d, el| d.child(el))
+                            .when_some(timeline, |d, el| {
+                                d.child(glide::glided(
+                                    &self.list_glide,
+                                    "wakeups-timeline".to_owned(),
+                                    div()
+                                        .w_full()
+                                        .when(has_active, |d| d.pt(px(14.0)))
+                                        .px(px(12.0))
+                                        .child(el),
+                                ))
+                            }),
+                    );
+                }
+            }
+        }
+
+        view.into_any_element()
     }
 
-    /// FEN-1121: show threads that need the user (Needs you / review / failed)
+    /// FEN-1121 / FEN-1131: show threads that need the user (Needs you / review / failed)
     /// and currently running threads above the Activities history timeline,
-    /// reusing the Threads tab's data and row look.
-    fn wakeups_active_threads(&self, p: &Project, cx: &mut Context<Self>) -> Option<AnyElement> {
+    /// reusing the Threads tab's data, row look, and glide/fade-out motion.
+    fn wakeups_active_threads(
+        &self,
+        p: &Project,
+        has_timeline: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> ActiveThreads {
         let key = format!("requests:{}", p.id);
         let unread = !self.requests.contains_key(&p.id);
         let failed_empty = self.load_failed.contains(&key)
             && self.requests.get(&p.id).is_none_or(Vec::is_empty);
         if unread || failed_empty {
-            return Some(skeleton::reveal(
-                format!("activities-threads-reveal-{}", p.id),
-                None,
-                self.load_failed.shown(&key),
-                || skeleton::pulse("activities-threads-skeleton", "background", skeleton::sessions()).into_any_element(),
-                || skeleton::sessions().into_any_element(),
-            ).w_full().into_any_element());
+            return ActiveThreads::Loading(
+                skeleton::reveal(
+                    format!("activities-threads-reveal-{}", p.id),
+                    None,
+                    self.load_failed.shown(&key),
+                    || skeleton::pulse("activities-threads-skeleton", "background", skeleton::sessions()).into_any_element(),
+                    || skeleton::sessions().into_any_element(),
+                )
+                .w_full()
+                .into_any_element(),
+            );
         }
         let mut all = self.requests.get(&p.id).cloned().unwrap_or_default();
         for r in all.iter_mut().filter(|r| self.is_just_done(&p.id, r.number)) {
@@ -230,64 +299,171 @@ impl FennecWindow {
             .iter()
             .filter(|r| !r.resolved() && r.status == "working")
             .collect();
+        let glide_scope = p.id.clone();
+        let frame_at = glide::now();
+        // FEN-430 / FEN-1131: Reduce motion switches at once; a card changing
+        // group is lifted over the others unless something covers the list.
+        self.list_glide
+            .borrow_mut()
+            .frame(ui::reduce_motion(), !self.covers_panes());
+        let appear = |key: &str| self.list_glide.borrow_mut().appear(&glide_scope, key, frame_at);
         if crate::shot::measuring_list() {
             let shown: Vec<&Request> = needs_you.iter().chain(running.iter()).copied().collect();
-            crate::shot::measure_list_rows(&p.id, &shown, !self.side_hidden && !self.covers_panes());
-        }
-        if needs_you.is_empty() && running.is_empty() {
-            return None;
+            let visible = !self.side_hidden
+                && !self.covers_panes()
+                && shown.iter().take(3).all(|r| appear(&format!("req-{}", r.number)) >= 0.99);
+            crate::shot::measure_list_rows(&p.id, &shown, visible);
         }
         let now = sessions::now_ms();
-        let mut section = v_flex()
-            .id("wakeups-active-threads")
-            .debug_selector(|| "wakeups-active-threads".into())
-            .w_full();
-
-        if !needs_you.is_empty() {
-            let count = needs_you.len();
-            let rows = needs_you.iter().enumerate().map(|(idx, r)| {
-                let just_done = self.is_just_done(&p.id, r.number);
-                let card = self.session_card(p, r, 1.0, just_done, true, now, cx);
-                let is_last = idx + 1 == count;
-                v_flex()
-                    .w_full()
-                    .child(card)
-                    .when(!is_last, |d| d.child(Self::card_hairline()))
-                    .into_any_element()
-            });
-            section = section.child(
-                v_flex()
-                    .id("wakeups-needs-you")
-                    .debug_selector(|| "wakeups-needs-you".into())
-                    .w_full()
-                    .child(Self::group_label("you", count, None, 0.0))
-                    .child(v_flex().w_full().px(px(CARD_INSET)).children(rows)),
-            );
+        let mut live: HashSet<String> = HashSet::new();
+        if has_timeline {
+            live.insert("wakeups-timeline".to_owned());
         }
+        let mut snapshots: HashMap<String, ListGhost> = HashMap::new();
 
-        if !running.is_empty() {
-            let count = running.len();
-            let top = if needs_you.is_empty() { 0.0 } else { 10.0 };
-            let rows = running.iter().enumerate().map(|(idx, r)| {
-                let card = self.session_card(p, r, 1.0, false, true, now, cx);
-                let is_last = idx + 1 == count;
-                v_flex()
-                    .w_full()
-                    .child(card)
-                    .when(!is_last, |d| d.child(Self::card_hairline()))
-                    .into_any_element()
-            });
-            section = section.child(
-                v_flex()
-                    .id("wakeups-running")
-                    .debug_selector(|| "wakeups-running".into())
-                    .w_full()
-                    .child(Self::group_label("working", count, None, top))
-                    .child(v_flex().w_full().px(px(CARD_INSET)).children(rows)),
-            );
+        let section = if !needs_you.is_empty() || !running.is_empty() {
+            let mut section = v_flex()
+                .id("wakeups-active-threads")
+                .debug_selector(|| "wakeups-active-threads".into())
+                .w_full();
+
+            if !needs_you.is_empty() {
+                let count = needs_you.len();
+                let header_key = "group-you".to_owned();
+                let roll = self.list_glide.borrow_mut().count(&glide_scope, &header_key, count, frame_at);
+                live.insert(header_key.clone());
+                snapshots.insert(
+                    header_key.clone(),
+                    ListGhost::Label { status: "you".to_owned(), count, top: 0.0 },
+                );
+                let header = glide::glided(
+                    &self.list_glide,
+                    header_key.clone(),
+                    Self::group_label("you", count, roll, 0.0).opacity(appear(&header_key)),
+                );
+                let rows: Vec<AnyElement> = needs_you
+                    .iter()
+                    .enumerate()
+                    .map(|(idx, r)| {
+                        let card_key = format!("req-{}", r.number);
+                        let just_done = self.is_just_done(&p.id, r.number);
+                        let card = self.session_card(p, r, appear(&card_key), just_done, true, now, cx);
+                        let is_last = idx + 1 == count;
+                        let row = v_flex()
+                            .w_full()
+                            .child(card)
+                            .when(!is_last, |d| d.child(Self::card_hairline()));
+                        live.insert(card_key.clone());
+                        snapshots.insert(
+                            card_key.clone(),
+                            ListGhost::Card { request: (*r).clone(), done: just_done },
+                        );
+                        glide::glided(&self.list_glide, card_key, row)
+                            .group("you")
+                            .into_any_element()
+                    })
+                    .collect();
+                section = section.child(
+                    v_flex()
+                        .id("wakeups-needs-you")
+                        .debug_selector(|| "wakeups-needs-you".into())
+                        .w_full()
+                        .child(header)
+                        .child(v_flex().w_full().px(px(CARD_INSET)).children(rows)),
+                );
+            }
+
+            if !running.is_empty() {
+                let count = running.len();
+                let top = if needs_you.is_empty() { 0.0 } else { 10.0 };
+                let header_key = "group-working".to_owned();
+                let roll = self.list_glide.borrow_mut().count(&glide_scope, &header_key, count, frame_at);
+                live.insert(header_key.clone());
+                snapshots.insert(
+                    header_key.clone(),
+                    ListGhost::Label { status: "working".to_owned(), count, top },
+                );
+                let header = glide::glided(
+                    &self.list_glide,
+                    header_key.clone(),
+                    Self::group_label("working", count, roll, top).opacity(appear(&header_key)),
+                );
+                let rows: Vec<AnyElement> = running
+                    .iter()
+                    .enumerate()
+                    .map(|(idx, r)| {
+                        let card_key = format!("req-{}", r.number);
+                        let card = self.session_card(p, r, appear(&card_key), false, true, now, cx);
+                        let is_last = idx + 1 == count;
+                        let row = v_flex()
+                            .w_full()
+                            .child(card)
+                            .when(!is_last, |d| d.child(Self::card_hairline()));
+                        live.insert(card_key.clone());
+                        snapshots.insert(
+                            card_key.clone(),
+                            ListGhost::Card { request: (*r).clone(), done: false },
+                        );
+                        glide::glided(&self.list_glide, card_key, row)
+                            .group("working")
+                            .into_any_element()
+                    })
+                    .collect();
+                section = section.child(
+                    v_flex()
+                        .id("wakeups-running")
+                        .debug_selector(|| "wakeups-running".into())
+                        .w_full()
+                        .child(header)
+                        .child(v_flex().w_full().px(px(CARD_INSET)).children(rows)),
+                );
+            }
+
+            Some(section.into_any_element())
+        } else {
+            None
+        };
+
+        // FEN-430 / FEN-1131: what left the list (a thread done or gone, a
+        // group emptied) fades out where it was, under the cards and timeline
+        // gliding into its slot.
+        let leaving = self.list_glide.borrow_mut().leaving(&glide_scope, &live, frame_at);
+        let ghosts = {
+            let mut kept = self.list_ghosts.borrow_mut();
+            let ghosts: Vec<AnyElement> = leaving
+                .iter()
+                .filter_map(|l| {
+                    let ghost = kept.get(&l.key)?;
+                    let inset = if matches!(ghost, ListGhost::Card { .. }) { CARD_INSET } else { 0.0 };
+                    let content = match ghost {
+                        ListGhost::Card { request, done: true } => self.done_row(&p.key, request).into_any_element(),
+                        ListGhost::Card { request, done: false } => {
+                            self.session_card(p, request, 1.0, false, false, now, cx)
+                        }
+                        ListGhost::Label { status, count, top } => {
+                            Self::group_label(status, *count, None, *top).into_any_element()
+                        }
+                    };
+                    Some(
+                        div()
+                            .absolute()
+                            .left(px(inset))
+                            .right(px(inset))
+                            .top(px(l.y - glide::LEAVE_RISE * l.progress))
+                            .opacity(1.0 - l.progress)
+                            .child(content)
+                            .into_any_element(),
+                    )
+                })
+                .collect();
+            kept.retain(|key, _| leaving.iter().any(|l| &l.key == key));
+            kept.extend(snapshots);
+            ghosts
+        };
+        if self.list_glide.borrow().fading() {
+            window.request_animation_frame();
         }
-
-        Some(section.into_any_element())
+        ActiveThreads::Ready { glide_scope, section, ghosts }
     }
 
     fn wakeups_error(&self, project: &str, cx: &mut Context<Self>) -> AnyElement {

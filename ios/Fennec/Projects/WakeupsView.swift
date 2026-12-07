@@ -138,6 +138,7 @@ struct WakeupsView: View {
                 }
             }
             .padding(.vertical, 12)
+            .animation(activeRowAnimation, value: activeThreadsAnimationKey)
         }
         .background(Theme.bg)
         .navigationTitle(L10n.text("desktop.wakeups"))
@@ -162,6 +163,23 @@ struct WakeupsView: View {
         !activeNeedsYou.isEmpty || !activeRunning.isEmpty
     }
 
+    private var activeThreadsAnimationKey: [String] {
+        activeNeedsYou.map { "y-\($0.number)" } + activeRunning.map { "w-\($0.number)" }
+    }
+
+    private var activeRowAnimation: Animation? {
+        reduceMotion ? nil : .timingCurve(0.23, 1.0, 0.32, 1.0, duration: 0.24)
+    }
+
+    private var activeRowTransition: AnyTransition {
+        reduceMotion
+            ? .identity
+            : .asymmetric(
+                insertion: .opacity,
+                removal: .opacity.combined(with: .offset(y: -4))
+            )
+    }
+
     @ViewBuilder
     private var activeThreadsSection: some View {
         if let project = projectStore.projects.first(where: { $0.id == projectID }) {
@@ -176,6 +194,7 @@ struct WakeupsView: View {
                             project: project,
                             topPadding: 0
                         )
+                        .transition(activeRowTransition)
                     }
                     if !running.isEmpty {
                         activeThreadsGroup(
@@ -184,6 +203,7 @@ struct WakeupsView: View {
                             project: project,
                             topPadding: needs.isEmpty ? 0 : 8
                         )
+                        .transition(activeRowTransition)
                     }
                 }
             }
@@ -200,7 +220,11 @@ struct WakeupsView: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 6) {
                 Text(title).font(.groupHeader).foregroundStyle(Theme.fg2)
-                Text("\(rows.count)").font(.system(size: 13)).foregroundStyle(Theme.fg3).monospacedDigit()
+                Text("\(rows.count)")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.fg3)
+                    .monospacedDigit()
+                    .contentTransition(reduceMotion ? .identity : .numericText())
                 Spacer()
             }
             .padding(.horizontal, 18)
@@ -208,16 +232,19 @@ struct WakeupsView: View {
             .padding(.bottom, 4)
 
             ForEach(Array(rows.enumerated()), id: \.element.id) { idx, r in
-                Button { openThread(r.number) } label: {
-                    RequestRow(request: r, project: project, line: r.latestLine)
+                VStack(spacing: 0) {
+                    Button { openThread(r.number) } label: {
+                        RequestRow(request: r, project: project, line: r.latestLine)
+                    }
+                    .buttonStyle(.plain)
+                    if idx + 1 < rows.count {
+                        Rectangle()
+                            .fill(Theme.line.opacity(0.6))
+                            .frame(height: 0.5)
+                            .padding(.horizontal, 18)
+                    }
                 }
-                .buttonStyle(.plain)
-                if idx + 1 < rows.count {
-                    Rectangle()
-                        .fill(Theme.line.opacity(0.6))
-                        .frame(height: 0.5)
-                        .padding(.horizontal, 18)
-                }
+                .transition(activeRowTransition)
             }
         }
     }
