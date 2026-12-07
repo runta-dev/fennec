@@ -238,4 +238,10 @@ and field and how long they are kept; turn it off in Settings or with
 
 [Report a bug or share an idea](https://github.com/runta-dev/fennec/issues).
 
+## License
+
+Fennec source code is licensed under the [Apache License 2.0](LICENSE).
+Third-party components retain their respective licenses as described in
+[Third-party notices](THIRD_PARTY_NOTICES.md).
+
 <sub>For developers: <a href="DEVELOP.md">DEVELOP.md</a> &nbsp;·&nbsp; <a href="docs/README.md">Docs</a> &nbsp;·&nbsp; <a href="THIRD_PARTY_NOTICES.md">Third-party notices</a></sub>

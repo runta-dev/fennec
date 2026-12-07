@@ -229,4 +229,9 @@ fen cloud byoc deploy you@your-server
 
 [报告问题或提建议](https://github.com/runta-dev/fennec/issues)。
 
+## 许可证
+
+Fennec 源代码采用 [Apache License 2.0](../LICENSE)。
+第三方组件继续适用各自的许可证，详见[第三方声明](../THIRD_PARTY_NOTICES.md)。
+
 <sub>开发者：<a href="../DEVELOP.md">DEVELOP.md</a> &nbsp;·&nbsp; <a href="README.md">文档</a> &nbsp;·&nbsp; <a href="../THIRD_PARTY_NOTICES.md">第三方声明</a></sub>
