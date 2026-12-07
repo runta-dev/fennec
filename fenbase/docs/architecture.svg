@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1600" height="990" viewBox="0 0 1600 990" role="img" aria-labelledby="title description">
-  <title id="title">Fenbase architecture — control, model calls and distributed execution</title>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1600" height="900" viewBox="0 0 1600 900" role="img" aria-label="Fenbase architecture" aria-describedby="description">
+  
   <desc id="description">The centralized always-on home for your agents. Fenbase is the system of record for session trajectories and persistent workspaces. Mac mini, MacBook, Windows PC, Linux Server and mobile devices can both control sessions and execute workloads. OpenAI, Anthropic and Gemini exchange model requests and replies with sessions. OCI images reuse environments; object storage persists workspaces. Runta VMs execute the same workloads as connected user machines. Each animated turn follows a mobile prompt, model request and reply, remote command and result, then output to MacBook and mobile. Successive turns alternate Linux Server and Runta VMs.</desc>
   <defs>
     <marker id="control-arrow" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M1 1 6 4 1 7" fill="none" stroke="#899aa6" stroke-width="1.2"/></marker>
@@ -26,22 +26,18 @@
     </style>
   </defs>
 
-  <rect width="1600" height="990" fill="#f8f8f9"/>
+  <rect width="1600" height="900" fill="#f8f8f9"/>
   <text x="64" y="65" font-size="30" font-weight="600">Fenbase</text>
   <text x="64" y="96" class="muted" font-size="18">The centralized always-on home for your agents.</text>
 
-  <g transform="translate(1090 45)">
+  <g transform="translate(1370 45)">
     <path d="M0 0 H42" class="control"/><text x="58" y="6" class="small">Control</text>
     <path d="M0 31 H42" class="workload"/><text x="58" y="37" class="small">Workload</text>
     <path d="M0 62 H42" class="model"/><text x="58" y="68" class="small">Model calls</text>
-    <text x="170" y="6" class="small muted">Prompt / output</text>
-    <text x="170" y="37" class="small muted">Command / result</text>
-    <text x="170" y="68" class="small muted">Request / reply</text>
   </g>
 
   <rect x="540" y="150" width="500" height="100" rx="22" class="external"/>
-  <text x="1064" y="192" class="label muted">Model providers</text>
-  <text x="1064" y="218" class="small muted">Requests / replies</text>
+  <text x="1064" y="205" class="label muted">Model providers</text>
   <g text-anchor="middle" class="label">
     <rect x="560" y="175" width="126" height="46" rx="12" class="card"/><text x="623" y="205">OpenAI</text>
     <rect x="699" y="175" width="145" height="46" rx="12" class="card"/><text x="771" y="205">Anthropic</text>
@@ -50,64 +46,64 @@
   </g>
 
   <text x="64" y="291" class="section">CLIENTS</text>
-  <rect x="64" y="351" width="368" height="38" rx="9" fill="#eeeff1"/>
-  <text x="80" y="376" font-size="16" fill="#656a72">fennec://host/workspace</text>
+  <rect x="64" y="311" width="368" height="38" rx="9" fill="#eeeff1"/>
+  <text x="80" y="336" font-size="16" fill="#656a72">fennec://host/workspace</text>
 
-  <path id="control-mini" d="M250 438 C407 438 422 461 540 461" class="control"/>
-  <path id="workload-mini" d="M250 452 C407 452 422 475 540 475" class="workload"/>
-  <path id="control-macbook" d="M250 538 C410 538 422 511 540 511" class="control"/>
-  <path id="workload-macbook" d="M250 552 C410 552 422 525 540 525" class="workload"/>
-  <path id="control-windows" d="M250 638 C410 638 422 561 540 561" class="control"/>
-  <path id="workload-windows" d="M250 652 C410 652 422 575 540 575" class="workload"/>
-  <path id="control-linux" d="M250 738 C410 738 422 611 540 611" class="control"/>
-  <path id="workload-linux" d="M250 752 C410 752 422 625 540 625" class="workload"/>
-  <path id="control-mobile" d="M212 838 C410 838 422 661 540 661" class="control"/>
-  <path id="workload-mobile" d="M212 852 C410 852 422 675 540 675" class="workload"/>
+  <path id="control-mini" d="M250 398 C410 398 422 423 540 423" class="control"/>
+  <path id="workload-mini" d="M250 412 C410 412 422 437 540 437" class="workload"/>
+  <path id="control-macbook" d="M250 490 C410 490 422 473 540 473" class="control"/>
+  <path id="workload-macbook" d="M250 504 C410 504 422 487 540 487" class="workload"/>
+  <path id="control-windows" d="M250 582 C410 582 422 523 540 523" class="control"/>
+  <path id="workload-windows" d="M250 596 C410 596 422 537 540 537" class="workload"/>
+  <path id="control-linux" d="M250 674 C410 674 422 573 540 573" class="control"/>
+  <path id="workload-linux" d="M250 688 C410 688 422 587 540 587" class="workload"/>
+  <path id="control-mobile" d="M212 766 C410 766 422 623 540 623" class="control"/>
+  <path id="workload-mobile" d="M212 780 C410 780 422 637 540 637" class="workload"/>
 
   <g>
-    <g class="device" transform="translate(119 414)">
+    <g class="device" transform="translate(119 374)">
       <rect x="2" y="12" width="116" height="38" rx="10"/><path d="M4 28 H116 M20 39 H30 M38 39 H48" fill="none"/><circle cx="102" cy="39" r="1.5" fill="#a7abb2" stroke="none"/>
     </g>
-    <text x="179" y="489" text-anchor="middle" class="label">Mac mini</text>
-    <g class="device" transform="translate(119 514)">
+    <text x="179" y="449" text-anchor="middle" class="label">Mac mini</text>
+    <g class="device" transform="translate(119 466)">
       <rect x="10" width="100" height="52" rx="5"/><path d="M0 52 H120 L114 59 H6 Z"/><path d="M48 52 V55 H72 V52" fill="none"/>
     </g>
-    <text x="179" y="596" text-anchor="middle" class="label">MacBook</text>
-    <g class="device" transform="translate(119 614)">
+    <text x="179" y="548" text-anchor="middle" class="label">MacBook</text>
+    <g class="device" transform="translate(119 558)">
       <rect y="2" width="82" height="45" rx="4"/><path d="M33 47 V58 M49 47 V58 M23 58 H59" fill="none"/>
       <rect x="92" y="-2" width="28" height="61" rx="4"/><path d="M100 10 H112 M100 16 H112" fill="none"/><circle cx="106" cy="46" r="2"/>
     </g>
-    <text x="179" y="696" text-anchor="middle" class="label">Windows PC</text>
-    <g class="device" transform="translate(119 714)">
+    <text x="179" y="640" text-anchor="middle" class="label">Windows PC</text>
+    <g class="device" transform="translate(119 650)">
       <rect y="4" width="120" height="23" rx="4"/><rect y="34" width="120" height="23" rx="4"/>
       <path d="M12 11 V20 M19 11 V20 M26 11 V20 M12 41 V50 M19 41 V50 M26 41 V50 M43 16 H85 M43 46 H85" fill="none"/><circle cx="106" cy="16" r="1.5" fill="#a7abb2" stroke="none"/><circle cx="106" cy="46" r="1.5" fill="#a7abb2" stroke="none"/>
     </g>
-    <text x="179" y="796" text-anchor="middle" class="label">Linux Server</text>
-    <g class="device" transform="translate(159 810)">
+    <text x="179" y="732" text-anchor="middle" class="label">Linux Server</text>
+    <g class="device" transform="translate(159 738)">
       <rect width="40" height="66" rx="8"/><path d="M14 6 H26 M14 59 H26" fill="none"/>
     </g>
-    <text x="179" y="901" text-anchor="middle" class="label">Mobile devices</text>
-    <text x="179" y="941" text-anchor="middle" font-size="28" class="muted">…</text>
+    <text x="179" y="829" text-anchor="middle" class="label">Mobile devices</text>
+    <text x="179" y="869" text-anchor="middle" font-size="28" class="muted">…</text>
   </g>
 
-  <path d="M1040 473 C1130 473 1140 451 1240 451 M1040 483 C1130 483 1140 461 1240 461" class="resource"/>
-  <path d="M1040 808 C1130 808 1140 651 1240 651 M1040 818 C1130 818 1140 661 1240 661" class="resource"/>
-  <path d="M1040 625 C1142 625 1128 850 1240 850" fill="none" stroke="#f8f8f9" stroke-width="7"/>
-  <path id="workload-runta" d="M1040 625 C1142 625 1128 850 1240 850" class="workload"/>
+  <path d="M1040 435 C1130 435 1140 441 1240 441 M1040 445 C1130 445 1140 451 1240 451" class="resource"/>
+  <path d="M1040 766 C1130 766 1140 641 1240 641 M1040 776 C1130 776 1140 651 1240 651" class="resource"/>
+  <path d="M1040 587 C1142 587 1128 815 1240 815" fill="none" stroke="#f8f8f9" stroke-width="7"/>
+  <path id="workload-runta" d="M1040 587 C1142 587 1128 815 1240 815" class="workload"/>
 
-  <rect x="540" y="340" width="500" height="610" rx="26" fill="#eeeff1" stroke="#ced0d4" stroke-width="1.5"/>
-  <path id="model-openai" d="M854 438 V340 C854 288 623 294 623 226" class="model"/>
-  <path id="model-anthropic" d="M914 438 V340 C914 288 771 294 771 226" class="model"/>
-  <path id="model-gemini" d="M974 438 V340 C974 288 916 294 916 226" class="model"/>
+  <rect x="540" y="340" width="500" height="488" rx="26" fill="#eeeff1" stroke="#ced0d4" stroke-width="1.5"/>
+  <path id="model-openai" d="M854 400 V340 C854 288 623 294 623 226" class="model"/>
+  <path id="model-anthropic" d="M914 400 V340 C914 288 771 294 771 226" class="model"/>
+  <path id="model-gemini" d="M974 400 V340 C974 288 916 294 916 226" class="model"/>
   <text x="568" y="383" font-size="28" font-weight="600">Fenbase</text>
-  <text x="568" y="404" class="muted" font-size="17"><tspan x="568">The centralized always-on</tspan><tspan x="568" dy="22">home for your agents.</tspan></text>
+  <g transform="translate(0 -38)">
   <rect x="566" y="438" width="448" height="270" rx="16" fill="#fdfdfd" stroke="#d8d9dc" stroke-width="1.3"/>
   <text x="588" y="468" class="section">SESSIONS</text>
   <g class="label">
-    <g id="icon-codex" transform="translate(588 487)"><svg width="26" height="26" viewBox="0 0 24 24" fill="#555962"><title>Codex</title><path d="M19.503 0H4.496A4.496 4.496 0 000 4.496v15.007A4.496 4.496 0 004.496 24h15.007A4.496 4.496 0 0024 19.503V4.496A4.496 4.496 0 0019.503 0z" fill="#fff"></path><path d="M9.064 3.344a4.578 4.578 0 012.285-.312c1 .115 1.891.54 2.673 1.275.01.01.024.017.037.021a.09.09 0 00.043 0 4.55 4.55 0 013.046.275l.047.022.116.057a4.581 4.581 0 012.188 2.399c.209.51.313 1.041.315 1.595a4.24 4.24 0 01-.134 1.223.123.123 0 00.03.115c.594.607.988 1.33 1.183 2.17.289 1.425-.007 2.71-.887 3.854l-.136.166a4.548 4.548 0 01-2.201 1.388.123.123 0 00-.081.076c-.191.551-.383 1.023-.74 1.494-.9 1.187-2.222 1.846-3.711 1.838-1.187-.006-2.239-.44-3.157-1.302a.107.107 0 00-.105-.024c-.388.125-.78.143-1.204.138a4.441 4.441 0 01-1.945-.466 4.544 4.544 0 01-1.61-1.335c-.152-.202-.303-.392-.414-.617a5.81 5.81 0 01-.37-.961 4.582 4.582 0 01-.014-2.298.124.124 0 00.006-.056.085.085 0 00-.027-.048 4.467 4.467 0 01-1.034-1.651 3.896 3.896 0 01-.251-1.192 5.189 5.189 0 01.141-1.6c.337-1.112.982-1.985 1.933-2.618.212-.141.413-.251.601-.33.215-.089.43-.164.646-.227a.098.098 0 00.065-.066 4.51 4.51 0 01.829-1.615 4.535 4.535 0 011.837-1.388zm3.482 10.565a.637.637 0 000 1.272h3.636a.637.637 0 100-1.272h-3.636zM8.462 9.23a.637.637 0 00-1.106.631l1.272 2.224-1.266 2.136a.636.636 0 101.095.649l1.454-2.455a.636.636 0 00.005-.64L8.462 9.23z" fill="url(#lobe-icons-codex-_R_0_)"></path><defs><linearGradient gradientUnits="userSpaceOnUse" id="lobe-icons-codex-_R_0_" x1="12" x2="12" y1="3" y2="21"><stop stop-color="#B1A7FF"></stop><stop offset=".5" stop-color="#7A9DFF"></stop><stop offset="1" stop-color="#3941FF"></stop></linearGradient></defs></svg></g><text x="629" y="507">Codex</text>
-    <g id="icon-pi" transform="translate(588 535)"><svg width="26" height="26" viewBox="0 0 24 24" fill="#555962"><title>Pi</title><path clip-rule="evenodd" d="M1 1h16.5v11H12v5.5H6.5V23H1V1zm5.5 5.5V12H12V6.5H6.5z"></path><path d="M17.5 12H23v11h-5.5V12z"></path></svg></g><text x="629" y="555">Pi</text>
-    <g id="icon-agy" transform="translate(588 583)"><svg width="26" height="26" viewBox="0 0 24 24" fill="#555962"><title>Antigravity</title><mask height="23" id="lobe-icons-antigravity-0-_R_0_" maskUnits="userSpaceOnUse" width="24" x="0" y="1"><path d="M21.751 22.607c1.34 1.005 3.35.335 1.508-1.508C17.73 15.74 18.904 1 12.037 1 5.17 1 6.342 15.74.815 21.1c-2.01 2.009.167 2.511 1.507 1.506 5.192-3.517 4.857-9.714 9.715-9.714 4.857 0 4.522 6.197 9.714 9.715z" fill="#fff"></path></mask><g mask="url(#lobe-icons-antigravity-0-_R_0_)"><g filter="url(#lobe-icons-antigravity-1-_R_0_)"><path d="M-1.018-3.992c-.408 3.591 2.686 6.89 6.91 7.37 4.225.48 7.98-2.043 8.387-5.633.408-3.59-2.686-6.89-6.91-7.37-4.225-.479-7.98 2.043-8.387 5.633z" fill="#FFE432"></path></g><g filter="url(#lobe-icons-antigravity-2-_R_0_)"><path d="M15.269 7.747c1.058 4.557 5.691 7.374 10.348 6.293 4.657-1.082 7.575-5.653 6.516-10.21-1.058-4.556-5.691-7.374-10.348-6.292-4.657 1.082-7.575 5.653-6.516 10.21z" fill="#FC413D"></path></g><g filter="url(#lobe-icons-antigravity-3-_R_0_)"><path d="M-12.443 10.804c1.338 4.703 7.36 7.11 13.453 5.378 6.092-1.733 9.947-6.95 8.61-11.652C8.282-.173 2.26-2.58-3.833-.848-9.925.884-13.78 6.1-12.443 10.804z" fill="#00B95C"></path></g><g filter="url(#lobe-icons-antigravity-4-_R_0_)"><path d="M-12.443 10.804c1.338 4.703 7.36 7.11 13.453 5.378 6.092-1.733 9.947-6.95 8.61-11.652C8.282-.173 2.26-2.58-3.833-.848-9.925.884-13.78 6.1-12.443 10.804z" fill="#00B95C"></path></g><g filter="url(#lobe-icons-antigravity-5-_R_0_)"><path d="M-7.608 14.703c3.352 3.424 9.126 3.208 12.896-.483 3.77-3.69 4.108-9.459.756-12.883C2.69-2.087-3.083-1.871-6.853 1.82c-3.77 3.69-4.108 9.458-.755 12.883z" fill="#00B95C"></path></g><g filter="url(#lobe-icons-antigravity-6-_R_0_)"><path d="M9.932 27.617c1.04 4.482 5.384 7.303 9.7 6.3 4.316-1.002 6.971-5.448 5.93-9.93-1.04-4.483-5.384-7.304-9.7-6.301-4.316 1.002-6.971 5.448-5.93 9.93z" fill="#3186FF"></path></g><g filter="url(#lobe-icons-antigravity-7-_R_0_)"><path d="M2.572-8.185C.392-3.329 2.778 2.472 7.9 4.771c5.122 2.3 11.042.227 13.222-4.63 2.18-4.855-.205-10.656-5.327-12.955-5.122-2.3-11.042-.227-13.222 4.63z" fill="#FBBC04"></path></g><g filter="url(#lobe-icons-antigravity-8-_R_0_)"><path d="M-3.267 38.686c-5.277-2.072 3.742-19.117 5.984-24.83 2.243-5.712 8.34-8.664 13.616-6.592 5.278 2.071 11.533 13.482 9.29 19.195-2.242 5.713-23.613 14.298-28.89 12.227z" fill="#3186FF"></path></g><g filter="url(#lobe-icons-antigravity-9-_R_0_)"><path d="M28.71 17.471c-1.413 1.649-5.1.808-8.236-1.878-3.135-2.687-4.531-6.201-3.118-7.85 1.412-1.649 5.1-.808 8.235 1.878s4.532 6.2 3.119 7.85z" fill="#749BFF"></path></g><g filter="url(#lobe-icons-antigravity-10-_R_0_)"><path d="M18.163 9.077c5.81 3.93 12.502 4.19 14.946.577 2.443-3.612-.287-9.727-6.098-13.658-5.81-3.931-12.502-4.19-14.946-.577-2.443 3.612.287 9.727 6.098 13.658z" fill="#FC413D"></path></g><g filter="url(#lobe-icons-antigravity-11-_R_0_)"><path d="M-.915 2.684c-1.44 3.473-.97 6.967 1.05 7.804 2.02.837 4.824-1.3 6.264-4.772 1.44-3.473.97-6.967-1.05-7.804-2.02-.837-4.824 1.3-6.264 4.772z" fill="#FFEE48"></path></g></g><defs><filter color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse" height="17.587" id="lobe-icons-antigravity-1-_R_0_" width="19.838" x="-3.288" y="-11.917"><feFlood flood-opacity="0" result="BackgroundImageFix"></feFlood><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"></feBlend><feGaussianBlur result="effect1_foregroundBlur_977_115" stdDeviation="1.117"></feGaussianBlur></filter><filter color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse" height="38.565" id="lobe-icons-antigravity-2-_R_0_" width="38.9" x="4.251" y="-13.493"><feFlood flood-opacity="0" result="BackgroundImageFix"></feFlood><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"></feBlend><feGaussianBlur result="effect1_foregroundBlur_977_115" stdDeviation="5.4"></feGaussianBlur></filter><filter color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse" height="36.517" id="lobe-icons-antigravity-3-_R_0_" width="40.955" x="-21.889" y="-10.592"><feFlood flood-opacity="0" result="BackgroundImageFix"></feFlood><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"></feBlend><feGaussianBlur result="effect1_foregroundBlur_977_115" stdDeviation="4.591"></feGaussianBlur></filter><filter color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse" height="36.517" id="lobe-icons-antigravity-4-_R_0_" width="40.955" x="-21.889" y="-10.592"><feFlood flood-opacity="0" result="BackgroundImageFix"></feFlood><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"></feBlend><feGaussianBlur result="effect1_foregroundBlur_977_115" stdDeviation="4.591"></feGaussianBlur></filter><filter color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse" height="36.595" id="lobe-icons-antigravity-5-_R_0_" width="36.632" x="-19.099" y="-10.278"><feFlood flood-opacity="0" result="BackgroundImageFix"></feFlood><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"></feBlend><feGaussianBlur result="effect1_foregroundBlur_977_115" stdDeviation="4.591"></feGaussianBlur></filter><filter color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse" height="34.087" id="lobe-icons-antigravity-6-_R_0_" width="33.533" x=".981" y="8.758"><feFlood flood-opacity="0" result="BackgroundImageFix"></feFlood><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"></feBlend><feGaussianBlur result="effect1_foregroundBlur_977_115" stdDeviation="4.363"></feGaussianBlur></filter><filter color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse" height="35.276" id="lobe-icons-antigravity-7-_R_0_" width="35.978" x="-6.143" y="-21.659"><feFlood flood-opacity="0" result="BackgroundImageFix"></feFlood><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"></feBlend><feGaussianBlur result="effect1_foregroundBlur_977_115" stdDeviation="3.954"></feGaussianBlur></filter><filter color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse" height="46.523" id="lobe-icons-antigravity-8-_R_0_" width="45.114" x="-11.96" y="-.46"><feFlood flood-opacity="0" result="BackgroundImageFix"></feFlood><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"></feBlend><feGaussianBlur result="effect1_foregroundBlur_977_115" stdDeviation="3.531"></feGaussianBlur></filter><filter color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse" height="24.054" id="lobe-icons-antigravity-9-_R_0_" width="25.094" x="10.485" y=".58"><feFlood flood-opacity="0" result="BackgroundImageFix"></feFlood><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"></feBlend><feGaussianBlur result="effect1_foregroundBlur_977_115" stdDeviation="3.159"></feGaussianBlur></filter><filter color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse" height="30.007" id="lobe-icons-antigravity-10-_R_0_" width="33.508" x="5.833" y="-12.467"><feFlood flood-opacity="0" result="BackgroundImageFix"></feFlood><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"></feBlend><feGaussianBlur result="effect1_foregroundBlur_977_115" stdDeviation="2.669"></feGaussianBlur></filter><filter color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse" height="26.151" id="lobe-icons-antigravity-11-_R_0_" width="22.194" x="-8.355" y="-8.876"><feFlood flood-opacity="0" result="BackgroundImageFix"></feFlood><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"></feBlend><feGaussianBlur result="effect1_foregroundBlur_977_115" stdDeviation="3.303"></feGaussianBlur></filter></defs></svg></g><text x="629" y="603">Agy</text>
-    <g id="icon-claude" transform="translate(588 631)"><svg width="26" height="26" viewBox="0 0 24 24" fill="#555962"><title>Claude Code</title><path clip-rule="evenodd" d="M20.998 10.949H24v3.102h-3v3.028h-1.487V20H18v-2.921h-1.487V20H15v-2.921H9V20H7.488v-2.921H6V20H4.487v-2.921H3V14.05H0V10.95h3V5h17.998v5.949zM6 10.949h1.488V8.102H6v2.847zm10.51 0H18V8.102h-1.49v2.847z" fill="#D97757" fill-rule="evenodd"></path></svg></g><text x="629" y="651">Claude Code</text>
+    <g id="icon-codex" transform="translate(588 487)"><svg width="26" height="26" viewBox="0 0 24 24" fill="#555962"><path d="M19.503 0H4.496A4.496 4.496 0 000 4.496v15.007A4.496 4.496 0 004.496 24h15.007A4.496 4.496 0 0024 19.503V4.496A4.496 4.496 0 0019.503 0z" fill="#fff"></path><path d="M9.064 3.344a4.578 4.578 0 012.285-.312c1 .115 1.891.54 2.673 1.275.01.01.024.017.037.021a.09.09 0 00.043 0 4.55 4.55 0 013.046.275l.047.022.116.057a4.581 4.581 0 012.188 2.399c.209.51.313 1.041.315 1.595a4.24 4.24 0 01-.134 1.223.123.123 0 00.03.115c.594.607.988 1.33 1.183 2.17.289 1.425-.007 2.71-.887 3.854l-.136.166a4.548 4.548 0 01-2.201 1.388.123.123 0 00-.081.076c-.191.551-.383 1.023-.74 1.494-.9 1.187-2.222 1.846-3.711 1.838-1.187-.006-2.239-.44-3.157-1.302a.107.107 0 00-.105-.024c-.388.125-.78.143-1.204.138a4.441 4.441 0 01-1.945-.466 4.544 4.544 0 01-1.61-1.335c-.152-.202-.303-.392-.414-.617a5.81 5.81 0 01-.37-.961 4.582 4.582 0 01-.014-2.298.124.124 0 00.006-.056.085.085 0 00-.027-.048 4.467 4.467 0 01-1.034-1.651 3.896 3.896 0 01-.251-1.192 5.189 5.189 0 01.141-1.6c.337-1.112.982-1.985 1.933-2.618.212-.141.413-.251.601-.33.215-.089.43-.164.646-.227a.098.098 0 00.065-.066 4.51 4.51 0 01.829-1.615 4.535 4.535 0 011.837-1.388zm3.482 10.565a.637.637 0 000 1.272h3.636a.637.637 0 100-1.272h-3.636zM8.462 9.23a.637.637 0 00-1.106.631l1.272 2.224-1.266 2.136a.636.636 0 101.095.649l1.454-2.455a.636.636 0 00.005-.64L8.462 9.23z" fill="url(#lobe-icons-codex-_R_0_)"></path><defs><linearGradient gradientUnits="userSpaceOnUse" id="lobe-icons-codex-_R_0_" x1="12" x2="12" y1="3" y2="21"><stop stop-color="#B1A7FF"></stop><stop offset=".5" stop-color="#7A9DFF"></stop><stop offset="1" stop-color="#3941FF"></stop></linearGradient></defs></svg></g><text x="629" y="507">Codex</text>
+    <g id="icon-pi" transform="translate(588 535)"><svg width="26" height="26" viewBox="0 0 24 24" fill="#555962"><path clip-rule="evenodd" d="M1 1h16.5v11H12v5.5H6.5V23H1V1zm5.5 5.5V12H12V6.5H6.5z"></path><path d="M17.5 12H23v11h-5.5V12z"></path></svg></g><text x="629" y="555">Pi</text>
+    <g id="icon-agy" transform="translate(588 583)"><svg width="26" height="26" viewBox="0 0 24 24" fill="#555962"><mask height="23" id="lobe-icons-antigravity-0-_R_0_" maskUnits="userSpaceOnUse" width="24" x="0" y="1"><path d="M21.751 22.607c1.34 1.005 3.35.335 1.508-1.508C17.73 15.74 18.904 1 12.037 1 5.17 1 6.342 15.74.815 21.1c-2.01 2.009.167 2.511 1.507 1.506 5.192-3.517 4.857-9.714 9.715-9.714 4.857 0 4.522 6.197 9.714 9.715z" fill="#fff"></path></mask><g mask="url(#lobe-icons-antigravity-0-_R_0_)"><g filter="url(#lobe-icons-antigravity-1-_R_0_)"><path d="M-1.018-3.992c-.408 3.591 2.686 6.89 6.91 7.37 4.225.48 7.98-2.043 8.387-5.633.408-3.59-2.686-6.89-6.91-7.37-4.225-.479-7.98 2.043-8.387 5.633z" fill="#FFE432"></path></g><g filter="url(#lobe-icons-antigravity-2-_R_0_)"><path d="M15.269 7.747c1.058 4.557 5.691 7.374 10.348 6.293 4.657-1.082 7.575-5.653 6.516-10.21-1.058-4.556-5.691-7.374-10.348-6.292-4.657 1.082-7.575 5.653-6.516 10.21z" fill="#FC413D"></path></g><g filter="url(#lobe-icons-antigravity-3-_R_0_)"><path d="M-12.443 10.804c1.338 4.703 7.36 7.11 13.453 5.378 6.092-1.733 9.947-6.95 8.61-11.652C8.282-.173 2.26-2.58-3.833-.848-9.925.884-13.78 6.1-12.443 10.804z" fill="#00B95C"></path></g><g filter="url(#lobe-icons-antigravity-4-_R_0_)"><path d="M-12.443 10.804c1.338 4.703 7.36 7.11 13.453 5.378 6.092-1.733 9.947-6.95 8.61-11.652C8.282-.173 2.26-2.58-3.833-.848-9.925.884-13.78 6.1-12.443 10.804z" fill="#00B95C"></path></g><g filter="url(#lobe-icons-antigravity-5-_R_0_)"><path d="M-7.608 14.703c3.352 3.424 9.126 3.208 12.896-.483 3.77-3.69 4.108-9.459.756-12.883C2.69-2.087-3.083-1.871-6.853 1.82c-3.77 3.69-4.108 9.458-.755 12.883z" fill="#00B95C"></path></g><g filter="url(#lobe-icons-antigravity-6-_R_0_)"><path d="M9.932 27.617c1.04 4.482 5.384 7.303 9.7 6.3 4.316-1.002 6.971-5.448 5.93-9.93-1.04-4.483-5.384-7.304-9.7-6.301-4.316 1.002-6.971 5.448-5.93 9.93z" fill="#3186FF"></path></g><g filter="url(#lobe-icons-antigravity-7-_R_0_)"><path d="M2.572-8.185C.392-3.329 2.778 2.472 7.9 4.771c5.122 2.3 11.042.227 13.222-4.63 2.18-4.855-.205-10.656-5.327-12.955-5.122-2.3-11.042-.227-13.222 4.63z" fill="#FBBC04"></path></g><g filter="url(#lobe-icons-antigravity-8-_R_0_)"><path d="M-3.267 38.686c-5.277-2.072 3.742-19.117 5.984-24.83 2.243-5.712 8.34-8.664 13.616-6.592 5.278 2.071 11.533 13.482 9.29 19.195-2.242 5.713-23.613 14.298-28.89 12.227z" fill="#3186FF"></path></g><g filter="url(#lobe-icons-antigravity-9-_R_0_)"><path d="M28.71 17.471c-1.413 1.649-5.1.808-8.236-1.878-3.135-2.687-4.531-6.201-3.118-7.85 1.412-1.649 5.1-.808 8.235 1.878s4.532 6.2 3.119 7.85z" fill="#749BFF"></path></g><g filter="url(#lobe-icons-antigravity-10-_R_0_)"><path d="M18.163 9.077c5.81 3.93 12.502 4.19 14.946.577 2.443-3.612-.287-9.727-6.098-13.658-5.81-3.931-12.502-4.19-14.946-.577-2.443 3.612.287 9.727 6.098 13.658z" fill="#FC413D"></path></g><g filter="url(#lobe-icons-antigravity-11-_R_0_)"><path d="M-.915 2.684c-1.44 3.473-.97 6.967 1.05 7.804 2.02.837 4.824-1.3 6.264-4.772 1.44-3.473.97-6.967-1.05-7.804-2.02-.837-4.824 1.3-6.264 4.772z" fill="#FFEE48"></path></g></g><defs><filter color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse" height="17.587" id="lobe-icons-antigravity-1-_R_0_" width="19.838" x="-3.288" y="-11.917"><feFlood flood-opacity="0" result="BackgroundImageFix"></feFlood><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"></feBlend><feGaussianBlur result="effect1_foregroundBlur_977_115" stdDeviation="1.117"></feGaussianBlur></filter><filter color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse" height="38.565" id="lobe-icons-antigravity-2-_R_0_" width="38.9" x="4.251" y="-13.493"><feFlood flood-opacity="0" result="BackgroundImageFix"></feFlood><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"></feBlend><feGaussianBlur result="effect1_foregroundBlur_977_115" stdDeviation="5.4"></feGaussianBlur></filter><filter color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse" height="36.517" id="lobe-icons-antigravity-3-_R_0_" width="40.955" x="-21.889" y="-10.592"><feFlood flood-opacity="0" result="BackgroundImageFix"></feFlood><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"></feBlend><feGaussianBlur result="effect1_foregroundBlur_977_115" stdDeviation="4.591"></feGaussianBlur></filter><filter color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse" height="36.517" id="lobe-icons-antigravity-4-_R_0_" width="40.955" x="-21.889" y="-10.592"><feFlood flood-opacity="0" result="BackgroundImageFix"></feFlood><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"></feBlend><feGaussianBlur result="effect1_foregroundBlur_977_115" stdDeviation="4.591"></feGaussianBlur></filter><filter color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse" height="36.595" id="lobe-icons-antigravity-5-_R_0_" width="36.632" x="-19.099" y="-10.278"><feFlood flood-opacity="0" result="BackgroundImageFix"></feFlood><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"></feBlend><feGaussianBlur result="effect1_foregroundBlur_977_115" stdDeviation="4.591"></feGaussianBlur></filter><filter color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse" height="34.087" id="lobe-icons-antigravity-6-_R_0_" width="33.533" x=".981" y="8.758"><feFlood flood-opacity="0" result="BackgroundImageFix"></feFlood><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"></feBlend><feGaussianBlur result="effect1_foregroundBlur_977_115" stdDeviation="4.363"></feGaussianBlur></filter><filter color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse" height="35.276" id="lobe-icons-antigravity-7-_R_0_" width="35.978" x="-6.143" y="-21.659"><feFlood flood-opacity="0" result="BackgroundImageFix"></feFlood><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"></feBlend><feGaussianBlur result="effect1_foregroundBlur_977_115" stdDeviation="3.954"></feGaussianBlur></filter><filter color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse" height="46.523" id="lobe-icons-antigravity-8-_R_0_" width="45.114" x="-11.96" y="-.46"><feFlood flood-opacity="0" result="BackgroundImageFix"></feFlood><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"></feBlend><feGaussianBlur result="effect1_foregroundBlur_977_115" stdDeviation="3.531"></feGaussianBlur></filter><filter color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse" height="24.054" id="lobe-icons-antigravity-9-_R_0_" width="25.094" x="10.485" y=".58"><feFlood flood-opacity="0" result="BackgroundImageFix"></feFlood><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"></feBlend><feGaussianBlur result="effect1_foregroundBlur_977_115" stdDeviation="3.159"></feGaussianBlur></filter><filter color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse" height="30.007" id="lobe-icons-antigravity-10-_R_0_" width="33.508" x="5.833" y="-12.467"><feFlood flood-opacity="0" result="BackgroundImageFix"></feFlood><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"></feBlend><feGaussianBlur result="effect1_foregroundBlur_977_115" stdDeviation="2.669"></feGaussianBlur></filter><filter color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse" height="26.151" id="lobe-icons-antigravity-11-_R_0_" width="22.194" x="-8.355" y="-8.876"><feFlood flood-opacity="0" result="BackgroundImageFix"></feFlood><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"></feBlend><feGaussianBlur result="effect1_foregroundBlur_977_115" stdDeviation="3.303"></feGaussianBlur></filter></defs></svg></g><text x="629" y="603">Agy</text>
+    <g id="icon-claude" transform="translate(588 631)"><svg width="26" height="26" viewBox="0 0 24 24" fill="#555962"><path clip-rule="evenodd" d="M20.998 10.949H24v3.102h-3v3.028h-1.487V20H18v-2.921h-1.487V20H15v-2.921H9V20H7.488v-2.921H6V20H4.487v-2.921H3V14.05H0V10.95h3V5h17.998v5.949zM6 10.949h1.488V8.102H6v2.847zm10.51 0H18V8.102h-1.49v2.847z" fill="#D97757" fill-rule="evenodd"></path></svg></g><text x="629" y="651">Claude Code</text>
     <text x="629" y="688" class="muted">…</text>
   </g>
   <g class="activity">
@@ -119,21 +115,19 @@
   <rect x="806" y="495" width="62" height="10" rx="5" class="active-bar"/>
   <g fill="#2d9b72"><circle cx="980" cy="500" r="4.5"/><circle cx="980" cy="548" r="4.5"/><circle cx="980" cy="596" r="4.5"/><circle cx="980" cy="644" r="4.5"/></g>
 
-  <text x="568" y="750" font-size="20" font-weight="500">Persistent Workspaces</text>
-  <text x="568" y="776" class="small muted">Shared by sessions · fetch files once per workspace</text>
-  <rect x="566" y="794" width="448" height="66" rx="13" fill="#f9f9fa" stroke="#d8d9dc"/>
-  <path d="M751 809 V846 M935 809 V846" stroke="#dedfe2"/>
-  <text x="588" y="834" class="label">Workspace A</text><text x="772" y="834" class="label">Workspace B</text><text x="966" y="834" class="label">…</text>
-  <text x="568" y="897" class="small muted">System of record: all trajectories + workspace files</text>
-  <text x="568" y="924" class="small muted">Core agent loops + file access; tools execute remotely</text>
+  </g>
+  <text x="568" y="712" font-size="20" font-weight="500">Persistent Workspaces</text>
+  <rect x="566" y="738" width="448" height="66" rx="13" fill="#f9f9fa" stroke="#d8d9dc"/>
+  <path d="M751 753 V790 M935 753 V790" stroke="#dedfe2"/>
+  <text x="588" y="778" class="label">Workspace A</text><text x="772" y="778" class="label">Workspace B</text><text x="966" y="778" class="label">…</text>
 
-  <text x="1240" y="320" class="section">BACKENDS</text>
-  <rect x="1240" y="411" width="296" height="100" rx="18" class="external"/>
-  <text x="1262" y="451" class="label">OCI image registry</text><text x="1262" y="481" class="small muted">Reuse environments</text>
-  <rect x="1240" y="611" width="296" height="100" rx="18" class="external"/>
-  <text x="1262" y="651" class="label">Object storage</text><text x="1262" y="681" class="small muted">Persist workspaces</text>
-  <rect x="1240" y="811" width="296" height="100" rx="18" class="external"/>
-  <text x="1262" y="851" class="label">Runta VMs</text><text x="1262" y="881" class="small muted">Workload only · on-demand compute</text>
+  <text x="1240" y="291" class="section">BACKENDS</text>
+  <rect x="1240" y="411" width="296" height="68" rx="18" class="external"/>
+  <text x="1262" y="451" class="label">OCI image registry</text>
+  <rect x="1240" y="611" width="296" height="68" rx="18" class="external"/>
+  <text x="1262" y="651" class="label">Object storage</text>
+  <rect x="1240" y="781" width="296" height="68" rx="18" class="external"/>
+  <text x="1262" y="821" class="label">Runta VMs</text>
 
   <g id="flow-packets">
     <g class="packet"><circle r="4.5" fill="#678495"/><animateMotion dur="40s" repeatCount="indefinite" calcMode="linear" keyTimes="0;0.0125;0.075;1" keyPoints="0;0;1;1"><mpath xlink:href="#control-mobile"/></animateMotion><animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.0125;0.02;0.0675;0.075;1" dur="40s" repeatCount="indefinite"/></g>
