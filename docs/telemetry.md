@@ -410,6 +410,12 @@ team. It writes production events to `fennec_telemetry` and integration events
 Analytics Engine, which keeps each event for **three months** and then deletes
 it. Only the Fennec team can query it. Nothing is sold or shared.
 
+Starting with FEN-1147, the receiver drops events from builds older than
+`0.5.45` (pre-`0.5.45` releases, `0.3.<MMDDHHMM>-dev` builds before
+`12060353` UTC+8, iOS `0.1.126` and earlier, and unversioned events) before
+writing to Analytics Engine, while still returning HTTP 202 so older clients do
+not retry.
+
 How each field is stored (for anyone reading queries or the receiver):
 `blob1`… are the text fields and `double1`… the numbers, in the order listed
 under `columns` in the schema. A field an event does not have is stored as an

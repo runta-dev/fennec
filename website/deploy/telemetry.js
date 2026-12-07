@@ -19,6 +19,49 @@ export const MAX_TELEMETRY_BYTES = 16384;
 export const MAX_TELEMETRY_EVENTS = 20;
 
 const VERSION = /^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,10}(-(dev|nightly)(\.[0-9A-Za-z]{1,16}){0,3})?$/;
+// Minimum accepted sender version (FEN-1147):
+// Pre-0.5.45 builds had client retry/polling storms (fixed by FEN-1026
+// 1e39b7c3, FEN-1027 405e0aeb, FEN-1029 9f569d67, FEN-1042 4a8d121c) that
+// flooded Analytics Engine. Older builds are dropped at ingestion (still
+// returning HTTP 202 so old clients do not retry):
+// - Standard semver (Mac/Desktop/CLI/Cloud, stable/nightly/dev): >= 0.5.45.
+// - Local dev builds (0.3.<MMDDHHMM>-dev, TZ=Asia/Singapore from
+//   scripts/build-macos.sh): v0.5.45 (4ece5940) was committed at
+//   2026-12-06 03:52:57 UTC+8, so accept stamps >= 12060353 (Dec 6 03:53+)
+//   and Jan-Nov stamps (1010000..11302359, since telemetry began Dec 3, 2026);
+//   drop early-Dec 2026 stamps (12010000..12060352) and malformed stamps.
+// - iOS builds (client === 'ios', 0.1.<patch> until 1.0): 0.1.127 (1bbc42e2,
+//   2026-12-06 22:23 UTC+8) is the first build after v0.5.45; drop <= 0.1.126.
+// - Missing or unparseable version: dropped.
+const VERSION_PARTS = /^([0-9]{1,4})\.([0-9]{1,4})\.([0-9]{1,10})(?:-(dev|nightly)(?:\.[0-9A-Za-z]{1,16}){0,3})?$/;
+const MIN_MAJOR = 0;
+const MIN_MINOR = 5;
+const MIN_PATCH = 45;
+const MIN_IOS_PATCH = 127;
+const DEV_DEC_START_STAMP = 12010000;
+const DEV_DEC_CUTOFF_STAMP = 12060353;
+const DEV_YEAR_MIN_STAMP = 1010000;
+
+export function isAcceptedVersion(version, client) {
+  if (typeof version !== 'string' || !version) return false;
+  const match = VERSION_PARTS.exec(version);
+  if (!match) return false;
+  const major = Number(match[1]);
+  const minor = Number(match[2]);
+  const patch = Number(match[3]);
+  const pre = match[4];
+  if (major > MIN_MAJOR) return true;
+  if (major === MIN_MAJOR && minor > MIN_MINOR) return true;
+  if (major === MIN_MAJOR && minor === MIN_MINOR) return patch >= MIN_PATCH;
+  if (major === 0 && minor === 3 && pre === 'dev') {
+    if (patch >= DEV_DEC_CUTOFF_STAMP) return true;
+    return patch >= DEV_YEAR_MIN_STAMP && patch < DEV_DEC_START_STAMP;
+  }
+  if (client === 'ios' && major === 0 && minor === 1) {
+    return patch >= MIN_IOS_PATCH;
+  }
+  return false;
+}
 // Runta account IDs are UUIDs of any version; only the lower-case form is kept.
 const ACCOUNT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const RANDOM_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -118,7 +161,7 @@ export async function handleTelemetry(request, env) {
   let accepted = 0;
   for (const item of list) {
     const event = sanitizeEvent(item);
-    if (!event) continue;
+    if (!event || !isAcceptedVersion(event.version, event.client)) continue;
     const targetEnv = resolveEnv(item, parsed, request);
     const dataset = targetEnv === 'integration' && env && env.TELEMETRY_INTEGRATION
       ? env.TELEMETRY_INTEGRATION

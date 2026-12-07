@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import schema from './telemetry-schema.json' with { type: 'json' };
-import { handleTelemetry, sanitizeEvent, dataPoint, resolveEnv, MAX_TELEMETRY_EVENTS } from './telemetry.js';
+import { handleTelemetry, sanitizeEvent, dataPoint, resolveEnv, isAcceptedVersion, MAX_TELEMETRY_EVENTS } from './telemetry.js';
 
 const INSTALL = '3f1c2b9e-8a4d-4c1e-9f2a-6b7c8d9e0f1a';
 const SESSION = '7e0f4a51-2b6c-4d8e-a1f3-0c9b8a7d6e5f';
-const base = { schema: 1, session_id: SESSION, client: 'menubar', version: '0.5.38', channel: 'stable', os: 'darwin', arch: 'arm64', install_id: INSTALL };
+const base = { schema: 1, session_id: SESSION, client: 'menubar', version: '0.5.45', channel: 'stable', os: 'darwin', arch: 'arm64', install_id: INSTALL };
 
 test('stable terminal sends retain classification and only safe correlation IDs', () => {
   for (const client of ['ios', 'desktop', 'menubar']) {
@@ -62,7 +62,7 @@ test('stores only schema fields in the documented columns', async () => {
   assert.equal(p.indexes.length, 1);
   assert.match(p.indexes[0], /^[0-9a-f-]{36}$/);
   assert.notEqual(p.indexes[0], INSTALL);
-  assert.deepEqual(p.blobs, ['preparation_failed', 'menubar', '0.5.38', 'stable', 'darwin', 'arm64', INSTALL, SESSION, '', '', 'remote_command', 'install_agents', '', '', '', '', '', '', '', '']);
+  assert.deepEqual(p.blobs, ['preparation_failed', 'menubar', '0.5.45', 'stable', 'darwin', 'arm64', INSTALL, SESSION, '', '', 'remote_command', 'install_agents', '', '', '', '', '', '', '', '']);
   assert.deepEqual(p.doubles, [1, -1, -1, 1, 3, -1, 1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1]);
   const stored = JSON.stringify(p);
   for (const leak of ['alice', '203.0.113.7', '01a239a6', 'secret']) assert.equal(stored.includes(leak), false, leak);
@@ -273,4 +273,61 @@ test('happy-path funnel events keep only their kind and counts (FEN-1115)', () =
   const active = sanitizeEvent({ ...base, client: 'cloud', os: 'linux', event: 'cloud_sessions_active', step: 'interactive', in_flight: 3 });
   assert.equal(active.in_flight, 3);
   assert.equal(sanitizeEvent({ ...base, event: 'cloud_session_started', step: '/home/alice' }).step, undefined);
+});
+
+test('drops pre-0.5.45 versions at ingestion while keeping 0.5.45+, post-0.5.45 dev builds, and iOS 0.1.127+ (FEN-1147)', async () => {
+  for (const [version, client] of [
+    ['0.5.45', 'menubar'],
+    ['0.5.46', 'cloud'],
+    ['0.5.46-dev', 'menubar'],
+    ['0.5.100', 'desktop'],
+    ['0.6.0', 'menubar'],
+    ['1.0.0', 'ios'],
+    ['0.3.12060353-dev', 'menubar'],
+    ['0.3.12070741-dev', 'menubar'],
+    ['0.3.1010000-dev', 'menubar'],
+    ['0.3.11302359-dev', 'menubar'],
+    ['0.1.127', 'ios'],
+    ['0.1.128', 'ios'],
+    ['0.1.1000', 'ios'],
+  ]) {
+    assert.equal(isAcceptedVersion(version, client), true, `expected accept ${client} ${version}`);
+  }
+  for (const [version, client] of [
+    ['', 'menubar'],
+    [undefined, 'menubar'],
+    ['0.5.44', 'menubar'],
+    ['0.5.42', 'cloud'],
+    ['0.5.41', 'menubar'],
+    ['0.5.40', 'menubar'],
+    ['0.5.43-dev', 'desktop'],
+    ['0.5.41-dev.fen902probe', 'cli'],
+    ['0.4.99', 'menubar'],
+    ['0.3.12060352-dev', 'menubar'],
+    ['0.3.12060314-dev', 'menubar'],
+    ['0.3.12040247-dev', 'menubar'],
+    ['0.3.12050308-dev', 'menubar'],
+    ['0.3.12010000-dev', 'menubar'],
+    ['0.3.999999-dev', 'menubar'],
+    ['0.1.126', 'ios'],
+    ['0.1.127', 'menubar'],
+    ['0.0.1-dev', 'cli'],
+  ]) {
+    assert.equal(isAcceptedVersion(version, client), false, `expected drop ${client} ${version}`);
+  }
+  const { points, env } = recorder();
+  const res = await handleTelemetry(post({
+    events: [
+      { ...base, version: '0.5.40', event: 'app_started' },
+      { ...base, version: '0.3.12040247-dev', channel: 'dev', event: 'app_started' },
+      { ...base, client: 'ios', os: 'ios', version: '0.1.126', event: 'app_started' },
+      { ...base, version: undefined, event: 'app_started' },
+      { ...base, version: '0.5.45', event: 'app_started' },
+      { ...base, version: '0.3.12060353-dev', channel: 'dev', event: 'app_started' },
+      { ...base, client: 'ios', os: 'ios', version: '0.1.127', event: 'app_started' },
+    ],
+  }), env);
+  assert.equal(res.status, 202);
+  assert.deepEqual(await res.json(), { accepted: 3, dropped: 4 });
+  assert.deepEqual(points.map(p => p.blobs[2]), ['0.5.45', '0.3.12060353-dev', '0.1.127']);
 });
