@@ -85,10 +85,12 @@ func (store *Store) UpdateSession(ctx context.Context, scope servicescope.Scope,
 }
 
 type State struct {
-	Users      map[string]User      `json:"users"`
-	Workspaces map[string]Workspace `json:"workspaces"`
-	Sessions   map[string]Session   `json:"sessions"`
-	Leases     map[string]Lease     `json:"leases"`
+	Boards     map[string]BoardService `json:"boards,omitempty"`
+	BoardRuns  map[string]BoardRun     `json:"board_runs,omitempty"`
+	Users      map[string]User         `json:"users"`
+	Workspaces map[string]Workspace    `json:"workspaces"`
+	Sessions   map[string]Session      `json:"sessions"`
+	Leases     map[string]Lease        `json:"leases"`
 }
 type record struct {
 	Version  int             `json:"v"`

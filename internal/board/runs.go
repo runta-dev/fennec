@@ -9,8 +9,10 @@ import (
 )
 
 type Run struct {
-	ID    string `json:"id"`
-	Agent string `json:"agent,omitempty"`
+	Principal string `json:"principal,omitempty"`
+	Epoch     uint64 `json:"epoch,omitempty"`
+	ID        string `json:"id"`
+	Agent     string `json:"agent,omitempty"`
 	// Model is what the agent started on (FEN-743): the thread's own
 	// model, else the agent's default when it could be read.
 	Model      string     `json:"model,omitempty"`

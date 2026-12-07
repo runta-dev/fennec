@@ -3,6 +3,7 @@ package fenbase
 import (
 	"encoding/json"
 	"errors"
+	"fennec/internal/board"
 	"net/http"
 	"strings"
 )
@@ -54,15 +55,21 @@ func (server *Server) serveMCP(writer http.ResponseWriter, request *http.Request
 			map[string]any{"name": "workspace_read", "description": "Read a file from the central shared workspace; no process is executed.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"path": map[string]string{"type": "string"}}, "required": []string{"path"}}},
 			map[string]any{"name": "workspace_write", "description": "Write a shared workspace file against its SHA-256 base revision (empty for a new file).", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"path": map[string]string{"type": "string"}, "content": map[string]string{"type": "string"}, "base": map[string]string{"type": "string"}}, "required": []string{"path", "content", "base"}}},
 			map[string]any{"name": "remote_exec", "description": "Explicitly execute argv on the connected workspace execution machine. There is no local fallback.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"command": map[string]any{"type": "array", "items": map[string]string{"type": "string"}}}, "required": []string{"command"}}},
+			map[string]any{"name": "thread_report", "description": "Report this session's assigned thread result for human review (resolved), ask for input (you), or report failure (failed). Reuse operation_id when retrying.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"body": map[string]string{"type": "string"}, "outcome": map[string]any{"type": "string", "enum": []string{"resolved", "you", "failed"}}, "operation_id": map[string]string{"type": "string"}}, "required": []string{"body", "outcome", "operation_id"}}},
+			map[string]any{"name": "thread_ask", "description": "Ask the person using an existing Fennec form bound to this run. Form fields support text, single and multi choices; never request secrets. Finish the turn after asking; submission resumes the thread.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"body": map[string]string{"type": "string"}, "form": map[string]string{"type": "object"}}, "required": []string{"body", "form"}}},
 		}}
 	case "tools/call":
 		var call struct {
 			Name      string `json:"name"`
 			Arguments struct {
-				Path    string   `json:"path"`
-				Content string   `json:"content"`
-				Base    string   `json:"base"`
-				Command []string `json:"command"`
+				Path      string            `json:"path"`
+				Content   string            `json:"content"`
+				Base      string            `json:"base"`
+				Command   []string          `json:"command"`
+				Body      string            `json:"body"`
+				Outcome   string            `json:"outcome"`
+				Operation string            `json:"operation_id"`
+				Form      board.MessageForm `json:"form"`
 			} `json:"arguments"`
 		}
 		if err = json.Unmarshal(message.Params, &call); err != nil {
@@ -71,6 +78,20 @@ func (server *Server) serveMCP(writer http.ResponseWriter, request *http.Request
 		var value any
 		lock := server.workspaceLock(workspace.ID)
 		switch call.Name {
+		case "thread_report", "thread_ask":
+			binding, ok := state.BoardRuns[session.ID]
+			if !ok || binding.Workspace != workspace.ID || binding.Run != session.ID || binding.Epoch != owner.Epoch {
+				err = errors.New("session has no authorized thread run")
+				break
+			}
+			connection := &peer{user: owner, epoch: binding.Epoch, workspace: workspace.ID}
+			if call.Name == "thread_report" {
+				value, err = server.boardOperation(connection, workspace, Message{Type: "board.thread.report", Data: payload(map[string]any{"number": binding.Number, "run": binding.Run, "body": call.Arguments.Body, "outcome": call.Arguments.Outcome, "operation_id": call.Arguments.Operation})})
+			} else {
+				form := call.Arguments.Form
+				form.Number, form.Session, form.QuestionID = binding.Number, binding.Run, ""
+				value, err = server.boardOperation(connection, workspace, Message{Type: "board.form.post", Data: payload(map[string]any{"body": call.Arguments.Body, "form": form})})
+			}
 		case "workspace_read":
 			lock.Lock()
 			var data []byte

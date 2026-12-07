@@ -26,10 +26,11 @@ import (
 // the agent owns (FEN-298): it posts in that project's channel and acts
 // on that project's threads only.
 type Tools struct {
-	traces  *runTraces
-	Store   Board
-	Author  string
-	Project string
+	Authorize func(string) error
+	traces    *runTraces
+	Store     Board
+	Author    string
+	Project   string
 	// Given are the IDs of the person's channel messages handed to this run
 	// so far: a thread it files keeps them as its origin, the person's own
 	// words (FEN-330), unless it names others in request_messages.
@@ -407,6 +408,11 @@ var toolList = []map[string]any{
 
 // Call runs one tool and returns its text result.
 func (t Tools) Call(name string, raw json.RawMessage) (string, error) {
+	if t.Authorize != nil {
+		if err := t.Authorize(name); err != nil {
+			return "", err
+		}
+	}
 	switch name {
 	case "secret_use":
 		var input struct {

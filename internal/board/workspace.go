@@ -33,6 +33,9 @@ var ErrNameTaken = fmt.Errorf("%w: another workspace already uses this name", Er
 // (~/.fen/workspaces/<id>). Disk paths always use the immutable ID, never the
 // mutable display name.
 func (s Store) WorkspaceDir(id string) string {
+	if s.WorkspacePath != "" && projectID.MatchString(id) {
+		return s.WorkspacePath
+	}
 	if s.Home == "" || !projectID.MatchString(id) {
 		return ""
 	}
@@ -49,13 +52,16 @@ func (s Store) EnsureWorkspaceDir(id string) (string, error) {
 		return "", nil
 	}
 	root := filepath.Join(s.Home, ".fen", "workspaces")
+	if s.WorkspacePath != "" {
+		root = filepath.Dir(s.WorkspacePath)
+	}
 	if err := os.MkdirAll(root, 0700); err != nil {
 		return "", err
 	}
 	if info, err := os.Lstat(root); err != nil || !info.IsDir() {
 		return "", fmt.Errorf("workspaces root must be a directory")
 	}
-	dir := filepath.Join(root, id)
+	dir := s.WorkspaceDir(id)
 	if err := os.Mkdir(dir, 0700); err != nil && !os.IsExist(err) {
 		return "", err
 	}

@@ -305,9 +305,14 @@ type Summary struct {
 }
 
 type Store struct {
-	FormSecrets FormSecretStore
-	Home        string
-	Now         func() time.Time
+	StorageRoot   string
+	WorkspacePath string
+	Launch        func(Store, Project, Request)
+	RunPrincipal  string
+	RunEpoch      uint64
+	FormSecrets   FormSecretStore
+	Home          string
+	Now           func() time.Time
 	// RunID names each new run; nil means a random id. Tests set it (see
 	// RunIDs) to know the runs a request will get.
 	RunID func() string
@@ -334,6 +339,9 @@ const (
 )
 
 func (s Store) root() string {
+	if s.StorageRoot != "" {
+		return s.StorageRoot
+	}
 	if s.Namespace != "" {
 		return filepath.Join(s.Home, ".fen", "boards", s.Namespace)
 	}

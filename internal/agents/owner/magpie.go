@@ -81,6 +81,9 @@ func checkMagpieURL(raw string) error {
 
 // Magpie is the owner agent's model client.
 type Magpie struct {
+	serviceEndpoint string
+	serviceToken    string
+	authorize       func() error
 	// url is MagpieURL; tests set another one to check it is refused.
 	url string
 	// models are the models the owner agent may run on before Magpie's
@@ -126,6 +129,9 @@ func NewMagpie() *Magpie {
 
 // candidates are the models a run may take.
 func (m *Magpie) candidates() []string {
+	if m.serviceEndpoint != "" {
+		return []string{m.model}
+	}
 	if len(m.models) > 0 {
 		if o := m.options.Load(); o != nil && len(*o) > 0 {
 			return *o
@@ -247,19 +253,26 @@ func (m *Magpie) Check() error {
 	if m == nil || m.client == nil {
 		return fmt.Errorf("%w: no Magpie client", ErrNotMagpie)
 	}
+	if m.serviceEndpoint != "" {
+		return m.authorize()
+	}
 	return checkMagpieURL(m.url)
 }
 
 func (m *Magpie) request(ctx context.Context, method, path string, body []byte) (*http.Request, error) {
-	if err := checkMagpieURL(m.url); err != nil {
+	if err := m.Check(); err != nil {
 		return nil, err
 	}
-	req, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(m.url, "/")+path, bytes.NewReader(body))
+	endpoint, token := m.url, "magpie"
+	if m.serviceEndpoint != "" {
+		endpoint, token = m.serviceEndpoint, m.serviceToken
+	}
+	req, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(endpoint, "/")+path, bytes.NewReader(body))
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer magpie")
+	req.Header.Set("Authorization", "Bearer "+token)
 	return req, nil
 }
 

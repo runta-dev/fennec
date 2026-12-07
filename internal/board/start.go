@@ -82,7 +82,7 @@ func (s Store) beginAt(p Project, r *Request, now time.Time, override string) {
 		inputs = append(inputs, m.UID)
 	}
 	r.Status, r.Failure, r.FailureCode, r.Session, r.Agent, r.RunLocation = Working, "", "", id, agent, location
-	r.Runs = append(r.Runs, Run{ID: id, Agent: agent, InputUIDs: inputs, InputAfter: r.Delivered, Session: id, Location: location, State: "starting", Started: now})
+	r.Runs = append(r.Runs, Run{ID: id, Agent: agent, Principal: s.RunPrincipal, Epoch: s.RunEpoch, InputUIDs: inputs, InputAfter: r.Delivered, Session: id, Location: location, State: "starting", Started: now})
 	if len(r.Messages) > 0 {
 		r.Delivered = r.Messages[len(r.Messages)-1].ID
 	}
@@ -115,7 +115,7 @@ func (r Request) Starting() bool {
 // holds it is starting the session, so the scheduler's recovery pass leaves
 // the run alone. It returns nil when this process won't start it.
 func (s Store) holdStart(r Request) func() {
-	if Launcher == nil || !r.Starting() || r.RunLocation != s.runsHere() {
+	if (Launcher == nil && s.Launch == nil) || !r.Starting() || r.RunLocation != s.runsHere() {
 		return nil
 	}
 	release, err := s.TryStartLock(r.Session)
@@ -144,7 +144,11 @@ func (s Store) launch(p Project, r Request, release func()) {
 	go func() {
 		defer launches.Done()
 		defer release()
-		Launcher(s, p, r)
+		launcher := s.Launch
+		if launcher == nil {
+			launcher = Launcher
+		}
+		launcher(s, p, r)
 	}()
 }
 

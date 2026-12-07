@@ -20,7 +20,9 @@ import (
 // cloud computer's thread service, next to the scheduler; each run is a
 // goroutine calling the model through Magpie (FEN-314).
 type Runner struct {
-	Store Board
+	AuthorizeTool func(string) error
+	ToolNames     []string
+	Store         Board
 	// Magpie is the model client; nil means NewMagpie().
 	Magpie *Magpie
 	// boards caches each project's board description (FEN-314).

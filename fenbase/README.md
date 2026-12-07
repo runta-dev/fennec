@@ -3,6 +3,9 @@
 Go server and reference client for centrally hosted agent sessions. See
 [DESIGN.md](DESIGN.md) and [measured results](benchmarks/README.md).
 
+Workspace threads, channel messages, forms, approval projections and the scoped
+owner agent are described in [board services](docs/board-services.md).
+
 ## Start
 
 The server runs on Runta Linux amd64 with user/mount/PID/network namespaces

@@ -95,6 +95,8 @@ func (server *Server) Start(ctx context.Context) {
 	ctx, server.backgroundCancel = context.WithCancel(ctx)
 	server.backgroundWG.Add(1)
 	go func() { defer server.backgroundWG.Done(); server.maintainLeases(ctx) }()
+	server.backgroundWG.Add(1)
+	go func() { defer server.backgroundWG.Done(); server.maintainBoards(ctx) }()
 }
 
 func (server *Server) Close() {
@@ -346,7 +348,7 @@ func (server *Server) dispatch(connection *peer, message Message) (any, error) {
 	case "ping":
 		return map[string]string{"protocol": "fenbase/1"}, nil
 	case "api.methods":
-		return map[string]any{"version": control.Version, "methods": []string{"sessions.list", "sessions.attach", "sessions.send", "sessions.read", "sessions.stop", "session.create", "session.start", "session.detach", "session.runtime", "session.respond", "session.request", "session.operation", "session.interrupt"}, "capabilities": []string{"cursor_attach_v1", "turn_item_v1", "pending_request_v1", "input_operation_v1"}}, nil
+		return map[string]any{"version": control.Version, "methods": append([]string{"sessions.list", "sessions.attach", "sessions.send", "sessions.read", "sessions.stop", "session.create", "session.start", "session.detach", "session.runtime", "session.respond", "session.request", "session.operation", "session.interrupt"}, boardMethods...), "capabilities": []string{"cursor_attach_v1", "turn_item_v1", "pending_request_v1", "input_operation_v1", "board_v1"}}, nil
 	case "harness.list":
 		return HarnessCatalog(), nil
 	case "harness.capabilities":
@@ -374,6 +376,9 @@ func (server *Server) dispatch(connection *peer, message Message) (any, error) {
 		return nil, err
 	}
 	lock := server.workspaceLock(workspace.ID)
+	if strings.HasPrefix(message.Type, "board.") {
+		return server.boardOperation(connection, workspace, message)
+	}
 	if strings.HasPrefix(message.Type, "provider.") {
 		return server.providerOperation(connection, workspace, message)
 	}

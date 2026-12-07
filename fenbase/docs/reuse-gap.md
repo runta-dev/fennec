@@ -227,6 +227,11 @@ public listener. Client-side OS functions should remain client-side.
 
 ### G. Threads, channel, owner agent and forms
 
+Group 3 implementation: FEN-1148, 2026-12-07 (UTC+8). The following
+inventory describes the original audit baseline; the implementation and
+remaining boundaries are recorded at the end of this document and in
+`board-services.md`.
+
 - **Fennec:** `internal/board/{start,runs,run_handle,threads,main_channel,question,forms}.go`,
   `internal/threadrunner/{runner,start,thread_session,patrol,reclaim,steer}.go`,
   `internal/agents/owner/{service,board,runner,dispatch,agenda_dispatch,tools}.go`,
@@ -641,9 +646,8 @@ The existing read-only `OriginalEntry` resolver and its sidecar type now live in
 implementation. This removes the cycle without duplicating wrapper resolution
 or changing installation behavior.
 
-- Group 3 owns board/thread/channel/form/owner integration. It should render
-  `PendingRequest` through existing forms and call `session.respond`, not
-  implement another approval store. No board or owner paths were changed here.
+- Group 3's board/thread/channel/form/owner integration is now implemented by
+  FEN-1148 (see below). The group-2 commit itself changed no board/owner paths.
 - Group 4 owns workers/reverse SSH, cloud lifecycle, files/previews, monitors,
   knowledge and diagnostics. Existing remote execution and sandbox boundaries
   remain authoritative; no local central-service executor was introduced.
@@ -661,3 +665,72 @@ shared control envelopes, CLI input IDs and delta/full-item rendering. Per the
 owner's feature-thread policy, tests and compilation were not run, CI was not
 polled and no production account or native installation was used as a fixture.
 Formatting, whitespace and static import-graph review are not runtime validation.
+
+## Group 3 implementation (FEN-1148)
+
+Implementation date: 2026-12-07 (UTC+8). This increment follows FEN-1143's
+group-3 recommendations and reuses FEN-1140/FEN-1146's services and protocol.
+
+- `fenbase/board.go` exposes authenticated `board.*` methods on the existing
+  SCRAM/HBA/control connection. The resident board HTTP handler is not exposed.
+  An internal board project maps to one immutable Fenbase workspace. Shared
+  state uses `Scope.Storage/board`; account/configuration homes remain scoped
+  to the authenticated user and workspace. The board working directory maps
+  to the existing Fenbase workspace, without making a second working copy.
+- `internal/board.Store` accepts storage/workspace paths, a per-store launcher
+  and run principal/epoch. Its default resident paths and global launcher
+  behavior remain compatible. Fenbase supplies a non-executing launcher;
+  its runtime adapter consumes the board's durable run assignments. The
+  terminal-specific `threadrunner.StartRun` readiness, placement and local
+  terminal paths are not invoked in the central service.
+- Threads use existing create/follow-up/retry/stop/report transitions and run
+  fences. `BoardRun` binds a board run to the same canonical session ID, its
+  latest turn and applied WAL cursor. The adapter calls the existing scoped
+  `startHost`, `RuntimeHost.Send`, input reservation and attach/recovery paths.
+  An uncertain submission is not sent again after restart. Superseded runs
+  lose their runtime; stopping/revoking uses the existing host termination and
+  pending-request expiry. Follow-ups use board's existing new-run transitions.
+- Canonical turn completion uses existing `CompleteWithKey`, including its
+  late-run fence and review-before-done policy. Item deltas/full replacements
+  use the group-2 `TurnItem` and `transcript.Item` identities. Replaying a
+  terminal event cannot append a second completion; `NoteMainEvents` uses
+  the board's existing event deduplication to wake its owner.
+- `board.form.post/submit` reuse `MessageForm`, `FormSubmission` and board form
+  validation/delivery. Hosted agents get run-bound `thread_ask` and
+  `thread_report` MCP tools. `board.approvals` renders live `PendingRequest`
+  choices using the same form types; `board.approval.respond` delegates to
+  `session.respond`. There is no second approval record or decision CAS.
+  Projection carries the current runtime generation so reading a form does
+  not expire a live callback. Restart/cancel/revocation retain group-2 expiry
+  and owner/epoch fencing. Secret fields, external actions and previews are
+  refused in this increment rather than creating a second formvault/transport.
+- `internal/agents/owner.Runner` provides the real owner loop, channel claim,
+  history, dispatch and forms. `NewServiceMagpie` injects the approved scoped
+  gateway/token/model, disables redirects/proxy inheritance, and rechecks
+  authorization before requests. The workspace owner explicitly enables this
+  service against a profile revision; credential/profile/epoch changes stop
+  it until reconfigured. Tool authorization and definitions expose only the
+  group-3 tools. Agenda/monitor execution and external integrations are off.
+
+### Duplication and remaining work
+
+Fenbase previously had no board/form/owner implementation to delete. This
+change avoids introducing parallel request statuses, run claims, form storage,
+channel history, owner model loops or approval decisions: those operations
+delegate to the existing packages. The added code is the authorized protocol,
+storage/execution adapters, canonical event projection and lifecycle binding.
+
+Group 4 still owns worker enrollment/reverse SSH, cloud lifecycle, previews
+and transfer, monitor supervision, knowledge/Roadmap services and diagnostic
+integration. Group 5 still owns mobile push, browser/computer surfaces,
+archive/delete/fork retention and build placement/admission. Secret delivery
+must reuse formvault with those execution/transport boundaries; this server
+does not enable password fields. Native process pooling remains disabled.
+Desktop/mobile clients still need to consume the new board methods; this is
+server integration, not a client UI migration.
+
+Focused regression sources cover workspace grants/isolation, run principal
+binding, live approval projection, two-device approval CAS, completion replay,
+follow-up run transitions, uncertain-input recovery and owner account/tool
+isolation. Per the feature-thread policy, no tests or compilation were run,
+no CI was polled, and no production accounts or paid compute were used.

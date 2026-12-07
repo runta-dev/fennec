@@ -26,7 +26,7 @@ func remotePermission(params map[string]any) string {
 	tool, _ := params["toolCall"].(map[string]any)
 	title, _ := tool["title"].(string)
 	switch title {
-	case "mcp__fenbase__remote_exec", "mcp__fenbase__workspace_read", "mcp__fenbase__workspace_write", "fenbase_remote_exec", "fenbase__remote_exec", "Run mcp_fenbase_remote_exec", "fenbase_remote_exec: remote_exec":
+	case "mcp__fenbase__remote_exec", "mcp__fenbase__workspace_read", "mcp__fenbase__workspace_write", "mcp__fenbase__thread_report", "mcp__fenbase__thread_ask", "fenbase_remote_exec", "fenbase__remote_exec", "Run mcp_fenbase_remote_exec", "fenbase_remote_exec: remote_exec":
 		options, _ := params["options"].([]any)
 		for _, entry := range options {
 			option, _ := entry.(map[string]any)

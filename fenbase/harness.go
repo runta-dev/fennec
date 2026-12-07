@@ -410,7 +410,7 @@ func (host *Host) initialize() error {
 		return host.write(map[string]string{"type": "get_state", "id": "init"})
 	case "zcode":
 		work := host.server.Store.WorkPath(host.session.Workspace)
-		params := map[string]any{"workspace": map[string]string{"workspacePath": work, "workspaceKey": work}, "titleGenerationEnabled": false, "mcpServers": host.mcpServers(), "toolAllowlist": []string{"mcp__fenbase__remote_exec", "mcp__fenbase__workspace_read", "mcp__fenbase__workspace_write"}}
+		params := map[string]any{"workspace": map[string]string{"workspacePath": work, "workspaceKey": work}, "titleGenerationEnabled": false, "mcpServers": host.mcpServers(), "toolAllowlist": []string{"mcp__fenbase__remote_exec", "mcp__fenbase__workspace_read", "mcp__fenbase__workspace_write", "mcp__fenbase__thread_report", "mcp__fenbase__thread_ask"}}
 		config := host.profile
 		if config.SessionModel != nil {
 			params["model"] = config.SessionModel
