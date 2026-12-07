@@ -1162,3 +1162,47 @@ fn escape_closes_the_overview_but_not_the_session_tab(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(tab_of(&app, cx), Some(Session), "the terminal keeps Esc");
 }
+
+/// FEN-1175: a long working conversation already read, then the agent's
+/// peek arrives (the real order: the thread is read before the cloud peek).
+/// The peek must be on screen at the bottom, not below the fold.
+#[gpui::test]
+fn a_peek_arriving_after_a_long_conversation_is_on_screen(cx: &mut TestAppContext) {
+    use super::thread_peek::{Peek, Run};
+    let (app, cx) = window(cx);
+    app.update(cx, |app, _| app.board_scope = None);
+    open(&app, cx, 1);
+    let detail = detailed_request(
+        1,
+        "working",
+        vec![
+            thread_msg(1, "", "Brief.".into()),
+            thread_msg(2, "claude", long_markdown("Progress", 40)),
+            thread_msg(3, "claude", long_markdown("More progress", 40)),
+        ],
+    );
+    app.update(cx, |app, cx| {
+        app.session_modal.as_mut().unwrap().detail = Some(detail);
+        cx.notify();
+    });
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    app.update(cx, |app, cx| {
+        let line = |t: &str| vec![Run { text: t.into(), ..Run::default() }];
+        let lines = (1..=6).map(|i| line(&format!("● output line {i}"))).collect();
+        app.thread_peek.insert("t1".into(), Peek { address: "t1".into(), lines, bg: None });
+        cx.notify();
+    });
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    let view = cx.debug_bounds("overview-conversation").expect("overview list");
+    let peek = cx.debug_bounds("overview-peek").expect("peek drawn");
+    let working = cx.debug_bounds("overview-working").expect("working line");
+    // Six lines of 11.5 px text, not squeezed to nothing.
+    assert!(peek.size.height > px(60.0), "peek squeezed: {peek:?}");
+    assert!(peek.top() >= working.bottom(), "peek sits under the working line");
+    assert!(peek.bottom() <= view.bottom() + px(1.0), "peek below the fold: peek={peek:?} view={view:?}");
+    assert!(peek.top() >= view.top(), "peek above the view");
+}
