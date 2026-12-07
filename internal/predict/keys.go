@@ -135,6 +135,12 @@ func parseEscape(b []byte) (Key, int) {
 			return Key{Kind: KeyUnknown}, 3
 		}
 		return Key{Kind: KeyUnknown}, 2
+	case ']', 'P', '_':
+		// OSC, DCS, APC terminal replies (e.g. OSC 10/11/12 color replies,
+		// Kitty graphics replies). Unterminated sequences fall through as Alt.
+		if end := stringControlEnd(b); end > 0 {
+			return Key{Kind: KeyNeutral}, end
+		}
 	case '[':
 		end := 2
 		for end < len(b) && (b[end] < 0x40 || b[end] > 0x7e) {
@@ -149,6 +155,18 @@ func parseEscape(b []byte) (Key, int) {
 	return Key{Kind: KeyAlt, Rune: r}, 1 + n
 }
 
+func stringControlEnd(b []byte) int {
+	for i := 2; i < len(b); i++ {
+		if b[i] == 0x07 {
+			return i + 1
+		}
+		if b[i] == 0x1b && i+1 < len(b) && b[i+1] == '\\' {
+			return i + 2
+		}
+	}
+	return 0
+}
+
 func parseCSI(params string, final byte) Key {
 	// SGR and legacy mouse reports, focus reports.
 	if strings.HasPrefix(params, "<") && (final == 'M' || final == 'm') {
@@ -158,6 +176,15 @@ func parseCSI(params string, final byte) Key {
 		return Key{Kind: KeyNeutral}
 	}
 	if params == "" && final == 'M' {
+		return Key{Kind: KeyNeutral}
+	}
+	// Terminal query replies (DA, color scheme 2031, cell/window size 16t/2048,
+	// DECRPM, Kitty keyboard flags).
+	if (final == 'c' && (strings.HasPrefix(params, "?") || strings.HasPrefix(params, ">") || strings.HasPrefix(params, "="))) ||
+		(final == 'n' && (strings.HasPrefix(params, "?") || params == "0")) ||
+		(final == 't' && (strings.HasPrefix(params, "4;") || strings.HasPrefix(params, "6;") || strings.HasPrefix(params, "8;") || strings.HasPrefix(params, "48;"))) ||
+		(final == 'y' && strings.HasPrefix(params, "?") && strings.HasSuffix(params, "$")) ||
+		(final == 'u' && strings.HasPrefix(params, "?")) {
 		return Key{Kind: KeyNeutral}
 	}
 	fields := strings.Split(params, ";")

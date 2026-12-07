@@ -285,3 +285,24 @@ func TestEngineHidesPredictionsWhenCursorHidden(t *testing.T) {
 		t.Fatal("predicted into a dialog")
 	}
 }
+
+func TestEngineIgnoresTerminalColorReplies(t *testing.T) {
+	rows, cols := 20, 60
+	server := newFakeClaude(rows, cols)
+	now := time.Unix(100, 0)
+	var term bytes.Buffer
+	engine := New(&term, newClaudeProfile(), rows, cols, Options{noTick: true, Mode: ModeAlways, EchoAck: true, Now: func() time.Time { return now }})
+	engine.trusted = true
+	defer engine.Close()
+	engine.Server(server.withInit())
+	replies := []byte("\x1b]10;rgb:cdcd/d6d6/e4e4\x1b\\\x1b]11;rgb:1111/1717/2020\x1b\\\x1b]12;rgb:cdcd/d6d6/e4e4\x1b\\\x1b[6;16;8t\x1b[?62;22c")
+	engine.Input(replies)
+	engine.Ack(uint64(len(replies)), true)
+	now = now.Add(ackGrace)
+	engine.Ack(0, true)
+	engine.mu.Lock()
+	defer engine.mu.Unlock()
+	if engine.stats.Predicted != 0 || engine.stats.Barriers != 0 || len(engine.painted) != 0 {
+		t.Fatalf("color replies must be neutral: predicted=%d barriers=%d painted=%d", engine.stats.Predicted, engine.stats.Barriers, len(engine.painted))
+	}
+}

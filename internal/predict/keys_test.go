@@ -30,6 +30,28 @@ func TestParseKeys(t *testing.T) {
 		{"\x01", []Key{{Kind: KeyCtrl, Rune: 'a', Bytes: 1}}},
 		{"\x1b[97;5u", []Key{{Kind: KeyCtrl, Rune: 'a', Bytes: 7}}},
 		{"\x1b", []Key{{Kind: KeyEscape, Bytes: 1}}},
+		{"\x1b]", []Key{{Kind: KeyAlt, Rune: ']', Bytes: 2}}},
+		{"\x1b]10;rgb:cdcd/d6d6/e4e4\x1b\\", []Key{{Kind: KeyNeutral, Bytes: 25}}},
+		{"\x1b]11;rgb:1111/1717/2020\x07", []Key{{Kind: KeyNeutral, Bytes: 24}}},
+		{
+			"\x1b]10;rgb:cdcd/d6d6/e4e4\x1b\\\x1b]11;rgb:1111/1717/2020\x1b\\\x1b]12;rgb:cdcd/d6d6/e4e4\x1b\\hi",
+			[]Key{
+				{Kind: KeyNeutral, Bytes: 25},
+				{Kind: KeyNeutral, Bytes: 25},
+				{Kind: KeyNeutral, Bytes: 25},
+				{Kind: KeyText, Text: "hi", Bytes: 2},
+			},
+		},
+		{"\x1bP1+r544e=787465726d\x1b\\", []Key{{Kind: KeyNeutral, Bytes: 22}}},
+		{"\x1b_Gi=1;OK\x1b\\", []Key{{Kind: KeyNeutral, Bytes: 11}}},
+		{"\x1b[6;16;8t\x1b[?62;22c\x1b[?997;1n\x1b[48;24;80;384;640t\x1b[?2004;1$y\x1b[?1u", []Key{
+			{Kind: KeyNeutral, Bytes: 9},
+			{Kind: KeyNeutral, Bytes: 9},
+			{Kind: KeyNeutral, Bytes: 9},
+			{Kind: KeyNeutral, Bytes: 19},
+			{Kind: KeyNeutral, Bytes: 11},
+			{Kind: KeyNeutral, Bytes: 5},
+		}},
 	}
 	for _, tc := range cases {
 		got := ParseKeys([]byte(tc.in))
