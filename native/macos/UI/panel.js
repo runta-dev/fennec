@@ -1461,7 +1461,7 @@ function renderPlanRows(content,payload){
  if(payload.plan){
   const action=document.createElement('button');action.type='button';action.className='billing-plan-action';
   action.textContent="[[i18n:ui.plan_change_cancel]]";
-  action.onclick=()=>window.openPlans();
+  action.onclick=()=>send('open-billing');
   plan.append(action);
  }
  content.append(plan);
