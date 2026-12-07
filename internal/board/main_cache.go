@@ -140,6 +140,9 @@ func cloneMainChannelWithMessages(c MainChannel, messages []MainMessage) MainCha
 		v := *c.InFlight
 		c.InFlight = &v
 	}
+	if c.Removed != nil {
+		c.Removed = slices.Clone(c.Removed)
+	}
 	return c
 }
 

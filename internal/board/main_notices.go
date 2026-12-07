@@ -11,7 +11,26 @@ const MainFailedText = "Unable to complete the reply. Please try again."
 const MainSignInNotice = "agent_sign_in"
 const MainSignInText = "Sign in to an agent in the menu bar to get replies."
 
+// isHiddenMainMessage reports whether message is hidden from channel views:
+// either explicitly marked Hidden (FEN-1139) or a legacy collapsed review-list
+// stub ("Moved below" / "已移到下方") from FEN-1139's initial rollout.
+// Allow-listed in cmd/check-english.
+func isHiddenMainMessage(message MainMessage) bool {
+	if message.Hidden {
+		return true
+	}
+	return message.Agent && message.Author == "owner" && !message.System && !message.Quiet &&
+		message.EditedAt != nil && message.Notice == "" &&
+		len(message.Reviews) == 0 && len(message.ReviewItems) == 0 &&
+		len(message.Attachments) == 0 && len(message.Previews) == 0 &&
+		message.Quote == nil && message.Proposal == nil && message.Form == nil && message.Computer == nil &&
+		(message.Body == "Moved below" || message.Body == "已移到下方")
+}
+
 func visibleMainMessage(message MainMessage) (MainMessage, bool) {
+	if isHiddenMainMessage(message) {
+		return message, false
+	}
 	if message.Agent && message.Author == "owner" && (message.Notice == "reply_failed" || message.Notice == "reply_retrying") {
 		return message, false
 	}

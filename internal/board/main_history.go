@@ -389,7 +389,7 @@ func (s Store) ProvisionMainHistory(project, dir string) (Provisioned, error) {
 				read[src] = d.Messages
 			}
 			for _, m := range read[src] {
-				if m.At.In(loc).Format("2006-01-02") == day {
+				if !isHiddenMainMessage(m) && m.At.In(loc).Format("2006-01-02") == day {
 					FormatMainMessage(&b, m, historyAuthor(m), loc)
 				}
 			}

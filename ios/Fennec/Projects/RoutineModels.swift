@@ -191,13 +191,17 @@ struct RoutineChannel: Decodable {
     var messages: [RoutineMessage]?
     var working: Bool?
     var older: Bool?
+    /// FEN-1139: IDs of hidden/superseded messages omitted from `messages`
+    /// that clients should drop from their local copy on merge.
+    var removed: [Int]?
 
-    private enum CodingKeys: String, CodingKey { case messages, working, older }
+    private enum CodingKeys: String, CodingKey { case messages, working, older, removed }
 
-    init(messages: [RoutineMessage]?, working: Bool?, older: Bool? = nil) {
+    init(messages: [RoutineMessage]?, working: Bool?, older: Bool? = nil, removed: [Int]? = nil) {
         self.messages = messages.map(RoutineChannel.visibleMessages)
         self.working = working
         self.older = older
+        self.removed = removed
     }
 
     init(from decoder: Decoder) throws {
@@ -205,6 +209,7 @@ struct RoutineChannel: Decodable {
         messages = try values.decodeIfPresent([RoutineMessage].self, forKey: .messages).map(RoutineChannel.visibleMessages)
         working = try values.decodeIfPresent(Bool.self, forKey: .working)
         older = try values.decodeIfPresent(Bool.self, forKey: .older)
+        removed = try values.decodeIfPresent([Int].self, forKey: .removed)
     }
 
     /// FEN-548: filter hidden system events (agenda updates, routine-opened

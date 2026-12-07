@@ -333,7 +333,12 @@ func (s Store) WakeOwnerWith(project string, w OwnerWake, body string, attachmen
 // consecutive duplicate thread status events (FEN-548).
 func (c MainChannel) Visible() MainChannel {
 	shown := make([]MainMessage, 0, len(c.Messages))
+	var removed []int
 	for _, m := range c.Messages {
+		if isHiddenMainMessage(m) {
+			removed = append(removed, m.ID)
+			continue
+		}
 		if m.Quiet {
 			continue
 		}
@@ -345,6 +350,7 @@ func (c MainChannel) Visible() MainChannel {
 		}
 	}
 	c.Messages = collapseConsecutiveThreadEvents(shown)
+	c.Removed = removed
 	return c
 }
 
@@ -385,8 +391,17 @@ func (s Store) VisibleMainPage(project string, c MainChannel, before, limit int)
 	checked := map[int]bool{}
 	seenInRun := map[int]bool{}
 	rev := make([]MainMessage, 0, limit+1)
+	var removed []int
+	for _, m := range c.Messages {
+		if isHiddenMainMessage(m) {
+			removed = append(removed, m.ID)
+		}
+	}
 	for i := len(c.Messages) - 1; i >= 0; i-- {
 		m := c.Messages[i]
+		if isHiddenMainMessage(m) {
+			continue
+		}
 		if m.Quiet {
 			continue
 		}
@@ -428,6 +443,7 @@ func (s Store) VisibleMainPage(project string, c MainChannel, before, limit int)
 		rev[l], rev[r] = rev[r], rev[l]
 	}
 	c.Messages = rev
+	c.Removed = removed
 	c.Ends = nil
 	return c
 }

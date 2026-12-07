@@ -2,6 +2,7 @@ package owner
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -66,10 +67,14 @@ func TestPostReplaceReviewListAndNoDuplicateBatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(ch.Messages) != 2 {
-		t.Fatalf("expected 2 messages (collapsed old + new bottom), got %d", len(ch.Messages))
+		t.Fatalf("expected 2 stored messages (hidden old + new bottom), got %d", len(ch.Messages))
 	}
-	if ch.Messages[0].Body != "Moved below" || len(ch.Messages[0].Reviews) != 0 || len(ch.Messages[0].ReviewItems) != 0 {
-		t.Fatalf("expected old checklist collapsed without buttons: %+v", ch.Messages[0])
+	if !ch.Messages[0].Hidden || ch.Messages[0].Body != "" || len(ch.Messages[0].Reviews) != 0 || len(ch.Messages[0].ReviewItems) != 0 {
+		t.Fatalf("expected old checklist hidden without body or buttons: %+v", ch.Messages[0])
+	}
+	vis := store.VisibleMain(p.ID, ch)
+	if len(vis.Messages) != 1 || vis.Messages[0].ID != ch.Messages[1].ID || !slices.Equal(vis.Removed, []int{ch.Messages[0].ID}) {
+		t.Fatalf("expected only active checklist visible and old ID in Removed: messages=%+v removed=%v", vis.Messages, vis.Removed)
 	}
 	if len(ch.Messages[1].ReviewItems) != 2 || ch.Messages[1].ReviewItems[0].Number != n1 || ch.Messages[1].ReviewItems[1].Number != n2 {
 		t.Fatalf("unexpected review items on new checklist: %+v", ch.Messages[1].ReviewItems)

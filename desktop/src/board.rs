@@ -1403,6 +1403,9 @@ pub struct MainChannel {
     /// FEN-358: there is history before the first message here, read a
     /// page at a time as the person scrolls up (`main_page`).
     pub older: bool,
+    /// FEN-1139: IDs of hidden/superseded messages omitted from `messages`
+    /// that clients should drop from their local copy on merge.
+    pub removed: Vec<u64>,
 }
 
 impl MainChannel {
@@ -1441,6 +1444,9 @@ impl MainChannel {
             .collect();
         earlier.sort_by_key(|m| m.id);
         earlier.extend(std::mem::take(&mut self.messages));
+        if !page.removed.is_empty() {
+            earlier.retain(|m| !page.removed.contains(&m.id));
+        }
         self.messages = earlier;
         self.older = page.older;
     }
@@ -1455,6 +1461,10 @@ impl MainChannel {
         self.next = later.next;
         self.revision = later.revision;
         self.notify_rev = later.notify_rev;
+        if !later.removed.is_empty() {
+            self.messages.retain(|m| !later.removed.contains(&m.id));
+        }
+        self.removed.clear();
         let oldest = self.older.then(|| self.messages.first().map(|m| m.id)).flatten();
         for m in later.messages {
             match self.messages.binary_search_by_key(&m.id, |x| x.id) {

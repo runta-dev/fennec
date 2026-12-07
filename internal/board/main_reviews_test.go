@@ -230,8 +230,8 @@ func TestReviewListInPlaceEditAndNotify(t *testing.T) {
 	}
 
 	// Adding a genuinely new open review item posts a fresh checklist at the
-	// bottom, collapses the previous checklist to a single line with no buttons,
-	// and sets Notify on the new message (FEN-1139).
+	// bottom, hides the previous checklist completely, and sets Notify on the
+	// new message (FEN-1139).
 	m3, err := s.PostMainReply(p.ID, MainReply{
 		Text: "Review checklist:",
 		Items: []MainReplyItem{
@@ -249,19 +249,28 @@ func TestReviewListInPlaceEditAndNotify(t *testing.T) {
 	}
 	c3, _ := s.Main(p.ID)
 	if len(c3.Messages) != 2 {
-		t.Fatalf("expected 2 messages (collapsed old + new bottom), got %d", len(c3.Messages))
+		t.Fatalf("expected 2 stored messages (hidden old + new bottom), got %d", len(c3.Messages))
 	}
-	collapsed := c3.Messages[0]
-	if collapsed.ID != m1.ID || collapsed.Body != "Moved below" || len(collapsed.Reviews) != 0 || len(collapsed.ReviewItems) != 0 || collapsed.EditedAt == nil {
-		t.Fatalf("expected old checklist collapsed to one line without buttons: %+v", collapsed)
+	hidden := c3.Messages[0]
+	if hidden.ID != m1.ID || !hidden.Hidden || hidden.Body != "" || hidden.Notify || len(hidden.Reviews) != 0 || len(hidden.ReviewItems) != 0 || hidden.EditedAt == nil {
+		t.Fatalf("expected old checklist hidden without body or buttons: %+v", hidden)
 	}
 	if c3.Head().Notify != m3.ID {
 		t.Fatalf("expected head notify=%d, got %+v", m3.ID, c3.Head())
 	}
-	// Delta read (After) delivers both the collapsed old message and the new checklist.
-	delta3 := c3.After(m1.ID)
-	if len(delta3.Messages) != 2 || delta3.Messages[0].ID != m1.ID || delta3.Messages[0].Body != "Moved below" || delta3.Messages[1].ID != m3.ID {
-		t.Fatalf("After(%d) did not return collapsed old + new checklist: %+v", m1.ID, delta3.Messages)
+	// Visible reads omit the hidden old checklist and report its ID in Removed
+	// so clients drop it if already cached.
+	vis3 := s.VisibleMain(p.ID, c3)
+	if len(vis3.Messages) != 1 || vis3.Messages[0].ID != m3.ID || !slices.Equal(vis3.Removed, []int{m1.ID}) {
+		t.Fatalf("VisibleMain did not hide old checklist: messages=%+v removed=%v", vis3.Messages, vis3.Removed)
+	}
+	delta3 := s.VisibleMainAfter(p.ID, c3, m1.ID)
+	if len(delta3.Messages) != 1 || delta3.Messages[0].ID != m3.ID || !slices.Equal(delta3.Removed, []int{m1.ID}) {
+		t.Fatalf("VisibleMainAfter(%d) did not return removed old ID + new checklist: messages=%+v removed=%v", m1.ID, delta3.Messages, delta3.Removed)
+	}
+	page3 := s.VisibleMainPage(p.ID, c3, 0, 30)
+	if len(page3.Messages) != 1 || page3.Messages[0].ID != m3.ID || !slices.Equal(page3.Removed, []int{m1.ID}) {
+		t.Fatalf("VisibleMainPage did not hide old checklist: messages=%+v removed=%v", page3.Messages, page3.Removed)
 	}
 
 	// Removing an item (no new item added) edits the latest active checklist in place silently.
@@ -283,55 +292,36 @@ func TestReviewListInPlaceEditAndNotify(t *testing.T) {
 	}
 }
 
-func TestReviewListCollapsedStubFollowsChineseLanguage(t *testing.T) {
+func TestLegacyMovedReviewStubHiddenInVisibleChannel(t *testing.T) {
 	s := testStore(t)
 	p, err := s.CreateProject(Project{Name: "Fennec", Key: "FEN"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	makeReview := func(title string) int {
-		s.RunID = RunIDs("calm-fox")
-		r, err := s.CreateRequest(p.ID, "you", title, "body")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := s.Complete(p.ID, r.Number, "calm-fox", "claude", "Done.", Resolved); err != nil {
-			t.Fatal(err)
-		}
-		return r.Number
-	}
-	n1 := makeReview("第一项")
-	n2 := makeReview("第二项")
-
-	if _, err := s.PostMain(p.ID, "you", "帮我看看待验收清单", false); err != nil {
-		t.Fatal(err)
-	}
-	m1, err := s.PostMainReply(p.ID, MainReply{
-		Text:   "待验收清单：",
-		Items:  []MainReplyItem{{Number: n1, Text: "**FEN-1 · 第一项**"}},
-		Notify: true,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	m2, err := s.PostMainReply(p.ID, MainReply{
-		Text: "待验收清单：",
-		Items: []MainReplyItem{
-			{Number: n1, Text: "**FEN-1 · 第一项**"},
-			{Number: n2, Text: "**FEN-2 · 第二项**"},
+	edited := s.now()
+	raw := MainChannel{
+		Next: 5,
+		Messages: []MainMessage{
+			{ID: 1, Author: "you", Body: "hello"},
+			{ID: 2, Author: "owner", Agent: true, Body: "已移到下方", EditedAt: &edited, Model: "codex/gpt-5"},
+			{ID: 3, Author: "owner", Agent: true, Body: "Moved below", EditedAt: &edited},
+			{ID: 4, Author: "owner", Agent: true, Body: "Active checklist"},
 		},
-		ReplaceReviewList: true,
-		Notify:            true,
-	})
-	if err != nil {
-		t.Fatal(err)
 	}
-	if m2.ID == m1.ID {
-		t.Fatalf("expected new bottom checklist message, got same ID #%d", m1.ID)
+	vis := s.VisibleMain(p.ID, raw)
+	if len(vis.Messages) != 2 || vis.Messages[0].ID != 1 || vis.Messages[1].ID != 4 {
+		t.Fatalf("expected legacy moved stubs hidden, got %+v", vis.Messages)
 	}
-	c, _ := s.Main(p.ID)
-	if got := c.Messages[1].Body; got != "已移到下方" {
-		t.Fatalf("expected Chinese collapsed stub, got %q", got)
+	if !slices.Equal(vis.Removed, []int{2, 3}) {
+		t.Fatalf("expected legacy moved stub IDs in Removed, got %v", vis.Removed)
+	}
+	page := s.VisibleMainPage(p.ID, raw, 0, 30)
+	if len(page.Messages) != 2 || !slices.Equal(page.Removed, []int{2, 3}) {
+		t.Fatalf("VisibleMainPage mismatch: messages=%+v removed=%v", page.Messages, page.Removed)
+	}
+	delta := s.VisibleMainAfter(p.ID, raw, 3)
+	if len(delta.Messages) != 1 || delta.Messages[0].ID != 4 || !slices.Equal(delta.Removed, []int{2, 3}) {
+		t.Fatalf("VisibleMainAfter mismatch: messages=%+v removed=%v", delta.Messages, delta.Removed)
 	}
 }
 
@@ -373,12 +363,16 @@ func TestReviewBatchCoalescesIntoOneMessage(t *testing.T) {
 	}
 	c, _ := s.Main(p.ID)
 	if len(c.Messages) != 3 {
-		t.Fatalf("expected 3 messages (2 collapsed + 1 active), got %d", len(c.Messages))
+		t.Fatalf("expected 3 stored messages (2 hidden + 1 active), got %d", len(c.Messages))
 	}
 	for i := 0; i < 2; i++ {
-		if c.Messages[i].Body != "Moved below" || len(c.Messages[i].Reviews) != 0 || len(c.Messages[i].ReviewItems) != 0 {
-			t.Fatalf("expected earlier checklist #%d collapsed without buttons: %+v", c.Messages[i].ID, c.Messages[i])
+		if !c.Messages[i].Hidden || c.Messages[i].Body != "" || len(c.Messages[i].Reviews) != 0 || len(c.Messages[i].ReviewItems) != 0 {
+			t.Fatalf("expected earlier checklist #%d hidden without body or buttons: %+v", c.Messages[i].ID, c.Messages[i])
 		}
+	}
+	vis := s.VisibleMain(p.ID, c)
+	if len(vis.Messages) != 1 || vis.Messages[0].ID != third.ID || !slices.Equal(vis.Removed, []int{first.ID, second.ID}) {
+		t.Fatalf("expected only latest checklist visible: messages=%+v removed=%v", vis.Messages, vis.Removed)
 	}
 	active := c.Messages[2]
 	if !slices.Equal(active.Reviews, []int{n1, n2, n3}) || len(active.ReviewItems) != 3 {

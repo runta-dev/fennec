@@ -41,9 +41,9 @@ type MainReply struct {
 	// Replace edits an existing owner-agent message in place by ID (FEN-688).
 	Replace int
 	// ReplaceReviewList updates the latest active review checklist: when a new
-	// review item is added, it posts a fresh checklist at the bottom and
-	// collapses the previous one to a single "Moved below" line; otherwise it
-	// edits the current checklist in place (FEN-688, FEN-1139).
+	// review item is added, it posts a fresh checklist at the bottom and hides
+	// the previous one; otherwise it edits the current checklist in place
+	// (FEN-688, FEN-1139).
 	ReplaceReviewList bool
 }
 
@@ -104,7 +104,7 @@ func isReopenSummary(anchors []ReviewItem) bool {
 // isReviewChecklistMessage reports whether m is an owner-agent review or
 // review-checklist message eligible for in-place editing (FEN-688).
 func isReviewChecklistMessage(m MainMessage) bool {
-	if !m.Agent || m.System || m.Quiet || m.Notice != "" || m.Proposal != nil || m.Form != nil || m.Computer != nil {
+	if !m.Agent || m.System || m.Quiet || m.Hidden || m.Notice != "" || m.Proposal != nil || m.Form != nil || m.Computer != nil {
 		return false
 	}
 	if len(m.Reviews) == 0 && len(m.ReviewItems) == 0 {
@@ -126,7 +126,7 @@ func (s Store) findReviewListIndex(project string, messages []MainMessage, allow
 	seenPerson := false
 	for i := len(messages) - 1; i >= 0; i-- {
 		m := messages[i]
-		if !m.Agent && !m.System && !m.Quiet {
+		if !m.Agent && !m.System && !m.Quiet && !m.Hidden {
 			if !allowAcrossPerson {
 				return -1
 			}
@@ -183,32 +183,12 @@ func mergeIncrementalReview(existing *MainMessage, body string, reviews []int) b
 	return true
 }
 
-// reviewListMovedText returns the single-line stub that replaces a previous
-// review checklist after a newer one is posted at the bottom (FEN-1139).
-// Allow-listed in cmd/check-english.
-func (s Store) reviewListMovedText(project string, c *MainChannel, body, prevBody string) string {
-	var texts []string
-	if c != nil {
-		for i, n := len(c.Messages)-1, 0; i >= 0 && n < 20; i-- {
-			if m := c.Messages[i]; !m.Agent && !m.System {
-				texts = append(texts, m.Body)
-				n++
-			}
-		}
-	}
-	texts = append(texts, body, prevBody)
-	if AgendaLang(texts...) == "zh" {
-		return "已移到下方"
-	}
-	return "Moved below"
-}
-
 // PostMainReply posts an owner agent's reply, edits an existing message in
 // place when Replace is set, or updates the active review checklist when
 // ReplaceReviewList is set or an unanswered review checklist already exists
 // (FEN-688, FEN-1139): adding a new review item posts a fresh checklist at the
-// bottom and collapses the previous one, while edits without new items update
-// in place silently.
+// bottom and hides the previous one, while edits without new items update in
+// place silently.
 func (s Store) PostMainReply(project string, r MainReply) (MainMessage, error) {
 	if _, err := previewAttachments(r.Previews); err != nil {
 		return MainMessage{}, err
@@ -230,7 +210,7 @@ func (s Store) PostMainReply(project string, r MainReply) (MainMessage, error) {
 		if r.Replace > 0 {
 			for i := range c.Messages {
 				if c.Messages[i].ID == r.Replace {
-					if !c.Messages[i].Agent || c.Messages[i].System || c.Messages[i].Quiet || c.Messages[i].Proposal != nil || c.Messages[i].Form != nil || c.Messages[i].Computer != nil {
+					if !c.Messages[i].Agent || c.Messages[i].System || c.Messages[i].Quiet || c.Messages[i].Hidden || c.Messages[i].Proposal != nil || c.Messages[i].Form != nil || c.Messages[i].Computer != nil {
 						return ErrInvalid
 					}
 					targetIdx = i
@@ -263,7 +243,8 @@ func (s Store) PostMainReply(project string, r MainReply) (MainMessage, error) {
 
 			if r.Replace == 0 && hasNewItem {
 				// FEN-1139: adding a new review item posts a fresh complete
-				// checklist at the bottom and collapses the previous one in place.
+				// checklist at the bottom and hides the previous one so only
+				// the bottom checklist is shown in the channel.
 				newBody, newAnchors, newReviews := body, anchors, reviews
 				newReplyTo := slices.Clone(r.ReplyTo)
 				canMove := true
@@ -284,8 +265,9 @@ func (s Store) PostMainReply(project string, r MainReply) (MainMessage, error) {
 					}
 				}
 				if canMove {
-					prevBody := target.Body
-					target.Body = s.reviewListMovedText(project, c, newBody, prevBody)
+					target.Hidden = true
+					target.Body = ""
+					target.Notify = false
 					target.Reviews = nil
 					target.ReviewItems = nil
 					target.Previews = nil

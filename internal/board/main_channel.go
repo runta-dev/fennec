@@ -63,8 +63,13 @@ type MainMessage struct {
 	// Quiet marks an ingestion's wake-up of the owner agent (FEN-334, see
 	// ingestions.go): System too, it starts a run, but clients never see
 	// it (Visible); Wake says what it is about.
-	Quiet bool       `json:"quiet,omitempty"`
-	Wake  *OwnerWake `json:"wake,omitempty"`
+	Quiet bool `json:"quiet,omitempty"`
+	// Hidden marks a superseded message (such as an older review checklist
+	// replaced by a fresh one at the bottom, FEN-1139) that is omitted from
+	// visible channel reads and reported in MainChannel.Removed so clients
+	// drop it if already cached.
+	Hidden bool       `json:"hidden,omitempty"`
+	Wake   *OwnerWake `json:"wake,omitempty"`
 	Body  string     `json:"body"`
 	// Attachments are the images the person pasted with the message
 	// (FEN-294). Their files are on the cloud computer before the message
@@ -175,6 +180,10 @@ type MainChannel struct {
 	// Older is set only on a page read (FEN-358, Page): the channel has
 	// messages before the first one returned. Never stored.
 	Older bool `json:"older,omitempty"`
+	// Removed lists IDs of hidden/superseded messages omitted from Messages
+	// (FEN-1139) so clients that cached them remove them immediately on merge.
+	// Never stored.
+	Removed []int `json:"removed,omitempty"`
 }
 
 // MainKeep is how many messages the channel keeps.
@@ -422,7 +431,7 @@ func (s Store) PostMainWithClientID(project, author, body string, agent bool, im
 		c.TelemetryID = m.Trace.ProjectID
 		if quote > 0 {
 			i := sort.Search(len(c.Messages), func(i int) bool { return c.Messages[i].ID >= quote })
-			if i == len(c.Messages) || c.Messages[i].ID != quote || c.Messages[i].Quiet {
+			if i == len(c.Messages) || c.Messages[i].ID != quote || c.Messages[i].Quiet || isHiddenMainMessage(c.Messages[i]) {
 				return ErrInvalid
 			}
 			m.Quote = quoteOf(c.Messages[i])
@@ -693,7 +702,7 @@ func (c MainChannel) After(id int) MainChannel {
 	i := sort.Search(len(c.Messages), func(i int) bool { return c.Messages[i].ID > id })
 	messages := make([]MainMessage, 0, len(c.Messages)-i)
 	for _, message := range c.Messages[:i] {
-		if message.Computer != nil || message.Proposal != nil || message.Form != nil || message.EditedAt != nil {
+		if message.Computer != nil || message.Proposal != nil || message.Form != nil || message.EditedAt != nil || isHiddenMainMessage(message) {
 			messages = append(messages, message)
 		}
 	}

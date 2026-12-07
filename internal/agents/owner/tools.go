@@ -342,7 +342,7 @@ var toolList = []map[string]any{
 							"action": map[string]any{"type": "string", "enum": []string{"review", "reopen"}},
 						}}},
 				"after":       map[string]any{"type": "string", "description": "Optional text after items (no #N message numbers)."},
-				"replace":     map[string]any{"description": "Update \"review_list\" (posts fresh at bottom and collapses previous checklist when adding new items; edits in place otherwise) or edit message ID (#42 / 42) in place."},
+				"replace":     map[string]any{"description": "Update \"review_list\" (posts fresh at bottom and hides previous checklist when adding new items; edits in place otherwise) or edit message ID (#42 / 42) in place."},
 				"images":      map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Channel/request image or file IDs."},
 				"attachments": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Channel/request file or image IDs."},
 				"previews":    previewSchema(),

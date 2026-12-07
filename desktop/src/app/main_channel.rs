@@ -1054,6 +1054,7 @@ impl FennecWindow {
         } else {
             read
         };
+        channel.removed.clear();
         channel.messages.retain(|message| !agenda_event(message) && !reply_failure_notice(message));
         if let Some(project) = self.main.project.clone() {
             self.reconcile_proposals(&project, &mut channel);

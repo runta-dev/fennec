@@ -37,7 +37,7 @@ var fixtures = map[string]string{
 	"desktop/src/app/thread_refs.rs":                       "Chinese list separators and unit words in request references",
 	"internal/board/refs.go":                               "Chinese list separators and unit words in request references",
 	"internal/board/mac_wait_text.go":                      "Mac wait notices sent to Chinese threads (FEN-830)",
-	"internal/board/main_reviews.go":                       "collapsed review checklist stub in Chinese (FEN-1139)",
+	"internal/board/main_notices.go":                       "legacy collapsed review checklist stub in Chinese (FEN-1139)",
 	"website/deploy/push.test.js":                          "Chinese push payload fixture (FEN-830)",
 	"scripts/qa/ios-push.sh":                               "Chinese push sent in simulator acceptance (FEN-830)",
 	"desktop/src/app/card_preview.rs":                      "multilingual request card preview fixtures",

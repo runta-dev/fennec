@@ -596,7 +596,7 @@ func (r Runner) firstPromptIn(project string, c board.MainChannel, taken []board
 	b.WriteString("# Earlier in the project's channel (recent only; older messages are in the history files)\n\n")
 	var earlier []board.MainMessage
 	for _, m := range c.Messages {
-		if m.ID < taken[0].ID && !m.Quiet {
+		if m.ID < taken[0].ID && !m.Quiet && !m.Hidden {
 			earlier = append(earlier, m)
 		}
 	}
@@ -617,7 +617,7 @@ func (r Runner) firstPromptIn(project string, c board.MainChannel, taken []board
 	r.writeTurn(&b, project, c, taken)
 	var posted []board.MainMessage
 	for _, message := range c.Messages {
-		if message.ID >= taken[0].ID && message.Agent && !message.System && !message.Quiet && message.Notice == "" {
+		if message.ID >= taken[0].ID && message.Agent && !message.System && !message.Quiet && !message.Hidden && message.Notice == "" {
 			posted = append(posted, message)
 		}
 	}
@@ -669,7 +669,7 @@ func (r Runner) writeTurnWith(b *strings.Builder, project string, c board.MainCh
 	case r.onlyTriggerThreads(project, taken):
 		b.WriteString("\nNo message from the person: threads that triggers opened finished. Close them or follow up on them yourself as the system prompt says; post nothing unless the person must give something only they can.")
 	default:
-		b.WriteString("\nNo message from the person: you were started because these threads finished (and by any findings above). Verify and self-accept threads by default (mark done silently; they go into the daily summary). Only add user-named Priorities or explicitly human-review threads to the single active review checklist via post replace=\"review_list\" (posts fresh at bottom and collapses the old one when adding new items; edits in place otherwise), and end without posting if nothing needs the person.")
+		b.WriteString("\nNo message from the person: you were started because these threads finished (and by any findings above). Verify and self-accept threads by default (mark done silently; they go into the daily summary). Only add user-named Priorities or explicitly human-review threads to the single active review checklist via post replace=\"review_list\" (posts fresh at bottom and hides the old one when adding new items; edits in place otherwise), and end without posting if nothing needs the person.")
 	}
 }
 
