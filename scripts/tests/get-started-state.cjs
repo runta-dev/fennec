@@ -246,3 +246,18 @@ t('a cloud computer still being created is not ready even if one was prepared be
   s.ctx.fennecPreparationStage = 'agents_installed'; s.ctx.renderPreparation({ stage: 'agents_installed', prepared_before: 'true' });
   assert.equal(s.card.byClass('gs-count')[0].textContent, '1 / 3');
 });
+
+t('step 2 agent chips use the shared agent-icon class for dark-theme adaptation', () => {
+  const s = load();
+  const opencode = { id: 'opencode', name: 'OpenCode', icon: 'opencode.svg', installed: true, cloudSupported: true };
+  s.ctx.detectedAgents = [
+    { ...codex, icon: 'codex-color.svg' },
+    pi,
+    opencode,
+  ];
+  s.ctx.fennecPreparationStage = 'agents_installed';
+  s.prefs({});
+  const icons = s.card.byClass('gs-chip').map(chip => chip.all(c => c.tagName === 'img')[0]);
+  assert.deepEqual(icons.map(i => i.className), ['agent-icon', 'agent-icon', 'agent-icon']);
+  assert.deepEqual(icons.map(i => i.src), ['icons/codex-color.svg', 'icons/pi.svg', 'icons/opencode.svg']);
+});

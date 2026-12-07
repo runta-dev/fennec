@@ -645,10 +645,10 @@ const providerModelsOpen = new Set();
 function providerAddIcon(name) {
   const key = String(name || '').replace(/-color$/, '');
   const spec = gatewayProviderIconSpec(key);
-  const icon = document.createElement(spec.src ? 'img' : 'span');
-  icon.className = spec.src ? 'agent-icon' : 'provider-placeholder';
-  if (spec.src) { icon.src = spec.src; icon.alt = ''; icon.draggable = false; }
-  else icon.innerHTML = GENERIC_PROVIDER_SVG;
+  if (spec.src) return window.createAgentIcon(spec.src);
+  const icon = document.createElement('span');
+  icon.className = 'provider-placeholder';
+  icon.innerHTML = GENERIC_PROVIDER_SVG;
   return icon;
 }
 

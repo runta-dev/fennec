@@ -24,6 +24,17 @@ let localGatewayPending = new Set();
 const OPENAI_KNOT_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.2a4.4 4.4 0 0 1 4.1 2.8 4.4 4.4 0 0 1 3.7 6.5 4.4 4.4 0 0 1-1.9 6.1 4.4 4.4 0 0 1-5.9 2.2 4.4 4.4 0 0 1-4.1-2.8 4.4 4.4 0 0 1-3.7-6.5 4.4 4.4 0 0 1 1.9-6.1A4.4 4.4 0 0 1 12 3.2Z"/><circle cx="12" cy="12" r="2.3"/></svg>';
 const GENERIC_PROVIDER_SVG = '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m10 2.5 6.5 3.7v7.6L10 17.5l-6.5-3.7V6.2Z"/><path d="M10 10v7.5M10 10 3.5 6.2M10 10l6.5-3.8"/></svg>';
 
+function createAgentIcon(resource, { className = '', alt = '', title = '' } = {}) {
+  const icon = document.createElement('img');
+  icon.className = className ? 'agent-icon ' + className : 'agent-icon';
+  icon.src = resource.startsWith('icons/') ? resource : 'icons/' + resource;
+  icon.alt = alt;
+  if (title) icon.title = title;
+  icon.draggable = false;
+  return icon;
+}
+window.createAgentIcon = createAgentIcon;
+
 function gatewayProviderIconSpec(provider) {
   const p = String(provider || '').toLowerCase();
   const table = {
@@ -50,7 +61,7 @@ function gatewayProviderIconSpec(provider) {
     xai: { src: 'icons/xai.svg', mono: true },
     grok: { src: 'icons/xai.svg', mono: true },
     agy: { src: 'icons/antigravity-color.svg', mono: false },
-    devin: { src: 'icons/devin.svg', mono: false },
+    devin: { src: 'icons/devin.svg', mono: true },
     copilot: { src: 'icons/copilot-color.svg', mono: false },
     'github-copilot': { src: 'icons/copilot-color.svg', mono: false },
     opencode: { src: 'icons/opencode.svg', mono: true },
@@ -248,10 +259,14 @@ window.renderProviders = value => {
     const head = document.createElement('button');head.type = 'button';head.className = 'agent-head provider-head';head.dataset.provider = provider;
     head.setAttribute('aria-expanded', String(expandedProviders.has(provider)));
     const spec = providerIconSpec(provider);
-    const icon = document.createElement(spec.src ? 'img' : 'span');
-    icon.className = spec.src ? 'agent-icon' : 'provider-placeholder';
-    if (spec.src) { icon.src = spec.src;icon.alt = '';icon.draggable = false; }
-    else icon.innerHTML = GENERIC_PROVIDER_SVG;
+    let icon;
+    if (spec.src) {
+      icon = createAgentIcon(spec.src);
+    } else {
+      icon = document.createElement('span');
+      icon.className = 'provider-placeholder';
+      icon.innerHTML = GENERIC_PROVIDER_SVG;
+    }
     const managed = (providerManagement?.providers || []).filter(item => providerUsageKey(item) === provider);
     const identity = providerRowIdentity(managed[0], accounts[0].name || provider);
     const arrow = document.createElement('span');arrow.className = 'chevron';arrow.innerHTML = chevron;
@@ -391,11 +406,7 @@ window.renderAgents = agents => {
     head.className = 'agent-head';
     head.setAttribute('aria-expanded', String(expandedAgent === agent.id));
     head.setAttribute('aria-controls', `detail-${agent.id}`);
-    const icon = document.createElement('img');
-    icon.className = 'agent-icon';
-    icon.draggable = false;
-    icon.alt = '';
-    icon.src = 'icons/' + agent.icon;
+    const icon = createAgentIcon(agent.icon);
     const name = document.createElement('span');
     name.className = 'agent-name';
     // "ChatGPT / Codex Desktop" shows as the name ChatGPT followed by a muted
@@ -642,7 +653,8 @@ window.renderAgents = agents => {
           modelIconNode.innerHTML=spec.svg;
         }else{
           const modelIcon=icon.cloneNode(true);
-          modelIcon.className='model-provider-icon'+(spec.src&&spec.mono?' is-mono':'');
+          const isMono=spec.src?spec.mono:!String(agent.icon||'').includes('-color');
+          modelIcon.className='model-provider-icon'+(isMono?' is-mono':'');
           modelIcon.alt='';
           if(spec.src)modelIcon.src=spec.src;
           modelIconNode=modelIcon;
@@ -851,7 +863,7 @@ window.renderRuntimes = (rows, message) => {
     info.append(name);
     const agentIcons={claude:"claudecode-color.svg",codex:"codex-color.svg",pi:"pi.svg",opencode:"opencode.svg",zcode:"zcode-color.svg",kimi:"kimi-color.svg",grok:"xai.svg",cursor:"cursor.svg",agy:"antigravity-color.svg"};
     const identity=document.createElement('span');identity.className='session-agent-identity';
-    if(agentIcons[row.agent]){const icon=document.createElement("img");icon.className="agent-icon session-agent-icon";icon.src="icons/"+agentIcons[row.agent];icon.alt=row.agent;icon.title=row.agent;icon.draggable=false;identity.append(icon);}
+    if(agentIcons[row.agent]){identity.append(createAgentIcon(agentIcons[row.agent],{className:'session-agent-icon',alt:row.agent,title:row.agent}));}
     else{identity.innerHTML='<svg class="session-agent-fallback" viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="3" width="16" height="14" rx="3"/><path d="m5 7 3 3-3 3m6 0h4"/></svg>';}
     identity.append(status);item.append(identity);
     item.append(info);

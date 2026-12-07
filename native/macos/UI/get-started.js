@@ -108,7 +108,9 @@
     const chips = el('div', 'gs-chips');
     for (const agent of found) {
       const chip = el('button', 'gs-chip'); chip.type = 'button';
-      const icon = el('img'); icon.alt = ''; icon.src = 'icons/' + agent.icon; icon.draggable = false;
+      const icon = typeof window.createAgentIcon === 'function'
+        ? window.createAgentIcon(agent.icon)
+        : Object.assign(el('img', 'agent-icon'), { alt: '', src: 'icons/' + agent.icon, draggable: false });
       const name = el('span', '', agent.name.split(' / ')[0]);
       chip.append(icon, name);
       const route = routeResults.get(agent.id);
