@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 
@@ -63,6 +64,67 @@ func TestSessionTelemetryReportsNewAgentLaunches(t *testing.T) {
 	}
 	if events := r.Take(); len(events) != 0 {
 		t.Fatalf("reported twice: %v", events)
+	}
+}
+
+// TestSessionTelemetryRestartDoesNotReportAgain: the resident saves the mark,
+// restarts and reads it back; the newest launch, whose mtime has a
+// sub-millisecond part, is not reported a second time. An old millisecond
+// mark left by an earlier version covers its launch too (FEN-1159).
+func TestSessionTelemetryRestartDoesNotReportAgain(t *testing.T) {
+	r := telemetrytest.Start(t)
+	home := t.TempDir()
+	root := filepath.Join(home, ".local/fennec/launches")
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	seen := filepath.Join(home, ".local/fennec/telemetry-sessions-seen")
+	mark := time.Unix(0, time.Now().Add(-time.Minute).UnixMilli()*int64(time.Millisecond))
+	writeSessionMark(seen, mark)
+	// The launch's mtime has nanoseconds the old millisecond mark dropped.
+	at := mark.Add(time.Second + 494790*time.Nanosecond)
+	path := filepath.Join(root, "latest-launch.json")
+	raw, _ := json.Marshal(LocalLaunch{ID: "latest-launch", Agent: "claude"})
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(path, at, at); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.ModTime().Nanosecond()%int(time.Millisecond) == 0 {
+		t.Skip("file system keeps no sub-millisecond mtimes")
+	}
+
+	// First run: reported once, mark saved.
+	next := reportSessionLaunches(home, readSessionMark(seen))
+	writeSessionMark(seen, next)
+	if events := r.Take(); len(events) != 1 {
+		t.Fatalf("first run reported %d events", len(events))
+	}
+
+	// Restarts: the mark read back from disk covers the launch.
+	for i := 0; i < 3; i++ {
+		since := readSessionMark(seen)
+		if !since.Equal(info.ModTime()) {
+			t.Fatalf("restart %d: mark %v, launch %v", i, since, info.ModTime())
+		}
+		reportSessionLaunches(home, since)
+		if events := r.Take(); len(events) != 0 {
+			t.Fatalf("restart %d reported again: %v", i, events)
+		}
+	}
+
+	// Upgrade from a version that saved the same mark in milliseconds.
+	if err := os.WriteFile(seen, []byte(strconv.FormatInt(info.ModTime().UnixMilli(), 10)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	reportSessionLaunches(home, readSessionMark(seen))
+	if events := r.Take(); len(events) != 0 {
+		t.Fatalf("legacy millisecond mark reported again: %v", events)
 	}
 }
 

@@ -143,19 +143,34 @@ func runningSessionKinds(raw json.RawMessage) map[string]int {
 	return counts
 }
 
+// The mark is the newest reported launch record's mtime in Unix nanoseconds.
+// FEN-1159: it used to be kept in milliseconds, which cut the sub-millisecond
+// part off a nanosecond mtime, so each resident restart found the newest
+// launch "after" the mark and reported it again.
+//
+// legacyMarkBelow tells an old millisecond mark from a nanosecond one: today
+// is about 1.8e12 in milliseconds and 1.8e18 in nanoseconds.
+const legacyMarkBelow = 1e15
+
 func readSessionMark(path string) time.Time {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return time.Time{}
 	}
-	ms, err := strconv.ParseInt(strings.TrimSpace(string(raw)), 10, 64)
-	if err != nil {
+	n, err := strconv.ParseInt(strings.TrimSpace(string(raw)), 10, 64)
+	if err != nil || n <= 0 {
 		return time.Time{}
 	}
-	return time.UnixMilli(ms)
+	if n < legacyMarkBelow {
+		// An old millisecond mark stands for a launch somewhere inside that
+		// millisecond; read it as the millisecond's last nanosecond so the
+		// launch it covers is not reported again after the upgrade.
+		return time.UnixMilli(n).Add(time.Millisecond - time.Nanosecond)
+	}
+	return time.Unix(0, n)
 }
 
 func writeSessionMark(path string, at time.Time) {
 	_ = os.MkdirAll(filepath.Dir(path), 0o700)
-	_ = os.WriteFile(path, []byte(strconv.FormatInt(at.UnixMilli(), 10)), 0o600)
+	_ = os.WriteFile(path, []byte(strconv.FormatInt(at.UnixNano(), 10)), 0o600)
 }
