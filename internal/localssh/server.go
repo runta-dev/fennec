@@ -76,6 +76,11 @@ type Broker struct {
 	// Drain coordinates graceful shutdown of in-flight commands and transfers
 	// during a planned daemon upgrade restart (FEN-863).
 	Drain *RelayDrain
+	// Credentials and CredentialHelper supply git/gh credentials to approved
+	// escalations (credentials.go). Nil and "" mean the user's git and gh and
+	// this executable.
+	Credentials      CredentialSource
+	CredentialHelper string
 }
 
 func NewBroker(directory string, output io.Writer) *Broker {
@@ -357,6 +362,17 @@ func RunWithApproval(ctx context.Context, directory string, input io.Reader, out
 			cmd.Env = os.Environ()
 		}
 		cmd.Env = append(cmd.Env, relayEnv+"=1")
+		// An approved escalation cannot read the login Keychain; supply git
+		// and gh credentials from outside the sandbox for this command only.
+		var credentials *credentialRelay
+		if runPolicy.Mode == sandbox.ModeEscalated && effectiveMode == sandbox.ModeEscalated {
+			helper := broker.CredentialHelper
+			if helper == "" {
+				helper, _ = credentialHelperPath()
+			}
+			credentials = startCredentialRelay(runCtx, command, helper, cmd.Env, broker.Credentials)
+			cmd.Env = append(cmd.Env, credentials.Env()...)
+		}
 		var stderrPreview boundedCapture
 		cmd.Stdin = session
 		cmd.Stdout = session
@@ -380,6 +396,7 @@ func RunWithApproval(ctx context.Context, directory string, input io.Reader, out
 		}()
 		code := 0
 		runErr := cmd.Run()
+		credentials.Close()
 		logRelayExec(command, started, code, runErr, operation.Err() != nil, runCtx.Err())
 		if e := runErr; e != nil {
 			code = 1
@@ -405,6 +422,9 @@ func RunWithApproval(ctx context.Context, directory string, input io.Reader, out
 		detail := errSnippet
 		if rationale != "" {
 			detail = strings.TrimSpace(rationale + "\n" + errSnippet)
+		}
+		if supplied := credentials.Summary(); supplied != "" {
+			detail = strings.TrimSpace(supplied + "\n" + detail)
 		}
 		broker.recordAudit(audit.Entry{
 			Kind:           "exec",

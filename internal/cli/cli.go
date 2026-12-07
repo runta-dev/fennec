@@ -76,6 +76,8 @@ func Run(arguments []string, output io.Writer) error {
 			return fmt.Errorf("private uninstall work file required")
 		}
 		return runUninstallWorker(arguments[1])
+	case localssh.GitCredentialRelayCommand:
+		return localssh.RunGitCredentialRelay(arguments[1:], os.Stdin, output)
 	case "describe-control":
 		return describeControl(output)
 	case "daemon":
