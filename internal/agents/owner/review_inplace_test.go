@@ -57,19 +57,39 @@ func TestPostReplaceReviewListAndNoDuplicateBatch(t *testing.T) {
 		},
 		"notify": true,
 	})
-	if !strings.Contains(out2, "Edited message #1 in place.") {
-		t.Fatalf("second post should edit in place: %q", out2)
+	if !strings.Contains(out2, "Posted") {
+		t.Fatalf("second post with new item should post fresh at bottom: %q", out2)
 	}
 
 	ch, err := store.Main(p.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(ch.Messages) != 1 {
-		t.Fatalf("expected 1 checklist message, got %d", len(ch.Messages))
+	if len(ch.Messages) != 2 {
+		t.Fatalf("expected 2 messages (collapsed old + new bottom), got %d", len(ch.Messages))
 	}
-	if len(ch.Messages[0].ReviewItems) != 2 || ch.Messages[0].ReviewItems[0].Number != n1 || ch.Messages[0].ReviewItems[1].Number != n2 {
-		t.Fatalf("unexpected review items: %+v", ch.Messages[0].ReviewItems)
+	if ch.Messages[0].Body != "Moved below" || len(ch.Messages[0].Reviews) != 0 || len(ch.Messages[0].ReviewItems) != 0 {
+		t.Fatalf("expected old checklist collapsed without buttons: %+v", ch.Messages[0])
+	}
+	if len(ch.Messages[1].ReviewItems) != 2 || ch.Messages[1].ReviewItems[0].Number != n1 || ch.Messages[1].ReviewItems[1].Number != n2 {
+		t.Fatalf("unexpected review items on new checklist: %+v", ch.Messages[1].ReviewItems)
+	}
+
+	out3 := callPost(map[string]any{
+		"text":    "Review checklist (trimmed):",
+		"replace": "review_list",
+		"items":   []map[string]any{{"ref": "FEN-2", "text": "**FEN-2 · Priority 2**"}},
+		"notify":  false,
+	})
+	if !strings.Contains(out3, "Edited message #2 in place.") {
+		t.Fatalf("post without new item should edit latest checklist in place: %q", out3)
+	}
+	ch, err = store.Main(p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ch.Messages) != 2 || len(ch.Messages[1].ReviewItems) != 1 || ch.Messages[1].ReviewItems[0].Number != n2 {
+		t.Fatalf("expected 2 messages with active #2 edited in place: %+v", ch.Messages)
 	}
 }
 

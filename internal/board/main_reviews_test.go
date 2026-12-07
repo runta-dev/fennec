@@ -229,24 +229,109 @@ func TestReviewListInPlaceEditAndNotify(t *testing.T) {
 		t.Fatalf("After(%d) did not return edited checklist: %+v", m1.ID, delta.Messages)
 	}
 
-	// Adding a genuinely new open review item edits in place AND advances NotifyRev once.
+	// Adding a genuinely new open review item posts a fresh checklist at the
+	// bottom, collapses the previous checklist to a single line with no buttons,
+	// and sets Notify on the new message (FEN-1139).
 	m3, err := s.PostMainReply(p.ID, MainReply{
 		Text: "Review checklist:",
 		Items: []MainReplyItem{
 			{Number: n1, Text: "**FEN-1 · Priority A**"},
 			{Number: n2, Text: "**FEN-2 · Priority B**"},
 		},
+		ReplaceReviewList: true,
+		Notify:            true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m3.ID == m1.ID || m3.EditedAt != nil || !m3.Notify {
+		t.Fatalf("expected fresh notified checklist at bottom, got #%d edited=%v notify=%v", m3.ID, m3.EditedAt, m3.Notify)
+	}
+	c3, _ := s.Main(p.ID)
+	if len(c3.Messages) != 2 {
+		t.Fatalf("expected 2 messages (collapsed old + new bottom), got %d", len(c3.Messages))
+	}
+	collapsed := c3.Messages[0]
+	if collapsed.ID != m1.ID || collapsed.Body != "Moved below" || len(collapsed.Reviews) != 0 || len(collapsed.ReviewItems) != 0 || collapsed.EditedAt == nil {
+		t.Fatalf("expected old checklist collapsed to one line without buttons: %+v", collapsed)
+	}
+	if c3.Head().Notify != m3.ID {
+		t.Fatalf("expected head notify=%d, got %+v", m3.ID, c3.Head())
+	}
+	// Delta read (After) delivers both the collapsed old message and the new checklist.
+	delta3 := c3.After(m1.ID)
+	if len(delta3.Messages) != 2 || delta3.Messages[0].ID != m1.ID || delta3.Messages[0].Body != "Moved below" || delta3.Messages[1].ID != m3.ID {
+		t.Fatalf("After(%d) did not return collapsed old + new checklist: %+v", m1.ID, delta3.Messages)
+	}
+
+	// Removing an item (no new item added) edits the latest active checklist in place silently.
+	m4, err := s.PostMainReply(p.ID, MainReply{
+		Text:              "Review checklist:",
+		Items:             []MainReplyItem{{Number: n2, Text: "**FEN-2 · Priority B**"}},
+		ReplaceReviewList: true,
+		Notify:            true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m4.ID != m3.ID || m4.EditedAt == nil {
+		t.Fatalf("expected in-place edit of #%d when removing item, got #%d edited=%v", m3.ID, m4.ID, m4.EditedAt)
+	}
+	c4, _ := s.Main(p.ID)
+	if len(c4.Messages) != 2 || c4.NotifyRev != 0 {
+		t.Fatalf("expected 2 messages and NotifyRev=0 after removal edit, got len=%d notifyRev=%d", len(c4.Messages), c4.NotifyRev)
+	}
+}
+
+func TestReviewListCollapsedStubFollowsChineseLanguage(t *testing.T) {
+	s := testStore(t)
+	p, err := s.CreateProject(Project{Name: "Fennec", Key: "FEN"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	makeReview := func(title string) int {
+		s.RunID = RunIDs("calm-fox")
+		r, err := s.CreateRequest(p.ID, "you", title, "body")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Complete(p.ID, r.Number, "calm-fox", "claude", "Done.", Resolved); err != nil {
+			t.Fatal(err)
+		}
+		return r.Number
+	}
+	n1 := makeReview("第一项")
+	n2 := makeReview("第二项")
+
+	if _, err := s.PostMain(p.ID, "you", "帮我看看待验收清单", false); err != nil {
+		t.Fatal(err)
+	}
+	m1, err := s.PostMainReply(p.ID, MainReply{
+		Text:   "待验收清单：",
+		Items:  []MainReplyItem{{Number: n1, Text: "**FEN-1 · 第一项**"}},
 		Notify: true,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m3.ID != m1.ID {
-		t.Fatalf("expected auto-coalesced edit of #%d, got #%d", m1.ID, m3.ID)
+	m2, err := s.PostMainReply(p.ID, MainReply{
+		Text: "待验收清单：",
+		Items: []MainReplyItem{
+			{Number: n1, Text: "**FEN-1 · 第一项**"},
+			{Number: n2, Text: "**FEN-2 · 第二项**"},
+		},
+		ReplaceReviewList: true,
+		Notify:            true,
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
-	c3, _ := s.Main(p.ID)
-	if len(c3.Messages) != 1 || c3.NotifyRev != 1 || c3.Head().NotifyRev != 1 {
-		t.Fatalf("expected 1 message and NotifyRev=1, got len=%d notifyRev=%d head=%+v", len(c3.Messages), c3.NotifyRev, c3.Head())
+	if m2.ID == m1.ID {
+		t.Fatalf("expected new bottom checklist message, got same ID #%d", m1.ID)
+	}
+	c, _ := s.Main(p.ID)
+	if got := c.Messages[1].Body; got != "已移到下方" {
+		t.Fatalf("expected Chinese collapsed stub, got %q", got)
 	}
 }
 
@@ -283,14 +368,20 @@ func TestReviewBatchCoalescesIntoOneMessage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if second.ID != first.ID || third.ID != first.ID {
-		t.Fatalf("expected all 3 review posts to coalesce into #%d, got #%d and #%d", first.ID, second.ID, third.ID)
+	if second.ID <= first.ID || third.ID <= second.ID {
+		t.Fatalf("expected each new review item to post fresh at bottom, got #%d, #%d, #%d", first.ID, second.ID, third.ID)
 	}
 	c, _ := s.Main(p.ID)
-	if len(c.Messages) != 1 {
-		t.Fatalf("expected 1 coalesced checklist message, got %d", len(c.Messages))
+	if len(c.Messages) != 3 {
+		t.Fatalf("expected 3 messages (2 collapsed + 1 active), got %d", len(c.Messages))
 	}
-	if !slices.Equal(c.Messages[0].Reviews, []int{n1, n2, n3}) || len(c.Messages[0].ReviewItems) != 3 {
-		t.Fatalf("expected 3 anchored review items, got reviews=%v items=%+v", c.Messages[0].Reviews, c.Messages[0].ReviewItems)
+	for i := 0; i < 2; i++ {
+		if c.Messages[i].Body != "Moved below" || len(c.Messages[i].Reviews) != 0 || len(c.Messages[i].ReviewItems) != 0 {
+			t.Fatalf("expected earlier checklist #%d collapsed without buttons: %+v", c.Messages[i].ID, c.Messages[i])
+		}
+	}
+	active := c.Messages[2]
+	if !slices.Equal(active.Reviews, []int{n1, n2, n3}) || len(active.ReviewItems) != 3 {
+		t.Fatalf("expected 3 anchored review items on active checklist, got reviews=%v items=%+v", active.Reviews, active.ReviewItems)
 	}
 }

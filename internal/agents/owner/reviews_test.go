@@ -110,8 +110,8 @@ func TestReplyNamingSomeOfSeveralThreads(t *testing.T) {
 	if !strings.Contains(out, ref(other.Number)) {
 		t.Fatalf("tool didn't say %s was refused: %q", ref(other.Number), out)
 	}
-	// Events only, no review given: edits the unanswered review message in place
-	// so both threads are covered without posting a second checklist (FEN-688).
+	// Events only, no review given: adding a new review item posts a fresh
+	// checklist at the bottom covering both threads and collapses the previous one (FEN-1139).
 	reviews = &Reviews{}
 	reviews.Add(events)
 	m, _ = post(t, Tools{Store: s, Project: p.ID, Reviews: reviews}, map[string]any{"text": "both done"})

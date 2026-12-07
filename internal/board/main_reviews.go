@@ -40,8 +40,10 @@ type MainReply struct {
 	Notify bool
 	// Replace edits an existing owner-agent message in place by ID (FEN-688).
 	Replace int
-	// ReplaceReviewList edits the latest active review checklist message in place
-	// instead of posting a duplicate checklist (FEN-688).
+	// ReplaceReviewList updates the latest active review checklist: when a new
+	// review item is added, it posts a fresh checklist at the bottom and
+	// collapses the previous one to a single "Moved below" line; otherwise it
+	// edits the current checklist in place (FEN-688, FEN-1139).
 	ReplaceReviewList bool
 }
 
@@ -181,9 +183,32 @@ func mergeIncrementalReview(existing *MainMessage, body string, reviews []int) b
 	return true
 }
 
-// PostMainReply posts an owner agent's reply, or edits an existing message in
-// place when Replace / ReplaceReviewList is set or when an unanswered review
-// checklist already exists (FEN-688).
+// reviewListMovedText returns the single-line stub that replaces a previous
+// review checklist after a newer one is posted at the bottom (FEN-1139).
+// Allow-listed in cmd/check-english.
+func (s Store) reviewListMovedText(project string, c *MainChannel, body, prevBody string) string {
+	var texts []string
+	if c != nil {
+		for i, n := len(c.Messages)-1, 0; i >= 0 && n < 20; i-- {
+			if m := c.Messages[i]; !m.Agent && !m.System {
+				texts = append(texts, m.Body)
+				n++
+			}
+		}
+	}
+	texts = append(texts, body, prevBody)
+	if AgendaLang(texts...) == "zh" {
+		return "已移到下方"
+	}
+	return "Moved below"
+}
+
+// PostMainReply posts an owner agent's reply, edits an existing message in
+// place when Replace is set, or updates the active review checklist when
+// ReplaceReviewList is set or an unanswered review checklist already exists
+// (FEN-688, FEN-1139): adding a new review item posts a fresh checklist at the
+// bottom and collapses the previous one, while edits without new items update
+// in place silently.
 func (s Store) PostMainReply(project string, r MainReply) (MainMessage, error) {
 	if _, err := previewAttachments(r.Previews); err != nil {
 		return MainMessage{}, err
@@ -198,7 +223,7 @@ func (s Store) PostMainReply(project string, r MainReply) (MainMessage, error) {
 	}
 	reviewReply := (len(reviews) > 0 || len(anchors) > 0) && !isReopenSummary(anchors)
 	var m MainMessage
-	edited := false
+	var editedMsgs []MainMessage
 	_, err := s.changeMain(project, func(c *MainChannel) error {
 		now := s.now()
 		targetIdx := -1
@@ -221,51 +246,112 @@ func (s Store) PostMainReply(project string, r MainReply) (MainMessage, error) {
 			targetIdx = s.findReviewListIndex(project, c.Messages, false)
 		}
 
+		posted := false
 		if targetIdx >= 0 {
 			target := &c.Messages[targetIdx]
 			prevReviews := slices.Clone(target.Reviews)
+			hasNewItem := false
 			hasNewOpen := false
 			for _, n := range reviews {
 				if !slices.Contains(prevReviews, n) {
+					hasNewItem = true
 					if q, err := s.Request(project, n); err == nil && q.Status != Resolved {
 						hasNewOpen = true
-						break
 					}
 				}
 			}
-			if r.Replace > 0 || r.ReplaceReviewList || len(r.Items) > 0 {
-				target.Body = body
-				target.ReviewItems = anchors
-				target.Reviews = reviews
-			} else if !mergeIncrementalReview(target, body, reviews) {
-				targetIdx = -1
-			}
-			if targetIdx >= 0 {
-				target.Traces = slices.Clone(r.Traces)
-				for _, id := range r.ReplyTo {
-					if !slices.Contains(target.ReplyTo, id) {
-						target.ReplyTo = append(target.ReplyTo, id)
+
+			if r.Replace == 0 && hasNewItem {
+				// FEN-1139: adding a new review item posts a fresh complete
+				// checklist at the bottom and collapses the previous one in place.
+				newBody, newAnchors, newReviews := body, anchors, reviews
+				newReplyTo := slices.Clone(r.ReplyTo)
+				canMove := true
+				if !r.ReplaceReviewList && len(r.Items) == 0 {
+					merged := *target
+					if mergeIncrementalReview(&merged, body, reviews) {
+						newBody = merged.Body
+						newAnchors = merged.ReviewItems
+						newReviews = merged.Reviews
+						newReplyTo = slices.Clone(target.ReplyTo)
+						for _, id := range r.ReplyTo {
+							if !slices.Contains(newReplyTo, id) {
+								newReplyTo = append(newReplyTo, id)
+							}
+						}
+					} else {
+						canMove = false
 					}
 				}
-				if r.Model != "" {
-					target.Model = r.Model
+				if canMove {
+					prevBody := target.Body
+					target.Body = s.reviewListMovedText(project, c, newBody, prevBody)
+					target.Reviews = nil
+					target.ReviewItems = nil
+					target.Previews = nil
+					target.Attachments = nil
+					target.EditedAt = &now
+					c.Revision++
+					editedMsgs = append(editedMsgs, *target)
+
+					m = MainMessage{
+						Traces:      slices.Clone(r.Traces),
+						ID:          c.Next,
+						Author:      "owner",
+						Agent:       true,
+						Notify:      hasNewOpen && r.Notify,
+						Body:        newBody,
+						Notice:      r.Notice,
+						At:          now,
+						Previews:    slices.Clone(r.Previews),
+						Reviews:     newReviews,
+						ReplyTo:     newReplyTo,
+						ReviewItems: newAnchors,
+						Watchers:    slices.Clone(r.Watchers),
+						Model:       r.Model,
+					}
+					c.Next++
+					c.Messages = append(c.Messages, m)
+					posted = true
+				} else {
+					targetIdx = -1
 				}
-				target.EditedAt = &now
-				if r.Previews != nil {
-					target.Previews = slices.Clone(r.Previews)
+			} else {
+				if r.Replace > 0 || r.ReplaceReviewList || len(r.Items) > 0 {
+					target.Body = body
+					target.ReviewItems = anchors
+					target.Reviews = reviews
+				} else if !mergeIncrementalReview(target, body, reviews) {
+					targetIdx = -1
 				}
-				c.Revision++
-				if hasNewOpen && r.Notify {
-					c.NotifyRev++
-					target.Notify = true
-					target.NotifyRev = c.NotifyRev
+				if targetIdx >= 0 {
+					target.Traces = slices.Clone(r.Traces)
+					for _, id := range r.ReplyTo {
+						if !slices.Contains(target.ReplyTo, id) {
+							target.ReplyTo = append(target.ReplyTo, id)
+						}
+					}
+					if r.Model != "" {
+						target.Model = r.Model
+					}
+					target.EditedAt = &now
+					if r.Previews != nil {
+						target.Previews = slices.Clone(r.Previews)
+					}
+					c.Revision++
+					if hasNewOpen && r.Notify {
+						c.NotifyRev++
+						target.Notify = true
+						target.NotifyRev = c.NotifyRev
+					}
+					m = *target
+					editedMsgs = append(editedMsgs, *target)
+					posted = true
 				}
-				m = *target
-				edited = true
 			}
 		}
 
-		if targetIdx < 0 {
+		if !posted {
 			if r.Notice == MainSignInNotice {
 				noticed := true
 				c.SignInNoticed = &noticed
@@ -280,8 +366,8 @@ func (s Store) PostMainReply(project string, r MainReply) (MainMessage, error) {
 		}
 		return nil
 	})
-	if err == nil && edited {
-		logArchive(project, s.upsertArchive(project, []MainMessage{m}))
+	if err == nil && len(editedMsgs) > 0 {
+		logArchive(project, s.upsertArchive(project, editedMsgs))
 	}
 	return m, err
 }
