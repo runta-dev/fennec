@@ -35,8 +35,25 @@ elif [ "$probe_status" -ne 0 ]; then
   exit "$probe_status"
 fi
 cd "${FENNEC_BATCH_CHECKOUT:-/root/repos/runta-dev/fennec-batch-runtime}"
-git diff --quiet
-git diff --cached --quiet
+# Pre-flight root disk check (FEN-1165): reclaim caches before git checkout/build
+# when root free space drops below 4 GiB or usage reaches 90%.
+root_avail_mb=$(df -Pm / | awk 'NR==2 {print $4}')
+root_use_pct=$(df -P / | awk 'NR==2 {gsub(/%/, "", $5); print $5}')
+if [ -n "$root_avail_mb" ] && [ -n "$root_use_pct" ] && { [ "$root_avail_mb" -lt 4096 ] || [ "$root_use_pct" -ge 90 ]; }; then
+  printf 'macOS batch: root disk low (%s%% used, %s MiB avail); running cloud-disk-guard sweep\n' "$root_use_pct" "$root_avail_mb" >&2
+  if [ -x "$HOME/.local/bin/cloud-disk-guard" ]; then
+    "$HOME/.local/bin/cloud-disk-guard" sweep --threshold=85 --force --log="$HOME/.local/state/cloud-disk-sweep.log" >&2 || true
+  fi
+fi
+# Self-heal an interrupted detached checkout (e.g. ENOSPC mid-checkout, FEN-1165)
+# while refusing to discard changes if someone checked out a named branch.
+if ! git symbolic-ref -q HEAD >/dev/null 2>&1; then
+  git reset --hard --quiet HEAD
+  git clean -fd --quiet
+else
+  git diff --quiet
+  git diff --cached --quiet
+fi
 git fetch --quiet origin main
 git checkout --quiet --detach origin/main
 revision=$(git rev-parse HEAD)

@@ -35,10 +35,10 @@ var promptFileTTL = 7 * 24 * time.Hour
 
 // promptReference is the short line the agent gets in place of a long prompt.
 func promptReference(path string, size int) string {
-	return fmt.Sprintf("Your full instructions from Fennec for this turn are in %s (%s). Read the whole file before doing anything else, then follow it.", path, humanSize(size))
+	return fmt.Sprintf("Your full instructions from Fennec for this turn are in %s (%s). Read the whole file before doing anything else, then follow it.", path, promptHumanSize(size))
 }
 
-func humanSize(n int) string {
+func promptHumanSize(n int) string {
 	if n < 1<<10 {
 		return fmt.Sprintf("%d bytes", n)
 	}

@@ -43,6 +43,9 @@ type Config struct {
 	LogMaxBytes              int64
 	DryRun                   bool
 	ForcePressure            bool
+	// CriticalPressure is set when disk usage is >= 90% or free space is < 3 GiB
+	// (or ForcePressure is set), allowing deeper reclaim of regenerable caches.
+	CriticalPressure bool
 
 	Now         func() time.Time
 	DiskUsage   func(path string) (DiskStats, error)
@@ -471,7 +474,10 @@ func resolveMainRepo(worktreeDir string) string {
 	return gitDir[:idx]
 }
 
-const recentBuildGuard = 30 * time.Minute
+const (
+	recentBuildGuard         = 30 * time.Minute
+	criticalCargoBuildGuard  = 5 * time.Minute
+)
 
 func threadBuildCaches(ctx context.Context, home string) (goCaches, cargoTargets []string, err error) {
 	roots, err := filepath.Glob(filepath.Join(home, ".cache", "fen*"))
@@ -720,6 +726,10 @@ func TrimCargoTargets(ctx context.Context, cfg Config, activePaths []string, pre
 	candidates = fresh
 
 	if totalBytes > capBytes {
+		buildGuard := recentBuildGuard
+		if cfg.CriticalPressure {
+			buildGuard = criticalCargoBuildGuard
+		}
 		sort.Slice(candidates, func(i, j int) bool {
 			if candidates[i].priority != candidates[j].priority {
 				return candidates[i].priority < candidates[j].priority
@@ -734,7 +744,11 @@ func TrimCargoTargets(ctx context.Context, cfg Config, activePaths []string, pre
 			if totalBytes <= capBytes {
 				break
 			}
-			if now.Sub(c.newest) < recentBuildGuard {
+			guard := recentBuildGuard
+			if c.priority == 1 {
+				guard = buildGuard
+			}
+			if now.Sub(c.newest) < guard {
 				continue
 			}
 			if err := safeRemoveAll(c.path, cfg.Home, cfg.DryRun); err == nil {
@@ -861,17 +875,66 @@ func TrimPackageCaches(cfg Config, pressure bool) StepResult {
 			}
 		}
 	}
+
+	// Reclaim stale macOS delivery staging directories (>2h old, FEN-1165).
+	deliveryStage := filepath.Join(cfg.Home, ".cache", "fennec-delivery", "stage")
+	if entries, err := os.ReadDir(deliveryStage); err == nil {
+		for _, e := range entries {
+			p := filepath.Join(deliveryStage, e.Name())
+			if now.Sub(newestModTime(p)) >= 2*time.Hour {
+				sz := dirSize(p)
+				if err := safeRemoveAll(p, cfg.Home, cfg.DryRun); err == nil {
+					res.FreedBytes += sz
+					res.Removed++
+				}
+			}
+		}
+	}
+
+	// Under critical pressure, clear regenerable Go module zip downloads and
+	// Cargo .crate tarballs (unpacked modules/sources remain intact, FEN-1165).
+	if cfg.CriticalPressure {
+		if !cfg.ProcRunning("go") {
+			goModDownloads := []string{
+				filepath.Join(cfg.Home, "go", "pkg", "mod", "cache", "download"),
+				"/var/lib/fennec-ci/go/pkg/mod/cache/download",
+			}
+			for _, dl := range goModDownloads {
+				if _, err := os.Stat(dl); err == nil {
+					sz := dirSize(dl)
+					if err := safeRemoveAll(dl, cfg.Home, cfg.DryRun); err == nil {
+						res.FreedBytes += sz
+						res.Removed++
+					}
+				}
+			}
+		}
+		if !cfg.ProcRunning("cargo", "rustc") {
+			cargoCrateCache := filepath.Join(cfg.Home, ".cargo", "registry", "cache")
+			if _, err := os.Stat(cargoCrateCache); err == nil {
+				sz := dirSize(cargoCrateCache)
+				if err := safeRemoveAll(cargoCrateCache, cfg.Home, cfg.DryRun); err == nil {
+					res.FreedBytes += sz
+					res.Removed++
+				}
+			}
+		}
+	}
 	return res
 }
 
 var transientTmpPrefixes = []string{
 	"go-build",
+	"go-link-",
 	"perf-guard.",
 	"ios-perf-guard.",
 	"puppeteer_dev_chrome_profile-",
+	"com.google.Chrome.",
 }
 
-// CleanTmp removes orphaned temporary build/test/profile directories in /tmp and /tmp/claude-0.
+// CleanTmp removes orphaned temporary build/test/profile directories in /tmp,
+// /tmp/claude-0 (including session subdirs under /tmp/claude-0/s), and the CI
+// runner's systemd PrivateTmp.
 func CleanTmp(cfg Config, statuses map[RequestKey]string, activePaths []string, pressure bool) StepResult {
 	cfg = cfg.withDefaults()
 	res := StepResult{Name: "tmp"}
@@ -894,6 +957,11 @@ func CleanTmp(cfg Config, statuses map[RequestKey]string, activePaths []string, 
 		for _, e := range entries {
 			name := e.Name()
 			if !isClaude && (isSystemTmpName(name) || name == "claude-0") {
+				continue
+			}
+			// /tmp/claude-0/s holds per-session subdirectories that are cleaned
+			// individually below; treating "s" as one unit kept it forever (FEN-1165).
+			if isClaude && name == "s" && filepath.Base(base) == "claude-0" {
 				continue
 			}
 			full := filepath.Join(base, name)
@@ -925,6 +993,16 @@ func CleanTmp(cfg Config, statuses map[RequestKey]string, activePaths []string, 
 
 	cleanDir(cfg.TmpDir, false)
 	cleanDir(filepath.Join(cfg.TmpDir, "claude-0"), true)
+	cleanDir(filepath.Join(cfg.TmpDir, "claude-0", "s"), true)
+	// Clean orphaned build/test dirs inside fennec-linux-runner's PrivateTmp
+	// when no CI worker is actively running (FEN-1165).
+	if !cfg.ProcRunning("Runner.Worker") {
+		if matches, err := filepath.Glob(filepath.Join(cfg.TmpDir, "systemd-private-*-fennec-linux-runner.service-*", "tmp")); err == nil {
+			for _, m := range matches {
+				cleanDir(m, false)
+			}
+		}
+	}
 	return res
 }
 
@@ -1107,7 +1185,12 @@ func CleanDocker(ctx context.Context, cfg Config, statuses map[RequestKey]string
 		} else {
 			_, _ = cfg.RunCmd(ctx, "docker", "builder", "prune", "-f", "--keep-storage=1GB")
 		}
-		_, _ = cfg.RunCmd(ctx, "docker", "image", "prune", "-f")
+		if cfg.CriticalPressure && !cfg.ProcRunning("byoc.test", "docker") {
+			_, _ = cfg.RunCmd(ctx, "docker", "image", "prune", "-af")
+			_, _ = cfg.RunCmd(ctx, "docker", "volume", "prune", "-f")
+		} else {
+			_, _ = cfg.RunCmd(ctx, "docker", "image", "prune", "-f")
+		}
 	}
 
 	inUse := map[string]bool{}
@@ -1260,6 +1343,9 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 		return Report{}, err
 	}
 	pressure := cfg.ForcePressure || before.UsePct >= cfg.ThresholdPct
+	if before.UsePct >= 90 || before.AvailMB < 3072 || cfg.ForcePressure {
+		cfg.CriticalPressure = true
+	}
 	statuses := LoadRequestStatuses(cfg.Home)
 	activePaths := cfg.ActivePaths()
 

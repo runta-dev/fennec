@@ -697,3 +697,161 @@ func TestCleanDockerRemovesOrphanByocTestBeforeImagePrune(t *testing.T) {
 		t.Errorf("touched BYOC test objects while a byoc test runs:\n%s", joined)
 	}
 }
+
+func TestCleanTmpRecursesClaudeSessionsAndRunnerPrivateTmp(t *testing.T) {
+	now := time.Date(2026, 12, 7, 10, 30, 0, 0, time.UTC)
+	tmp := t.TempDir()
+	home := t.TempDir()
+
+	mkDir := func(rel string, age time.Duration) string {
+		p := filepath.Join(tmp, rel)
+		if err := os.MkdirAll(p, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		f := filepath.Join(p, "data")
+		if err := os.WriteFile(f, []byte("hello"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		mt := now.Add(-age)
+		_ = os.Chtimes(f, mt, mt)
+		_ = os.Chtimes(p, mt, mt)
+		return p
+	}
+
+	oldSession := mkDir("claude-0/s/old-session", 3*time.Hour)
+	freshSession := mkDir("claude-0/s/fresh-session", 10*time.Minute)
+	oldRunnerGo := mkDir("systemd-private-abc-fennec-linux-runner.service-xyz/tmp/go-build123", 3*time.Hour)
+	activeRunner := mkDir("systemd-private-abc-fennec-linux-runner.service-xyz/tmp/TestEndToEnd1", 5*time.Hour)
+
+	cfg := Config{
+		Home:        home,
+		TmpDir:      tmp,
+		Now:         func() time.Time { return now },
+		ProcRunning: func(names ...string) bool { return false },
+	}
+	res := CleanTmp(cfg, nil, []string{filepath.Join(activeRunner, "bin", "fen")}, true)
+	if res.Removed != 2 {
+		t.Fatalf("expected 2 removals (oldSession + oldRunnerGo), got %+v", res)
+	}
+	if _, err := os.Stat(oldSession); !os.IsNotExist(err) {
+		t.Errorf("old claude-0/s session should be removed")
+	}
+	if _, err := os.Stat(freshSession); err != nil {
+		t.Errorf("fresh claude-0/s session should stay: %v", err)
+	}
+	if _, err := os.Stat(oldRunnerGo); !os.IsNotExist(err) {
+		t.Errorf("old runner PrivateTmp go-build should be removed")
+	}
+	if _, err := os.Stat(activeRunner); err != nil {
+		t.Errorf("active runner PrivateTmp dir should stay: %v", err)
+	}
+}
+
+func TestTrimPackageCachesDeliveryStageAndCriticalDownloads(t *testing.T) {
+	now := time.Date(2026, 12, 7, 10, 30, 0, 0, time.UTC)
+	home := t.TempDir()
+	staleStage := filepath.Join(home, ".cache", "fennec-delivery", "stage", "old-sha")
+	freshStage := filepath.Join(home, ".cache", "fennec-delivery", "stage", "new-sha")
+	goDl := filepath.Join(home, "go", "pkg", "mod", "cache", "download")
+	cargoDl := filepath.Join(home, ".cargo", "registry", "cache")
+	for _, d := range []string{staleStage, freshStage, goDl, cargoDl} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		f := filepath.Join(d, "item")
+		if err := os.WriteFile(f, []byte("payload"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	oldTime := now.Add(-3 * time.Hour)
+	_ = os.Chtimes(filepath.Join(staleStage, "item"), oldTime, oldTime)
+	_ = os.Chtimes(staleStage, oldTime, oldTime)
+	freshTime := now.Add(-15 * time.Minute)
+	_ = os.Chtimes(filepath.Join(freshStage, "item"), freshTime, freshTime)
+	_ = os.Chtimes(freshStage, freshTime, freshTime)
+
+	cfg := Config{
+		Home:             home,
+		CriticalPressure: true,
+		Now:              func() time.Time { return now },
+		ProcRunning:      func(names ...string) bool { return false },
+	}
+	res := TrimPackageCaches(cfg, true)
+	if res.Removed < 3 {
+		t.Fatalf("expected stale stage + go/cargo download caches removed, got %+v", res)
+	}
+	if _, err := os.Stat(staleStage); !os.IsNotExist(err) {
+		t.Errorf("stale delivery stage should be removed")
+	}
+	if _, err := os.Stat(freshStage); err != nil {
+		t.Errorf("fresh delivery stage should stay: %v", err)
+	}
+	if _, err := os.Stat(goDl); !os.IsNotExist(err) {
+		t.Errorf("go mod download cache should be removed under critical pressure")
+	}
+	if _, err := os.Stat(cargoDl); !os.IsNotExist(err) {
+		t.Errorf("cargo crate cache should be removed under critical pressure")
+	}
+}
+
+func TestTrimCargoTargetsCriticalReducesBuildGuard(t *testing.T) {
+	now := time.Date(2026, 12, 7, 10, 30, 0, 0, time.UTC)
+	home := t.TempDir()
+	target := filepath.Join(home, ".cache", "cargo-target", "debug")
+	mk := func(rel string, age time.Duration) string {
+		dir := filepath.Join(target, rel)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(dir, "data")
+		if err := os.WriteFile(path, make([]byte, 2*1024*1024), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		mt := now.Add(-age)
+		_ = os.Chtimes(path, mt, mt)
+		_ = os.Chtimes(dir, mt, mt)
+		return path
+	}
+	tenMin := mk("build/crate-old/hash", 10*time.Minute)
+	twoMin := mk("build/crate-new/hash", 2*time.Minute)
+
+	cfg := Config{
+		Home:                     home,
+		CargoTargetCapMB:         1,
+		CargoTargetPressureCapMB: 1,
+		CriticalPressure:         true,
+		Now:                      func() time.Time { return now },
+		ProcRunning:              func(names ...string) bool { return false },
+	}
+	res := TrimCargoTargets(context.Background(), cfg, nil, true)
+	if res.Removed != 1 {
+		t.Fatalf("expected 10m-old build removed under critical pressure, got %+v", res)
+	}
+	if _, err := os.Stat(tenMin); !os.IsNotExist(err) {
+		t.Errorf("10m-old build output should be removed under critical pressure")
+	}
+	if _, err := os.Stat(twoMin); err != nil {
+		t.Errorf("2m-old build output should stay under critical guard: %v", err)
+	}
+}
+
+func TestCleanDockerCriticalPrunesUnusedImagesAndVolumes(t *testing.T) {
+	if _, err := exec.LookPath("docker"); err != nil {
+		t.Skip("CleanDocker requires docker on PATH")
+	}
+	var calls []string
+	cfg := Config{
+		Home:             t.TempDir(),
+		CriticalPressure: true,
+		ProcRunning:      func(names ...string) bool { return false },
+		RunCmd: func(ctx context.Context, name string, args ...string) (string, error) {
+			calls = append(calls, strings.Join(args, " "))
+			return "", nil
+		},
+	}
+	CleanDocker(context.Background(), cfg, nil, true)
+	joined := strings.Join(calls, "\n")
+	if !strings.Contains(joined, "image prune -af") || !strings.Contains(joined, "volume prune -f") {
+		t.Errorf("expected critical docker prune commands, got:\n%s", joined)
+	}
+}
