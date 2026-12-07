@@ -89,7 +89,7 @@
  };
  window.renderPlanPurchase = value => {
   if (value.checkout_url) paymentAvailable = true;
-  if (['success', 'cancelled', 'card_updated', 'failed', 'declined', 'scheduled'].includes(value.state)) paymentAvailable = false;
+  if (['success', 'cancelled', 'card_updated', 'failed', 'payment_method_required', 'declined', 'scheduled'].includes(value.state)) paymentAvailable = false;
   busy = !paymentAvailable && (value.pending === true || ['waiting', 'slow'].includes(value.state));
   state = value.state || 'unknown';
   if (value.plan === 'starter' || value.plan === 'pro') selected = value.plan;
@@ -124,7 +124,7 @@
   const messages = {
    waiting: '[[i18n:ui.plans_wait]]', cancelled: '[[i18n:ui.plans_cancelled]]',
    declined: '[[i18n:ui.plans_declined]]', verification: '[[i18n:ui.plans_verify]]',
-   slow: '[[i18n:ui.plans_slow]]', failed: '[[i18n:ui.plans_failed]]',
+   slow: '[[i18n:ui.plans_slow]]', failed: '[[i18n:ui.plans_failed]]', payment_method_required: '[[i18n:ui.plans_card_required]]',
    unknown: '[[i18n:ui.plans_unknown]]', unconfirmed: '[[i18n:ui.plans_unconfirmed]]', success: '[[i18n:ui.plans_success]]', scheduled: '[[i18n:ui.plans_scheduled]]', card_updated: '[[i18n:ui.plans_card_updated]]'
   };
   if (state === 'scheduled' && payload.billing?.plan === 'pro' && selected === 'starter') messages.scheduled = '[[i18n:ui.plans_scheduled_downgrade]]';

@@ -1466,8 +1466,9 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             if let attempt = billing["plan_last_change"] as? [String:Any], attempt["plan"] as? String == self.purchasingPlan,
                let stamp = attempt["updated_at"] as? String, let updated = self.planTimestamp(stamp), updated >= started.addingTimeInterval(-1),
                attempt["status"] as? String == "failed" {
-                self.render("renderPlanPurchase", [["state": "failed", "plan": self.purchasingPlan, "billing": billing, "card": response["default_card"] ?? [:]]])
-                if !self.popup.isVisible { self.planNotification(L10n.text("ui.plans_failed", language: self.nativeLanguage).replacingOccurrences(of: "{plan}", with: self.purchasingPlan.capitalized), id: "plan-result") }
+                let needsCard = attempt["reason"] as? String == "payment_method_required"
+                self.render("renderPlanPurchase", [["state": needsCard ? "payment_method_required" : "failed", "plan": self.purchasingPlan, "billing": billing, "card": response["default_card"] ?? [:]]])
+                if !self.popup.isVisible { self.planNotification(L10n.text(needsCard ? "ui.plans_card_required" : "ui.plans_failed", language: self.nativeLanguage).replacingOccurrences(of: "{plan}", with: self.purchasingPlan.capitalized), id: "plan-result") }
                 self.resetPlanPurchase(); return
             }
             if billing["plan"] as? String == self.purchasingPlan,
