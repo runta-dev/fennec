@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	gliderssh "github.com/gliderlabs/ssh"
 	"golang.org/x/crypto/ssh"
@@ -37,6 +38,22 @@ func TestExistingRelayRequiresRevisionProcessIdentityAndListener(t *testing.T) {
 	save()
 	read := func(string) ([]byte, error) {
 		return []byte(filepath.Join(home, ".local/fennec/bin/fennec-terminal") + "\x00relay-serve\x00" + device + "\x00"), nil
+	}
+	process, err := inspectRelayProcess(home, device, read)
+	if err != nil || !process.Ready || process.BridgePort != port || process.AgentPort != port {
+		t.Fatalf("valid relay process: %+v %v", process, err)
+	}
+	if err := listener.(*net.TCPListener).SetDeadline(time.Now().Add(20 * time.Millisecond)); err != nil {
+		t.Fatal(err)
+	}
+	if connection, err := listener.Accept(); err == nil {
+		connection.Close()
+		t.Fatal("process inspection opened a connection and could consume a parked bridge")
+	} else if networkError, ok := err.(net.Error); !ok || !networkError.Timeout() {
+		t.Fatalf("accept: %v", err)
+	}
+	if err := listener.(*net.TCPListener).SetDeadline(time.Time{}); err != nil {
+		t.Fatal(err)
 	}
 	result, err := inspectExistingRelay(context.Background(), home, device, read)
 	if err != nil || !result.Ready || result.NeedsSetup {

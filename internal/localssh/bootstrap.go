@@ -74,6 +74,24 @@ func BootstrapExistingLink(ctx context.Context, home string, r LinkBootstrap) (L
 }
 
 func inspectExistingRelay(ctx context.Context, home, device string, readProc func(string) ([]byte, error)) (LinkBootstrapResult, error) {
+	state, err := inspectRelayProcess(home, device, readProc)
+	if err != nil || !state.Ready {
+		return state, err
+	}
+	for _, port := range []int{state.BridgePort, state.AgentPort} {
+		probe, err := (&net.Dialer{Timeout: 500 * time.Millisecond}).DialContext(ctx, "tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+		if err != nil {
+			if ctx.Err() != nil {
+				return LinkBootstrapResult{}, ctx.Err()
+			}
+			return LinkBootstrapResult{NeedsSetup: true}, nil
+		}
+		probe.Close()
+	}
+	return state, nil
+}
+
+func inspectRelayProcess(home, device string, readProc func(string) ([]byte, error)) (LinkBootstrapResult, error) {
 	base := filepath.Join(home, ".local/fennec/relay-"+device)
 	path := filepath.Join(base, "state.json")
 	info, err := os.Lstat(path)
@@ -111,16 +129,6 @@ func inspectExistingRelay(ctx context.Context, home, device string, readProc fun
 	}
 	if !relayProcessMatches(cmdline, base, device) {
 		return LinkBootstrapResult{}, fmt.Errorf("relay process identity mismatch")
-	}
-	for _, port := range []int{state.Bridge, state.Agent} {
-		probe, err := (&net.Dialer{Timeout: 500 * time.Millisecond}).DialContext(ctx, "tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
-		if err != nil {
-			if ctx.Err() != nil {
-				return LinkBootstrapResult{}, ctx.Err()
-			}
-			return LinkBootstrapResult{NeedsSetup: true}, nil
-		}
-		probe.Close()
 	}
 	return LinkBootstrapResult{Ready: true, BridgePort: state.Bridge, AgentPort: state.Agent, PID: state.PID, Revision: state.Revision}, nil
 }

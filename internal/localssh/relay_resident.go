@@ -19,7 +19,7 @@ func DialExistingRelay(ctx context.Context, home, device string) (net.Conn, erro
 	if !deviceIDPattern.MatchString(device) {
 		return nil, fmt.Errorf("invalid relay device")
 	}
-	state, err := inspectExistingRelay(ctx, home, device, os.ReadFile)
+	state, err := inspectRelayProcess(home, device, os.ReadFile)
 	if err != nil {
 		return nil, err
 	}
