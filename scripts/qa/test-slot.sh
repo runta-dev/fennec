@@ -743,9 +743,22 @@ cmd_copy_app() {
   local parent base
   parent=$(dirname "$app_path")
   base=$(basename "$app_path")
+  # FEN-1129: Fennec opens at login, and its running daemon kept the old `fen`
+  # busy: tar failed with "Write failed: Input/output error", the trailing
+  # `|| true` hid it, and a truncated bundle was reported as installed. Quit
+  # the app and its daemon first, and fail when the copy fails.
+  ssh "${SSH_OPTS[@]}" "$VM_USER@$VM_IP" "osascript -e 'tell application id \"com.runta.fennec\" to quit' >/dev/null 2>&1; launchctl bootout gui/\$(id -u)/com.runta.fennec.daemon >/dev/null 2>&1; sleep 2; pkill -f '$dest/Contents/' >/dev/null 2>&1; sleep 1; true"
   ssh "${SSH_OPTS[@]}" "$VM_USER@$VM_IP" "sudo rm -rf '$dest' && sudo mkdir -p '$(dirname "$dest")'"
-  tar -C "$parent" -cf - "$base" | ssh "${SSH_OPTS[@]}" "$VM_USER@$VM_IP" \
-    "sudo tar -C '$(dirname "$dest")' -xf - && if [ '$(basename "$dest")' != '$base' ]; then sudo mv '$(dirname "$dest")/$base' '$dest'; fi && sudo xattr -dr com.apple.quarantine '$dest' 2>/dev/null || true"
+  if ! tar -C "$parent" -cf - "$base" | ssh "${SSH_OPTS[@]}" "$VM_USER@$VM_IP" \
+    "sudo tar -C '$(dirname "$dest")' -xf - && if [ '$(basename "$dest")' != '$base' ]; then sudo mv '$(dirname "$dest")/$base' '$dest'; fi"; then
+    echo "ERROR: copying $app_path to $slot:$dest failed; the installed app is incomplete." >&2
+    exit 1
+  fi
+  ssh "${SSH_OPTS[@]}" "$VM_USER@$VM_IP" "sudo xattr -dr com.apple.quarantine '$dest' 2>/dev/null; true"
+  if [ "${VM_NAME:-}" = "$PERSISTENT_VM" ] && ! ssh "${SSH_OPTS[@]}" "$VM_USER@$VM_IP" "codesign --verify --deep --strict '$dest'"; then
+    echo "ERROR: $slot:$dest fails signature verification after the copy." >&2
+    exit 1
+  fi
   echo "Installed $app_path -> $slot:$dest"
 }
 
