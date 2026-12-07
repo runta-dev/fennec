@@ -52,7 +52,7 @@ pub(crate) struct SessionModal {
     /// new messages position the viewport without jumping.
     pub(super) scroll: ScrollHandle,
     scrollbar_grab: std::rc::Rc<std::cell::Cell<Option<f32>>>,
-    drawn: std::cell::Cell<(usize, bool)>,
+    drawn: std::cell::Cell<(usize, bool, bool)>,
     /// FEN-584: active scroll anchor cleared as soon as the user scrolls or
     /// toggles the folded brief.
     anchor: std::rc::Rc<std::cell::Cell<Option<OverviewAnchor>>>,
@@ -570,11 +570,17 @@ impl FennecWindow {
             Some(items.len() - 1)
         };
         let item_count = items.len();
-        let (prev_items, prev_working) = m.drawn.replace((item_count, working));
+        // FEN-1175: the agent's latest lines under the working line.
+        let peek_box = if working { self.thread_peek_box(cx) } else { None };
+        let peeking = peek_box.is_some();
+        let (prev_items, prev_working, prev_peeking) = m.drawn.replace((item_count, working, peeking));
         let at_bottom = m.scroll.offset().y <= -m.scroll.max_offset().y + px(48.0);
         let should_scroll = (prev_items == 0 && (item_count > 0 || working))
             || (item_count > prev_items && (at_bottom || m.anchor.get().is_some()))
-            || (working && !prev_working && (at_bottom || m.anchor.get().is_some()));
+            || (working && !prev_working && (at_bottom || m.anchor.get().is_some()))
+            // FEN-1175: the peek arriving under the working line must not
+            // land below the fold of a conversation read at its bottom.
+            || (peeking && !prev_peeking && (at_bottom || m.anchor.get().is_some()));
         if should_scroll {
             let target = if working {
                 OverviewAnchor::Bottom
@@ -591,8 +597,6 @@ impl FennecWindow {
             Some(OverviewAnchor::ItemTop(ix)) => m.scroll.scroll_to_item_at(ix, px(12.0)),
             None => {}
         }
-        // FEN-1175: the agent's latest lines under the working line.
-        let peek_box = if working { self.thread_peek_box(cx) } else { None };
         let clear_wheel = m.anchor.clone();
         let list = v_flex()
             .id("overview-conversation")
@@ -617,7 +621,13 @@ impl FennecWindow {
                         .text_size(px(12.5))
                         .text_color(c("f_muted"))
                         .when(!who.is_empty(), |d| d.child(ui::agent_icon(&who, 13.0)))
-                        .child(tf("thread_working", &[("agent", if who.is_empty() { "" } else { sessions::agent_name(&who) })])),
+                        // FEN-1175: no trailing dots; the words shimmer instead.
+                        .child(ui::shimmer_text(
+                            "overview-working-shimmer",
+                            tf("thread_working", &[("agent", if who.is_empty() { "" } else { sessions::agent_name(&who) })]).into(),
+                            c("f_muted"),
+                            c("f_text"),
+                        )),
                 )
                 .children(peek_box)
             })

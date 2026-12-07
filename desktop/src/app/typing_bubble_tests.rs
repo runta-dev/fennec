@@ -6,7 +6,7 @@
 use super::request_attachments::main_draft;
 use super::{FennecWindow, Route};
 use crate::board::{MainChannel, MainMessage, Project};
-use gpui::{point, px, size, Entity, TestAppContext, VisualTestContext};
+use gpui::{point, px, size, Entity, Focusable as _, TestAppContext, VisualTestContext};
 
 fn message(id: u64, agent: bool) -> MainMessage {
     MainMessage {

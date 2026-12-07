@@ -731,7 +731,7 @@
     "desktop.thread_overview": {"en-US": "Overview", "zh-CN": "概览"},
     "desktop.thread_session": {"en-US": "Session", "zh-CN": "会话"},
     "desktop.thread_brief": {"en-US": "Request written for the agent", "zh-CN": "写给智能体的需求"},
-    "desktop.thread_working": {"en-US": "{agent} is working…", "zh-CN": "{agent} 正在处理…"},
+    "desktop.thread_working": {"en-US": "{agent} is working", "zh-CN": "{agent} 正在处理"},
     "desktop.thread_failed_no_session": {"en-US": "{ref} failed, so it has no session output to show", "zh-CN": "{ref} 已失败，没有可以显示的会话输出", "zh-TW": "{ref} 已失敗，沒有可以顯示的工作階段輸出", "ja": "{ref} は失敗したため、表示できるセッション出力はありません", "ko": "{ref} 실패로 표시할 세션 출력이 없습니다"},
     "desktop.thread_done_no_session": {"en-US": "{ref} is done and has no session left to show", "zh-CN": "{ref} 已完成，没有可以显示的会话", "zh-TW": "{ref} 已完成，沒有可以顯示的工作階段", "ja": "{ref} は完了しており、表示できるセッションはありません", "ko": "{ref} 완료되어 표시할 세션이 없습니다"},
     "desktop.thread_not_started": {"en-US": "{ref} hasn't started yet, so it has no session to open", "zh-CN": "{ref} 还没开始，暂时没有可以打开的会话"},

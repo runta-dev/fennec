@@ -1,5 +1,5 @@
 //! FEN-1175: a working thread's Overview ends with its agent's latest
-//! output, under "<agent> is working…": a peek at its terminal through
+//! output, under "<agent> is working": a peek at its terminal through
 //! herdr-core, drawn in the terminal's own colors. A click opens the Session
 //! tab. Restored from the thread page's agent peek (THI-77, FEN-37, FEN-151;
 //! removed with the page in FEN-316, 6bf51a9d). Local agents are watched on
@@ -23,6 +23,10 @@ const TICK: Duration = Duration::from_millis(50);
 pub(super) struct Reads {
     reading: std::collections::HashSet<String>,
     started: HashMap<String, std::time::Instant>,
+    /// FEN-1175 diagnostics: what was last logged for the target and for
+    /// each read, so the log says only what changed.
+    logged_target: Option<String>,
+    logged_read: HashMap<String, String>,
 }
 
 /// A stretch of a line drawn in one style.
@@ -73,6 +77,41 @@ impl FennecWindow {
             .or_else(|| self.sessions.iter().find(|s| Some(&s.address) == m.address.as_ref()))
     }
 
+    /// FEN-1175: logs which session the Overview peeks at (or why none),
+    /// when that changes.
+    fn log_peek_target(&mut self) {
+        let Some(m) = self.session_modal.as_ref().filter(|m| m.tab == session_modal::ModalTab::Overview) else {
+            self.peek_reads.logged_target = None;
+            return;
+        };
+        let Some((project, n)) = m.thread.as_ref() else { return };
+        let listed = self.requests.get(project).and_then(|l| l.iter().find(|r| r.number == *n));
+        let detail = m.detail.as_ref();
+        let runs = |r: Option<&Request>| {
+            r.map(|r| format!("{}:{:?}/{}", r.status, r.runs.iter().map(|x| x.session.as_str()).collect::<Vec<_>>(), r.session))
+                .unwrap_or_else(|| "-".into())
+        };
+        let target = self.peek_target().map(|s| format!("{} ({})", s.address, s.name));
+        let named: Vec<String> = [listed, detail]
+            .into_iter()
+            .flatten()
+            .flat_map(|r| r.runs.iter().map(|x| x.session.clone()).chain([r.session.clone()]))
+            .flat_map(|name| self.sessions.iter().filter(move |s| s.name == name).map(|s| s.address.clone()).collect::<Vec<_>>())
+            .collect();
+        let line = format!(
+            "FEN-1175 peek target for {project}/{n}: {} · listed {} · detail {} · sessions with its names {:?} · {} sessions known",
+            target.as_deref().unwrap_or("none"),
+            runs(listed),
+            runs(detail),
+            named,
+            self.sessions.len()
+        );
+        if self.peek_reads.logged_target.as_ref() != Some(&line) {
+            tracing::info!("{line}");
+            self.peek_reads.logged_target = Some(line);
+        }
+    }
+
     /// Read the agent's screen a few times a second while its thread's
     /// Overview shows. Every read runs on its own: a newly opened thread's
     /// agent is read on the next tick instead of after the previous read
@@ -81,6 +120,7 @@ impl FennecWindow {
         self._tasks.push(cx.spawn_in(window, async move |this, cx| {
             loop {
                 let alive = this.update(cx, |this, cx| {
+                    this.log_peek_target();
                     if let Some(session) = this.peek_target().cloned() {
                         this.read_peek(session, EVERY, cx);
                     }
@@ -126,6 +166,14 @@ impl FennecWindow {
                 this.peek_reads.reading.remove(&address);
                 if this.board_scope != scope {
                     return;
+                }
+                let outcome = match &read {
+                    Ok(p) => format!("ok lines={} colored={}", p.lines.len(), p.bg.is_some()),
+                    Err(e) => format!("error {e:#}"),
+                };
+                if this.peek_reads.logged_read.get(&address) != Some(&outcome) {
+                    tracing::info!("FEN-1175 peek read {address}: {outcome}");
+                    this.peek_reads.logged_read.insert(address.clone(), outcome);
                 }
                 let Ok(peek) = read else { return };
                 if this.thread_peek.get(&address) != Some(&peek) {
@@ -459,3 +507,4 @@ mod tests {
         assert!(shown("", 6).is_empty());
     }
 }
+
