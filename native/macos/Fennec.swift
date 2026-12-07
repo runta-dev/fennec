@@ -84,7 +84,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     private lazy var popup = PopupPanel(contentRect: NSRect(x: 0, y: 0, width: Self.defaultPopupWidth, height: Self.defaultPopupHeight), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
     private var outsideMonitor: Any?
     private var popupPresentationID: UUID?
-    private var popupOpenedAt: TimeInterval = 0
+    private var billingNotificationOpenUntil: Date?
     private var pageLoaded = false
     private var localMonitor: Any?
     private var web: WKWebView!
@@ -213,9 +213,8 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             guard let self, !self.installationPending else { return }
             let agent = (note.object as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             self.refreshAgents()
-            self.showPopupInForeground()
-            if agent == "billing-plans" { self.render("openPlans") }
-            else { self.render("openAgentsTab", [agent]) }
+            if agent == "billing-plans" { self.openPlansFromNotification() }
+            else { self.showPopupInForeground(); self.render("openAgentsTab", [agent]) }
         }
 	    prepareApplicationInstallation { [weak self] application in
 	        guard let self,let application else{return}
@@ -278,6 +277,10 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
 	    if installationPending{return false}
+        if let until = billingNotificationOpenUntil, Date() < until {
+            showPopupInForeground()
+            return false
+        }
         // Opening Fennec again (Dock, Finder, Spotlight) shows its window when
         // Fennec Desktop is on, otherwise the menu bar panel.
         if fennecDesktopOn && authorized { openDesktop() } else { showPopupInForeground() }
@@ -290,12 +293,10 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         if authorized, isOnline { loadRuntimes(); loadMetrics() }
         let request = UUID()
         popupPresentationID = request
-        popupOpenedAt = ProcessInfo.processInfo.systemUptime
         presentPopup(request, remaining: 40)
     }
 
     private func showPopupInForeground() {
-        popupOpenedAt = ProcessInfo.processInfo.systemUptime
         if popup.isVisible {
             popup.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
@@ -508,7 +509,6 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
 
     private func dismissPopupIfOutside(_ event: NSEvent) {
         guard popup.isVisible || popupPresentationID != nil else { return }
-        guard event.timestamp == 0 || event.timestamp >= popupOpenedAt else { return }
         if event.window === popup { return }
         let point = event.window.map { $0.convertPoint(toScreen: event.locationInWindow) } ?? NSEvent.mouseLocation
         // WebKit/accessibility events may arrive without the expected NSWindow.
@@ -1309,9 +1309,14 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     }
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {
         if response.notification.request.content.userInfo["fennec_action"] as? String == "billing-plans" {
-            DispatchQueue.main.async { [weak self] in self?.showPopupInForeground(); self?.render("openPlans") }
+            DispatchQueue.main.async { [weak self] in self?.openPlansFromNotification() }
         }
         completionHandler()
+    }
+    private func openPlansFromNotification() {
+        billingNotificationOpenUntil = Date().addingTimeInterval(3)
+        showPopupInForeground()
+        render("openPlans")
     }
     private func notifyBilling(_ billing: [String:Any]) {
         guard let stage = billing["billing_notice"] as? String, ["low", "critical", "exhausted"].contains(stage),
