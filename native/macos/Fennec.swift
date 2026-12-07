@@ -84,6 +84,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     private lazy var popup = PopupPanel(contentRect: NSRect(x: 0, y: 0, width: Self.defaultPopupWidth, height: Self.defaultPopupHeight), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
     private var outsideMonitor: Any?
     private var popupPresentationID: UUID?
+    private var popupOpenedAt: TimeInterval = 0
     private var pageLoaded = false
     private var localMonitor: Any?
     private var web: WKWebView!
@@ -289,10 +290,12 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         if authorized, isOnline { loadRuntimes(); loadMetrics() }
         let request = UUID()
         popupPresentationID = request
+        popupOpenedAt = ProcessInfo.processInfo.systemUptime
         presentPopup(request, remaining: 40)
     }
 
     private func showPopupInForeground() {
+        popupOpenedAt = ProcessInfo.processInfo.systemUptime
         if popup.isVisible {
             popup.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
@@ -505,6 +508,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
 
     private func dismissPopupIfOutside(_ event: NSEvent) {
         guard popup.isVisible || popupPresentationID != nil else { return }
+        guard event.timestamp == 0 || event.timestamp >= popupOpenedAt else { return }
         if event.window === popup { return }
         let point = event.window.map { $0.convertPoint(toScreen: event.locationInWindow) } ?? NSEvent.mouseLocation
         // WebKit/accessibility events may arrive without the expected NSWindow.

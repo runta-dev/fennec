@@ -188,7 +188,7 @@ private final class DesktopSoundBridge: NSObject, UNUserNotificationCenterDelega
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
                                 withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
-        completionHandler(notification.request.content.userInfo["fennec_action"] as? String == "billing-plans" ? [.banner, .sound] : [.sound])
+        completionHandler(notification.request.content.userInfo["fennec_action"] as? String == "billing-plans" ? [.banner, .list, .sound] : [.sound])
     }
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {
         if response.notification.request.content.userInfo["fennec_action"] as? String == "billing-plans" {
