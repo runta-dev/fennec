@@ -439,7 +439,7 @@ struct WakeupsView: View {
                     .padding(.vertical, 24)
             }
         } else {
-            let months = groupByMonth(events)
+            let months = groupByDay(events)
             VStack(alignment: .leading, spacing: 14) {
                 ForEach(Array(months.enumerated()), id: \.offset) { monthIdx, month in
                     let nodes = buildMonthNodes(monthIdx: monthIdx, events: month.events)
@@ -767,10 +767,13 @@ struct WakeupsView: View {
         return f
     }
 
-    private func monthYearFormatter(language: String = L10n.language) -> DateFormatter {
+    /// FEN-1135: day headings for the Activities timeline in the user's time zone,
+    /// "Mon Dec 7" / "12月7日 周一"; other years add the year ("Mon, Dec 7, 2025").
+    private func dayHeadingFormatter(withYear: Bool, language: String = L10n.language) -> DateFormatter {
         let f = DateFormatter()
         f.locale = Locale(identifier: language)
-        f.setLocalizedDateFormatFromTemplate("yyyyMMMM")
+        f.timeZone = .current
+        f.setLocalizedDateFormatFromTemplate(withYear ? "EEEMMMdyyyy" : "EEEMMMd")
         return f
     }
 
@@ -788,11 +791,16 @@ struct WakeupsView: View {
         return f2.date(from: raw)
     }
 
-    private func groupByMonth(_ events: [WakeRecord]) -> [(label: String, events: [WakeRecord])] {
+    private func groupByDay(_ events: [WakeRecord]) -> [(label: String, events: [WakeRecord])] {
         var groups: [(label: String, events: [WakeRecord])] = []
-        let f = monthYearFormatter()
+        let thisYear = dayHeadingFormatter(withYear: false)
+        let otherYear = dayHeadingFormatter(withYear: true)
+        let calendar = Calendar.current
+        let now = Date()
         for ev in events {
-            let label = parseRFC3339(ev.at).map { f.string(from: $0) } ?? ""
+            let label = parseRFC3339(ev.at).map { d in
+                calendar.isDate(d, equalTo: now, toGranularity: .year) ? thisYear.string(from: d) : otherYear.string(from: d)
+            } ?? ""
             if let last = groups.last, last.label == label {
                 groups[groups.count - 1].events.append(ev)
             } else {

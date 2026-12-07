@@ -1,13 +1,13 @@
 //! FEN-926: the Wakeups tab beside a project's channel shows:
 //! - Top: a 30-day × 24-hour wake heatmap (x = days oldest → Today, y = 0–23 h)
 //!   with hover breakdown by wake cause and a Less → More legend.
-//! - Below: an event-style Activities timeline grouped by month with a vertical
+//! - Below: an event-style Activities timeline grouped by local day (FEN-1135) with a vertical
 //!   rail, icons per event, expandable aggregated routine summaries, and
 //!   embedded cards for highlighted events.
 use super::*;
 use crate::board::{WakeHeatmapHour, WakeRecord, WakeupsFeed};
 use crate::ui::c;
-use chrono::{Local, NaiveDate};
+use chrono::{Datelike as _, Local, NaiveDate};
 use gpui::{Animation, AnimationExt as _, Transformation, radians};
 
 const PAGE_LIMIT: usize = 50;
@@ -749,10 +749,11 @@ impl FennecWindow {
             return div().into_any_element();
         }
 
-        // Group events by local calendar month ("December 2026"), newest first.
+        // FEN-1135: group events by local calendar day ("Mon Dec 7"), newest first.
+        let this_year = Local::now().year();
         let mut months: Vec<(String, Vec<&WakeRecord>)> = Vec::new();
         for ev in &feed.events {
-            let label = month_group_label(&ev.at);
+            let label = day_group_label(&ev.at, this_year);
             if let Some(last) = months.last_mut().filter(|(k, _)| k == &label) {
                 last.1.push(ev);
             } else {
@@ -1407,11 +1408,11 @@ fn cause_label(cause: &str) -> String {
     }
 }
 
-fn month_group_label(rfc3339: &str) -> String {
+fn day_group_label(rfc3339: &str, this_year: i32) -> String {
     let Ok(dt) = chrono::DateTime::parse_from_rfc3339(rfc3339) else {
         return String::new();
     };
-    crate::local_time::month_year(&dt.with_timezone(&Local))
+    crate::local_time::day_heading(&dt.with_timezone(&Local), this_year)
 }
 
 struct WakeTimeTip(String);

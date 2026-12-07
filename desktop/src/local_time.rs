@@ -30,23 +30,31 @@ fn month_day_in<D: Datelike>(d: &D, language: &str) -> String {
     }
 }
 
-/// FEN-983: a month heading ("November 2026" in English, numeric year-month in zh-CN) in the app's language.
-pub fn month_year<D: Datelike>(d: &D) -> String {
-    month_year_in(d, crate::i18n::language())
+/// FEN-1135: a day heading for the Activities timeline in the app's language:
+/// "Mon Dec 7" in English, "12月7日 周一" in zh-CN. Days outside `this_year`
+/// carry the year ("Mon Dec 7, 2025", "2025年12月7日 周一").
+pub fn day_heading<D: Datelike>(d: &D, this_year: i32) -> String {
+    day_heading_in(d, this_year, crate::i18n::language())
 }
 
-fn month_year_in<D: Datelike>(d: &D, language: &str) -> String {
+fn day_heading_in<D: Datelike>(d: &D, this_year: i32, language: &str) -> String {
+    let weekday = d.weekday().num_days_from_monday() as usize;
+    let other_year = d.year() != this_year;
     if language == "zh-CN" {
-        format!("{}\u{5e74}{}\u{6708}", d.year(), d.month())
+        let year = if other_year { format!("{}\u{5e74}", d.year()) } else { String::new() };
+        format!("{year}{} {}", month_day_in(d, language), WEEKDAYS_ZH[weekday])
     } else {
-        format!("{} {}", MONTHS_LONG[d.month0() as usize], d.year())
+        let year = if other_year { format!(", {}", d.year()) } else { String::new() };
+        format!("{} {}{year}", WEEKDAYS[weekday], month_day_in(d, language))
     }
 }
 
-const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const MONTHS_LONG: [&str; 12] = [
-    "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December",
+const WEEKDAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const WEEKDAYS_ZH: [&str; 7] = [
+    "\u{5468}\u{4e00}", "\u{5468}\u{4e8c}", "\u{5468}\u{4e09}", "\u{5468}\u{56db}",
+    "\u{5468}\u{4e94}", "\u{5468}\u{516d}", "\u{5468}\u{65e5}",
 ];
+const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 /// `YYYY-MM-DD HH:MM`, for a knowledge entry.
 pub fn stamp(at: &str) -> String {
@@ -213,7 +221,15 @@ mod tests {
         let d = chrono::NaiveDate::from_ymd_opt(2026, 11, 6).unwrap();
         assert_eq!(month_day_in(&d, "en-US"), "Nov 6");
         assert_eq!(month_day_in(&d, "zh-CN"), "11\u{6708}6\u{65e5}");
-        assert_eq!(month_year_in(&d, "en-US"), "November 2026");
-        assert_eq!(month_year_in(&d, "zh-CN"), "2026\u{5e74}11\u{6708}");
+    }
+
+    #[test]
+    fn day_headings_name_the_weekday_and_add_other_years() {
+        let d = chrono::NaiveDate::from_ymd_opt(2026, 12, 7).unwrap();
+        assert_eq!(day_heading_in(&d, 2026, "en-US"), "Mon Dec 7");
+        assert_eq!(day_heading_in(&d, 2026, "zh-CN"), "12\u{6708}7\u{65e5} \u{5468}\u{4e00}");
+        let old = chrono::NaiveDate::from_ymd_opt(2025, 12, 7).unwrap();
+        assert_eq!(day_heading_in(&old, 2026, "en-US"), "Sun Dec 7, 2025");
+        assert_eq!(day_heading_in(&old, 2026, "zh-CN"), "2025\u{5e74}12\u{6708}7\u{65e5} \u{5468}\u{65e5}");
     }
 }
