@@ -377,16 +377,22 @@ func quote(value string) string {
 // of it ran on the worker and the caller may run it elsewhere.
 func (executor runner) runWorker(ctx context.Context, worker placement.Worker, s source, submodules bool, command []string, stdout, stderr io.Writer) (ran bool, exit int, err error) {
 	base := ".cache/fennec/build/" + s.key()
-	prepare := "set -e; mkdir -p \"$HOME\"/" + quote(base) + "; cd \"$HOME\"/" + quote(base) + "; test -d mirror.git || git init -q --bare mirror.git"
+	prepare := "set -e; mkdir -p \"$HOME\"/" + quote(base) + "; cd \"$HOME\"/" + quote(base) + "; test -d mirror.git || git init -q --bare mirror.git >/dev/null"
 	if s.origin != "" {
 		// Best effort, with the worker's own access and bandwidth: a
 		// private origin it cannot read just means a bigger push.
 		prepare += "; GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND='ssh -o BatchMode=yes -o ConnectTimeout=10' GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=20 git -C mirror.git fetch -q --no-tags " + quote(s.origin) + " '+refs/heads/*:refs/remotes/origin/*' >/dev/null 2>&1 || true"
 	}
-	if code, err := executor.local(ctx, append(append([]string{}, executor.ssh...), worker.Alias, "sh -c "+quote(prepare)), io.Discard, stderr); err != nil || code != 0 {
+	prepare += "; printf '%s\\n' \"$HOME\""
+	var prepareOut bytes.Buffer
+	if code, err := executor.local(ctx, append(append([]string{}, executor.ssh...), worker.Alias, "sh -c "+quote(prepare)), &prepareOut, stderr); err != nil || code != 0 {
 		return false, 0, nil
 	}
-	push := []string{"git", "-C", s.top, "-c", "core.sshCommand=" + strings.Join(quoteAll(executor.ssh), " "), "push", "-q", "--no-verify", "--force", worker.Alias + ":" + base + "/mirror.git", s.revision + ":refs/fennec/snap/" + s.revision}
+	mirror := base + "/mirror.git"
+	if remoteHome := lastNonEmptyLine(prepareOut.String()); remoteHome != "" {
+		mirror = strings.TrimRight(remoteHome, "/") + "/" + mirror
+	}
+	push := []string{"git", "-C", s.top, "-c", "core.sshCommand=" + strings.Join(quoteAll(executor.ssh), " "), "push", "-q", "--no-verify", "--force", worker.Alias + ":" + mirror, s.revision + ":refs/fennec/snap/" + s.revision}
 	if code, err := executor.local(ctx, push, io.Discard, stderr); err != nil || code != 0 {
 		return false, 0, nil
 	}
@@ -409,6 +415,16 @@ func quoteAll(values []string) []string {
 		out[i] = quote(v)
 	}
 	return out
+}
+
+func lastNonEmptyLine(s string) string {
+	var last string
+	for _, line := range strings.Split(s, "\n") {
+		if trimmed := strings.TrimSpace(line); trimmed != "" {
+			last = trimmed
+		}
+	}
+	return last
 }
 
 // remoteScript prepares a slot's checkout at the snapshot and runs the
