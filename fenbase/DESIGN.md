@@ -48,6 +48,14 @@ Tool routing is adapter-specific: use native remote-execution support, ACP clien
 
 ## Process architecture and sandbox
 
+![Fenbase architecture: Control, Model calls and Workload](docs/architecture.svg)
+
+[Static PNG fallback](docs/architecture.png). The diagram describes the target architecture, not a claim that every backend or harness is implemented.
+
+Solid blue-gray **Control** links carry prompts into sessions and output back to clients. Dashed violet-gray **Workload** links carry explicit commands to execution machines and results back; a connected computer can serve both roles, while mobile devices only control sessions. Runta VMs use the same workload contract as user-connected machines. Fine light-gray **Model calls** links carry requests and replies between sessions and model providers; OCI images and object storage support environment reuse and workspace persistence separately.
+
+The self-contained SVG repeats two slow 20-second turns: a mobile prompt reaches a session, the session exchanges a model request/reply, dispatches a command to Linux Server (then Runta VMs on the next turn), receives its result, and streams output to both MacBook and mobile. Persistent workspaces are shared across sessions, so opening another session does not fetch a second copy of the same workspace. Remote execution still transfers changes at tool boundaries as described above. Agent glyphs are embedded from the existing `website/public/icons/` assets; provider names are text only. Reduced-motion viewers retain the static architecture and numbered flow.
+
 Postgres uses one main server executable (`postgres`) with a supervisor, per-connection backend processes, background processes and shared state. Client tools such as `psql` are separate binaries. Fenbase uses **one Go binary with subcommands**, consistent with this repository's Go implementation rule and root module, plus separately installed harness binaries:
 
 ```text

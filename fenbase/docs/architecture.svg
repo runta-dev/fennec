@@ -1,0 +1,159 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1600" height="1160" viewBox="0 0 1600 1160" role="img" aria-labelledby="title description">
+  <title id="title">Fenbase architecture — control, model calls and distributed execution</title>
+  <desc id="description">Fenbase is the centralized sessions host and system of record for session trajectories and persistent workspaces. Mac mini, MacBook, Windows PC and Linux Server can both control sessions and execute workloads. Mobile devices control sessions only. OpenAI, Anthropic and Gemini exchange model requests and replies with sessions. OCI images reuse environments; object storage persists workspaces. Runta VMs execute the same workloads as connected user machines. Each 20-second turn follows a mobile prompt, model request and reply, remote command and result, then output to MacBook and mobile. Successive turns alternate Linux Server and Runta VMs.</desc>
+  <defs>
+    <marker id="control-arrow" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M1 1 6 4 1 7" fill="none" stroke="#899aa6" stroke-width="1.2"/></marker>
+    <marker id="workload-arrow" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M1 1 6 4 1 7" fill="none" stroke="#9c91ab" stroke-width="1.2"/></marker>
+    <marker id="model-arrow" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M1 1 6 4 1 7" fill="none" stroke="#bcc1c5" stroke-width="1.2"/></marker>
+    <style>
+      text { font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; fill: #303237; }
+      .muted { fill: #74777e; }
+      .small { font-size: 16px; }
+      .label { font-size: 19px; font-weight: 500; }
+      .section { font-size: 14px; font-weight: 600; letter-spacing: 1.8px; fill: #777a80; }
+      .card { fill: #fcfcfc; stroke: #d6d7da; stroke-width: 1.4; }
+      .external { fill: #fafafa; stroke: #cfd1d5; stroke-width: 1.4; stroke-dasharray: 6 7; }
+      .control { fill: none; stroke: #899aa6; stroke-width: 1.7; marker-start: url(#control-arrow); marker-end: url(#control-arrow); }
+      .workload { fill: none; stroke: #9c91ab; stroke-width: 1.7; stroke-dasharray: 6 6; marker-start: url(#workload-arrow); marker-end: url(#workload-arrow); }
+      .model { fill: none; stroke: #bcc1c5; stroke-width: 1.1; marker-start: url(#model-arrow); marker-end: url(#model-arrow); }
+      .resource { fill: none; stroke: #d1d3d6; stroke-width: 1.2; }
+      .packet { opacity: 0; }
+      .activity { fill: #cdd0d4; }
+      .active-bar { fill: #9ba7ae; animation: thinking 20s ease-in-out infinite; }
+      .phase { opacity: 0; animation: phase 20s ease-in-out infinite; }
+      .phase-model { animation-delay: 3s; }
+      .phase-command { animation-delay: 7s; }
+      .phase-result { animation-delay: 11s; }
+      .phase-output { animation-delay: 14s; }
+      @keyframes thinking { 0%, 14%, 38%, 69%, 85%, 100% { opacity: .25; } 18%, 34%, 72%, 80% { opacity: 1; } }
+      @keyframes phase { 0%, 16%, 100% { opacity: 0; } 3%, 13% { opacity: 1; } }
+      @media (prefers-reduced-motion: reduce) { .packet, .phase { display: none; } .active-bar { animation: none; } }
+    </style>
+  </defs>
+
+  <rect width="1600" height="1160" fill="#f8f8f9"/>
+  <text x="64" y="65" font-size="30" font-weight="600">Fenbase</text>
+  <text x="64" y="96" class="muted" font-size="18">One session home. Compute wherever you need it.</text>
+
+  <g transform="translate(1090 45)">
+    <path d="M0 0 H42" class="control"/><text x="58" y="6" class="small">Control</text>
+    <path d="M0 31 H42" class="workload"/><text x="58" y="37" class="small">Workload</text>
+    <path d="M0 62 H42" class="model"/><text x="58" y="68" class="small">Model calls</text>
+    <text x="170" y="6" class="small muted">Prompt / output</text>
+    <text x="170" y="37" class="small muted">Command / result</text>
+    <text x="170" y="68" class="small muted">Request / reply</text>
+  </g>
+
+  <rect x="540" y="150" width="500" height="100" rx="22" class="external"/>
+  <text x="1064" y="192" class="label muted">Model providers</text>
+  <text x="1064" y="218" class="small muted">Requests / replies</text>
+  <g text-anchor="middle" class="label">
+    <rect x="560" y="175" width="126" height="46" rx="12" class="card"/><text x="623" y="205">OpenAI</text>
+    <rect x="699" y="175" width="145" height="46" rx="12" class="card"/><text x="771" y="205">Anthropic</text>
+    <rect x="857" y="175" width="118" height="46" rx="12" class="card"/><text x="916" y="205">Gemini</text>
+    <text x="1007" y="205">…</text>
+  </g>
+
+  <text x="64" y="291" class="section">CLIENTS</text>
+  <text x="64" y="320" class="small muted">Control sessions · optionally run tools</text>
+  <rect x="64" y="351" width="368" height="38" rx="9" fill="#eeeff1"/>
+  <text x="80" y="376" font-size="16" fill="#656a72">fennec://host/workspace</text>
+
+  <path id="control-mini" d="M294 438 C407 438 422 461 540 461" class="control"/>
+  <path id="workload-mini" d="M294 452 C407 452 422 475 540 475" class="workload"/>
+  <path id="control-macbook" d="M294 538 C410 538 422 511 540 511" class="control"/>
+  <path id="workload-macbook" d="M294 552 C410 552 422 525 540 525" class="workload"/>
+  <path id="control-windows" d="M294 638 C410 638 422 561 540 561" class="control"/>
+  <path id="workload-windows" d="M294 652 C410 652 422 575 540 575" class="workload"/>
+  <path id="control-linux" d="M294 738 C410 738 422 611 540 611" class="control"/>
+  <path id="workload-linux" d="M294 752 C410 752 422 625 540 625" class="workload"/>
+  <path id="control-mobile" d="M294 838 C410 838 422 661 540 661" class="control"/>
+
+  <g>
+    <rect x="64" y="411" width="230" height="68" rx="15" class="card"/>
+    <text x="84" y="439" class="label">Mac mini</text><text x="84" y="462" class="small muted">Control + Workload</text>
+    <rect x="64" y="511" width="230" height="68" rx="15" class="card"/>
+    <text x="84" y="539" class="label">MacBook</text><text x="84" y="562" class="small muted">Control + Workload</text>
+    <rect x="64" y="611" width="230" height="68" rx="15" class="card"/>
+    <text x="84" y="639" class="label">Windows PC</text><text x="84" y="662" class="small muted">Control + Workload</text>
+    <rect x="64" y="711" width="230" height="68" rx="15" class="card"/>
+    <text x="84" y="739" class="label">Linux Server</text><text x="84" y="762" class="small muted">Control + Workload</text>
+    <rect x="64" y="811" width="230" height="68" rx="15" class="card"/>
+    <text x="84" y="839" class="label">Mobile devices</text><text x="84" y="862" class="small muted">Control only</text>
+    <text x="179" y="923" text-anchor="middle" font-size="28" class="muted">…</text>
+  </g>
+
+  <path d="M1040 473 C1130 473 1140 451 1240 451 M1040 483 C1130 483 1140 461 1240 461" class="resource"/>
+  <path d="M1040 808 C1130 808 1140 651 1240 651 M1040 818 C1130 818 1140 661 1240 661" class="resource"/>
+  <path d="M1040 625 C1142 625 1128 850 1240 850" fill="none" stroke="#f8f8f9" stroke-width="7"/>
+  <path id="workload-runta" d="M1040 625 C1142 625 1128 850 1240 850" class="workload"/>
+
+  <rect x="540" y="340" width="500" height="610" rx="26" fill="#eeeff1" stroke="#ced0d4" stroke-width="1.5"/>
+  <path id="model-openai" d="M854 438 V340 C854 288 623 294 623 226" class="model"/>
+  <path id="model-anthropic" d="M914 438 V340 C914 288 771 294 771 226" class="model"/>
+  <path id="model-gemini" d="M974 438 V340 C974 288 916 294 916 226" class="model"/>
+  <text x="568" y="383" font-size="28" font-weight="600">Fenbase</text>
+  <text x="568" y="414" class="muted" font-size="18">Centralized Sessions Host</text>
+  <rect x="566" y="438" width="448" height="270" rx="16" fill="#fdfdfd" stroke="#d8d9dc" stroke-width="1.3"/>
+  <text x="588" y="468" class="section">SESSIONS</text>
+  <g class="label">
+    <g id="icon-codex" transform="translate(588 487)"><svg width="26" height="26" viewBox="0 0 24 24" fill="#555962"><title>Codex</title><path d="M19.503 0H4.496A4.496 4.496 0 000 4.496v15.007A4.496 4.496 0 004.496 24h15.007A4.496 4.496 0 0024 19.503V4.496A4.496 4.496 0 0019.503 0z" fill="#fff"></path><path d="M9.064 3.344a4.578 4.578 0 012.285-.312c1 .115 1.891.54 2.673 1.275.01.01.024.017.037.021a.09.09 0 00.043 0 4.55 4.55 0 013.046.275l.047.022.116.057a4.581 4.581 0 012.188 2.399c.209.51.313 1.041.315 1.595a4.24 4.24 0 01-.134 1.223.123.123 0 00.03.115c.594.607.988 1.33 1.183 2.17.289 1.425-.007 2.71-.887 3.854l-.136.166a4.548 4.548 0 01-2.201 1.388.123.123 0 00-.081.076c-.191.551-.383 1.023-.74 1.494-.9 1.187-2.222 1.846-3.711 1.838-1.187-.006-2.239-.44-3.157-1.302a.107.107 0 00-.105-.024c-.388.125-.78.143-1.204.138a4.441 4.441 0 01-1.945-.466 4.544 4.544 0 01-1.61-1.335c-.152-.202-.303-.392-.414-.617a5.81 5.81 0 01-.37-.961 4.582 4.582 0 01-.014-2.298.124.124 0 00.006-.056.085.085 0 00-.027-.048 4.467 4.467 0 01-1.034-1.651 3.896 3.896 0 01-.251-1.192 5.189 5.189 0 01.141-1.6c.337-1.112.982-1.985 1.933-2.618.212-.141.413-.251.601-.33.215-.089.43-.164.646-.227a.098.098 0 00.065-.066 4.51 4.51 0 01.829-1.615 4.535 4.535 0 011.837-1.388zm3.482 10.565a.637.637 0 000 1.272h3.636a.637.637 0 100-1.272h-3.636zM8.462 9.23a.637.637 0 00-1.106.631l1.272 2.224-1.266 2.136a.636.636 0 101.095.649l1.454-2.455a.636.636 0 00.005-.64L8.462 9.23z" fill="url(#lobe-icons-codex-_R_0_)"></path><defs><linearGradient gradientUnits="userSpaceOnUse" id="lobe-icons-codex-_R_0_" x1="12" x2="12" y1="3" y2="21"><stop stop-color="#B1A7FF"></stop><stop offset=".5" stop-color="#7A9DFF"></stop><stop offset="1" stop-color="#3941FF"></stop></linearGradient></defs></svg></g><text x="629" y="507">Codex</text>
+    <g id="icon-pi" transform="translate(588 535)"><svg width="26" height="26" viewBox="0 0 24 24" fill="#555962"><title>Pi</title><path clip-rule="evenodd" d="M1 1h16.5v11H12v5.5H6.5V23H1V1zm5.5 5.5V12H12V6.5H6.5z"></path><path d="M17.5 12H23v11h-5.5V12z"></path></svg></g><text x="629" y="555">Pi</text>
+    <g id="icon-agy" transform="translate(588 583)"><svg width="26" height="26" viewBox="0 0 24 24" fill="#555962"><title>Antigravity</title><mask height="23" id="lobe-icons-antigravity-0-_R_0_" maskUnits="userSpaceOnUse" width="24" x="0" y="1"><path d="M21.751 22.607c1.34 1.005 3.35.335 1.508-1.508C17.73 15.74 18.904 1 12.037 1 5.17 1 6.342 15.74.815 21.1c-2.01 2.009.167 2.511 1.507 1.506 5.192-3.517 4.857-9.714 9.715-9.714 4.857 0 4.522 6.197 9.714 9.715z" fill="#fff"></path></mask><g mask="url(#lobe-icons-antigravity-0-_R_0_)"><g filter="url(#lobe-icons-antigravity-1-_R_0_)"><path d="M-1.018-3.992c-.408 3.591 2.686 6.89 6.91 7.37 4.225.48 7.98-2.043 8.387-5.633.408-3.59-2.686-6.89-6.91-7.37-4.225-.479-7.98 2.043-8.387 5.633z" fill="#FFE432"></path></g><g filter="url(#lobe-icons-antigravity-2-_R_0_)"><path d="M15.269 7.747c1.058 4.557 5.691 7.374 10.348 6.293 4.657-1.082 7.575-5.653 6.516-10.21-1.058-4.556-5.691-7.374-10.348-6.292-4.657 1.082-7.575 5.653-6.516 10.21z" fill="#FC413D"></path></g><g filter="url(#lobe-icons-antigravity-3-_R_0_)"><path d="M-12.443 10.804c1.338 4.703 7.36 7.11 13.453 5.378 6.092-1.733 9.947-6.95 8.61-11.652C8.282-.173 2.26-2.58-3.833-.848-9.925.884-13.78 6.1-12.443 10.804z" fill="#00B95C"></path></g><g filter="url(#lobe-icons-antigravity-4-_R_0_)"><path d="M-12.443 10.804c1.338 4.703 7.36 7.11 13.453 5.378 6.092-1.733 9.947-6.95 8.61-11.652C8.282-.173 2.26-2.58-3.833-.848-9.925.884-13.78 6.1-12.443 10.804z" fill="#00B95C"></path></g><g filter="url(#lobe-icons-antigravity-5-_R_0_)"><path d="M-7.608 14.703c3.352 3.424 9.126 3.208 12.896-.483 3.77-3.69 4.108-9.459.756-12.883C2.69-2.087-3.083-1.871-6.853 1.82c-3.77 3.69-4.108 9.458-.755 12.883z" fill="#00B95C"></path></g><g filter="url(#lobe-icons-antigravity-6-_R_0_)"><path d="M9.932 27.617c1.04 4.482 5.384 7.303 9.7 6.3 4.316-1.002 6.971-5.448 5.93-9.93-1.04-4.483-5.384-7.304-9.7-6.301-4.316 1.002-6.971 5.448-5.93 9.93z" fill="#3186FF"></path></g><g filter="url(#lobe-icons-antigravity-7-_R_0_)"><path d="M2.572-8.185C.392-3.329 2.778 2.472 7.9 4.771c5.122 2.3 11.042.227 13.222-4.63 2.18-4.855-.205-10.656-5.327-12.955-5.122-2.3-11.042-.227-13.222 4.63z" fill="#FBBC04"></path></g><g filter="url(#lobe-icons-antigravity-8-_R_0_)"><path d="M-3.267 38.686c-5.277-2.072 3.742-19.117 5.984-24.83 2.243-5.712 8.34-8.664 13.616-6.592 5.278 2.071 11.533 13.482 9.29 19.195-2.242 5.713-23.613 14.298-28.89 12.227z" fill="#3186FF"></path></g><g filter="url(#lobe-icons-antigravity-9-_R_0_)"><path d="M28.71 17.471c-1.413 1.649-5.1.808-8.236-1.878-3.135-2.687-4.531-6.201-3.118-7.85 1.412-1.649 5.1-.808 8.235 1.878s4.532 6.2 3.119 7.85z" fill="#749BFF"></path></g><g filter="url(#lobe-icons-antigravity-10-_R_0_)"><path d="M18.163 9.077c5.81 3.93 12.502 4.19 14.946.577 2.443-3.612-.287-9.727-6.098-13.658-5.81-3.931-12.502-4.19-14.946-.577-2.443 3.612.287 9.727 6.098 13.658z" fill="#FC413D"></path></g><g filter="url(#lobe-icons-antigravity-11-_R_0_)"><path d="M-.915 2.684c-1.44 3.473-.97 6.967 1.05 7.804 2.02.837 4.824-1.3 6.264-4.772 1.44-3.473.97-6.967-1.05-7.804-2.02-.837-4.824 1.3-6.264 4.772z" fill="#FFEE48"></path></g></g><defs><filter color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse" height="17.587" id="lobe-icons-antigravity-1-_R_0_" width="19.838" x="-3.288" y="-11.917"><feFlood flood-opacity="0" result="BackgroundImageFix"></feFlood><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"></feBlend><feGaussianBlur result="effect1_foregroundBlur_977_115" stdDeviation="1.117"></feGaussianBlur></filter><filter color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse" height="38.565" id="lobe-icons-antigravity-2-_R_0_" width="38.9" x="4.251" y="-13.493"><feFlood flood-opacity="0" result="BackgroundImageFix"></feFlood><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"></feBlend><feGaussianBlur result="effect1_foregroundBlur_977_115" stdDeviation="5.4"></feGaussianBlur></filter><filter color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse" height="36.517" id="lobe-icons-antigravity-3-_R_0_" width="40.955" x="-21.889" y="-10.592"><feFlood flood-opacity="0" result="BackgroundImageFix"></feFlood><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"></feBlend><feGaussianBlur result="effect1_foregroundBlur_977_115" stdDeviation="4.591"></feGaussianBlur></filter><filter color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse" height="36.517" id="lobe-icons-antigravity-4-_R_0_" width="40.955" x="-21.889" y="-10.592"><feFlood flood-opacity="0" result="BackgroundImageFix"></feFlood><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"></feBlend><feGaussianBlur result="effect1_foregroundBlur_977_115" stdDeviation="4.591"></feGaussianBlur></filter><filter color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse" height="36.595" id="lobe-icons-antigravity-5-_R_0_" width="36.632" x="-19.099" y="-10.278"><feFlood flood-opacity="0" result="BackgroundImageFix"></feFlood><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"></feBlend><feGaussianBlur result="effect1_foregroundBlur_977_115" stdDeviation="4.591"></feGaussianBlur></filter><filter color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse" height="34.087" id="lobe-icons-antigravity-6-_R_0_" width="33.533" x=".981" y="8.758"><feFlood flood-opacity="0" result="BackgroundImageFix"></feFlood><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"></feBlend><feGaussianBlur result="effect1_foregroundBlur_977_115" stdDeviation="4.363"></feGaussianBlur></filter><filter color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse" height="35.276" id="lobe-icons-antigravity-7-_R_0_" width="35.978" x="-6.143" y="-21.659"><feFlood flood-opacity="0" result="BackgroundImageFix"></feFlood><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"></feBlend><feGaussianBlur result="effect1_foregroundBlur_977_115" stdDeviation="3.954"></feGaussianBlur></filter><filter color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse" height="46.523" id="lobe-icons-antigravity-8-_R_0_" width="45.114" x="-11.96" y="-.46"><feFlood flood-opacity="0" result="BackgroundImageFix"></feFlood><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"></feBlend><feGaussianBlur result="effect1_foregroundBlur_977_115" stdDeviation="3.531"></feGaussianBlur></filter><filter color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse" height="24.054" id="lobe-icons-antigravity-9-_R_0_" width="25.094" x="10.485" y=".58"><feFlood flood-opacity="0" result="BackgroundImageFix"></feFlood><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"></feBlend><feGaussianBlur result="effect1_foregroundBlur_977_115" stdDeviation="3.159"></feGaussianBlur></filter><filter color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse" height="30.007" id="lobe-icons-antigravity-10-_R_0_" width="33.508" x="5.833" y="-12.467"><feFlood flood-opacity="0" result="BackgroundImageFix"></feFlood><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"></feBlend><feGaussianBlur result="effect1_foregroundBlur_977_115" stdDeviation="2.669"></feGaussianBlur></filter><filter color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse" height="26.151" id="lobe-icons-antigravity-11-_R_0_" width="22.194" x="-8.355" y="-8.876"><feFlood flood-opacity="0" result="BackgroundImageFix"></feFlood><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"></feBlend><feGaussianBlur result="effect1_foregroundBlur_977_115" stdDeviation="3.303"></feGaussianBlur></filter></defs></svg></g><text x="629" y="603">Agy</text>
+    <g id="icon-claude" transform="translate(588 631)"><svg width="26" height="26" viewBox="0 0 24 24" fill="#555962"><title>Claude Code</title><path clip-rule="evenodd" d="M20.998 10.949H24v3.102h-3v3.028h-1.487V20H18v-2.921h-1.487V20H15v-2.921H9V20H7.488v-2.921H6V20H4.487v-2.921H3V14.05H0V10.95h3V5h17.998v5.949zM6 10.949h1.488V8.102H6v2.847zm10.51 0H18V8.102h-1.49v2.847z" fill="#D97757" fill-rule="evenodd"></path></svg></g><text x="629" y="651">Claude Code</text>
+    <text x="629" y="688" class="muted">…</text>
+  </g>
+  <g class="activity">
+    <rect x="806" y="495" width="62" height="10" rx="5"/><rect x="877" y="495" width="28" height="10" rx="5"/><rect x="914" y="495" width="26" height="10" rx="5"/>
+    <rect x="806" y="543" width="36" height="10" rx="5"/><rect x="851" y="543" width="54" height="10" rx="5"/><rect x="914" y="543" width="19" height="10" rx="5"/>
+    <rect x="806" y="591" width="53" height="10" rx="5"/><rect x="868" y="591" width="25" height="10" rx="5"/><rect x="902" y="591" width="38" height="10" rx="5"/>
+    <rect x="806" y="639" width="30" height="10" rx="5"/><rect x="845" y="639" width="55" height="10" rx="5"/><rect x="909" y="639" width="31" height="10" rx="5"/>
+  </g>
+  <rect x="806" y="495" width="62" height="10" rx="5" class="active-bar"/>
+  <g fill="#2d9b72"><circle cx="980" cy="500" r="4.5"/><circle cx="980" cy="548" r="4.5"/><circle cx="980" cy="596" r="4.5"/><circle cx="980" cy="644" r="4.5"/></g>
+
+  <text x="568" y="750" font-size="20" font-weight="500">Persistent Workspaces</text>
+  <text x="568" y="776" class="small muted">Shared by sessions · fetch files once per workspace</text>
+  <rect x="566" y="794" width="448" height="66" rx="13" fill="#f9f9fa" stroke="#d8d9dc"/>
+  <path d="M751 809 V846 M935 809 V846" stroke="#dedfe2"/>
+  <text x="588" y="834" class="label">Workspace A</text><text x="772" y="834" class="label">Workspace B</text><text x="966" y="834" class="label">…</text>
+  <text x="568" y="897" class="small muted">System of record: all trajectories + workspace files</text>
+  <text x="568" y="924" class="small muted">Core agent loops + file access; tools execute remotely</text>
+
+  <text x="1240" y="320" class="section">BACKENDS</text>
+  <rect x="1240" y="411" width="296" height="100" rx="18" class="external"/>
+  <text x="1262" y="451" class="label">OCI image registry</text><text x="1262" y="481" class="small muted">Reuse environments</text>
+  <rect x="1240" y="611" width="296" height="100" rx="18" class="external"/>
+  <text x="1262" y="651" class="label">Object storage</text><text x="1262" y="681" class="small muted">Persist workspaces</text>
+  <rect x="1240" y="811" width="296" height="100" rx="18" class="external"/>
+  <text x="1262" y="851" class="label">Runta VMs</text><text x="1262" y="881" class="small muted">Workload only · on-demand compute</text>
+  <text x="1240" y="945" class="small muted">Same execution contract</text><text x="1240" y="970" class="small muted">as your connected machines</text>
+
+  <g id="flow-packets">
+    <g class="packet"><circle r="4.5" fill="#678495"/><animateMotion dur="40s" repeatCount="indefinite" calcMode="linear" keyTimes="0;0.0125;0.075;1" keyPoints="0;0;1;1"><mpath xlink:href="#control-mobile"/></animateMotion><animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.0125;0.02;0.0675;0.075;1" dur="40s" repeatCount="indefinite"/></g>
+    <g class="packet"><circle r="4" fill="#f8f8f9" stroke="#919ba2" stroke-width="1.7"/><animateMotion dur="40s" repeatCount="indefinite" calcMode="linear" keyTimes="0;0.0875;0.125;1" keyPoints="0;0;1;1"><mpath xlink:href="#model-openai"/></animateMotion><animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.0875;0.095;0.11750000000000001;0.125;1" dur="40s" repeatCount="indefinite"/></g>
+    <g class="packet"><circle r="4" fill="#f8f8f9" stroke="#919ba2" stroke-width="1.7"/><animateMotion dur="40s" repeatCount="indefinite" calcMode="linear" keyTimes="0;0.13;0.16999999999999998;1" keyPoints="1;1;0;0"><mpath xlink:href="#model-openai"/></animateMotion><animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.13;0.1375;0.1625;0.16999999999999998;1" dur="40s" repeatCount="indefinite"/></g>
+    <g class="packet"><rect x="-4" y="-4" width="8" height="8" rx="2" fill="#857493"/><animateMotion dur="40s" repeatCount="indefinite" calcMode="linear" keyTimes="0;0.195;0.2625;1" keyPoints="1;1;0;0"><mpath xlink:href="#workload-linux"/></animateMotion><animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.195;0.20249999999999999;0.255;0.2625;1" dur="40s" repeatCount="indefinite"/></g>
+    <g class="packet"><rect x="-4" y="-4" width="8" height="8" rx="2" fill="#857493"/><animateMotion dur="40s" repeatCount="indefinite" calcMode="linear" keyTimes="0;0.2875;0.35;1" keyPoints="0;0;1;1"><mpath xlink:href="#workload-linux"/></animateMotion><animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.2875;0.29500000000000004;0.34249999999999997;0.35;1" dur="40s" repeatCount="indefinite"/></g>
+    <g class="packet"><circle r="4.5" fill="#678495"/><animateMotion dur="40s" repeatCount="indefinite" calcMode="linear" keyTimes="0;0.375;0.45;1" keyPoints="1;1;0;0"><mpath xlink:href="#control-macbook"/></animateMotion><animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.375;0.3825;0.4425;0.45;1" dur="40s" repeatCount="indefinite"/></g>
+    <g class="packet"><circle r="4.5" fill="#678495"/><animateMotion dur="40s" repeatCount="indefinite" calcMode="linear" keyTimes="0;0.375;0.45;1" keyPoints="1;1;0;0"><mpath xlink:href="#control-mobile"/></animateMotion><animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.375;0.3825;0.4425;0.45;1" dur="40s" repeatCount="indefinite"/></g>
+    <g class="packet"><circle r="4.5" fill="#678495"/><animateMotion dur="40s" repeatCount="indefinite" calcMode="linear" keyTimes="0;0.5125;0.575;1" keyPoints="0;0;1;1"><mpath xlink:href="#control-mobile"/></animateMotion><animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.5125;0.52;0.5675;0.575;1" dur="40s" repeatCount="indefinite"/></g>
+    <g class="packet"><circle r="4" fill="#f8f8f9" stroke="#919ba2" stroke-width="1.7"/><animateMotion dur="40s" repeatCount="indefinite" calcMode="linear" keyTimes="0;0.5875;0.625;1" keyPoints="0;0;1;1"><mpath xlink:href="#model-openai"/></animateMotion><animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.5875;0.595;0.6174999999999999;0.625;1" dur="40s" repeatCount="indefinite"/></g>
+    <g class="packet"><circle r="4" fill="#f8f8f9" stroke="#919ba2" stroke-width="1.7"/><animateMotion dur="40s" repeatCount="indefinite" calcMode="linear" keyTimes="0;0.63;0.67;1" keyPoints="1;1;0;0"><mpath xlink:href="#model-openai"/></animateMotion><animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.63;0.6375;0.6625;0.67;1" dur="40s" repeatCount="indefinite"/></g>
+    <g class="packet"><rect x="-4" y="-4" width="8" height="8" rx="2" fill="#857493"/><animateMotion dur="40s" repeatCount="indefinite" calcMode="linear" keyTimes="0;0.6950000000000001;0.7625;1" keyPoints="0;0;1;1"><mpath xlink:href="#workload-runta"/></animateMotion><animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.6950000000000001;0.7025;0.755;0.7625;1" dur="40s" repeatCount="indefinite"/></g>
+    <g class="packet"><rect x="-4" y="-4" width="8" height="8" rx="2" fill="#857493"/><animateMotion dur="40s" repeatCount="indefinite" calcMode="linear" keyTimes="0;0.7875;0.85;1" keyPoints="1;1;0;0"><mpath xlink:href="#workload-runta"/></animateMotion><animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.7875;0.795;0.8425;0.85;1" dur="40s" repeatCount="indefinite"/></g>
+    <g class="packet"><circle r="4.5" fill="#678495"/><animateMotion dur="40s" repeatCount="indefinite" calcMode="linear" keyTimes="0;0.875;0.95;1" keyPoints="1;1;0;0"><mpath xlink:href="#control-macbook"/></animateMotion><animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.875;0.8825;0.9425000000000001;0.95;1" dur="40s" repeatCount="indefinite"/></g>
+    <g class="packet"><circle r="4.5" fill="#678495"/><animateMotion dur="40s" repeatCount="indefinite" calcMode="linear" keyTimes="0;0.875;0.95;1" keyPoints="1;1;0;0"><mpath xlink:href="#control-mobile"/></animateMotion><animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.875;0.8825;0.9425000000000001;0.95;1" dur="40s" repeatCount="indefinite"/></g>
+  </g>
+
+  <path d="M64 1005 H1536" stroke="#dedfe2"/>
+  <text x="64" y="1040" class="section">ONE COMPLETE TURN</text>
+  <text x="1536" y="1040" text-anchor="end" class="small muted">20s per turn · alternates Linux Server / Runta VMs</text>
+  <g font-size="17">
+    <text x="64" y="1080">1   Mobile prompt</text><text x="352" y="1080">2   Model request + reply</text>
+    <text x="705" y="1080">3   Remote command</text><text x="1012" y="1080">4   Result returns</text><text x="1283" y="1080">5   Output to both</text>
+    <text x="64" y="1107" class="small muted">Mobile → Session</text><text x="352" y="1107" class="small muted">Session ↔ Provider</text>
+    <text x="705" y="1107" class="small muted">Session → Linux / Runta</text><text x="1012" y="1107" class="small muted">Worker → Session</text><text x="1283" y="1107" class="small muted">MacBook + Mobile</text>
+  </g>
+  <g fill="#899aa6"><rect x="64" y="1126" width="220" height="3" rx="1.5" class="phase"/><rect x="352" y="1126" width="270" height="3" rx="1.5" class="phase phase-model"/><rect x="705" y="1126" width="225" height="3" rx="1.5" class="phase phase-command"/><rect x="1012" y="1126" width="200" height="3" rx="1.5" class="phase phase-result"/><rect x="1283" y="1126" width="253" height="3" rx="1.5" class="phase phase-output"/></g>
+</svg>
