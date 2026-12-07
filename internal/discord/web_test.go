@@ -527,11 +527,35 @@ func TestQueryCDPUnixSocket(t *testing.T) {
 	}
 }
 
+func TestWebHostFollowsMonitorSetting(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("DISCORD_WEB_HOST", "")
+	if got, err := webHost(home); err != nil || got != "discord.com" {
+		t.Fatalf("default host = %q, %v", got, err)
+	}
+	if err := os.MkdirAll(filepath.Join(home, ".fen", "discord"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, ".fen", "discord", "web-host"), []byte("ptb.discord.com\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := webHost(home); err != nil || got != "ptb.discord.com" {
+		t.Fatalf("file host = %q, %v", got, err)
+	}
+	if got := webChannelURL("ptb.discord.com", "", "1576185850260226080"); got != "https://ptb.discord.com/channels/@me/1576185850260226080" {
+		t.Fatalf("unexpected ptb url: %s", got)
+	}
+	t.Setenv("DISCORD_WEB_HOST", "evil.example")
+	if _, err := webHost(home); err == nil {
+		t.Fatal("expected unsupported host error")
+	}
+}
+
 func TestWebSendValidationAndURL(t *testing.T) {
-	if got := webChannelURL("", "1576185850260226080"); got != "https://discord.com/channels/@me/1576185850260226080" {
+	if got := webChannelURL("discord.com", "", "1576185850260226080"); got != "https://discord.com/channels/@me/1576185850260226080" {
 		t.Fatalf("unexpected DM url: %s", got)
 	}
-	if got := webChannelURL("1501412015074312242", "1576185850260226080"); got != "https://discord.com/channels/1501412015074312242/1576185850260226080" {
+	if got := webChannelURL("discord.com", "1501412015074312242", "1576185850260226080"); got != "https://discord.com/channels/1501412015074312242/1576185850260226080" {
 		t.Fatalf("unexpected guild url: %s", got)
 	}
 	if _, err := WebSend(context.Background(), WebSendOptions{ChannelID: "bad", Text: "hi"}, nil); err == nil {

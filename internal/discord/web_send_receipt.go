@@ -83,7 +83,7 @@ func (trace *sendTrace) event(method string, raw json.RawMessage) {
 	}
 	if method == "Network.requestWillBeSent" {
 		endpoint, err := url.Parse(event.Request.URL)
-		if err != nil || endpoint.Hostname() != "discord.com" || event.Request.Method != "POST" || !strings.HasPrefix(endpoint.Path, "/api/") || !strings.HasSuffix(endpoint.Path, "/channels/"+trace.channelID+"/messages") {
+		if err != nil || !isWebHost(endpoint.Hostname()) || event.Request.Method != "POST" || !strings.HasPrefix(endpoint.Path, "/api/") || !strings.HasSuffix(endpoint.Path, "/channels/"+trace.channelID+"/messages") {
 			return
 		}
 		var body struct {

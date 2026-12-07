@@ -25,6 +25,32 @@ const (
 	maxSeenMessages = 5000
 )
 
+// webHosts are the official Discord Web hosts. Each keeps its own sign-in in
+// the shared browser profile (FEN-1003, FEN-1173).
+var webHosts = []string{"discord.com", "ptb.discord.com", "canary.discord.com"}
+
+// webHost returns the host the shared browser uses, chosen the same way as the
+// personal DM monitor in .agent/skills/discord: DISCORD_WEB_HOST, then
+// ~/.fen/discord/web-host, then discord.com.
+func webHost(home string) (string, error) {
+	host := strings.TrimSpace(os.Getenv("DISCORD_WEB_HOST"))
+	if host == "" && home != "" {
+		if data, err := os.ReadFile(filepath.Join(home, ".fen", "discord", "web-host")); err == nil {
+			host = strings.TrimSpace(string(data))
+		}
+	}
+	if host == "" {
+		return "discord.com", nil
+	}
+	if !slices.Contains(webHosts, host) {
+		return "", fmt.Errorf("discord: unsupported Discord web host %q", host)
+	}
+	return host, nil
+}
+
+// isWebHost reports whether host is one of the official Discord Web hosts.
+func isWebHost(host string) bool { return slices.Contains(webHosts, host) }
+
 // DefaultWebProfileDir returns ~/.fen/discord/chromium-profile.
 func DefaultWebProfileDir(home string) string {
 	return filepath.Join(home, ".fen", "discord", "chromium-profile")

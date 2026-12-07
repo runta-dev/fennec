@@ -42,13 +42,19 @@ type WebSendResult struct {
 	Deduplicated bool   `json:"deduplicated,omitempty"`
 }
 
-func webChannelURL(guildID, channelID string) string {
+// webChannelPath returns the /channels/... path of a DM or guild channel.
+func webChannelPath(guildID, channelID string) string {
 	guildID = strings.TrimSpace(guildID)
 	channelID = strings.TrimSpace(channelID)
-	if guildID == "" || guildID == "@me" {
-		return webHomeURL + "/" + channelID
+	if guildID == "" {
+		guildID = "@me"
 	}
-	return "https://discord.com/channels/" + guildID + "/" + channelID
+	return "/channels/" + guildID + "/" + channelID
+}
+
+// webChannelURL returns the channel URL on the given Discord Web host.
+func webChannelURL(host, guildID, channelID string) string {
+	return "https://" + host + webChannelPath(guildID, channelID)
 }
 
 // WebSend opens the target Discord DM or channel in the logged-in browser,
@@ -114,7 +120,11 @@ func WebSend(ctx context.Context, opts WebSendOptions, stdout io.Writer) (result
 	// Enforce gentle pacing between consecutive sends to avoid triggering Discord rate limits.
 	enforceSendPacing(ctx, opts.Home)
 
-	targetURL := webChannelURL(opts.GuildID, opts.ChannelID)
+	host, err := webHost(opts.Home)
+	if err != nil {
+		return WebSendResult{}, err
+	}
+	targetURL := webChannelURL(host, opts.GuildID, opts.ChannelID)
 	var session *cdpSession
 	if opts.SharedBrowser {
 		session, err = attachSharedBrowser(ctx, opts.Home, targetURL)
@@ -175,7 +185,7 @@ func WebSend(ctx context.Context, opts WebSendOptions, stdout io.Writer) (result
 	}
 
 	if st.LoggedOut {
-		return WebSendResult{}, errors.New("discord web-send: not logged in (Discord Web session expired)")
+		return WebSendResult{}, fmt.Errorf("discord web-send: not logged in (Discord Web session expired on %s)", host)
 	}
 	if st.HasCaptcha {
 		return WebSendResult{}, errors.New("discord web-send: blocked by verification/captcha challenge")
@@ -183,7 +193,7 @@ func WebSend(ctx context.Context, opts WebSendOptions, stdout io.Writer) (result
 	if !st.HasEditor {
 		return WebSendResult{}, fmt.Errorf("discord web-send: message input box not found on %s (check channel access or login state)", st.Path)
 	}
-	expectedPath := strings.TrimPrefix(targetURL, "https://discord.com")
+	expectedPath := webChannelPath(opts.GuildID, opts.ChannelID)
 	if st.Path != expectedPath {
 		return WebSendResult{}, fmt.Errorf("discord web-send: not_sent; opened %s instead of %s", st.Path, expectedPath)
 	}
@@ -376,7 +386,7 @@ func WebSend(ctx context.Context, opts WebSendOptions, stdout io.Writer) (result
 		var postState editorState
 		lastObservationOK = session.evalJSON(ctx, jsSendEditorSnapshot, &receipt.After) == nil
 		if messageID := trace.confirm(ctx, session); messageID != "" {
-			return WebSendResult{Status: "sent", ChannelID: opts.ChannelID, GuildID: opts.GuildID, MessageID: messageID, Link: targetURL + "/" + messageID}, nil
+			return WebSendResult{Status: "sent", ChannelID: opts.ChannelID, GuildID: opts.GuildID, MessageID: messageID, Link: webChannelURL("discord.com", opts.GuildID, opts.ChannelID) + "/" + messageID}, nil
 		}
 		if trace.rejected() {
 			return WebSendResult{Status: "not_sent", ChannelID: opts.ChannelID, GuildID: opts.GuildID}, errors.New("discord web-send: Discord rejected the send request; see receipt for HTTP status")
