@@ -504,59 +504,7 @@ struct RequestIcon: View {
     }
 }
 
-/// Swipes and the long-press menu of a request row (21).
-private struct RequestActions: ViewModifier {
-    @Environment(ProjectStore.self) private var projectStore
-    var request: BoardRequest
-    var project: BoardProject
-    var link: () -> Void
-
-    func body(content: Content) -> some View {
-        content
-            .swipeActions(edge: .trailing) {
-                if request.status_.canMarkDone {
-                    Button { Task { await projectStore.markDone(project.id, request.number) } } label: {
-                        Label(L10n.text("desktop.resolve"), systemImage: "checkmark")
-                    }.tint(Theme.working)
-                } else if request.status_ == .resolved {
-                    Button { Task { await projectStore.reopen(project.id, request.number) } } label: {
-                        Label(L10n.text("desktop.reopen"), systemImage: "arrow.uturn.backward")
-                    }.tint(Theme.accent)
-                }
-            }
-            .contextMenu {
-                RequestMenuItems(request: request, project: project, link: link)
-            }
-    }
-}
-
-/// The actions a request offers, by status (21, 30).
-struct RequestMenuItems: View {
-    @Environment(ProjectStore.self) private var projectStore
-    var request: BoardRequest
-    var project: BoardProject
-    var link: () -> Void
-
-    var body: some View {
-        Button(L10n.text("ios.link_to_request"), systemImage: "link") { link() }
-        Button(L10n.text("ios.copy_reference", values: ["ref": request.reference(project.key)]), systemImage: "doc.on.doc") {
-            UIPasteboard.general.string = request.reference(project.key)
-        }
-        if request.status_.canMarkDone {
-            Divider()
-            Button(L10n.text("desktop.resolve"), systemImage: "checkmark") { Task { await projectStore.markDone(project.id, request.number) } }
-        } else if request.status_ == .resolved {
-            Divider()
-            Button(L10n.text("desktop.reopen"), systemImage: "arrow.uturn.backward") { Task { await projectStore.reopen(project.id, request.number) } }
-        }
-    }
-}
-
 extension View {
-    func requestActions(_ request: BoardRequest, project: BoardProject, link: @escaping () -> Void) -> some View {
-        modifier(RequestActions(request: request, project: project, link: link))
-    }
-
     /// Shows what the last project change failed with.
     func projectActionAlert() -> some View { modifier(ProjectActionAlert()) }
 }
