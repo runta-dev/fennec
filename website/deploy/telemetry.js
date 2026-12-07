@@ -59,7 +59,10 @@ export function sanitizeEvent(raw) {
   for (const field of ['project_id', 'message_id', 'run_id']) {
     if (typeof raw[field] === 'string' && RANDOM_ID.test(raw[field])) event[field] = raw[field];
   }
-  if (!event.client || !event.install_id) return undefined;
+  if (spec.anonymous) {
+    for (const field of ['install_id', 'session_id', 'user_id', 'project_id', 'message_id', 'run_id']) delete event[field];
+  }
+  if (!event.client || (!spec.anonymous && !event.install_id)) return undefined;
   for (const [field, kind] of Object.entries(spec.fields)) {
     let value;
     if (kind === 'number') value = number(raw[field]);

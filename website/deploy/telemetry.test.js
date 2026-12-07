@@ -214,6 +214,14 @@ test('accepts preparation_step with existing step enum and strips unknown fields
   assert.equal(e.duration_ms, 4120);
   assert.equal(e.attempts, 2);
   assert.equal(e.runtime_id, undefined);
+  assert.equal(e.install_id, undefined);
+  assert.equal(e.session_id, undefined);
+  for (const name of ['preparation_step', 'preparation_usable']) {
+    const anonymous = sanitizeEvent({ ...base, event: name, install_id: undefined, user_id: INSTALL, run_id: SESSION, duration_ms: 123 });
+    assert.equal(anonymous.event, name);
+    assert.equal(anonymous.duration_ms, 123);
+    for (const field of ['install_id', 'session_id', 'user_id', 'project_id', 'message_id', 'run_id']) assert.equal(anonymous[field], undefined);
+  }
   const p = dataPoint(e);
   assert.equal(p.blobs[schema.columns.blobs.indexOf('event')], 'preparation_step');
   assert.equal(p.blobs[schema.columns.blobs.indexOf('step')], 'installing_session_service');

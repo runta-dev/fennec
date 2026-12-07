@@ -61,6 +61,7 @@ func TestPreparationTelemetry(t *testing.T) {
 	c.runtime.Running = true
 	c.runtime.Events = map[string]map[string]string{"runtime_progress": {"stage": "installing_magpie"}}
 	c.beginPreparationLocked(3)
+	c.preparation.progress("installing_magpie", time.Now())
 	c.mu.Unlock()
 	time.Sleep(60 * time.Millisecond)
 	if events := r.Take(); len(events) != 1 || events[0]["event"] != "preparation_slow" || events[0]["step"] != "installing_magpie" {
@@ -132,7 +133,7 @@ func TestPreparationStepsAreKnown(t *testing.T) {
 		t.Fatal(err)
 	}
 	var steps []string
-	for _, pattern := range []string{`failStep\("([a-z_]+)"`, `setupStep\{"[^"]*", "([a-z_]+)"`, `\{"[^"]*", "([a-z_]+)", func\(stepCtx`} {
+	for _, pattern := range []string{`timingStep\("([a-z_]+)"`, `failStep\("([a-z_]+)"`, `setupStep\{"[^"]*", "([a-z_]+)"`, `\{"[^"]*", "([a-z_]+)", func\(stepCtx`} {
 		for _, m := range regexp.MustCompile(pattern).FindAllStringSubmatch(string(source), -1) {
 			steps = append(steps, m[1])
 		}

@@ -218,7 +218,42 @@ the same `step` names as `preparation_slow` (`prepare`, `allocating`,
 `starting`, `resolve`, `installing_session_service`, `installing_magpie`,
 `starting_magpie`, `migrating_credentials`, `configuring_routes`,
 `agents_installed`), `duration_ms` (how long that step ran in the successful
-pass), and `attempts` (which pass succeeded). No new identifiers are sent.
+pass), and `attempts` (which pass succeeded).
+
+FEN-1114 separates the tail into `install_node` (including the installation
+marker), `install_agents` (up to four concurrent binary installs and route
+configurations), `recover_routes` (including retry backoff),
+`refresh_model_catalog` (remaining wait for the parallel read-only refresh),
+`save_preparation_checkpoint` (remote marker and local checkpoint),
+`finalize_preparation` (return/cleanup), and `check_connectivity` (the final
+controller connectivity refresh). Internal timing messages do not change UI
+progress. Cache hits skip work they do not execute. These steps describe the
+successful pass, not the elapsed time across all retries. Catalog fetching now
+overlaps Node/agent preparation; result publication and checkpoint writes remain
+serialized. Route recovery still waits 30, 60 and 120 seconds when transient
+model failures persist; existing per-agent availability remains independent.
+
+`preparation_step` and `preparation_usable` omit install, user, session, project,
+message and run IDs at the sender; the receiver also strips them, including on
+older preparation-step events. These are aggregate-only measurements: they
+cannot be joined per person or installation or filtered by an internal account.
+Separate stable/development channels and environments when querying. The new
+sender requires the matching receiver deployment; old receivers reject events
+without an install ID. Client and receiver source changes alone are not evidence
+of production rollout.
+
+### `preparation_usable`
+
+Emitted once per daemon preparation pass when `broker_ready` first makes session
+operations available (the same flag exposed to the existing menu bar UI).
+`duration_ms` starts at the service preparation pass, excluding earlier account
+and controller setup. A pass with an already-ready broker reports approximately
+zero. A stale account epoch and repeated broker-ready notifications do not emit
+another milestone. It is sent immediately, even if later preparation fails.
+This is service availability, not proof of a rendered screen, a successful model
+inference or every agent being installed. Individual agent launch can still wait
+for its binary, credentials and route; `operation_finished` with `op=preparation`
+continues to mean the complete preparation returned successfully.
 
 ### `credential_import`
 

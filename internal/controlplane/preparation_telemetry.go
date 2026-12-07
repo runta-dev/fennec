@@ -45,6 +45,7 @@ type preparationTiming struct {
 // step names in this list.
 var knownStages = []string{"resolve", "resolve_discover", "resolve_start", "resolve_wait_ready", "resolve_ssh", "shell_check", "start_resident", "install_magpie", "start_magpie", "sync_accounts", "install_node", "install_agents", "recover_routes",
 	"capacity", "herdr", "terminal_binary",
+	"refresh_model_catalog", "save_preparation_checkpoint", "finalize_preparation", "check_connectivity",
 	"allocating", "migrating_credentials", "installing_session_service", "installing_magpie", "starting_magpie", "configuring_routes", "agents_installed"}
 
 func stageName(stage string) string {
@@ -105,7 +106,11 @@ func (c *Controller) beginPreparationLocked(epoch uint64) {
 			if c.preparation.started != started {
 				return
 			}
-			telemetry.Record("preparation_slow", telemetry.Fields{"step": slowStep(c.runtime), "duration_ms": time.Since(started).Milliseconds(), "attempts": c.preparation.attempts})
+			step := slowStep(c.runtime)
+			if c.runtime.Running && c.preparation.currentStep != "" {
+				step = c.preparation.currentStep
+			}
+			telemetry.Record("preparation_slow", telemetry.Fields{"step": step, "duration_ms": time.Since(started).Milliseconds(), "attempts": c.preparation.attempts})
 		})
 	}
 	p.attempts++

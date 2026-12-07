@@ -143,6 +143,9 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 		stageStarted, previousStage = time.Now(), stage
 		json.NewEncoder(output).Encode(map[string]string{"type": "runtime_progress", "stage": stage, "runtime_id": id, "status": status})
 	}
+	timingStep := func(step string) {
+		json.NewEncoder(output).Encode(map[string]string{"type": "preparation_progress", "stage": step})
+	}
 	failStep := func(step, id, status string, conn *ssh.Client, err error) error {
 		if err == nil {
 			return nil
@@ -321,6 +324,7 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 				for _, event := range checkpoint.Events {
 					json.NewEncoder(output).Encode(event)
 				}
+				timingStep("finalize_preparation")
 				return nil
 			}
 			cacheStatus("remote_health_failed")
@@ -588,8 +592,29 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 		}
 		emit("agents_installed", runtime.ID, earlyStatus)
 	}
+	var deferredCatalog <-chan map[string]string
+	if accounts.CatalogDeferred && resident != nil && resident.Supports("model_catalog") {
+		catalogResult := make(chan map[string]string, 1)
+		deferredCatalog = catalogResult
+		go func() {
+			defer close(catalogResult)
+			catalogCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+			raw, err := resident.Operate(catalogCtx, cloudops.Operation{Kind: "model_catalog"})
+			cancel()
+			var models []string
+			if err == nil && json.Unmarshal(raw, &models) == nil {
+				data, _ := json.Marshal(models)
+				catCtx, catCancel := context.WithTimeout(ctx, 2*time.Second)
+				catalog, _ := setup.LocalGatewayCatalog(catCtx, home)
+				catCancel()
+				catJSON, _ := json.Marshal(catalog)
+				catalogResult <- map[string]string{"type": "model_catalog", "models": string(data), "catalog": string(catJSON)}
+			}
+		}()
+	}
 	if !installationReady {
 		nodeDone := launchprofile.Begin("prepare.install.node")
+		timingStep("install_node")
 		err = setup.Exec(ctx, connection, setup.NodeSetupScript)
 		nodeDone()
 		if err != nil {
@@ -599,6 +624,7 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 			_ = writePublicJSON(installationCheckpointPath(home), map[string]string{"fingerprint": installation})
 		}
 	}
+	timingStep("install_agents")
 	err = prepareAgentsIndependently(ctx, versions, routes,
 		func(ctx context.Context, a setup.Agent) error {
 			if accounts.AvailableAgents[a.ID] {
@@ -636,6 +662,7 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 	}
 
 	if magpie {
+		timingStep("recover_routes")
 		results, err = recoverRoutes(ctx, routes, results, 30*time.Second,
 			func(ctx context.Context, route setup.AgentRoute) ([]setup.RouteResult, error) {
 				return configureRoute(ctx, route)
@@ -663,22 +690,18 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 			}
 		}
 	}
-	// All agent results have been published. Optional model-list refresh must
-	// not precede verified route readiness or delay the first usable terminal.
-	if accounts.CatalogDeferred && resident != nil && resident.Supports("model_catalog") {
-		catalogCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
-		raw, err := resident.Operate(catalogCtx, cloudops.Operation{Kind: "model_catalog"})
-		cancel()
-		var models []string
-		if err == nil && json.Unmarshal(raw, &models) == nil {
-			data, _ := json.Marshal(models)
-			catCtx, catCancel := context.WithTimeout(ctx, 2*time.Second)
-			catalog, _ := setup.LocalGatewayCatalog(catCtx, home)
-			catCancel()
-			catJSON, _ := json.Marshal(catalog)
-			json.NewEncoder(output).Encode(map[string]string{"type": "model_catalog", "models": string(data), "catalog": string(catJSON)})
+	if deferredCatalog != nil {
+		timingStep("refresh_model_catalog")
+		select {
+		case event := <-deferredCatalog:
+			if event != nil {
+				json.NewEncoder(output).Encode(event)
+			}
+		case <-ctx.Done():
+			return ctx.Err()
 		}
 	}
+	timingStep("save_preparation_checkpoint")
 	cacheable := fingerprintErr == nil && len(results) > 0 && gatewayUp
 	for _, result := range results {
 		if !stablePreparedRoute(result.Status) {
@@ -703,6 +726,7 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 		_ = publishCheckpoint(checkpoint)
 	}
 	emit("agents_installed", runtime.ID, status)
+	timingStep("finalize_preparation")
 	return nil
 }
 

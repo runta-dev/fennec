@@ -194,6 +194,9 @@ func (c *Controller) ensureRuntime(_ context.Context, _ json.RawMessage) (any, e
 				return
 			}
 			switch event["type"] {
+			case "preparation_progress":
+				c.preparation.progress(event["stage"], time.Now())
+				return
 			case "runtime_progress", "connector_ready", "shared_services_ready", "model_catalog", "route_results", "agent_routes", "provider_catalog", "configuration_profile":
 			default:
 				return
@@ -211,6 +214,11 @@ func (c *Controller) ensureRuntime(_ context.Context, _ json.RawMessage) (any, e
 			}
 		}}
 		err := c.Prepare(ctx, principal, writer)
+		c.mu.Lock()
+		if c.runtime.Epoch == epoch && !c.runtimeAgain && ctx.Err() == nil {
+			c.preparation.progress("check_connectivity", time.Now())
+		}
+		c.mu.Unlock()
 		logPreparationResult(generation, time.Since(started), err, ctx.Err())
 		var api *runta.APIError
 		if token, isRunta := principal.RuntaToken(); isRunta && errors.As(err, &api) && api.Status == 401 {

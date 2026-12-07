@@ -203,6 +203,11 @@ func (s *sender) record(client, event string, fields Fields) {
 			e[k] = v
 		}
 	}
+	if event == "preparation_usable" || event == "preparation_step" {
+		for _, key := range []string{"install_id", "session_id", "user_id", "project_id", "message_id", "run_id"} {
+			delete(e, key)
+		}
+	}
 	if len(s.queue) >= maxQueue {
 		s.queue = s.queue[1:]
 	}

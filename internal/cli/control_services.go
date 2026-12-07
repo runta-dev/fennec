@@ -18,6 +18,7 @@ import (
 	"fennec/internal/localssh"
 	"fennec/internal/runta"
 	"fennec/internal/sandbox"
+	"fennec/internal/telemetry"
 	"fennec/internal/terminalstream"
 	"fmt"
 	"golang.org/x/crypto/ssh"
@@ -36,6 +37,8 @@ import (
 // daemonServices owns the account-scoped processes. UI clients never own these
 // contexts, pipes, credentials, preferences or reconnect timers.
 type daemonServices struct {
+	preparationUsableStarted                   time.Time
+	preparationUsableEpoch                     uint64
 	boardScopes                                rememberedBoardScopes
 	boardCore                                  *boardLocalCore
 	boardCloudWrites                           atomic.Uint64
@@ -230,6 +233,12 @@ func (s *daemonServices) prepare(ctx context.Context, principal account.Principa
 	if err != nil {
 		return err
 	}
+	s.mu.Lock()
+	s.preparationUsableStarted, s.preparationUsableEpoch = time.Now(), epoch
+	if s.epoch == epoch && s.brokerReady {
+		s.recordPreparationUsableLocked(epoch)
+	}
+	s.mu.Unlock()
 	s.setInventory(epoch, true, nil)
 	defer s.setInventory(epoch, false, nil)
 	if handled, err := s.reconfigureExisting(ctx, epoch, output); handled {
@@ -272,6 +281,14 @@ func (s *daemonServices) prepare(ctx context.Context, principal account.Principa
 	}})
 }
 
+func (s *daemonServices) recordPreparationUsableLocked(epoch uint64) {
+	if s.preparationUsableStarted.IsZero() || s.preparationUsableEpoch != epoch {
+		return
+	}
+	telemetry.Record("preparation_usable", telemetry.Fields{"duration_ms": time.Since(s.preparationUsableStarted).Milliseconds()})
+	s.preparationUsableStarted = time.Time{}
+}
+
 // setInventory records whether a preparation pass is running and the agents it
 // has fixed for configuration. A nil ids means the pass has not taken its
 // inventory yet, or that none is running.
@@ -311,6 +328,9 @@ func decodeText(event map[string]json.RawMessage, key string) string {
 }
 func (s *daemonServices) runtimeEvent(epoch uint64, event map[string]json.RawMessage) {
 	kind := decodeText(event, "type")
+	if kind == "preparation_progress" {
+		return
+	}
 	runtimeID := decodeText(event, "runtime_id")
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -378,6 +398,7 @@ func (s *daemonServices) runtimeEvent(epoch uint64, event map[string]json.RawMes
 					switch decodeText(event, "type") {
 					case "broker_ready":
 						s.brokerReady = true
+						s.recordPreparationUsableLocked(epoch)
 						s.startSyncMigrationLocked()
 						notifyConnectionReady(s.home)
 					case "entry_coverage":
