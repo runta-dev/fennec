@@ -631,6 +631,16 @@ func (r *LocalRuntime) findCodexBinary() (string, error) {
 	return exec.LookPath("codex")
 }
 
+func codexAppServerAttachArgs(socket, cwd, uuid string) []string {
+	args := append([]string{}, agentcmd.NoUpdateArguments("codex")...)
+	args = append(args, "--remote", "unix://"+socket)
+	if cwd != "" {
+		args = append(args, "-C", cwd)
+	}
+	args = append(args, "resume", uuid)
+	return args
+}
+
 func (r *LocalRuntime) attachCodexAppServer(ctx context.Context, address, id string, input io.Reader, output, diagnostics io.Writer) (int, error) {
 	ep, thread, uuid, err := r.resolveCodexAppServer(ctx, address, id, false)
 	if err != nil {
@@ -646,11 +656,7 @@ func (r *LocalRuntime) attachCodexAppServer(ctx context.Context, address, id str
 	} else if info, err := os.Stat(cwd); err != nil || !info.IsDir() {
 		cwd = r.Home
 	}
-	args := []string{"--remote", "unix://" + ep.Socket}
-	if cwd != "" {
-		args = append(args, "-C", cwd)
-	}
-	args = append(args, "resume", uuid)
+	args := codexAppServerAttachArgs(ep.Socket, cwd, uuid)
 
 	command := exec.CommandContext(ctx, codexBin, args...)
 	if cwd != "" {
