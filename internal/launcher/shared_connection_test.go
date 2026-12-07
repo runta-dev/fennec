@@ -164,3 +164,80 @@ func TestSharedConnectionExponentialBackoffAndWakeRetry(t *testing.T) {
 		t.Fatalf("wake did not allow immediate retry: calls=%d, want 2", calls.Load())
 	}
 }
+
+// FEN-1132: Recover skips the backoff for one attempt, at most once per
+// sharedRecoverInterval, and a reconnect after failures announces itself.
+func TestSharedConnectionRecoverSkipsBackoffOncePerInterval(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	oldBase, oldMax, oldJitter, oldInterval := sharedReconnectBackoffBase, sharedReconnectBackoffMax, sharedReconnectJitter, sharedRecoverInterval
+	sharedReconnectBackoffBase = time.Minute
+	sharedReconnectBackoffMax = time.Minute
+	sharedReconnectJitter = func(d time.Duration) time.Duration { return d }
+	sharedRecoverInterval = time.Hour
+	t.Cleanup(func() {
+		sharedReconnectBackoffBase, sharedReconnectBackoffMax, sharedReconnectJitter, sharedRecoverInterval = oldBase, oldMax, oldJitter, oldInterval
+	})
+	jitter := sharedReconnectJitter
+	sharedReconnectJitter = nil
+	sharedReconnectBackoffBase, sharedReconnectBackoffMax = 5*time.Second, 30*time.Second
+	if got := sharedBackoffDelay(20); got != 30*time.Second {
+		t.Fatalf("delay(20) = %v, want 30s cap", got)
+	}
+	sharedReconnectJitter = jitter
+	sharedReconnectBackoffBase, sharedReconnectBackoffMax = time.Minute, time.Minute
+
+	var calls atomic.Int32
+	var fail atomic.Bool
+	fail.Store(true)
+	var reported atomic.Int32
+	manager := &SharedConnection{
+		ctx:             ctx,
+		control:         "private-socket",
+		wake:            make(chan struct{}, 1),
+		ReportReachable: func() { reported.Add(1) },
+		initialize: func(context.Context) error {
+			calls.Add(1)
+			if fail.Load() {
+				return errors.New("guest unreachable")
+			}
+			return nil
+		},
+		check: func(context.Context) error { return nil },
+		stop:  func() {},
+	}
+	if manager.Recover() {
+		t.Fatal("Recover outside a backoff should do nothing")
+	}
+	if _, err := manager.Get(ctx); err == nil {
+		t.Fatal("first Get should fail")
+	}
+	if _, err := manager.Get(ctx); err == nil || calls.Load() != 1 {
+		t.Fatalf("backoff not in force: calls=%d", calls.Load())
+	}
+	if !manager.Recover() {
+		t.Fatal("Recover during a backoff should skip it")
+	}
+	select {
+	case <-manager.wake:
+	default:
+		t.Fatal("Recover did not wake the reconnect loop")
+	}
+	if _, err := manager.Get(ctx); err == nil || calls.Load() != 2 {
+		t.Fatalf("Recover did not try at once: calls=%d", calls.Load())
+	}
+	if manager.Recover() {
+		t.Fatal("second Recover inside the interval should be refused")
+	}
+	sharedRecoverInterval = 0
+	fail.Store(false)
+	if !manager.Recover() {
+		t.Fatal("Recover after the interval should skip the backoff")
+	}
+	if _, err := manager.Get(ctx); err != nil || calls.Load() != 3 {
+		t.Fatalf("recovered Get: err=%v calls=%d", err, calls.Load())
+	}
+	if reported.Load() != 1 {
+		t.Fatalf("reconnect after failures reported %d times, want 1", reported.Load())
+	}
+}

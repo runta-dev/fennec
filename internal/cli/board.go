@@ -584,6 +584,21 @@ func (b boardClient) do(ctx context.Context, method, path string, body any) (int
 }
 
 // call is do for the app: errors become faults the page can show.
+// retryCloudNow skips the rest of the cloud reconnect backoff for one
+// attempt, because the person is waiting on it (FEN-1132).
+func (s *daemonServices) retryCloudNow() {
+	s.mu.Lock()
+	channel := s.channel
+	s.mu.Unlock()
+	if channel == nil {
+		return
+	}
+	channel.recover()
+	if channel.shared != nil {
+		channel.shared.Recover()
+	}
+}
+
 func (b boardClient) call(ctx context.Context, method, path string, body any) (json.RawMessage, error) {
 	status, data, err := b.do(ctx, method, path, body)
 	if err != nil {
@@ -901,6 +916,12 @@ func installBoard(ctx context.Context, s *daemonServices, c *controlplane.Contro
 						return nil, err
 					}
 				}
+			}
+			if !remote.local && method == "board.local.call" && params.Method == http.MethodPost && mainPostPath.MatchString(params.Path) {
+				// FEN-1132: the person sent a message or pressed Retry on one
+				// that was not sent; try the cloud computer now instead of
+				// waiting out the reconnect backoff (rate limited there).
+				s.retryCloudNow()
 			}
 			if !remote.local && method == "board.local.call" && params.Method != http.MethodGet {
 				s.boardCloudWrites.Add(1)

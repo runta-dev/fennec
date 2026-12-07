@@ -20,8 +20,14 @@ import (
 
 var (
 	sharedReconnectBackoffBase = 5 * time.Second
-	sharedReconnectBackoffMax  = 5 * time.Minute
-	sharedReconnectJitter      = equalJitter
+	// FEN-1132: 30 s, not 5 min, so a network that comes back without a
+	// route change (weak Wi-Fi that recovers) reconnects within half a minute.
+	sharedReconnectBackoffMax = 30 * time.Second
+	sharedReconnectJitter     = equalJitter
+	// sharedRecoverInterval is the shortest gap between two reconnects that
+	// skip the backoff because the network proved reachable or the person
+	// retried (FEN-1132).
+	sharedRecoverInterval = 10 * time.Second
 )
 
 func equalJitter(d time.Duration) time.Duration {
@@ -64,25 +70,31 @@ func isOpenSSHAuthError(output string) bool {
 }
 
 type SharedConnection struct {
-	Online        func() bool
-	WaitOnline    func(context.Context) error
-	Changes       func() <-chan struct{}
-	OnAuthError   func()
-	startedUnixMS atomic.Int64
-	ctx           context.Context
-	mu            sync.Mutex
-	pending       chan struct{}
-	ready         bool
-	err           error
-	control       string
-	initialize    func(context.Context) error
-	check         func(context.Context) error
-	stop          func()
+	Online     func() bool
+	WaitOnline func(context.Context) error
+	Changes    func() <-chan struct{}
+	// Reachable is closed when a request elsewhere proved the network works;
+	// ReportReachable announces this connection's own recovery (FEN-1132).
+	Reachable       func() <-chan struct{}
+	ReportReachable func()
+	OnAuthError     func()
+	startedUnixMS   atomic.Int64
+	ctx             context.Context
+	mu              sync.Mutex
+	pending         chan struct{}
+	ready           bool
+	err             error
+	control         string
+	initialize      func(context.Context) error
+	check           func(context.Context) error
+	stop            func()
 	// Exponential backoff state for failed reconnects (FEN-1026).
 	backoffFailures    int
 	nextRetryAt        time.Time
 	backoffNetEvent    <-chan struct{}
 	lastImmediateRetry time.Time
+	lastRecover        time.Time
+	wake               chan struct{}
 }
 
 // ControlPath is immutable; callers still obtain the resident transport before
@@ -121,7 +133,7 @@ func NewSharedConnection(ctx context.Context, directory, runtimeID string, autho
 	if err != nil {
 		return nil, err
 	}
-	manager := &SharedConnection{ctx: ctx, control: control}
+	manager := &SharedConnection{ctx: ctx, control: control, wake: make(chan struct{}, 1)}
 	home := target.Home()
 	controlOperation := func(ctx context.Context, operation string) error {
 		return exec.CommandContext(ctx, "/usr/bin/ssh", "-S", control, "-O", operation, target.Destination(runtimeID)).Run()
@@ -204,9 +216,12 @@ func (manager *SharedConnection) Start() <-chan struct{} {
 					manager.allowImmediateRetry(true)
 				}
 			}
-			var netChanged <-chan struct{}
+			var netChanged, reachable <-chan struct{}
 			if manager.Changes != nil {
 				netChanged = manager.Changes()
+			}
+			if manager.Reachable != nil {
+				reachable = manager.Reachable()
 			}
 			_, err := manager.Get(manager.ctx)
 			timer := time.NewTimer(manager.waitInterval(err == nil))
@@ -214,6 +229,11 @@ func (manager *SharedConnection) Start() <-chan struct{} {
 			case <-manager.ctx.Done():
 				timer.Stop()
 				return
+			case <-reachable:
+				timer.Stop()
+				manager.Recover()
+			case <-manager.wake:
+				timer.Stop()
 			case <-netChanged:
 				timer.Stop()
 				if manager.Online != nil && !manager.Online() {
@@ -275,6 +295,9 @@ func (manager *SharedConnection) Get(ctx context.Context) (string, error) {
 			err := manager.initialize(operation)
 			cancel()
 			manager.mu.Lock()
+			// A reconnect after a failure proves the network is back; the
+			// first connect after launch does not need announcing.
+			recovered := err == nil && manager.err != nil
 			manager.err = err
 			manager.ready = err == nil
 			if err == nil {
@@ -291,6 +314,9 @@ func (manager *SharedConnection) Get(ctx context.Context) (string, error) {
 			manager.pending = nil
 			close(pending)
 			manager.mu.Unlock()
+			if recovered && manager.ReportReachable != nil {
+				manager.ReportReachable()
+			}
 		}()
 	}
 	pending := manager.pending
@@ -318,6 +344,33 @@ func (manager *SharedConnection) allowImmediateRetry(fromOffline bool) {
 	manager.nextRetryAt = time.Time{}
 	manager.backoffNetEvent = nil
 	manager.lastImmediateRetry = now
+}
+
+// Recover skips the rest of a reconnect backoff: the network just proved
+// reachable, or the person asked to retry (FEN-1132). It resets the backoff
+// and wakes the reconnect loop for one attempt now. It does nothing while
+// connected or already connecting, and at most once per
+// sharedRecoverInterval, so failures keep backing off as before.
+func (manager *SharedConnection) Recover() bool {
+	manager.mu.Lock()
+	now := time.Now()
+	waiting := manager.pending == nil && !manager.ready && !manager.nextRetryAt.IsZero() && now.Before(manager.nextRetryAt)
+	if !waiting || (!manager.lastRecover.IsZero() && now.Sub(manager.lastRecover) < sharedRecoverInterval) {
+		manager.mu.Unlock()
+		return false
+	}
+	manager.lastRecover = now
+	manager.backoffFailures = 0
+	manager.nextRetryAt = time.Time{}
+	manager.backoffNetEvent = nil
+	manager.mu.Unlock()
+	if manager.wake != nil {
+		select {
+		case manager.wake <- struct{}{}:
+		default:
+		}
+	}
+	return true
 }
 
 func (manager *SharedConnection) consumeBackoffNetEventLocked(now time.Time) {

@@ -40,6 +40,12 @@ type terminalChannel struct {
 	nextRetryAt        time.Time
 	backoffNetEvent    <-chan struct{}
 	lastImmediateRetry time.Time
+	// FEN-1132: retrying is set while reconnects keep failing, so the next
+	// success announces that the network is back; lastRecover limits skipped
+	// backoffs; wake makes the reconnect loop try now.
+	retrying    bool
+	lastRecover time.Time
+	wake        chan struct{}
 }
 
 func (channel *terminalChannel) start() <-chan struct{} {
@@ -77,9 +83,10 @@ func (channel *terminalChannel) start() <-chan struct{} {
 					channel.allowImmediateRetry(true)
 				}
 			}
-			var netChanged <-chan struct{}
+			var netChanged, reachable <-chan struct{}
 			if channel.network != nil {
 				netChanged = channel.network.Changes()
+				reachable = channel.network.Reachable()
 			}
 			transport, _ := channel.get(channel.ctx)
 			var disconnected <-chan struct{}
@@ -111,6 +118,11 @@ func (channel *terminalChannel) start() <-chan struct{} {
 					channel.allowImmediateRetry(wasOffline)
 					wasOffline = false
 				}
+			case <-reachable:
+				timer.Stop()
+				channel.recover()
+			case <-channel.wake:
+				timer.Stop()
 			case <-disconnected:
 				timer.Stop()
 			case <-timer.C:
@@ -282,6 +294,7 @@ func (channel *terminalChannel) get(ctx context.Context) (*terminalstream.Transp
 				}
 			} else if err != nil && !preserved && channel.ctx.Err() == nil && (channel.network == nil || channel.network.Online()) {
 				channel.backoffFailures++
+				channel.retrying = true
 				channel.nextRetryAt = time.Now().Add(channelBackoffDelay(channel.backoffFailures))
 				if channel.network != nil {
 					channel.backoffNetEvent = channel.network.Changes()
@@ -304,6 +317,7 @@ func (channel *terminalChannel) get(ctx context.Context) (*terminalstream.Transp
 							channel.err = readyErr
 							if channel.ctx.Err() == nil && (channel.network == nil || channel.network.Online()) {
 								channel.backoffFailures++
+								channel.retrying = true
 								channel.nextRetryAt = time.Now().Add(channelBackoffDelay(channel.backoffFailures))
 								if channel.network != nil {
 									channel.backoffNetEvent = channel.network.Changes()
@@ -316,7 +330,9 @@ func (channel *terminalChannel) get(ctx context.Context) (*terminalstream.Transp
 					}
 					channel.mu.Lock()
 					current := channel.transport == transport && channel.ctx.Err() == nil && channel.pending == nil && transport.IsReady()
+					recovered := current && channel.retrying
 					if current {
+						channel.retrying = false
 						channel.downSince = time.Time{}
 						channel.err = nil
 						channel.backoffFailures = 0
@@ -326,6 +342,9 @@ func (channel *terminalChannel) get(ctx context.Context) (*terminalstream.Transp
 					channel.mu.Unlock()
 					if current {
 						notifyConnectionReady(channel.home)
+					}
+					if recovered && channel.network != nil {
+						channel.network.ReportReachable()
 					}
 				}()
 			}
@@ -362,8 +381,14 @@ var reconnectChangeGrace = 4 * time.Second
 // Exponential backoff bounds for terminalChannel reconnects (FEN-1026).
 var (
 	channelReconnectBackoffBase = 5 * time.Second
-	channelReconnectBackoffMax  = 5 * time.Minute
-	channelReconnectJitter      = equalReconnectJitter
+	// FEN-1132: 30 s, not 5 min, so a network that comes back without a
+	// route change (weak Wi-Fi that recovers) reconnects within half a minute.
+	channelReconnectBackoffMax = 30 * time.Second
+	channelReconnectJitter     = equalReconnectJitter
+	// channelRecoverInterval is the shortest gap between two reconnects that
+	// skip the backoff because the network proved reachable or the person
+	// retried (FEN-1132).
+	channelRecoverInterval = 10 * time.Second
 )
 
 func equalReconnectJitter(d time.Duration) time.Duration {
@@ -401,6 +426,34 @@ func (channel *terminalChannel) allowImmediateRetry(fromOffline bool) {
 	channel.nextRetryAt = time.Time{}
 	channel.backoffNetEvent = nil
 	channel.lastImmediateRetry = now
+}
+
+// recover skips the rest of a reconnect backoff: the network just proved
+// reachable, or the person sent or retried a message (FEN-1132). It resets
+// the backoff and wakes the reconnect loop for one attempt now. It does
+// nothing while connected or already connecting, and at most once per
+// channelRecoverInterval, so failures keep backing off as before.
+func (channel *terminalChannel) recover() bool {
+	channel.mu.Lock()
+	now := time.Now()
+	connected := channel.transport != nil && channel.transport.Alive() && !channel.transport.Suspended()
+	waiting := channel.pending == nil && !connected && !channel.nextRetryAt.IsZero() && now.Before(channel.nextRetryAt)
+	if !waiting || (!channel.lastRecover.IsZero() && now.Sub(channel.lastRecover) < channelRecoverInterval) {
+		channel.mu.Unlock()
+		return false
+	}
+	channel.lastRecover = now
+	channel.backoffFailures = 0
+	channel.nextRetryAt = time.Time{}
+	channel.backoffNetEvent = nil
+	channel.mu.Unlock()
+	if channel.wake != nil {
+		select {
+		case channel.wake <- struct{}{}:
+		default:
+		}
+	}
+	return true
 }
 
 func (channel *terminalChannel) consumeBackoffNetEventLocked(now time.Time) {

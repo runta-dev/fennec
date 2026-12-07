@@ -217,6 +217,10 @@ func newControlApplication(ctx context.Context, home, executable string) (*accou
 	manager := account.New(ctx, credentials, initialEnv.API)
 	network := connectivity.NewMonitor(nil, 2*time.Second)
 	manager.SetOnlineCheck(network.Refresh)
+	// FEN-1132: a Runta API answer proves the network is back, so cloud
+	// reconnects waiting out a backoff try at once.
+	runta.OnReachable(network.ReportReachable)
+	defer runta.OnReachable(nil)
 	go func() {
 		for {
 			changed := network.Changes()

@@ -93,6 +93,50 @@ type Monitor struct {
 	started bool
 	online  bool
 	changed chan struct{}
+	// reachable is closed and replaced when a request proved the network
+	// works again (FEN-1132); lastReachable limits how often that happens.
+	reachable     chan struct{}
+	lastReachable time.Time
+}
+
+// ReachableInterval is the shortest gap between two reachability signals on
+// this device, so a burst of successful requests cannot turn into a burst of
+// reconnects (FEN-1132).
+var ReachableInterval = 10 * time.Second
+
+// ReportReachable records that a request just got an answer over the
+// network. Reconnect loops that are waiting out a backoff take it as the
+// network having recovered and try once at once. Signals closer together
+// than ReachableInterval are dropped.
+func (m *Monitor) ReportReachable() {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	now := time.Now()
+	if !m.lastReachable.IsZero() && now.Sub(m.lastReachable) < ReachableInterval {
+		return
+	}
+	m.lastReachable = now
+	if m.reachable == nil {
+		m.reachable = make(chan struct{})
+	}
+	close(m.reachable)
+	m.reachable = make(chan struct{})
+}
+
+// Reachable is closed at the next ReportReachable signal.
+func (m *Monitor) Reachable() <-chan struct{} {
+	if m == nil {
+		return nil
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.reachable == nil {
+		m.reachable = make(chan struct{})
+	}
+	return m.reachable
 }
 
 func NewMonitor(probe func() bool, interval time.Duration) *Monitor {

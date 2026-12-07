@@ -17,6 +17,7 @@ import (
 	"net/url"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -149,6 +150,20 @@ func BillingRestricted(err error) bool {
 
 var errRetiredCreation = errors.New("creation key belongs to a deleted cloud computer")
 
+// onReachable is called after any Runta API answer, whatever its status: an
+// answer proves the network works, so reconnects waiting out a backoff can try
+// at once (FEN-1132).
+var onReachable atomic.Pointer[func()]
+
+// OnReachable sets the function called after each Runta API answer.
+func OnReachable(f func()) {
+	if f == nil {
+		onReachable.Store(nil)
+		return
+	}
+	onReachable.Store(&f)
+}
+
 func (c *Client) request(ctx context.Context, method, path string, body any, key string, out any) error {
 	stage := "api.other"
 	switch {
@@ -213,6 +228,9 @@ func (c *Client) send(ctx context.Context, method, path string, body any, key st
 		return err
 	}
 	defer response.Body.Close()
+	if reached := onReachable.Load(); reached != nil {
+		(*reached)()
+	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		apiError := &APIError{Status: response.StatusCode}
 		var envelope struct {

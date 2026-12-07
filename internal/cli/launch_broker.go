@@ -181,8 +181,10 @@ func serveLaunchBroker(ctx context.Context, home string, configuration func() br
 		shared.Online = config.Network.Online
 		shared.WaitOnline = config.Network.WaitOnline
 		shared.Changes = config.Network.Changes
+		shared.Reachable = config.Network.Reachable
+		shared.ReportReachable = config.Network.ReportReachable
 	}
-	channel := &terminalChannel{ctx: ctx, network: config.Network, shared: shared, home: home, runtimeID: config.RuntimeID}
+	channel := &terminalChannel{ctx: ctx, network: config.Network, shared: shared, home: home, runtimeID: config.RuntimeID, wake: make(chan struct{}, 1)}
 	if invalidator, ok := computer.(interface{ InvalidateSSHCache(string) }); ok {
 		invalidate := func() { invalidator.InvalidateSSHCache(config.RuntimeID) }
 		shared.OnAuthError = invalidate
