@@ -9,6 +9,7 @@
     "ui.plans_card_updated": {"en-US":"Your payment method has been updated.","en-GB":"Your payment method has been updated.","zh-CN":"付款方式已更新。","zh-TW":"付款方式已更新。","ja":"支払い方法を更新しました。","ko":"결제 수단이 업데이트되었습니다."},
     "ios.balance_time_remaining": {"en-US":"About {hours} hours left at your recent usage","en-GB":"About {hours} hours left at your recent usage","zh-CN":"按最近用量约可再用 {hours} 小时"},
     "ui.plans_scheduled": {"en-US": "Your upgrade to {plan} is scheduled for the next hour.", "en-GB": "Your upgrade to {plan} is scheduled for the next hour.", "zh-CN": "已安排在下一整点升级到 {plan}。", "zh-TW": "已安排在下一整點升級到 {plan}。", "ja": "次の正時に {plan} へアップグレードします。", "ko": "다음 정각에 {plan}으로 업그레이드될 예정입니다."},
+    "ui.plans_scheduled_downgrade": {"en-US": "Your change to {plan} is scheduled for the end of this billing period.", "zh-CN": "已安排在本计费周期结束后切换到 {plan}。"},
     "desktop.close": {"en-US":"Close","en-GB":"Close","zh-CN":"关闭"},
     "desktop.add_credits": {"en-US":"Add credits","en-GB":"Add credits","zh-CN":"充值"},
     "desktop.choose_a_plan": {"en-US":"Choose a plan","en-GB":"Choose a plan","zh-CN":"选择套餐"},

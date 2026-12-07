@@ -87,6 +87,7 @@
    slow: '[[i18n:ui.plans_slow]]', failed: '[[i18n:ui.plans_failed]]',
    unknown: '[[i18n:ui.plans_unknown]]', success: '[[i18n:ui.plans_success]]', scheduled: '[[i18n:ui.plans_scheduled]]', card_updated: '[[i18n:ui.plans_card_updated]]'
   };
+  if (state === 'scheduled' && payload.billing?.plan === 'pro' && selected === 'starter') messages.scheduled = '[[i18n:ui.plans_scheduled_downgrade]]';
   if (messages[state]) section.append(element('div', text(messages[state], {plan: name()}), 'plan-message'));
   if (payload.reauth_required) {
    section.append(element('p', text('[[i18n:ui.sign_in_again_to_enable_billing_access]]')),
