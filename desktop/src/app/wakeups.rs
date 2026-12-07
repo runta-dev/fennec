@@ -45,6 +45,7 @@ impl FennecWindow {
     }
 
     pub(super) fn wakeups_tab_opened(&mut self, cx: &mut Context<Self>) {
+        self.side_tick(cx);
         let Some(project) = self.channel_project().map(str::to_owned) else {
             return;
         };
@@ -147,14 +148,30 @@ impl FennecWindow {
         .detach();
     }
 
-    pub(super) fn wakeups_view(&self, project: &str, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn wakeups_view(&self, p: &Project, cx: &mut Context<Self>) -> AnyElement {
+        let project = p.id.as_str();
+        let active = self.wakeups_active_threads(p, cx);
         let Some(feed) = self.wakeups_feeds.get(project) else {
-            if self.load_failed.contains(&format!("wakeups:{project}")) {
-                return self.wakeups_error(project, cx);
-            }
-            return self.wakeups_skeleton();
+            let tail = if self.load_failed.contains(&format!("wakeups:{project}")) {
+                self.wakeups_error(project, cx)
+            } else {
+                self.wakeups_skeleton()
+            };
+            let Some(active) = active else {
+                return tail;
+            };
+            return v_flex()
+                .id("wakeups-view")
+                .debug_selector(|| "wakeups-view".into())
+                .w_full()
+                .pb(px(24.0))
+                .gap(px(14.0))
+                .child(active)
+                .child(tail)
+                .into_any_element();
         };
-        if feed_has_no_activity(feed) {
+        let no_activity = feed_has_no_activity(feed);
+        if no_activity && active.is_none() {
             return wakeups_empty();
         }
         let dark = c("f_bg").l < 0.5;
@@ -165,12 +182,93 @@ impl FennecWindow {
             .id("wakeups-view")
             .debug_selector(|| "wakeups-view".into())
             .w_full()
-            .px(px(12.0))
             .pb(px(24.0))
             .gap(px(14.0))
-            .child(self.wakeups_heatmap(feed, dark))
-            .child(self.wakeups_timeline(&project_owned, feed, loading_more, cx))
+            .when(!no_activity, |d| {
+                d.child(div().w_full().px(px(12.0)).child(self.wakeups_heatmap(feed, dark)))
+            })
+            .when_some(active, |d, el| d.child(el))
+            .when(!feed.events.is_empty(), |d| {
+                d.child(
+                    div()
+                        .w_full()
+                        .px(px(12.0))
+                        .child(self.wakeups_timeline(&project_owned, feed, loading_more, cx)),
+                )
+            })
             .into_any_element()
+    }
+
+    /// FEN-1121: show threads that need the user (Needs you / review / failed)
+    /// and currently running threads above the Activities history timeline,
+    /// reusing the Threads tab's data and row look.
+    fn wakeups_active_threads(&self, p: &Project, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let mut all = self.requests.get(&p.id).cloned().unwrap_or_default();
+        for r in all.iter_mut().filter(|r| self.is_just_done(&p.id, r.number)) {
+            r.status = "review".to_owned();
+        }
+        let needs_you: Vec<&Request> = all
+            .iter()
+            .filter(|r| !r.resolved() && Self::can_mark_done(&r.status))
+            .collect();
+        let running: Vec<&Request> = all
+            .iter()
+            .filter(|r| !r.resolved() && r.status == "working")
+            .collect();
+        if needs_you.is_empty() && running.is_empty() {
+            return None;
+        }
+        let now = sessions::now_ms();
+        let mut section = v_flex()
+            .id("wakeups-active-threads")
+            .debug_selector(|| "wakeups-active-threads".into())
+            .w_full();
+
+        if !needs_you.is_empty() {
+            let count = needs_you.len();
+            let rows = needs_you.iter().enumerate().map(|(idx, r)| {
+                let just_done = self.is_just_done(&p.id, r.number);
+                let card = self.session_card(p, r, 1.0, just_done, true, now, cx);
+                let is_last = idx + 1 == count;
+                v_flex()
+                    .w_full()
+                    .child(card)
+                    .when(!is_last, |d| d.child(Self::card_hairline()))
+                    .into_any_element()
+            });
+            section = section.child(
+                v_flex()
+                    .id("wakeups-needs-you")
+                    .debug_selector(|| "wakeups-needs-you".into())
+                    .w_full()
+                    .child(Self::group_label("you", count, None, 0.0))
+                    .child(v_flex().w_full().px(px(CARD_INSET)).children(rows)),
+            );
+        }
+
+        if !running.is_empty() {
+            let count = running.len();
+            let top = if needs_you.is_empty() { 0.0 } else { 10.0 };
+            let rows = running.iter().enumerate().map(|(idx, r)| {
+                let card = self.session_card(p, r, 1.0, false, true, now, cx);
+                let is_last = idx + 1 == count;
+                v_flex()
+                    .w_full()
+                    .child(card)
+                    .when(!is_last, |d| d.child(Self::card_hairline()))
+                    .into_any_element()
+            });
+            section = section.child(
+                v_flex()
+                    .id("wakeups-running")
+                    .debug_selector(|| "wakeups-running".into())
+                    .w_full()
+                    .child(Self::group_label("working", count, None, top))
+                    .child(v_flex().w_full().px(px(CARD_INSET)).children(rows)),
+            );
+        }
+
+        Some(section.into_any_element())
     }
 
     fn wakeups_error(&self, project: &str, cx: &mut Context<Self>) -> AnyElement {

@@ -2826,7 +2826,7 @@ impl FennecWindow {
                                 d.opacity(tab * project_in)
                             })
                     // FEN-926: owner-agent wake heatmap and activity timeline.
-                    .when(wakeups, |d| d.child(self.wakeups_view(&p.id, cx)))
+                    .when(wakeups, |d| d.child(self.wakeups_view(p, cx)))
                     // FEN-470: the project's agenda.
                     .when(agenda, |d| d.child(self.agenda_view(p, cx)))
                     // FEN-472 (#699): the subscriptions' usage.

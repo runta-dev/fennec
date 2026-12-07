@@ -94,8 +94,12 @@ struct WakeupsView: View {
             VStack(alignment: .leading, spacing: 16) {
                 if let feed {
                     heatmapSection(feed)
+                        .padding(.horizontal, 16)
+                    activeThreadsSection
                     timelineSection(feed)
+                        .padding(.horizontal, 16)
                 } else if let loadError {
+                    activeThreadsSection
                     VStack(spacing: 8) {
                         Text(L10n.text("desktop.load_failed"))
                             .font(.system(size: 13, weight: .medium))
@@ -124,12 +128,14 @@ struct WakeupsView: View {
                         .padding(.top, 4)
                     }
                     .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 16)
                     .padding(.vertical, 36)
                 } else {
+                    activeThreadsSection
                     skeletonView
+                        .padding(.horizontal, 16)
                 }
             }
-            .padding(.horizontal, 16)
             .padding(.vertical, 12)
         }
         .background(Theme.bg)
@@ -137,6 +143,82 @@ struct WakeupsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task(id: projectID) { await reload() }
         .refreshable { await reload() }
+    }
+
+    private var activeNeedsYou: [BoardRequest] {
+        projectStore.list(projectID)
+            .filter { $0.status_.needsYou }
+            .sorted { $0.updatedDate > $1.updatedDate }
+    }
+
+    private var activeRunning: [BoardRequest] {
+        projectStore.list(projectID)
+            .filter { $0.status_.running }
+            .sorted { ($0.createdDate, $0.number) > ($1.createdDate, $1.number) }
+    }
+
+    private var hasActiveThreads: Bool {
+        !activeNeedsYou.isEmpty || !activeRunning.isEmpty
+    }
+
+    @ViewBuilder
+    private var activeThreadsSection: some View {
+        if let project = projectStore.projects.first(where: { $0.id == projectID }) {
+            let needs = activeNeedsYou
+            let running = activeRunning
+            if !needs.isEmpty || !running.isEmpty {
+                VStack(alignment: .leading, spacing: 0) {
+                    if !needs.isEmpty {
+                        activeThreadsGroup(
+                            title: L10n.text("desktop.needs_you"),
+                            rows: needs,
+                            project: project,
+                            topPadding: 0
+                        )
+                    }
+                    if !running.isEmpty {
+                        activeThreadsGroup(
+                            title: L10n.text("desktop.working"),
+                            rows: running,
+                            project: project,
+                            topPadding: needs.isEmpty ? 0 : 8
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func activeThreadsGroup(
+        title: String,
+        rows: [BoardRequest],
+        project: BoardProject,
+        topPadding: CGFloat
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 6) {
+                Text(title).font(.groupHeader).foregroundStyle(Theme.fg2)
+                Text("\(rows.count)").font(.system(size: 13)).foregroundStyle(Theme.fg3).monospacedDigit()
+                Spacer()
+            }
+            .padding(.horizontal, 18)
+            .padding(.top, topPadding)
+            .padding(.bottom, 4)
+
+            ForEach(Array(rows.enumerated()), id: \.element.id) { idx, r in
+                Button { openThread(r.number) } label: {
+                    RequestRow(request: r, project: project, line: r.latestLine)
+                }
+                .buttonStyle(.plain)
+                if idx + 1 < rows.count {
+                    Rectangle()
+                        .fill(Theme.line.opacity(0.6))
+                        .frame(height: 0.5)
+                        .padding(.horizontal, 18)
+                }
+            }
+        }
     }
 
     private func reload() async {
@@ -321,11 +403,13 @@ struct WakeupsView: View {
     private func timelineSection(_ feed: WakeupsFeed) -> some View {
         let events = feed.events ?? []
         if events.isEmpty {
-            Text(L10n.text("desktop.wakeups_none"))
-                .font(.system(size: 13))
-                .foregroundStyle(Theme.fg3)
-                .frame(maxWidth: .infinity, alignment: .center)
-                .padding(.vertical, 24)
+            if !hasActiveThreads {
+                Text(L10n.text("desktop.wakeups_none"))
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.fg3)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .padding(.vertical, 24)
+            }
         } else {
             let months = groupByMonth(events)
             VStack(alignment: .leading, spacing: 14) {
