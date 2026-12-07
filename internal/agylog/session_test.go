@@ -48,6 +48,9 @@ func TestSharedWorkspaceTranscriptStaysWithOriginalSession(t *testing.T) {
 		if err != nil || path != paths[index] {
 			t.Fatalf("session %s: %q %v", session, path, err)
 		}
+		if _, err := os.Stat(bindingPath(home, session)); err != nil {
+			t.Fatalf("first transcript read did not persist native identity: %v", err)
+		}
 	}
 	if path, err := Transcript(home, "/shared", strings.Repeat("c", 32), "t3"); err != nil || path != paths[2] {
 		t.Fatalf("file reference: %q %v", path, err)

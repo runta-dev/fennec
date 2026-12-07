@@ -3,9 +3,12 @@ package threadrunner
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fennec/internal/agylog"
 	"fennec/internal/board"
 	r "fennec/internal/runtime"
 	"fmt"
+	"log"
 	"strconv"
 )
 
@@ -32,6 +35,11 @@ func (c CloudExecutor) List(ctx context.Context) ([]Session, error) {
 	}
 	out := []Session{}
 	for _, t := range list.Terminals {
+		if t.Labels["fennec.agent"] == "agy" && t.Labels["fennec.request"] != "" {
+			if _, err := agylog.Resolve(c.Runtime.Home, t.Cwd, t.Labels["fennec.session"], t.Address); err != nil && !errors.Is(err, agylog.ErrUnavailable) {
+				log.Printf("agy session binding %s/%s session=%s: %v", board.LabelProject(t.Labels), t.Labels["fennec.request"], t.Labels["fennec.session"], err)
+			}
+		}
 		s := NewSession(t.Labels["fennec.session"], t.Address, t.State, t.Title, t.Status, t.Records, t.StatusMS)
 		s.Cwd = t.Cwd
 		s.Project = board.LabelProject(t.Labels)
@@ -52,6 +60,9 @@ func (c CloudExecutor) Start(ctx context.Context, p board.Project, request board
 	}
 	if err := verifyDelivery(ctx, c.Store, c.Runtime.Query, p.ID, request, terminal.Address); err != nil {
 		return err
+	}
+	if continued {
+		request = board.ResumeRequestInput(request)
 	}
 	return SendRequest(ctx, c.Store, c.Runtime.Query, terminal.Address, request, prompt.For(continued))
 }

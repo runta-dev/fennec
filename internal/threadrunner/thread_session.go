@@ -9,6 +9,7 @@ import (
 	r "fennec/internal/runtime"
 	"fennec/internal/setup"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -179,6 +180,7 @@ func continueThread(ctx context.Context, runtime *r.LocalRuntime, store board.St
 		_ = board.RecordSent(store.Home, id, launch.Prompt)
 		terminal, err = runtime.Launch(ctx, launch)
 		if errors.Is(err, r.ErrResumeUnavailable) {
+			log.Printf("thread resume %s/%d agent=%s session=%s: starting fresh: %v", project, number, agent, previous, err)
 			// The earlier run never got a conversation (FEN-11: its input was
 			// refused). Nothing launched yet, so start fresh with the full
 			// thread instead of failing the follow-up for good.
@@ -279,6 +281,9 @@ func LaunchArguments(p board.Project, request board.Request, agent string) ([]st
 // written to a file and the agent gets a one-line reference to it (FEN-1162),
 // so a resumed session does not open with tens of KiB in its TUI.
 func launchPrompt(store board.Store, request board.Request, agent string, prompt *board.Prompt, continued bool, session string) string {
+	if continued {
+		request = board.ResumeRequestInput(request)
+	}
 	if prompt == nil || !r.PromptAgents[agent] || len(board.RequestAttachments(request)) > 0 {
 		return ""
 	}

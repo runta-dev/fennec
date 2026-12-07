@@ -302,6 +302,7 @@ func resourceWaitHint(p Project, r Request, command string) string {
 // takes the run from RunHandleEnv; the full form is spelled out once, at the
 // end, for a session started without the handle.
 func RunPrompt(p Project, r Request, command string) string {
+	r = promptHistory(r)
 	return runPrompt(p, r, command) + fmt.Sprintf("To ask in the channel with an inline form (a decision, choices, or a task the person must complete), send JSON on stdin to `%s form`; before your first form, and to relay a native waiting question, run `%s help form` for the format. Never request credentials or payment data in forms or messages.\nThese commands take this run's project, number, agent and run from $%s. If one fails for want of it, spell them out after the verb, as in: %s reply %s %d %s %s resolved\n", ShortCommand, ShortCommand, RunHandleEnv, command, p.ID, r.Number, r.Agent, r.Session)
 }
 
@@ -353,6 +354,9 @@ func (p Prompt) For(continued bool) string {
 
 // RunPrompts is RunPrompt plus, when the thread has one, its follow-up form.
 func RunPrompts(p Project, r Request, command string) Prompt {
+	if r.Agent == "agy" {
+		return Prompt{Full: RunPrompt(p, r, command), FollowUp: agyFollowUpPrompt(p, r, command)}
+	}
 	return Prompt{Full: RunPrompt(p, r, command), FollowUp: FollowUpPrompt(p, r, command)}
 }
 

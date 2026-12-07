@@ -32,7 +32,18 @@ func Dir(home string) string { return filepath.Join(home, ".gemini", "antigravit
 // Transcript returns the log of the newest conversation agy started in cwd,
 // or "" when it has none yet.
 func Transcript(home, cwd string, identity ...string) (string, error) {
-	best, _, err := newest(home, cwd, identity...)
+	var best string
+	var err error
+	if len(identity) > 0 {
+		terminal := ""
+		if len(identity) > 1 {
+			terminal = identity[1]
+		}
+		binding, bindErr := Resolve(home, cwd, identity[0], terminal)
+		best, err = binding.Conversation, bindErr
+	} else {
+		best, _, err = newest(home, cwd)
+	}
 	if err != nil || best == "" {
 		return "", err
 	}
@@ -46,7 +57,25 @@ func Transcript(home, cwd string, identity ...string) (string, error) {
 // Title returns the title agy gave the newest conversation it started in
 // cwd ("General Greeting"), or "" before it has named one. agy never sets
 // a terminal title, so this is the only name its sessions have (FEN-72).
-func Title(home, cwd string) (string, error) {
+func Title(home, cwd string, identity ...string) (string, error) {
+	if len(identity) > 0 {
+		terminal := ""
+		if len(identity) > 1 {
+			terminal = identity[1]
+		}
+		binding, err := Resolve(home, cwd, identity[0], terminal)
+		if err != nil {
+			return "", err
+		}
+		db, err := openIndex(home)
+		if err != nil {
+			return "", err
+		}
+		defer db.Close()
+		var title sql.NullString
+		err = db.QueryRow("SELECT title FROM conversation_summaries WHERE conversation_id = ?", binding.Conversation).Scan(&title)
+		return strings.TrimSpace(title.String), err
+	}
 	_, title, err := newest(home, cwd)
 	return title, err
 }
@@ -61,12 +90,7 @@ func newest(home, cwd string, identity ...string) (string, string, error) {
 	if _, err := os.Stat(index); err != nil {
 		return "", "", nil
 	}
-	u := url.URL{Scheme: "file", Path: index}
-	q := u.Query()
-	q.Set("mode", "ro")
-	q.Set("_pragma", "busy_timeout(2000)")
-	u.RawQuery = q.Encode()
-	db, err := sql.Open("sqlite", u.String())
+	db, err := openIndex(home)
 	if err != nil {
 		return "", "", err
 	}
@@ -111,9 +135,18 @@ func newest(home, cwd string, identity ...string) (string, string, error) {
 		return "", "", err
 	}
 	if best == "" && len(identity) > 0 {
-		return "", "", fmt.Errorf("no agy conversation bound to session %s", identity[0])
+		return "", "", fmt.Errorf("%w for session %s", ErrUnavailable, identity[0])
 	}
 	return best, strings.TrimSpace(bestTitle), nil
+}
+
+func openIndex(home string) (*sql.DB, error) {
+	index := url.URL{Scheme: "file", Path: filepath.Join(Dir(home), "conversation_summaries.db")}
+	query := index.Query()
+	query.Set("mode", "ro")
+	query.Set("_pragma", "busy_timeout(2000)")
+	index.RawQuery = query.Encode()
+	return sql.Open("sqlite", index.String())
 }
 
 func ownsTranscript(home, id string, identity []string) bool {

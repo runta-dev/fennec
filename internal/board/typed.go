@@ -1,6 +1,7 @@
 package board
 
 import (
+	"log"
 	"strings"
 	"time"
 )
@@ -52,6 +53,10 @@ func (s Store) TypedInSession(project string, n int, session string, typed []Typ
 	uids := []string{}
 	for _, t := range typed {
 		body := strings.TrimSpace(t.Body)
+		if generatedThreadPrompt.MatchString(body) {
+			log.Printf("thread mirror %s/%d session=%s: refused generated thread prompt", project, n, session)
+			continue
+		}
 		if body == "" && len(t.Images) == 0 || body != "" && !validText(body, maxBody) || len(r.Messages) >= 2000 {
 			continue
 		}
