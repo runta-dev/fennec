@@ -66,6 +66,14 @@ func TestTerminalChannelRecoverSkipsBackoffOncePerInterval(t *testing.T) {
 	if _, err := channel.get(ctx); !errors.Is(err, guestErr) || attempts.Load() != 2 {
 		t.Fatalf("recover did not dial at once: err=%v attempts=%d", err, attempts.Load())
 	}
+	// The skipped wait does not forgive the failures: the backoff keeps
+	// growing until a connection succeeds.
+	channel.mu.Lock()
+	failures := channel.backoffFailures
+	channel.mu.Unlock()
+	if failures != 2 {
+		t.Fatalf("backoffFailures = %d after a failed recovered attempt, want 2", failures)
+	}
 	// The failed attempt backs off again, and a second click right away is
 	// limited.
 	if channel.recover() {

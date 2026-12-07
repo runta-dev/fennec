@@ -347,10 +347,11 @@ func (manager *SharedConnection) allowImmediateRetry(fromOffline bool) {
 }
 
 // Recover skips the rest of a reconnect backoff: the network just proved
-// reachable, or the person asked to retry (FEN-1132). It resets the backoff
-// and wakes the reconnect loop for one attempt now. It does nothing while
-// connected or already connecting, and at most once per
-// sharedRecoverInterval, so failures keep backing off as before.
+// reachable, or the person asked to retry (FEN-1132). It ends the current
+// wait and wakes the reconnect loop for one attempt now. The failure count
+// stays until a connection succeeds, so a failed attempt keeps backing off
+// (up to the 30 s cap). It does nothing while connected or already
+// connecting, and at most once per sharedRecoverInterval.
 func (manager *SharedConnection) Recover() bool {
 	manager.mu.Lock()
 	now := time.Now()
@@ -360,7 +361,6 @@ func (manager *SharedConnection) Recover() bool {
 		return false
 	}
 	manager.lastRecover = now
-	manager.backoffFailures = 0
 	manager.nextRetryAt = time.Time{}
 	manager.backoffNetEvent = nil
 	manager.mu.Unlock()

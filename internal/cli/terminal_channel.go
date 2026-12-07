@@ -429,10 +429,13 @@ func (channel *terminalChannel) allowImmediateRetry(fromOffline bool) {
 }
 
 // recover skips the rest of a reconnect backoff: the network just proved
-// reachable, or the person sent or retried a message (FEN-1132). It resets
-// the backoff and wakes the reconnect loop for one attempt now. It does
-// nothing while connected or already connecting, and at most once per
-// channelRecoverInterval, so failures keep backing off as before.
+// reachable, or the person sent or retried a message (FEN-1132). It ends the
+// current wait and wakes the reconnect loop for one attempt now. The failure
+// count stays until a connection succeeds, so a failed attempt keeps backing
+// off (up to the 30 s cap): on a weak link where API calls still get answers,
+// resetting it kept reconnects 5 s apart and slowed recovery (FEN-1132 tests).
+// It does nothing while connected or already connecting, and at most once per
+// channelRecoverInterval.
 func (channel *terminalChannel) recover() bool {
 	channel.mu.Lock()
 	now := time.Now()
@@ -443,7 +446,6 @@ func (channel *terminalChannel) recover() bool {
 		return false
 	}
 	channel.lastRecover = now
-	channel.backoffFailures = 0
 	channel.nextRetryAt = time.Time{}
 	channel.backoffNetEvent = nil
 	channel.mu.Unlock()
