@@ -89,6 +89,7 @@ type State struct {
 	Jobs       map[string]ExecutionRecord `json:"jobs,omitempty"`
 	Boards     map[string]BoardService    `json:"boards,omitempty"`
 	BoardRuns  map[string]BoardRun        `json:"board_runs,omitempty"`
+	Computers  map[string]ComputerSurface `json:"computers,omitempty"`
 	Users      map[string]User            `json:"users"`
 	Workspaces map[string]Workspace       `json:"workspaces"`
 	Sessions   map[string]Session         `json:"sessions"`

@@ -3,8 +3,10 @@ package fenbase
 import (
 	"encoding/json"
 	"fennec/internal/agentservice"
+	"fennec/internal/board"
 	"fennec/internal/transcript"
 	"fmt"
+	"time"
 )
 
 func (host *Host) recordTrajectory(line string, message map[string]any) error {
@@ -79,11 +81,17 @@ func (host *Host) recordTrajectory(line string, message map[string]any) error {
 			host.itemIDs[id] = value.Item.ID
 		}
 		if update.Complete {
+			completedTurn := host.trajectoryTurn
 			host.trajectoryTurn = ""
 			host.turn = ""
+			host.lastActive = time.Now().UTC()
 			if err := host.expireApprovalsLocked(); err != nil {
 				return err
 			}
+			host.server.notifyCanonicalAsync(host.session.Owner, host.session.Workspace, "turn:"+host.session.ID+":"+completedTurn, board.Notification{
+				Title: "Turn completed",
+				Body:  "Session turn finished",
+			})
 		}
 	}
 	return nil
@@ -92,6 +100,7 @@ func (host *Host) recordTrajectory(line string, message map[string]any) error {
 func (host *Host) beginTurnLocked(text, id string) error {
 	host.trajectoryTurn, host.promptID = id, id
 	host.turn = ""
+	host.lastActive = time.Now().UTC()
 	host.itemIDs = map[string]int64{}
 	host.streamKind, host.streamItem = "", ""
 	item := transcript.Item{Kind: "user", Text: text}

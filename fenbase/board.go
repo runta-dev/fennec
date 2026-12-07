@@ -6,6 +6,7 @@ import (
 	"fennec/internal/agentservice"
 	"fennec/internal/board"
 	"fennec/internal/preview"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -174,7 +175,16 @@ func (server *Server) boardOperation(connection *peer, workspace Workspace, mess
 		if input.Key == "" {
 			return nil, errors.New("operation_id required")
 		}
-		return store.CompleteWithKey(project, input.Number, input.Run, request.Agent, input.Body, input.Outcome, input.Key)
+		completed, err := store.CompleteWithKey(project, input.Number, input.Run, request.Agent, input.Body, input.Outcome, input.Key)
+		if err == nil {
+			server.notifyCanonicalAsync(workspace.Owner, workspace.ID, fmt.Sprintf("thread:%s:%d:%s:%s", project, input.Number, input.Outcome, input.Key), board.Notification{
+				Title:   "Thread " + input.Outcome,
+				Body:    input.Body,
+				Project: project,
+				Number:  input.Number,
+			})
+		}
+		return completed, err
 	case "board.channel.read":
 		return store.Main(project)
 	case "board.channel.post":

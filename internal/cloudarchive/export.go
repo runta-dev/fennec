@@ -28,7 +28,9 @@ import (
 type Options struct {
 	// Sessions adds session folders, resume records and conversations.
 	Sessions bool
-	Now      func() time.Time
+	// BoardRoot overrides the default ~/.fen/board storage directory when set.
+	BoardRoot string
+	Now       func() time.Time
 	// Planned receives the manifest before any file is written, so a caller
 	// can show progress against Counts.Bytes.
 	Planned func(Manifest)
@@ -57,7 +59,7 @@ func Export(ctx context.Context, home string, options Options, w io.Writer) (Man
 	if options.Now != nil {
 		now = options.Now
 	}
-	store := board.Store{Home: home, Role: "cloud"}
+	store := board.Store{Home: home, StorageRoot: options.BoardRoot, Role: "cloud"}
 	events, err := store.Journal()
 	if err != nil {
 		return Manifest{}, Trailer{}, fmt.Errorf("read projects: %w", err)
@@ -84,7 +86,10 @@ func Export(ctx context.Context, home string, options Options, w io.Writer) (Man
 	var trailer Trailer
 	skip := func(name, reason string) { trailer.Skipped = append(trailer.Skipped, Skip{name, reason}) }
 
-	boardRoot := filepath.Join(home, ".fen", "board")
+	boardRoot := options.BoardRoot
+	if boardRoot == "" {
+		boardRoot = filepath.Join(home, ".fen", "board")
+	}
 	var files []plannedFile
 	entries, _ := os.ReadDir(filepath.Join(boardRoot, "attachments"))
 	for _, entry := range entries {

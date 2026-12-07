@@ -2,7 +2,7 @@
 
 Research date: 2026-12-07 (UTC+8). The original report was documentation only.
 The owner subsequently authorized the five groups. Implementation updates for
-groups 1–4 appear below; the inventory retains its original comparison baseline.
+groups 1–5 appear below; the inventory retains its original comparison baseline.
 
 ## Scope and conclusion
 
@@ -790,3 +790,80 @@ no new paid resources or production credentials were used here.
 Regression fixtures were added but not run. Only formatting, whitespace and
 source import-graph inspection were performed under the feature-thread policy;
 there was no compilation, test execution, CI polling or deployment validation.
+
+## Group 5 implementation (FEN-1166)
+
+Implemented on 2026-12-07 (UTC+8). The API, lifecycle rules and limits are in
+[lifecycle-services.md](lifecycle-services.md). This completes the five-group
+server reuse plan; Desktop/iOS UI migration and live deployment acceptance remain
+separate work.
+
+- **N (Mobile push):** `fenbase/push.go` exposes `push.register/remove/list/notify`
+  reusing `internal/board`'s `PushDevice`, `Notification`, `RegisterPushDevice`,
+  `RemovePushDevice`, `PushDeviceNames` and `Notify`. Handles live under each
+  user's private `servicescope.Scope.Home/board/push-devices.json`, isolated from
+  workspace-shared board storage. Canonical `request.pending`, `turn.completed`
+  and `CompleteWithKey` thread reports trigger deduplicated best-effort push
+  notifications without altering the Cloudflare Worker APNs delivery boundary.
+- **O (Browser/computer surfaces):** `fenbase/computer.go` exposes
+  `computer.start/status/done/action` and MCP `computer_action`, reusing
+  `internal/board`'s `PostComputer`/`PostComputerForThread`/`FinishComputer`/
+  `ComputerState` and `internal/computer`'s autonomous subcommand allowlist.
+  All browser/desktop execution runs remotely through group 4's `executeOperation`;
+  no browser process runs on the central server.
+- **O / FEN-1143 group 5 (Archive, fork, retention, backup, idle unload):**
+  `internal/agentservice` adds durable archive/fork/retention fields on `Session`,
+  `Fork` capability and `SessionLifecycle.Unarchive`; `fenbase/lifecycle.go`
+  implements `SessionLifecycle` (`session.archive/unarchive/delete`), lineage-bound
+  `session.fork` (copying canonical `1..boundary` events with pending callbacks
+  expired and zero credential-home copying, so parent deletion cannot break a
+  fork), `session.retention`, `retention.run`, `lifecycle.status`, and background
+  `maintainLifecycle` safe idle unload and host count/RSS eviction that never
+  evicts active turns, pending approvals or active/uncertain jobs.
+  `internal/cloudarchive` adds an optional `BoardRoot` seam (`Options.BoardRoot`,
+  `ImportWithOptions`), which `fenbase/backup.go` (`backup.create/list/inspect/restore`)
+  reuses alongside SHA-256 verified session/trajectory archives while excluding
+  credential homes.
+- **O / FEN-1143 group 5 (Build dispatch):** `fenbase/build.go` exposes
+  `build.plan/dispatch/stats`, `worker.metrics` and MCP `build_dispatch`, reusing
+  `internal/placement` (`Decide`, `Rank`, `ReservedRoom`, `Record`, `Append`,
+  `Read`, `Stats`) and `internal/builddispatch.ExitDeferred` (75). Builds run
+  only on authorized remote workers via `executeOperation`, never on the central
+  server.
+
+Removed duplication: replaced the `session.archive`/`session.delete` unsupported
+stub in `fenbase/server.go` with `SessionLifecycle`; reused `internal/board/push.go`
+rather than a second device store/sender; reused `internal/cloudarchive` via its
+new `BoardRoot` option rather than duplicating board journal/attachment/knowledge
+archiving; reused `internal/placement` policy and ledger rather than adding a
+second build scheduler; and reused `internal/board` computer cards plus group 4's
+remote execution boundary rather than embedding a central browser service.
+
+### Remaining gaps after all 5 groups
+
+1. **Client UI migration:** Desktop (`desktop/src/control.rs`), Menubar
+   (`native/macos/ControlClient.swift`), and iOS (`mobile/`, `ios/`) still talk
+   to the legacy local control/board/resident contracts; migrating them to
+   Fenbase's `/v1` `control/1` protocol is separate work.
+2. **Native host multiplexing/pooling:** `Capabilities.Multiplex` remains false
+   and process-per-session isolation remains active until multi-thread Codex
+   pooling security and recovery fixtures are separately validated.
+3. **Secret form delivery:** `formvault` password/secret fields and external
+   action entries remain disabled on Fenbase board forms until end-to-end
+   encrypted secret transport is wired.
+4. **Autonomous agenda dispatch & BYOC onboarding:** Owner `Agenda.Off` remains
+   true; `internal/byoc` onboarding and agent install/update orchestration
+   (`internal/agentcmd/updates.go`) remain host/platform-side concerns.
+5. **External infrastructure & runtime acceptance:** Runta billing attribution
+   (vs operator `funding: "service"`), Cloudflare Worker APNs credentials,
+   Magpie gateway provisioning, cold Mac pairing/relay installation, and live
+   compilation/test/e2e validation on batch/nightly remain outside this feature
+   thread.
+6. **Storage limits:** Existing 8 MiB workspace snapshot limits and
+   non-transactional multi-file CAS remain explicit v1 boundaries.
+
+Regression fixtures were added in `fenbase/lifecycle_test.go` and
+`fenbase/runtime_test.go` was updated for the newly implemented lifecycle
+capabilities. Only formatting, whitespace and static import-cycle checks were
+performed under the feature-thread policy; no compilation, test execution, CI
+polling or live deployment validation was run.

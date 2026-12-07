@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fennec/internal/agentservice"
 	"fennec/internal/control"
+	"fennec/internal/tailnet"
 	"fmt"
 	"net/http"
 	"os"
@@ -30,6 +31,7 @@ type Config struct {
 	MCPURL           string                   `json:"mcp_url,omitempty"`
 	Gateways         []string                 `json:"gateways,omitempty"`
 	MaxJobsPerUser   int                      `json:"max_jobs_per_user,omitempty"`
+	Lifecycle        LifecycleConfig          `json:"lifecycle,omitempty"`
 }
 type Message struct {
 	Version   int             `json:"v"`
@@ -84,6 +86,7 @@ type Server struct {
 	jobsMu           sync.Mutex
 	jobs             map[string]*activeExecution
 	monitors         sync.Map
+	notified         sync.Map
 }
 
 func NewServer(store *Store, config Config) *Server {
@@ -104,6 +107,8 @@ func (server *Server) Start(ctx context.Context) {
 	go func() { defer server.backgroundWG.Done(); server.maintainBoards(ctx) }()
 	server.backgroundWG.Add(1)
 	go func() { defer server.backgroundWG.Done(); server.maintainMonitors(ctx) }()
+	server.backgroundWG.Add(1)
+	go func() { defer server.backgroundWG.Done(); server.maintainLifecycle(ctx) }()
 }
 
 func (server *Server) Close() {
@@ -321,28 +326,33 @@ func (server *Server) authorize(connection *peer, workspaceID string) (Workspace
 
 func (server *Server) dispatch(connection *peer, message Message) (any, error) {
 	var input struct {
-		Name         string     `json:"name"`
-		User         string     `json:"user"`
-		Harness      string     `json:"harness"`
-		Text         string     `json:"text"`
-		After        uint64     `json:"after"`
-		Path         string     `json:"path"`
-		Offset       int64      `json:"offset"`
-		Limit        int        `json:"limit"`
-		Change       FileWrite  `json:"change"`
-		Command      []string   `json:"command"`
-		Result       ToolResult `json:"result"`
-		Job          string     `json:"job"`
-		Provider     string     `json:"provider"`
-		Lease        string     `json:"lease"`
-		Seconds      int        `json:"seconds"`
-		Turn         string     `json:"turn"`
-		Operation    string     `json:"operation_id"`
-		Request      string     `json:"request_id"`
-		Decision     string     `json:"decision"`
-		Output       []byte     `json:"output"`
-		Stderr       bool       `json:"stderr"`
-		Capabilities []string   `json:"capabilities"`
+		Name         string           `json:"name"`
+		User         string           `json:"user"`
+		Harness      string           `json:"harness"`
+		Text         string           `json:"text"`
+		After        uint64           `json:"after"`
+		Path         string           `json:"path"`
+		Offset       int64            `json:"offset"`
+		Limit        int              `json:"limit"`
+		Change       FileWrite        `json:"change"`
+		Command      []string         `json:"command"`
+		Result       ToolResult       `json:"result"`
+		Job          string           `json:"job"`
+		Provider     string           `json:"provider"`
+		Lease        string           `json:"lease"`
+		Seconds      int              `json:"seconds"`
+		Turn         string           `json:"turn"`
+		Operation    string           `json:"operation_id"`
+		Request      string           `json:"request_id"`
+		Decision     string           `json:"decision"`
+		Output       []byte           `json:"output"`
+		Stderr       bool             `json:"stderr"`
+		Capabilities []string         `json:"capabilities"`
+		OS           string           `json:"os"`
+		Metrics      *tailnet.Metrics `json:"metrics"`
+		ReleaseLease bool             `json:"release_lease"`
+		RetainUntil  *time.Time       `json:"retain_until"`
+		AtSequence   uint64           `json:"at_sequence"`
 	}
 	if len(message.Data) > 0 {
 		if err := json.Unmarshal(message.Data, &input); err != nil {
@@ -362,7 +372,12 @@ func (server *Server) dispatch(connection *peer, message Message) (any, error) {
 		methods = append(methods, operationsBoardMethods...)
 		methods = append(methods, previewMethods...)
 		methods = append(methods, "operations.reconcile")
-		return map[string]any{"version": control.Version, "methods": methods, "capabilities": []string{"cursor_attach_v1", "turn_item_v1", "pending_request_v1", "input_operation_v1", "board_v1", "operations_v1", "preview_v1", "monitors_v1"}}, nil
+		methods = append(methods, pushMethods...)
+		methods = append(methods, computerMethods...)
+		methods = append(methods, lifecycleMethods...)
+		methods = append(methods, backupMethods...)
+		methods = append(methods, buildMethods...)
+		return map[string]any{"version": control.Version, "methods": methods, "capabilities": []string{"cursor_attach_v1", "turn_item_v1", "pending_request_v1", "input_operation_v1", "board_v1", "operations_v1", "preview_v1", "monitors_v1", "push_v1", "computer_v1", "lifecycle_v1", "backup_v1", "build_v1"}}, nil
 	case "harness.list":
 		return HarnessCatalog(), nil
 	case "harness.capabilities":
@@ -407,6 +422,21 @@ func (server *Server) dispatch(connection *peer, message Message) (any, error) {
 	}
 	if strings.HasPrefix(message.Type, "provider.") {
 		return server.providerOperation(connection, workspace, message)
+	}
+	if strings.HasPrefix(message.Type, "push.") {
+		return server.pushOperation(connection, workspace, message)
+	}
+	if strings.HasPrefix(message.Type, "computer.") {
+		return server.computerOperation(connection, workspace, message)
+	}
+	if strings.HasPrefix(message.Type, "backup.") {
+		return server.backupOperation(connection, workspace, message)
+	}
+	if strings.HasPrefix(message.Type, "build.") {
+		return server.buildOperation(connection, workspace, message)
+	}
+	if strings.HasPrefix(message.Type, "lifecycle.") || strings.HasPrefix(message.Type, "retention.") {
+		return server.lifecycleOperation(connection, workspace, message)
 	}
 	if strings.HasPrefix(message.Type, "compute.") && message.Type != "compute.execute" {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
@@ -536,6 +566,8 @@ func (server *Server) dispatch(connection *peer, message Message) (any, error) {
 		return server.workerResult(connection, input.Job, input.Result)
 	case "worker.output":
 		return server.workerOutput(connection, input.Job, input.Output, input.Stderr)
+	case "worker.metrics":
+		return server.updateWorkerMetrics(connection, workspace, input.OS, input.Metrics)
 	}
 	session, exists := state.Sessions[message.Session]
 	if !exists {
@@ -546,7 +578,7 @@ func (server *Server) dispatch(connection *peer, message Message) (any, error) {
 	if !exists || session.Workspace != workspace.ID {
 		return nil, errors.New("session not found")
 	}
-	if session.Owner != current.ID && (message.Type == "session.start" || message.Type == "session.input" || message.Type == "session.respond" || message.Type == "session.stop" || message.Type == "session.unload" || message.Type == "session.interrupt" || message.Type == "session.archive" || message.Type == "session.delete" || message.Type == "compute.execute") {
+	if session.Owner != current.ID && (message.Type == "session.start" || message.Type == "session.input" || message.Type == "session.respond" || message.Type == "session.stop" || message.Type == "session.unload" || message.Type == "session.interrupt" || message.Type == "session.archive" || message.Type == "session.unarchive" || message.Type == "session.delete" || message.Type == "session.retention" || message.Type == "compute.execute") {
 		return nil, errors.New("session owner required to use its provider account")
 	}
 	switch message.Type {
@@ -605,9 +637,34 @@ func (server *Server) dispatch(connection *peer, message Message) (any, error) {
 		}
 		err := host.Interrupt(session.ID, input.Turn)
 		return map[string]bool{"accepted": err == nil}, err
-	case "session.archive", "session.delete":
-		return nil, errors.New("durable archive and deletion are not implemented by this adapter")
+	case "session.archive":
+		return server.archiveSession(connection, session, input.ReleaseLease)
+	case "session.unarchive":
+		return server.unarchiveSession(connection, session)
+	case "session.delete":
+		return map[string]bool{"deleted": true}, server.deleteSession(connection, session)
+	case "session.fork":
+		boundary := input.AtSequence
+		if boundary == 0 {
+			boundary = input.After
+		}
+		return server.forkSession(connection, session, boundary, input.Turn)
+	case "session.retention":
+		service, err := server.service(session.Owner, session.Workspace)
+		if err != nil {
+			return nil, err
+		}
+		if err := server.Store.UpdateSession(context.Background(), service.Scope, session.ID, func(current *Session) error {
+			current.RetainUntil = input.RetainUntil
+			return nil
+		}); err != nil {
+			return nil, err
+		}
+		return server.Store.LoadSession(context.Background(), service.Scope, session.ID)
 	case "session.input":
+		if session.State == "archived" {
+			return nil, errors.New("unarchive session before sending input")
+		}
 		if input.Text == "" || len(input.Text) > 1<<20 {
 			return nil, errors.New("input must contain 1-1048576 bytes")
 		}

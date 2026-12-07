@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fennec/internal/tailnet"
 	"fmt"
 	"os"
 	"os/exec"
@@ -40,6 +41,8 @@ type executionWorker struct {
 	name         string
 	job          string
 	capabilities []string
+	os           string
+	metrics      *tailnet.Metrics
 }
 
 func (server *Server) addWorker(connection *peer, workspace Workspace, name string, capabilities ...string) (any, error) {

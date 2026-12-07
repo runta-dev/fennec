@@ -81,6 +81,7 @@ type Host struct {
 	streamKind     string
 	streamItem     string
 	approvals      map[string]nativeApproval
+	lastActive     time.Time
 }
 
 type remoteTerminal struct {
@@ -103,6 +104,9 @@ func (server *Server) startHost(connection *peer, session Session) (any, error) 
 	session, err = server.Store.LoadSession(context.Background(), service.Scope, session.ID)
 	if err != nil {
 		return nil, err
+	}
+	if session.State == "archived" {
+		return nil, errors.New("unarchive session before starting")
 	}
 	server.mu.Lock()
 	defer server.mu.Unlock()
@@ -266,7 +270,7 @@ func (server *Server) startHost(connection *peer, session Session) (any, error) 
 		cleanup()
 		return nil, err
 	}
-	host := &Host{command: process, input: input, session: session, protocol: harnessProtocol(session.Harness), cleanup: cleanup, server: server, terminals: map[string]*remoteTerminal{}, token: token, mcpURL: mcpURL, done: make(chan struct{})}
+	host := &Host{command: process, input: input, session: session, protocol: harnessProtocol(session.Harness), cleanup: cleanup, server: server, terminals: map[string]*remoteTerminal{}, token: token, mcpURL: mcpURL, done: make(chan struct{}), lastActive: time.Now().UTC()}
 	host.generation = randomToken()
 	host.profile = config
 	host.key = provenance.Key
@@ -429,6 +433,7 @@ func (host *Host) read(reader io.Reader, stderr bool) {
 	scanner := bufio.NewScanner(reader)
 	scanner.Buffer(make([]byte, 4096), 1<<20)
 	for scanner.Scan() {
+		host.touchActivity()
 		line := scanner.Text()
 		line = host.redact(line)
 		kind := "harness.output"

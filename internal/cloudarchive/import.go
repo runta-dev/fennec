@@ -57,10 +57,22 @@ func checkManifest(manifest Manifest) error {
 	return nil
 }
 
+// ImportOptions configures where an archive's board data is restored.
+type ImportOptions struct {
+	// BoardRoot overrides the default ~/.fen/board storage directory when set.
+	BoardRoot string
+}
+
 // Import verifies the whole archive first, then merges it into home without
 // overwriting anything already there. Importing the same archive again
 // changes nothing.
 func Import(ctx context.Context, home string, r io.Reader) (Result, error) {
+	return ImportWithOptions(ctx, home, ImportOptions{}, r)
+}
+
+// ImportWithOptions verifies and merges an archive using optional custom
+// storage roots (such as a Fenbase workspace board root).
+func ImportWithOptions(ctx context.Context, home string, options ImportOptions, r io.Reader) (Result, error) {
 	stagingRoot := filepath.Join(home, ".local/fennec/archive-import")
 	if err := os.MkdirAll(stagingRoot, 0700); err != nil {
 		return Result{}, err
@@ -74,13 +86,13 @@ func Import(ctx context.Context, home string, r io.Reader) (Result, error) {
 		return Result{}, err
 	}
 	result := Result{Manifest: manifest, Skipped: trailer.Skipped}
-	if err := applyAttachments(home, staging, &result); err != nil {
+	if err := applyAttachments(home, options.BoardRoot, staging, &result); err != nil {
 		return result, err
 	}
-	if err := applyKnowledge(home, staging, &result); err != nil {
+	if err := applyKnowledge(home, options.BoardRoot, staging, &result); err != nil {
 		return result, err
 	}
-	if err := applyBoard(ctx, home, staging, &result); err != nil {
+	if err := applyBoard(ctx, home, options.BoardRoot, staging, &result); err != nil {
 		return result, err
 	}
 	if err := applySessions(ctx, home, staging, &result); err != nil {
@@ -203,11 +215,15 @@ func validName(name string) bool {
 	return false
 }
 
-func applyAttachments(home, staging string, result *Result) error {
+func applyAttachments(home, boardRoot, staging string, result *Result) error {
 	source := filepath.Join(staging, "board", "attachments")
 	entries, _ := os.ReadDir(source)
-	target := filepath.Join(home, ".fen", "board", "attachments")
-	store := board.Store{Home: home, Role: "cloud"}
+	root := boardRoot
+	if root == "" {
+		root = filepath.Join(home, ".fen", "board")
+	}
+	target := filepath.Join(root, "attachments")
+	store := board.Store{Home: home, StorageRoot: boardRoot, Role: "cloud"}
 	for _, entry := range entries {
 		data, err := os.ReadFile(filepath.Join(source, entry.Name()))
 		if err != nil {
@@ -237,9 +253,13 @@ func applyAttachments(home, staging string, result *Result) error {
 // applyKnowledge adds missing files. A file that exists with other content
 // keeps its content; the imported one is saved next to it as
 // <name>.imported<ext>.
-func applyKnowledge(home, staging string, result *Result) error {
+func applyKnowledge(home, boardRoot, staging string, result *Result) error {
 	source := filepath.Join(staging, "board", "knowledge")
-	store := board.Store{Home: home, Role: "cloud"}
+	store := board.Store{Home: home, StorageRoot: boardRoot, Role: "cloud"}
+	containmentRoot := filepath.Join(home, ".fen")
+	if boardRoot != "" {
+		containmentRoot = boardRoot
+	}
 	return filepath.WalkDir(source, func(file string, entry fs.DirEntry, err error) error {
 		if err != nil || entry.IsDir() {
 			return nil
@@ -258,7 +278,7 @@ func applyKnowledge(home, staging string, result *Result) error {
 		if err != nil {
 			return err
 		}
-		if err := insideWithoutSymlinks(filepath.Join(home, ".fen"), destination); err != nil {
+		if err := insideWithoutSymlinks(containmentRoot, destination); err != nil {
 			return err
 		}
 		existing, err := os.ReadFile(destination)
@@ -285,7 +305,7 @@ func applyKnowledge(home, staging string, result *Result) error {
 
 // applyBoard merges the journal through the board's own replication merge:
 // fields already newer on this computer win, and a repeated import is a no-op.
-func applyBoard(ctx context.Context, home, staging string, result *Result) error {
+func applyBoard(ctx context.Context, home, boardRoot, staging string, result *Result) error {
 	data, err := os.ReadFile(filepath.Join(staging, filepath.FromSlash(journalName)))
 	if err != nil {
 		return ErrInvalid
@@ -294,7 +314,7 @@ func applyBoard(ctx context.Context, home, staging string, result *Result) error
 	if json.Unmarshal(data, &events) != nil {
 		return ErrInvalid
 	}
-	store := board.Store{Home: home, Role: "cloud"}
+	store := board.Store{Home: home, StorageRoot: boardRoot, Role: "cloud"}
 	before, err := requestKeys(store)
 	if err != nil {
 		return err

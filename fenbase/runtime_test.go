@@ -92,7 +92,7 @@ func TestRuntimeScopeProvenanceAndTurnInterruption(t *testing.T) {
 	if err := host.Send(session.ID, "queued before revocation"); err == nil || input.Len() != 0 {
 		t.Fatal("queued work survived revocation")
 	}
-	if host.Capabilities().Archive || host.Capabilities().Delete || host.Capabilities().Multiplex {
-		t.Fatal("advertised unimplemented lifecycle")
+	if !host.Capabilities().Archive || !host.Capabilities().Delete || !host.Capabilities().Fork || host.Capabilities().Multiplex {
+		t.Fatal("unexpected lifecycle capabilities")
 	}
 }

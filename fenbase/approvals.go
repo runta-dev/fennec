@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fennec/internal/agentservice"
+	"fennec/internal/board"
 	"time"
 )
 
@@ -82,6 +83,11 @@ func (host *Host) queueApproval(id any, method string, raw any) error {
 		return err
 	}
 	host.approvals[request.ID] = nativeApproval{request, id, option}
+	host.lastActive = time.Now().UTC()
+	host.server.notifyCanonicalAsync(host.session.Owner, host.session.Workspace, "pending:"+request.ID, board.Notification{
+		Title: "Approval required",
+		Body:  method,
+	})
 	return nil
 }
 
@@ -166,6 +172,7 @@ func (host *Host) respond(connection *peer, id, decision string) (agentservice.P
 	if err == nil {
 		approval.Request = request
 		host.approvals[id] = approval
+		host.lastActive = time.Now().UTC()
 	}
 	return request, err
 }

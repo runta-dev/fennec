@@ -45,16 +45,22 @@ type Provenance struct {
 }
 
 type Session struct {
-	ID        string      `json:"id"`
-	Workspace string      `json:"workspace"`
-	Harness   string      `json:"harness"`
-	Owner     string      `json:"owner"`
-	State     string      `json:"state"`
-	Created   time.Time   `json:"created"`
-	NativeID  string      `json:"native_id,omitempty"`
-	Error     string      `json:"error,omitempty"`
-	Origin    *Provenance `json:"origin,omitempty"`
-	Runtime   *Provenance `json:"runtime,omitempty"`
+	ID           string      `json:"id"`
+	Workspace    string      `json:"workspace"`
+	Harness      string      `json:"harness"`
+	Owner        string      `json:"owner"`
+	State        string      `json:"state"`
+	Created      time.Time   `json:"created"`
+	LastActivity time.Time   `json:"last_activity,omitempty"`
+	ArchivedAt   *time.Time  `json:"archived_at,omitempty"`
+	RetainUntil  *time.Time  `json:"retain_until,omitempty"`
+	ParentID     string      `json:"parent_id,omitempty"`
+	ForkSequence uint64      `json:"fork_sequence,omitempty"`
+	ForkTurn     string      `json:"fork_turn,omitempty"`
+	NativeID     string      `json:"native_id,omitempty"`
+	Error        string      `json:"error,omitempty"`
+	Origin       *Provenance `json:"origin,omitempty"`
+	Runtime      *Provenance `json:"runtime,omitempty"`
 }
 
 type SessionStore interface {
@@ -68,11 +74,19 @@ type Capabilities struct {
 	UnloadRuntime bool `json:"unload_runtime"`
 	Archive       bool `json:"archive"`
 	Delete        bool `json:"delete"`
+	Fork          bool `json:"fork"`
 	Multiplex     bool `json:"multiplex"`
 }
 
 func AdapterCapabilities(id string) Capabilities {
-	return Capabilities{Resume: true, InterruptTurn: id == "codex" || id == "codex-desktop" || id == "opencode", UnloadRuntime: true}
+	return Capabilities{
+		Resume:        true,
+		InterruptTurn: id == "codex" || id == "codex-desktop" || id == "opencode",
+		UnloadRuntime: true,
+		Archive:       true,
+		Delete:        true,
+		Fork:          id == "codex" || id == "codex-desktop",
+	}
 }
 
 type RuntimeHost interface {
@@ -85,5 +99,6 @@ type RuntimeHost interface {
 
 type SessionLifecycle interface {
 	Archive(context.Context, servicescope.Scope, string) error
+	Unarchive(context.Context, servicescope.Scope, string) error
 	Delete(context.Context, servicescope.Scope, string) error
 }

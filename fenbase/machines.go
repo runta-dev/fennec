@@ -5,14 +5,17 @@ import (
 	"encoding/json"
 	"errors"
 	"fennec/internal/localssh"
+	"fennec/internal/tailnet"
 )
 
 type PairedMachine struct {
-	User     string `json:"user"`
-	Epoch    uint64 `json:"epoch"`
-	Device   string `json:"device"`
-	Alias    string `json:"alias"`
-	Revision string `json:"revision"`
+	User     string           `json:"user"`
+	Epoch    uint64           `json:"epoch"`
+	Device   string           `json:"device"`
+	Alias    string           `json:"alias"`
+	Revision string           `json:"revision"`
+	OS       string           `json:"os,omitempty"`
+	Metrics  *tailnet.Metrics `json:"metrics,omitempty"`
 }
 
 func (server *Server) machineOperation(connection *peer, workspace Workspace, message Message) (any, error) {
@@ -75,7 +78,8 @@ func (server *Server) executePaired(ctx context.Context, workspace Workspace, jo
 	}
 	defer connection.Close()
 	result, err := server.executeSSH(ctx, workspace, job, connection, "fenbase execute-job")
-	if server.Store.Snapshot().Machines[workspace.ID] != machine {
+	current := server.Store.Snapshot().Machines[workspace.ID]
+	if current.Revision != machine.Revision || current.User != machine.User || current.Epoch != machine.Epoch || current.Device != machine.Device || current.Alias != machine.Alias {
 		return ToolResult{}, errors.New("machine enrollment changed during execution")
 	}
 	return result, err
