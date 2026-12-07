@@ -1,5 +1,7 @@
 # Fenbase
 
+The centralized always-on home for your agents.
+
 FEN-1130, updated 2026-12-07 (UTC+8). Implementation is authorized. The owner's workspace-first decisions supersede the original design-only, single-user and per-session-directory proposals.
 
 ## Workspace first
@@ -52,9 +54,9 @@ Tool routing is adapter-specific: use native remote-execution support, ACP clien
 
 [Static PNG fallback](docs/architecture.png). The diagram describes the target architecture, not a claim that every backend or harness is implemented.
 
-Solid blue-gray **Control** links carry prompts into sessions and output back to clients. Dashed violet-gray **Workload** links carry explicit commands to execution machines and results back; a connected computer can serve both roles, while mobile devices only control sessions. Runta VMs use the same workload contract as user-connected machines. Fine light-gray **Model calls** links carry requests and replies between sessions and model providers; OCI images and object storage support environment reuse and workspace persistence separately.
+Solid blue-gray **Control** links carry prompts into sessions and output back to clients. Dashed violet-gray **Workload** links carry explicit commands to execution machines and results back; connected devices, including mobile devices, can serve both roles. Runta VMs use the same workload contract as user-connected machines. Fine light-gray **Model calls** links carry requests and replies between sessions and model providers; OCI images and object storage support environment reuse and workspace persistence separately.
 
-The self-contained SVG repeats two slow 20-second turns: a mobile prompt reaches a session, the session exchanges a model request/reply, dispatches a command to Linux Server (then Runta VMs on the next turn), receives its result, and streams output to both MacBook and mobile. Persistent workspaces are shared across sessions, so opening another session does not fetch a second copy of the same workspace. Remote execution still transfers changes at tool boundaries as described above. Agent glyphs are embedded from the existing `website/public/icons/` assets; provider names are text only. Reduced-motion viewers retain the static architecture and numbered flow.
+The self-contained SVG repeats two slow 20-second turns: a mobile prompt reaches a session, the session exchanges a model request/reply, dispatches a command to Linux Server (then Runta VMs on the next turn), receives its result, and streams output to both MacBook and mobile. These turns illustrate execution choices; mobile devices can also receive commands and return results over their Workload connection. Persistent workspaces are shared across sessions, so opening another session does not fetch a second copy of the same workspace. Remote execution still transfers changes at tool boundaries as described above. Agent glyphs are embedded from the existing `website/public/icons/` assets; provider names are text only. Clients use monochrome device outlines. Reduced-motion viewers retain the static architecture.
 
 Postgres uses one main server executable (`postgres`) with a supervisor, per-connection backend processes, background processes and shared state. Client tools such as `psql` are separate binaries. Fenbase uses **one Go binary with subcommands**, consistent with this repository's Go implementation rule and root module, plus separately installed harness binaries:
 
