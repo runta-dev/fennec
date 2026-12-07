@@ -52,3 +52,11 @@ func TestBillingNoticeUsesSevenCompleteDays(t *testing.T) {
 		t.Fatalf("unknown balance must not look exhausted: %v", result)
 	}
 }
+
+func TestCancelledPlanWithNoBalanceNeedsNoUsageEstimate(t *testing.T) {
+	result := map[string]any{"balance": int64(0), "currency": "USD", "plan": "pro", "plan_cancel_at_period_end": true}
+	addBillingNotice(result, nil, nil, time.Now())
+	if result["billing_notice"] != "plan_ending" || result["balance_hours"] != int64(0) {
+		t.Fatalf("cancelled plan without credit must warn: %v", result)
+	}
+}

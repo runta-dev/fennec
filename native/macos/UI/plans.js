@@ -98,7 +98,7 @@
    section.append(button(text('[[i18n:ui.plans_done]]'), () => { state = 'plans'; tab('account'); }, true)); return;
   }
   if (state === 'unknown' && !busy) {
-   section.append(button(text('[[i18n:ui.account]]'), () => { tab('account'); send('load-plan'); }, true)); return;
+   section.append(button(text('[[i18n:ui.account]]'), () => { state = 'plans'; tab('account'); send('load-plan'); }, true)); return;
   }
   if (['waiting', 'slow', 'verification'].includes(state) || (state === 'unknown' && busy)) {
    if (state === 'verification' && !busy) {
@@ -152,7 +152,9 @@
   if (stage === 'plan_ending') title = '[[i18n:ui.credit_plan_ending]]';
   notice.append(element('div', text(title, {amount, hours: billing.balance_hours, days: Math.ceil(billing.balance_hours / 24), plan: planName(billing.plan), date: billing.plan_period_end?.slice(0, 10) || ''})));
   if (stage === 'manual') return;
+  if (['low', 'critical'].includes(stage)) notice.append(element('p', text('[[i18n:ui.credit_low_detail]]'), 'plan-detail'));
   if (stage === 'exhausted') notice.append(element('p', text('[[i18n:ui.credit_out_detail]]'), 'plan-detail'));
+  if (stage === 'plan_exhausted' && billing.plan_period_end) notice.append(element('p', text('[[i18n:ui.credit_reset_detail]]', {date: new Intl.DateTimeFormat(document.documentElement.lang, {month:'short', day:'numeric'}).format(new Date(billing.plan_period_end))}), 'plan-detail'));
   const actions = element('div', '', 'plan-actions');
   if (['low', 'critical', 'plan_ending'].includes(stage)) actions.append(button(text('[[i18n:ui.close]]'), () => send(`billing-dismiss:${stage}`)));
   if (['exhausted', 'plan_exhausted'].includes(stage)) actions.append(button(text('[[i18n:ui.add_credits]]'), () => send('open-billing')));

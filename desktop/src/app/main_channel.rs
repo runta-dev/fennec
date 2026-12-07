@@ -1674,7 +1674,9 @@ impl FennecWindow {
         Some(v_flex().w_full().flex_none().px(px(18.0)).py(px(12.0)).gap(px(8.0))
             .bg(c("orange").opacity(0.08)).border_b_1().border_color(c("orange").opacity(0.25))
             .child(div().text_size(px(13.0)).child(title))
+            .when(matches!(stage.as_str(), "low" | "critical"), |notice| notice.child(div().text_size(px(12.0)).text_color(c("f_muted")).child(t("credit_low_detail"))))
             .when(stage == "exhausted", |notice| notice.child(div().text_size(px(12.0)).text_color(c("f_muted")).child(t("credit_out_detail"))))
+            .when(stage == "plan_exhausted" && billing["plan_period_end"].is_string(), |notice| notice.child(div().text_size(px(12.0)).text_color(c("f_muted")).child(t("credit_reset_detail").replace("{date}", billing["plan_period_end"].as_str().unwrap_or("").get(..10).unwrap_or("")))))
             .child(h_flex().gap(px(14.0)).justify_end()
                 .when(dismissible, |actions| actions.child(div().id("dismiss-credit-notice").cursor_pointer().text_size(px(12.0)).child(t("close"))
                     .on_click(cx.listener(move |this, _, window, cx| {

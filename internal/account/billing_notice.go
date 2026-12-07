@@ -68,6 +68,10 @@ func addBillingNotice(result, account, usage map[string]any, now time.Time) {
 		}
 	}
 	hours := math.Inf(1)
+	if balance <= 0 {
+		hours = 0
+		result["balance_hours"] = int64(0)
+	}
 	if spent > 0 && usage["freshness"] != "unavailable" {
 		hours = math.Max(0, float64(balance)*168/float64(spent))
 		result["balance_hours"] = int64(math.Ceil(hours))
