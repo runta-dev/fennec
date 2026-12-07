@@ -15,19 +15,19 @@ Fenbase centrally hosts agent loops, their trajectories and fast file storage. A
 | Session | Belongs to one workspace; pinned harness, resumable state and append-only trajectory. Sessions in that workspace see the same files. |
 | Execution machine | Authenticates to one workspace and executes its explicit tool requests. Cloud lease or connected user machine. |
 
-`fennec://user:pass@host/workspace` selects a globally named workspace; the user/password authenticate access, not a namespace. If Alice creates `foo`, Bob cannot create another `foo`; Bob can connect to Alice's `foo` only after a grant. Owner access is implicit; only the owner or server administrator changes grants. Revocation affects open connections too. Use UUIDs in storage paths and internal references; never join a caller's workspace name onto a filesystem path. This follows PostgreSQL's cluster-wide database names and owner/GRANT model, while exposing no SQL or user-defined tables.
+`fennec://user:pass@host[:port]/workspace` selects a globally named workspace; the user/password authenticate access, not a namespace. The port is optional and defaults to **7443**; IPv6 uses brackets, for example `fennec://alice:password@[::1]:8443/foo`. If Alice creates `foo`, Bob cannot create another `foo`; Bob can connect to Alice's `foo` only after a grant. Owner access is implicit; only the owner or server administrator changes grants. Revocation affects open connections and stops hosts started by a revoked member. Use UUIDs in storage paths and internal references; never join a caller's workspace name onto a filesystem path. This follows PostgreSQL's cluster-wide database names and owner/GRANT model, while exposing no SQL or user-defined tables.
 
-Each workspace has a **nominal 100 GiB** allowance. Do not preallocate/reserve it: all workspaces share actual disk capacity. Check actual free space and actual usage; report logical quota and physical availability separately. Creating 100 workspaces does not allocate 10 TiB. Trajectories and checkpoints also consume physical storage and cannot evade accounting. Admission must reserve headroom for journal writes and return an explicit storage-full error.
+Each workspace has a **nominal 100 GiB** allowance. Do not preallocate/reserve it: all workspaces share actual disk capacity. Creating 100 workspaces does not allocate 10 TiB. File mutations check actual tree size and keep 64 MiB physical headroom. Trajectories/private harness state consume the same disk; v1 reports their costs through host monitoring, not a separate reservation. Exhausted journal writes stop the host rather than acknowledging lost output.
 
 Lifecycle: create directory and durable metadata; grant/revoke access; create/resume sessions; attach execution machines; rename without moving data. Destructive workspace deletion is not an MVP operation. Disconnecting a client does not stop a session or delete its files.
 
 ## Connection, authentication and access
 
-- Parse the URI with standard URL parsing and percent-decoding. Reject unsupported schemes, ambiguous/missing workspace names and malformed endpoints. Redact userinfo in all errors/logs. Prefer prompting or stdin over putting passwords in shell history.
+- Parse the URI with standard URL parsing and percent-decoding. Reject unsupported schemes, invalid workspace names and malformed/out-of-range ports. An empty workspace path is a management connection for create/list; session/file operations still require workspace authorization. Redact userinfo in errors/logs. Read account passwords on stdin and client URIs from `FENBASE_URI`, not shell history.
 - Use TLS in deployment. Authentication is SCRAM-SHA-256 with random salts, bounded iterations, client/server nonces, client proof and server signature. Store only salted verifier material; do not send plaintext passwords in the protocol. Reject replay, malformed proof and nonce mismatch. Local isolated development may explicitly opt into loopback cleartext transport.
 - An ordered `hba` configuration matches source CIDR, username and workspace, then `scram-sha-256` or `reject`; first match wins, implicit reject. HBA admission does not substitute for workspace grants. Never trust client-supplied forwarded IPs by default.
 - A grant permits using that workspace's shared files, sessions and execution machines. Workspace membership is a shared trust boundary; ungranted users cannot list, attach, export or access files there. Credential changes/revocation must invalidate affected live access.
-- Machine enrollment uses scoped credentials and pins the workspace UUID after name resolution. Do not publish unrestricted SSH listeners, forward agent credentials or mount server metadata into a worker.
+- Machine enrollment authenticates an ordinary granted user and selects the workspace UUID after name resolution. V1 has no separate machine-account/token system. Never forward model credentials or mount server metadata into a worker.
 
 ## Execution and the shared directory
 
@@ -39,16 +39,18 @@ The central machine runs **only the core agent loop and file access**. Shells, b
 | Full bidirectional sync | Simple offline checkout, but expensive initial copies and conflicting writes. Never use last-writer-wins across sessions. |
 | Manifest + on-demand file transfer, explicit tool boundary | Chosen portable baseline: fetch needed state, execute remotely, return changes with base revisions. Central storage remains authoritative; detect stale writes and surface conflicts. No claim of POSIX coherence during a remote tool. |
 
-The initial implementation may transfer a complete bounded manifest/file set at a tool boundary; report transfer cost separately from execution. Downloads and writes are confined beneath a workspace root and reject symlinks, traversal and special files. Apply results only against the base revision; conflicting local/other-worker edits fail explicitly, never silently overwrite. Remote worktrees are caches of the same workspace, not independent persistent workspaces. Files/results must be committed centrally before a cloud lease is released. Large/binary files, deletions and partial-transfer recovery must be explicit in the protocol.
+V1 transfers the complete bounded manifest/file set at each tool boundary. Downloads and writes use `os.Root`, rejecting traversal, symlinks and special files. The worker gets a disposable directory, executes explicit argv, and returns changed/deleted files with SHA-256 base revisions. A changed central manifest rejects the result; rejected changes remain in the durable tool-result event for recovery. Each accepted file is atomically replaced, but a multi-file result is not a filesystem transaction: a later I/O failure may leave earlier files applied and returns an explicit error. Limits: 100,000 files, 8 MiB/file, 8 MiB returned changes; the SSH cloud envelope also has an 8 MiB aggregate input limit. These transfer limits are distinct from the 100 GiB nominal storage allowance. No live mount or transparent POSIX coherence is claimed.
 
 Two execution backends use that same contract:
 
 1. **Runta on-demand machine:** acquire, wait for authenticated SSH/executor readiness, execute, renew and release. Persist allocation intent before provisioning; reconcile timeout/crash by idempotency key. A warm pool targets p95 <=100 ms from request to usable SSH; cold boot, file transfer, pool hit rate and WAN time are measured separately. Pool budget is explicit; no unapproved purchase follows from this design.
-2. **User-connected machine:** an outbound connection using the workspace URI, as with Fennec's existing reverse SSH approach. Advertise platform/resources, receive explicit tool requests and return results. Offline means unavailable. Release revokes the session lease; never wipe or power down the user's machine.
+2. **User-connected machine:** `fenbase worker` makes an outbound authenticated WebSocket connection using that URI, receives explicit argv and returns results. This reuses the reverse-connection direction of Fennec's SSH setup without requiring inbound SSH. One worker/job per workspace in v1; offline means unavailable. Connected registration itself makes execution available; its lease is bookkeeping, and release does not disconnect or power down the user's machine. The CLI worker is implemented; Desktop/iOS enrollment UI is outside this server change.
 
 Tool routing is adapter-specific: use native remote-execution support, ACP client-terminal/file operations, or explicitly registered remote MCP tools after disabling native execution tools. For an uncooperative harness, deny local execution and report the incompatible capability; do not label a blocked tool as successful or quietly run it centrally. HTTP MCP is preferable to spawning MCP tools on the center. A transport relay for an explicitly requested remote tool is not shell-command interception.
 
 ## Process architecture and sandbox
+
+Deployment assumption: **Fenbase (session hosting and Persistent Workspaces), the OCI image registry, object storage, and Runta VMs all run on the Runta platform.** User-connected execution devices reach that deployment over authenticated connections. The central Runta workspace volume is authoritative; registry images provide execution environments, and object storage is for persistence/backup artifacts, not the live workspace filesystem. The first server uses local durable volumes and Runta's runtime API; registry image selection and object-storage backup automation are separate integrations, not silently simulated by local files.
 
 ![Fenbase architecture: Control, Model calls and Workload](docs/architecture.svg)
 
@@ -64,19 +66,21 @@ Postgres uses one main server executable (`postgres`) with a supervisor, per-con
 fenbase init / serve                 supervisor, authentication, routing, durable state
   |-- workspace + harness hosts     isolated child processes; agent loops
   `-- maintenance                   lease reconciliation and idle reclaim
-fenbase connect / worker / bench    client, execution endpoint, capacity experiment
+fenbase connect / worker            reference client and execution endpoint
+go run ./fenbase/cmd/bench          separate experiment binary
 ```
 
-Connections multiplex sessions; they do not own session lifetime. Go's supervisor uses `os/exec`, not raw fork of a running Go runtime. Keep state in the supervisor and durable files, with bounded IPC to children; no shared writable memory with agents. One writer orders durable changes. A failed host affects its sessions, not another workspace. Idle reclamation checkpoints a quiescent host; attaching restores it. Do not prewarm agent loops merely to improve a connection benchmark.
+Connections multiplex sessions; they do not own session lifetime. Go's supervisor uses `os/exec`, not raw fork of a running Go runtime. State stays in the supervisor and durable files; one mutex-protected writer orders changes. V1 starts **one confined native host per session**, plus its network helper; OpenCode also needs a confined HTTP sidecar. This makes crash/restart and credentials independent. Native multi-session hosting is measured separately and is an optimization not yet wired into server scheduling. `session.stop/start` explicitly reclaims/restarts a host; automatic idle reclamation is deferred. Background lease reconciliation runs as a Go worker, not another binary.
 
 **Isolation is by workspace trust boundary.** A multi-session host can share a workspace, but never combine workspaces or give a runtime access to their parent directories. This resolves the earlier conflict between native multiplexing and per-session isolation. Pin runtime versions; classify all ten harnesses as multi-session or single-session hosts from capability probes, not brand assumptions.
 
 | Mechanism | Role |
 | --- | --- |
 | Mount/PID/user namespaces | Private filesystem/process view, workspace bind mount, immutable minimal runtime; no host home, Docker socket or secrets. |
-| Landlock | Additional filesystem restrictions; detect required ABI and fail closed if unavailable. Inherited FDs need separate care. |
+| Landlock | Additional filesystem restrictions when ABI >=3 exists. ENOSYS/unsupported falls back to mandatory mount namespaces; other setup errors fail closed. The measured kernel lacks Landlock. |
 | seccomp + no_new_privs | Deny local tool execution and dangerous operations after trusted runtime bootstrap; runtime threads still need to work. No silent unsupported-platform fallback. |
-| cgroup v2 / resource limits | Bound CPU, memory, PIDs, descriptors and output. Idle RSS is not a peak limit. |
+| Network namespace + exact-destination broker | Only configured model endpoints and the session-scoped MCP endpoint are reachable. Supports HTTP proxies and direct hostname clients; no general host network. |
+| Resource admission | Bounded RPC/file/output queues in v1; deploy the instance under Runta CPU/memory/PID limits. Per-host cgroup scheduling is not implemented. Idle RSS is not a peak limit. |
 
 Only runtime necessities are mounted read-only; mutable files live in the workspace/private harness state. Agent-visible local capabilities are file reads/writes, model calls and explicit authenticated requests for remote execution. Network access must not expose host services, other workspaces or instance metadata. Native hooks/plugins and builtin executors are denied unless the adapter has an audited remote path. If a stock harness cannot satisfy this contract, retain a visible unsupported capability and document the upstream change needed.
 
@@ -90,14 +94,14 @@ $FENBASE_DATA/
   state.log                         append-only users/verifiers/workspaces/grants
   workspaces/<uuid>/work/            shared authoritative directory
   workspaces/<uuid>/sessions/<id>/   private harness state + append-only trajectory
-  runtime/                          disposable sockets and process state
+  machines/<lease-id>/              private pinned SSH state
 ```
 
-Use an exclusive instance lock. Durable records have a version, sequence, length/checksum and JSON payload. Sync before acknowledging a mutation or publishing an event. Recovery replays records in order, discards only an incomplete unacknowledged final record and rejects interior corruption. Corrections are new records, not edits to previous trajectory entries. Credentials and raw connection URIs never enter trajectories. Back up metadata, closed log segments and a consistent workspace snapshot; test restore. Stop accepting work when durable output cannot be written.
+Use an exclusive instance lock. Durable newline-delimited JSON records have version, sequence, CRC32C and JSON payload; sync before acknowledging a mutation or publishing an event. Recovery replays in order, truncates only an incomplete final record and rejects checksum/sequence corruption. Trajectories append independently per session. Known runtime credentials are redacted before storing native output; clients must not put secrets into prompts. State records currently contain full metadata snapshots; segmentation/compaction and automated object-storage backup are not implemented. Backup must capture metadata, trajectories and workspace files consistently.
 
 ## Small wire protocol
 
-Version `fenbase/1`, JSON messages over TLS WebSocket (local transport may use a protected Unix socket). Negotiate capabilities, reject incompatible major versions, accept additive optional fields and return structured errors for unsupported operations.
+Version `fenbase/1`, JSON messages over TLS WebSocket `/v1`. Envelopes use numeric `v:1`; reject incompatible major versions, tolerate additive fields, and return an error response for unsupported operations. Fenbase's own listener has no Unix-socket mode yet; native Codex Unix attachment below is a different protocol.
 
 | Class | Operations |
 | --- | --- |
@@ -107,7 +111,7 @@ Version `fenbase/1`, JSON messages over TLS WebSocket (local transport may use a
 | Execution | worker attach, acquire, tool request/result, renew/release |
 | Events/export | subscribe/cursor replay; bounded trajectory chunks (COPY-like) |
 
-Envelopes carry request ID, workspace UUID, session ID, stream ID and sequence where applicable. One connection keeps multiple sessions attached (FEN-1122); changing the visible session creates no new runtime or attach handshake. Multiple observers, one input controller; approval replies are accepted once. Reconnect resumes per-session durable cursors, with at-least-once delivery and client deduplication. Fair per-stream queues, size limits and backpressure prevent a slow observer/export from blocking all sessions. Disconnect does not mean stop. Use persisted idempotency keys for mutations and allocation, not blind retry after a lost reply.
+Envelopes carry request ID, workspace UUID and session ID; output embeds a durable event sequence. One connection keeps multiple sessions attached (FEN-1122). Multiple observers are supported; the first input sender controls a session until detach/disconnect. `session.attach {after:N}` subscribes to output; `trajectory.export {after:N}` returns up to 128 events with an aggregate byte bound. No separate global subscription service is needed in v1. Each connection has at most 32 outstanding requests and a write deadline; slow peers disconnect and replay later. Request IDs correlate responses, but are **not persisted deduplication keys**: inspect state after a lost mutation response, do not blindly retry. Cloud allocation intent/identity is persisted separately.
 
 ## Codex attachment: measured on Jarvis
 
@@ -131,7 +135,7 @@ Thus Fenbase need not allocate a second Codex runtime merely to display a TUI. U
 
 ## Harness coverage and measurements
 
-All ten Menubar entries are in scope. Initial installed-version help probes (cloud unless marked Jarvis) establish the following starting points; a launch/turn/tool-routing test must promote each from advertised to verified support:
+All ten entries completed real installed-harness startup, mock-model output, remote tool execution and central file-result synchronization through Fenbase. No real-provider login was used. See [benchmark results](benchmarks/README.md) for versions, raw evidence, commands and limits. ACP-shaped transport is used where native ACP exists; Codex, Claude, Pi and ZCode keep their native protocols rather than pretending they all implement ACP.
 
 | Harness | Installed probe | Host candidate / attachment evidence |
 | --- | --- | --- |
@@ -140,15 +144,15 @@ All ten Menubar entries are in scope. Initial installed-version help probes (clo
 | Claude Code | Cloud 2.1.337; Jarvis 2.1.323 | Single-session persistent stream-json host. `--background`/`attach` advertised on Jarvis; not evidence of arbitrary SDK multi-client attachment. |
 | Antigravity CLI | Cloud 1.5.25; absent on Jarvis | Multi-session ACP candidate (FEN-949 verified 1.5.24); remote-control is not proof of native ACP TUI attachment. |
 | Pi | Cloud 1.6.1; Jarvis 1.4.0 | SDK multi-session candidate; RPC CLI is single-session. Resume from a file is not live attach. Cloud supports MCP and builtin-tool allowlists. |
-| Kimi Code | Probe pending result table | ACP/server candidate; verify multiple session IDs and client terminal routing. |
+| Kimi Code | 2.8.0 | Multi-session ACP verified. Native TUI live attach to the ACP process not established. |
 | ZCode | 0.18.0 | App-server candidate; `--attach` means a prompt file, not TUI attachment. |
-| OpenCode | 2.4.2 | Shared server candidate; `--server` and serve/ACP advertised. |
-| Grok Build | 1.0.92 | Headless JSON single-session candidate; verify server capability separately. |
-| Cursor CLI | 2026.11.22-e9042b2 | Headless stream-json single-session candidate; verify ACP/remote capabilities separately. |
+| OpenCode | 2.4.2 | Multi-session HTTP server verified. Native ACP spawns a server and violates the no-second-exec rule, so Fenbase uses a Go protocol bridge plus a separately confined `serve` sidecar. Native TUI server option advertised; live TUI test not performed. |
+| Grok Build | 1.0.92 | Multi-session `agent --no-leader stdio` ACP verified; remote MCP tools use native `search_tool`/`use_tool`. Native TUI live attach not established. |
+| Cursor CLI | 2026.11.22-e9042b2 | Multi-session ACP verified; mock fixture implements the proprietary HTTP/2 model service and an MCP exec request. Native TUI live attach not established. |
 
 FEN-949's five-minute idle RSS was Claude ~167, Codex ~164, Pi ~92 and agy ~245 MiB; extra short sessions in shared hosts cost ~3–5 MiB. These are historical pinned-version measurements, not a capacity result for the new server.
 
-The reproducible benchmark must run each harness separately, sweep session counts and report actual live/ready sessions, RSS/PSS and descendants, CPU, FD count, disk I/O, startup/turn latency and the stopping resource. Record host/kernel/runtime/config/model, resource envelope, warm/cold state and failures. Distinguish authenticated active-turn capacity from no-inference idle capacity; a configured cap is a lower bound, not the machine's proven maximum. Use isolated accounts/fixtures, never production sessions, and run heavy sweeps through build admission.
+The benchmark sweeps allocated sessions under a 1 GiB process-tree PSS budget and completes one sequential mock turn each. It records RSS/PSS, CPU ticks, FDs, disk I/O and elapsed allocation/turn time. The primary API sweep includes Fenbase, mock provider, MCP and native hosts: Codex Desktop/CLI 32/32 sessions, Claude 7, agy 7, Pi 12, Kimi 2, ZCode 2, OpenCode 4, Grok 35, Cursor 5. Separate native shared/independent-host comparisons isolate the hosting choice. This is resident-session capacity under the stated budget, not the maximum of the entire shared machine or concurrent active inference throughput. OpenCode/Cursor shared runs hit the 2,048-session experiment cap; ZCode's 17th runtime was not ready. Real cloud acquisition/SSH p95 remains unmeasured; ten already-connected local lease allocations took 0.473–4.426 ms, which is not VM provisioning latency.
 
 ## Implementation order
 

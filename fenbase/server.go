@@ -1,0 +1,575 @@
+package fenbase
+
+import (
+	"context"
+	"crypto/subtle"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/gorilla/websocket"
+)
+
+type Config struct {
+	Listen           string                   `json:"listen"`
+	TLSCert          string                   `json:"tls_cert,omitempty"`
+	TLSKey           string                   `json:"tls_key,omitempty"`
+	InsecureLoopback bool                     `json:"insecure_loopback,omitempty"`
+	HBA              []HBARule                `json:"hba"`
+	Harnesses        map[string]HarnessConfig `json:"harnesses,omitempty"`
+	Cloud            CloudConfig              `json:"cloud,omitempty"`
+	MCPURL           string                   `json:"mcp_url,omitempty"`
+}
+type Message struct {
+	Version   int             `json:"v"`
+	ID        string          `json:"id,omitempty"`
+	Type      string          `json:"type"`
+	Workspace string          `json:"workspace,omitempty"`
+	Session   string          `json:"session,omitempty"`
+	Data      json.RawMessage `json:"data,omitempty"`
+	Error     string          `json:"error,omitempty"`
+}
+
+func payload(value any) json.RawMessage { data, _ := json.Marshal(value); return data }
+
+type peer struct {
+	conn      *websocket.Conn
+	write     sync.Mutex
+	user      User
+	workspace string
+	epoch     uint64
+	address   string
+	done      chan struct{}
+	attached  map[string]uint64
+	mu        sync.Mutex
+}
+
+func (connection *peer) send(message Message) error {
+	connection.write.Lock()
+	defer connection.write.Unlock()
+	connection.conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
+	return connection.conn.WriteJSON(message)
+}
+
+type Server struct {
+	Store            *Store
+	Config           Config
+	mu               sync.Mutex
+	hosts            map[string]*Host
+	workers          map[string]*executionWorker
+	pending          map[string]chan ToolResult
+	locks            sync.Map
+	tokens           map[string]string
+	controllers      map[string]*peer
+	peers            map[*peer]bool
+	closing          bool
+	hostWG           sync.WaitGroup
+	peerWG           sync.WaitGroup
+	backgroundWG     sync.WaitGroup
+	backgroundCancel context.CancelFunc
+}
+
+func NewServer(store *Store, config Config) *Server {
+	return &Server{Store: store, Config: config, hosts: map[string]*Host{}, workers: map[string]*executionWorker{}, pending: map[string]chan ToolResult{}, tokens: map[string]string{}, controllers: map[string]*peer{}, peers: map[*peer]bool{}}
+}
+
+func (server *Server) Start(ctx context.Context) {
+	server.mu.Lock()
+	defer server.mu.Unlock()
+	if server.closing || server.backgroundCancel != nil {
+		return
+	}
+	ctx, server.backgroundCancel = context.WithCancel(ctx)
+	server.backgroundWG.Add(1)
+	go func() { defer server.backgroundWG.Done(); server.maintainLeases(ctx) }()
+}
+
+func (server *Server) Close() {
+	server.mu.Lock()
+	server.closing = true
+	if server.backgroundCancel != nil {
+		server.backgroundCancel()
+	}
+	hosts := []*Host{}
+	for connection := range server.peers {
+		connection.conn.Close()
+	}
+	for _, host := range server.hosts {
+		hosts = append(hosts, host)
+	}
+	server.mu.Unlock()
+	for _, host := range hosts {
+		host.Stop()
+	}
+	server.peerWG.Wait()
+	server.hostWG.Wait()
+	server.backgroundWG.Wait()
+}
+
+func (server *Server) releaseControl(connection *peer, session string) {
+	server.mu.Lock()
+	defer server.mu.Unlock()
+	for id, controller := range server.controllers {
+		if controller == connection && (session == "" || session == id) {
+			delete(server.controllers, id)
+		}
+	}
+}
+func (server *Server) workspaceLock(id string) *sync.Mutex {
+	lock, _ := server.locks.LoadOrStore(id, &sync.Mutex{})
+	return lock.(*sync.Mutex)
+}
+func (server *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/v1", server.serveConnection)
+	mux.HandleFunc("/mcp/", server.serveMCP)
+	return mux
+}
+
+func (server *Server) serveConnection(writer http.ResponseWriter, request *http.Request) {
+	if request.Header.Get("Origin") != "" {
+		http.Error(writer, "browser origins are not accepted", http.StatusForbidden)
+		return
+	}
+	upgrader := websocket.Upgrader{HandshakeTimeout: 10 * time.Second}
+	conn, err := upgrader.Upgrade(writer, request, nil)
+	if err != nil {
+		return
+	}
+	defer conn.Close()
+	conn.SetReadLimit(12 << 20)
+	conn.SetReadDeadline(time.Now().Add(20 * time.Second))
+	connection := &peer{conn: conn, done: make(chan struct{}), attached: map[string]uint64{}, address: request.RemoteAddr}
+	var requests sync.WaitGroup
+	registered := false
+	defer func() {
+		close(connection.done)
+		server.removeWorker(connection)
+		requests.Wait()
+		if registered {
+			server.peerWG.Done()
+		}
+	}()
+	var hello Message
+	if conn.ReadJSON(&hello) != nil || hello.Version != 1 || hello.Type != "auth.begin" {
+		return
+	}
+	var begin struct {
+		Username  string `json:"username"`
+		Workspace string `json:"workspace"`
+		First     string `json:"first"`
+	}
+	if json.Unmarshal(hello.Data, &begin) != nil {
+		return
+	}
+	state := server.Store.Snapshot()
+	user, exists := userByName(state, begin.Username)
+	workspace, workspaceExists := workspaceByName(state, begin.Workspace)
+	if !exists || !allowedHBA(server.Config.HBA, request.RemoteAddr, begin.Username, begin.Workspace) || (!workspaceExists && begin.Workspace != "" && !user.Admin) || workspaceExists && !canAccess(user, workspace) {
+		connection.send(Message{Version: 1, Type: "error", Error: "authentication failed"})
+		return
+	}
+	exchange, err := beginSCRAM(begin.Username, begin.First, user.Verifier)
+	if err != nil {
+		return
+	}
+	if connection.send(Message{Version: 1, Type: "auth.challenge", Data: payload(map[string]string{"server": exchange.server})}) != nil {
+		return
+	}
+	var final Message
+	if conn.ReadJSON(&final) != nil || final.Type != "auth.final" {
+		return
+	}
+	var proof struct {
+		Final string `json:"final"`
+	}
+	if json.Unmarshal(final.Data, &proof) != nil {
+		return
+	}
+	signature, err := exchange.finish(proof.Final)
+	if err != nil {
+		connection.send(Message{Version: 1, Type: "error", Error: "authentication failed"})
+		return
+	}
+	connection.user = user
+	connection.epoch = user.Epoch
+	connection.workspace = workspace.ID
+	server.mu.Lock()
+	if server.closing {
+		server.mu.Unlock()
+		return
+	}
+	server.peerWG.Add(1)
+	server.peers[connection] = true
+	server.mu.Unlock()
+	registered = true
+	defer func() {
+		server.releaseControl(connection, "")
+		server.mu.Lock()
+		delete(server.peers, connection)
+		server.mu.Unlock()
+	}()
+	connection.send(Message{Version: 1, Type: "auth.ok", Workspace: workspace.ID, Data: payload(map[string]string{"server": signature})})
+	conn.SetReadDeadline(time.Time{})
+	go server.streamEvents(connection)
+	slots := make(chan struct{}, 32)
+	for {
+		var message Message
+		if conn.ReadJSON(&message) != nil {
+			return
+		}
+		if message.Version != 1 || message.ID == "" {
+			return
+		}
+		select {
+		case slots <- struct{}{}:
+		default:
+			connection.send(Message{Version: 1, ID: message.ID, Type: "error", Error: "too many outstanding requests"})
+			continue
+		}
+		requests.Add(1)
+		go func(message Message) {
+			defer requests.Done()
+			defer func() { <-slots }()
+			result, err := server.dispatch(connection, message)
+			response := Message{Version: 1, ID: message.ID, Type: "result", Data: payload(result)}
+			if err != nil {
+				response.Type = "error"
+				response.Data = nil
+				response.Error = err.Error()
+			}
+			if connection.send(response) != nil {
+				connection.conn.Close()
+			}
+		}(message)
+	}
+}
+
+func (server *Server) authorize(connection *peer, workspaceID string) (Workspace, error) {
+	state := server.Store.Snapshot()
+	user, exists := state.Users[connection.user.ID]
+	if !exists || user.Epoch != connection.epoch {
+		return Workspace{}, errors.New("authentication revoked")
+	}
+	workspace, exists := state.Workspaces[workspaceID]
+	if !exists || !canAccess(user, workspace) {
+		return Workspace{}, errors.New("workspace access denied")
+	}
+	if connection.address != "" && !allowedHBA(server.Config.HBA, connection.address, user.Name, workspace.Name) {
+		return Workspace{}, errors.New("workspace access denied by HBA")
+	}
+	return workspace, nil
+}
+
+func (server *Server) dispatch(connection *peer, message Message) (any, error) {
+	var input struct {
+		Name     string     `json:"name"`
+		User     string     `json:"user"`
+		Harness  string     `json:"harness"`
+		Text     string     `json:"text"`
+		After    uint64     `json:"after"`
+		Path     string     `json:"path"`
+		Offset   int64      `json:"offset"`
+		Limit    int        `json:"limit"`
+		Change   FileWrite  `json:"change"`
+		Command  []string   `json:"command"`
+		Result   ToolResult `json:"result"`
+		Job      string     `json:"job"`
+		Provider string     `json:"provider"`
+		Lease    string     `json:"lease"`
+		Seconds  int        `json:"seconds"`
+	}
+	if len(message.Data) > 0 {
+		if err := json.Unmarshal(message.Data, &input); err != nil {
+			return nil, errors.New("invalid request")
+		}
+	}
+	state := server.Store.Snapshot()
+	current, exists := state.Users[connection.user.ID]
+	if !exists || current.Epoch != connection.epoch {
+		return nil, errors.New("authentication revoked")
+	}
+	switch message.Type {
+	case "ping":
+		return map[string]string{"protocol": "fenbase/1"}, nil
+	case "harness.list":
+		return HarnessCatalog(), nil
+	case "workspace.list":
+		workspaces := []Workspace{}
+		for _, workspace := range state.Workspaces {
+			if canAccess(current, workspace) {
+				workspaces = append(workspaces, workspace)
+			}
+		}
+		return workspaces, nil
+	case "workspace.create":
+		return server.Store.CreateWorkspace(current, input.Name)
+	}
+	workspaceID := message.Workspace
+	if workspaceID == "" {
+		workspaceID = connection.workspace
+	}
+	workspace, err := server.authorize(connection, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	lock := server.workspaceLock(workspace.ID)
+	if strings.HasPrefix(message.Type, "compute.") && message.Type != "compute.execute" {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		defer cancel()
+		switch message.Type {
+		case "compute.acquire":
+			return server.acquireLease(ctx, workspace, input.Provider, input.Seconds)
+		case "compute.list":
+			leases := []Lease{}
+			for _, lease := range state.Leases {
+				if lease.Workspace == workspace.ID {
+					leases = append(leases, lease)
+				}
+			}
+			return leases, nil
+		case "compute.renew", "compute.release":
+			leaseLock := server.workspaceLock("leases")
+			leaseLock.Lock()
+			defer leaseLock.Unlock()
+			lease, ok := server.Store.Snapshot().Leases[input.Lease]
+			if !ok || lease.Workspace != workspace.ID {
+				return nil, errors.New("lease not found")
+			}
+			if message.Type == "compute.release" {
+				return map[string]bool{"released": true}, server.releaseLease(ctx, lease)
+			}
+			if lease.State != "ready" || time.Now().After(lease.Expires) {
+				return nil, errors.New("lease is not renewable")
+			}
+			if input.Seconds <= 0 || input.Seconds > 3600 {
+				return nil, errors.New("renewal must be between 1 and 3600 seconds")
+			}
+			lease.Expires = time.Now().Add(time.Duration(input.Seconds) * time.Second)
+			return lease, server.saveLease(lease)
+		}
+	}
+	switch message.Type {
+	case "workspace.rename", "workspace.grant", "workspace.revoke":
+		if workspace.Owner != current.ID && !current.Admin {
+			return nil, errors.New("workspace owner required")
+		}
+		err := server.Store.Update(func(next *State) error {
+			item := next.Workspaces[workspace.ID]
+			if message.Type == "workspace.rename" {
+				if !validName(input.Name) {
+					return errors.New("invalid name")
+				}
+				if other, found := workspaceByName(*next, input.Name); found && other.ID != item.ID {
+					return errors.New("workspace name already exists")
+				}
+				item.Name = input.Name
+			} else {
+				target, found := userByName(*next, input.User)
+				if !found {
+					return errors.New("user not found")
+				}
+				if message.Type == "workspace.grant" {
+					item.Grants[target.ID] = true
+				} else {
+					delete(item.Grants, target.ID)
+				}
+			}
+			next.Workspaces[item.ID] = item
+			return nil
+		})
+		if err == nil && message.Type == "workspace.revoke" {
+			state := server.Store.Snapshot()
+			server.mu.Lock()
+			stopping := []*Host{}
+			for _, host := range server.hosts {
+				if host.session.Workspace == workspace.ID && !canAccess(state.Users[host.session.Owner], state.Workspaces[workspace.ID]) {
+					stopping = append(stopping, host)
+				}
+			}
+			server.mu.Unlock()
+			for _, host := range stopping {
+				host.Stop()
+			}
+		}
+		return map[string]bool{"ok": err == nil}, err
+	case "files.list":
+		lock.Lock()
+		defer lock.Unlock()
+		files, used, err := manifest(server.Store.WorkPath(workspace.ID))
+		return map[string]any{"files": files, "used_bytes": used, "nominal_quota_bytes": workspace.Quota}, err
+	case "files.read":
+		lock.Lock()
+		defer lock.Unlock()
+		if input.Limit == 0 {
+			input.Limit = MaxFileBytes
+		}
+		data, err := readFile(server.Store.WorkPath(workspace.ID), input.Path, input.Offset, input.Limit)
+		return map[string]any{"data": data}, err
+	case "files.write":
+		lock.Lock()
+		defer lock.Unlock()
+		err := writeFile(server.Store.WorkPath(workspace.ID), workspace.Quota, input.Change)
+		return map[string]any{"hash": digest(input.Change.Data)}, err
+	case "session.list":
+		sessions := []Session{}
+		for _, session := range state.Sessions {
+			if session.Workspace == workspace.ID {
+				sessions = append(sessions, session)
+			}
+		}
+		return sessions, nil
+	case "session.create":
+		if !knownHarness(input.Harness) {
+			return nil, errors.New("unknown harness")
+		}
+		session := Session{ID: uuid.NewString(), Workspace: workspace.ID, Harness: input.Harness, Owner: current.ID, State: "created", Created: time.Now().UTC()}
+		err := server.Store.Update(func(next *State) error { next.Sessions[session.ID] = session; return nil })
+		return session, err
+	case "worker.attach":
+		return server.addWorker(connection, workspace, input.Name)
+	case "worker.result":
+		return server.workerResult(connection, input.Job, input.Result)
+	}
+	session, exists := state.Sessions[message.Session]
+	if !exists || session.Workspace != workspace.ID {
+		return nil, errors.New("session not found")
+	}
+	switch message.Type {
+	case "session.attach":
+		connection.mu.Lock()
+		connection.attached[session.ID] = input.After
+		connection.mu.Unlock()
+		return session, nil
+	case "session.detach":
+		server.releaseControl(connection, session.ID)
+		connection.mu.Lock()
+		delete(connection.attached, session.ID)
+		connection.mu.Unlock()
+		return map[string]bool{"ok": true}, nil
+	case "trajectory.export":
+		return server.Store.Events(session, input.After, 128)
+	case "session.start":
+		return server.startHost(session)
+	case "session.input":
+		server.mu.Lock()
+		if controller := server.controllers[session.ID]; controller != nil && controller != connection {
+			server.mu.Unlock()
+			return nil, errors.New("session input is controlled by another attached client")
+		}
+		host := server.hosts[session.ID]
+		if host != nil {
+			server.controllers[session.ID] = connection
+		}
+		server.mu.Unlock()
+		if host == nil {
+			return nil, errors.New("session is not running")
+		}
+		if _, err = server.Store.AppendEvent(session, "input", map[string]string{"text": input.Text}); err != nil {
+			return nil, err
+		}
+		err = host.Input(input.Text)
+		if err != nil {
+			server.releaseControl(connection, session.ID)
+		}
+		return map[string]bool{"accepted": err == nil}, err
+	case "session.stop":
+		server.mu.Lock()
+		host := server.hosts[session.ID]
+		server.mu.Unlock()
+		if host != nil {
+			host.Stop()
+		}
+		return map[string]bool{"ok": true}, nil
+	case "compute.execute":
+		return server.execute(context.Background(), connection, session, input.Command)
+	}
+	return nil, errors.New("unsupported operation")
+}
+
+func (server *Server) streamEvents(connection *peer) {
+	ticker := time.NewTicker(100 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-connection.done:
+			return
+		case <-ticker.C:
+		}
+		connection.mu.Lock()
+		attached := map[string]uint64{}
+		for id, cursor := range connection.attached {
+			attached[id] = cursor
+		}
+		connection.mu.Unlock()
+		state := server.Store.Snapshot()
+		for id, cursor := range attached {
+			session, exists := state.Sessions[id]
+			if !exists {
+				continue
+			}
+			if _, err := server.authorize(connection, session.Workspace); err != nil {
+				connection.conn.Close()
+				return
+			}
+			events, err := server.Store.Events(session, cursor, 32)
+			if err != nil {
+				connection.conn.Close()
+				return
+			}
+			for _, event := range events {
+				if err = connection.send(Message{Version: 1, Type: "session.output", Session: id, Workspace: session.Workspace, Data: payload(event)}); err != nil {
+					connection.conn.Close()
+					return
+				}
+				cursor = event.Sequence
+			}
+			connection.mu.Lock()
+			if previous, exists := connection.attached[id]; exists && previous == attached[id] {
+				connection.attached[id] = cursor
+			}
+			connection.mu.Unlock()
+		}
+	}
+}
+
+func Init(directory, username, password string) error {
+	if _, err := os.Stat(filepath.Join(directory, "config.json")); err == nil {
+		return errors.New("already initialized")
+	}
+	store, err := OpenStore(directory)
+	if err != nil {
+		return err
+	}
+	defer store.Close()
+	if len(store.Snapshot().Users) != 0 {
+		return errors.New("data directory already contains users")
+	}
+	if err = store.AddUser(username, password, true); err != nil {
+		return err
+	}
+	config := Config{Listen: "127.0.0.1:7443", HBA: []HBARule{{"127.0.0.0/8", "*", "*", "scram-sha-256"}, {"::1/128", "*", "*", "scram-sha-256"}}, Harnesses: map[string]HarnessConfig{}}
+	data, _ := json.MarshalIndent(config, "", "  ")
+	return os.WriteFile(filepath.Join(directory, "config.json"), append(data, '\n'), 0600)
+}
+
+func (server *Server) tokenSession(token string) (Session, error) {
+	server.mu.Lock()
+	defer server.mu.Unlock()
+	for known, id := range server.tokens {
+		if subtle.ConstantTimeCompare([]byte(token), []byte(known)) == 1 {
+			session, exists := server.Store.Snapshot().Sessions[id]
+			if exists {
+				return session, nil
+			}
+		}
+	}
+	return Session{}, fmt.Errorf("invalid session capability")
+}

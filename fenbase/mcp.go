@@ -1,0 +1,106 @@
+package fenbase
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strings"
+)
+
+func (server *Server) serveMCP(writer http.ResponseWriter, request *http.Request) {
+	if request.Method != "POST" {
+		http.Error(writer, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if request.Header.Get("Origin") != "" {
+		http.Error(writer, "origin denied", http.StatusForbidden)
+		return
+	}
+	token := strings.TrimPrefix(request.Header.Get("Authorization"), "Bearer ")
+	session, err := server.tokenSession(token)
+	if err != nil {
+		http.Error(writer, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	state := server.Store.Snapshot()
+	owner, exists := state.Users[session.Owner]
+	workspace := state.Workspaces[session.Workspace]
+	if !exists || !canAccess(owner, workspace) {
+		http.Error(writer, "access revoked", http.StatusForbidden)
+		return
+	}
+	var message struct {
+		JSONRPC string          `json:"jsonrpc"`
+		ID      any             `json:"id"`
+		Method  string          `json:"method"`
+		Params  json.RawMessage `json:"params"`
+	}
+	if err = json.NewDecoder(http.MaxBytesReader(writer, request.Body, 12<<20)).Decode(&message); err != nil || message.JSONRPC != "2.0" {
+		http.Error(writer, "invalid request", http.StatusBadRequest)
+		return
+	}
+	if message.ID == nil {
+		writer.WriteHeader(http.StatusAccepted)
+		return
+	}
+	var result any
+	switch message.Method {
+	case "initialize":
+		result = map[string]any{"protocolVersion": "2025-03-26", "capabilities": map[string]any{"tools": map[string]any{}}, "serverInfo": map[string]string{"name": "fenbase", "version": "1"}}
+	case "ping":
+		result = map[string]any{}
+	case "tools/list":
+		result = map[string]any{"tools": []any{
+			map[string]any{"name": "workspace_read", "description": "Read a file from the central shared workspace; no process is executed.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"path": map[string]string{"type": "string"}}, "required": []string{"path"}}},
+			map[string]any{"name": "workspace_write", "description": "Write a shared workspace file against its SHA-256 base revision (empty for a new file).", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"path": map[string]string{"type": "string"}, "content": map[string]string{"type": "string"}, "base": map[string]string{"type": "string"}}, "required": []string{"path", "content", "base"}}},
+			map[string]any{"name": "remote_exec", "description": "Explicitly execute argv on the connected workspace execution machine. There is no local fallback.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"command": map[string]any{"type": "array", "items": map[string]string{"type": "string"}}}, "required": []string{"command"}}},
+		}}
+	case "tools/call":
+		var call struct {
+			Name      string `json:"name"`
+			Arguments struct {
+				Path    string   `json:"path"`
+				Content string   `json:"content"`
+				Base    string   `json:"base"`
+				Command []string `json:"command"`
+			} `json:"arguments"`
+		}
+		if err = json.Unmarshal(message.Params, &call); err != nil {
+			break
+		}
+		var value any
+		lock := server.workspaceLock(workspace.ID)
+		switch call.Name {
+		case "workspace_read":
+			lock.Lock()
+			var data []byte
+			data, err = readFile(server.Store.WorkPath(workspace.ID), call.Arguments.Path, 0, MaxFileBytes)
+			lock.Unlock()
+			value = map[string]string{"content": string(data), "hash": digest(data)}
+		case "workspace_write":
+			lock.Lock()
+			err = writeFile(server.Store.WorkPath(workspace.ID), workspace.Quota, FileWrite{Path: call.Arguments.Path, Data: []byte(call.Arguments.Content), Base: call.Arguments.Base})
+			lock.Unlock()
+			value = map[string]string{"hash": digest([]byte(call.Arguments.Content))}
+		case "remote_exec":
+			value, err = server.execute(request.Context(), &peer{user: owner, epoch: owner.Epoch}, session, call.Arguments.Command)
+		default:
+			err = errors.New("unsupported tool")
+		}
+		text := string(payload(value))
+		if err != nil {
+			text = err.Error()
+		}
+		result = map[string]any{"content": []any{map[string]string{"type": "text", "text": text}}, "isError": err != nil}
+		err = nil
+	default:
+		err = errors.New("unsupported MCP method")
+	}
+	writer.Header().Set("Content-Type", "application/json")
+	response := map[string]any{"jsonrpc": "2.0", "id": message.ID, "result": result}
+	if err != nil {
+		delete(response, "result")
+		response["error"] = map[string]any{"code": -32601, "message": err.Error()}
+	}
+	json.NewEncoder(writer).Encode(response)
+}
