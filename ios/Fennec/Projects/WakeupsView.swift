@@ -383,7 +383,7 @@ struct WakeupsView: View {
             }
             .frame(width: 10)
 
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 5) {
                 switch node {
                 case .highlight(let ev):
                     highlightBody(ev)
@@ -392,7 +392,7 @@ struct WakeupsView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.bottom, isLast ? 4 : 12)
+            .padding(.bottom, isLast ? 4 : 20)
         }
     }
 
@@ -414,26 +414,27 @@ struct WakeupsView: View {
         if let tr = primaryThread {
             Button { openThread(tr.number) } label: {
                 Text((tr.title ?? "").isEmpty ? tr.ref : "\(tr.ref) · \(tr.title ?? "")")
-                    .font(.system(size: 12, weight: .regular))
-                    .foregroundStyle(Theme.fg2)
-                    .multilineTextAlignment(.leading)
+                    .font(.system(size: 11.5, weight: .regular))
+                    .foregroundStyle(Theme.fg3)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
             }
             .buttonStyle(.plain)
         }
 
         if let detail = ev.detail, !detail.isEmpty {
             Text(detail)
-                .font(.system(size: 12))
-                .foregroundStyle(Theme.fg3)
+                .font(.system(size: 11.5))
+                .foregroundStyle(Theme.fg3.opacity(0.85))
         }
 
         if let extra = ev.threads?.dropFirst(), !extra.isEmpty {
-            HStack(spacing: 8) {
+            HStack(spacing: 10) {
                 ForEach(Array(extra), id: \.ref) { tr in
                     Button { openThread(tr.number) } label: {
                         Text(tr.ref)
-                            .font(.system(size: 11.5, weight: .regular))
-                            .foregroundStyle(Theme.fg3)
+                            .font(.system(size: 11, weight: .regular))
+                            .foregroundStyle(Theme.fg3.opacity(0.8))
                             .underline()
                     }
                     .buttonStyle(.plain)
@@ -502,12 +503,12 @@ struct WakeupsView: View {
             }
             .padding(.top, 2)
         } else if count == 1, let threads = items[0].threads, !threads.isEmpty {
-            HStack(spacing: 8) {
+            HStack(spacing: 10) {
                 ForEach(threads, id: \.ref) { tr in
                     Button { openThread(tr.number) } label: {
                         Text(tr.ref)
-                            .font(.system(size: 11.5, weight: .medium))
-                            .foregroundStyle(Theme.fg2)
+                            .font(.system(size: 11, weight: .regular))
+                            .foregroundStyle(Theme.fg3)
                             .underline()
                     }
                     .buttonStyle(.plain)

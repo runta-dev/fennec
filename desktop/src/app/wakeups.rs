@@ -574,7 +574,7 @@ impl FennecWindow {
             .items_stretch()
             .gap(px(8.0))
             .child(rail)
-            .child(div().flex_1().min_w_0().pb(px(if is_last { 4.0 } else { 11.0 })).child(content))
+            .child(div().flex_1().min_w_0().pb(px(if is_last { 4.0 } else { 18.0 })).child(content))
             .into_any_element()
     }
 
@@ -588,7 +588,7 @@ impl FennecWindow {
         let full_time = format_full_local_time(&ev.at);
         let primary_thread = ev.threads.first();
 
-        let mut body = v_flex().w_full().gap(px(2.5)).child(
+        let mut body = v_flex().w_full().gap(px(4.0)).child(
             h_flex()
                 .w_full()
                 .items_start()
@@ -630,9 +630,10 @@ impl FennecWindow {
                 div()
                     .id(SharedString::from(format!("wake-card-thread-{}", ev.id)))
                     .cursor_pointer()
-                    .text_size(px(11.5))
+                    .truncate()
+                    .text_size(px(11.0))
                     .font_weight(FontWeight::NORMAL)
-                    .text_color(c("f_muted").opacity(0.85))
+                    .text_color(c("f_muted").opacity(0.7))
                     .hover(|s| s.text_color(c("f_text")).underline())
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.open_thread(p.clone(), n, window, cx);
@@ -644,8 +645,8 @@ impl FennecWindow {
         if !ev.detail.is_empty() {
             body = body.child(
                 div()
-                    .text_size(px(11.5))
-                    .text_color(c("f_muted").opacity(0.75))
+                    .text_size(px(11.0))
+                    .text_color(c("f_muted").opacity(0.65))
                     .child(ev.detail.clone()),
             );
         }
@@ -660,14 +661,14 @@ impl FennecWindow {
                     .cursor_pointer()
                     .text_size(px(11.0))
                     .font_weight(FontWeight::NORMAL)
-                    .text_color(c("f_muted").opacity(0.75))
+                    .text_color(c("f_muted").opacity(0.6))
                     .hover(|s| s.text_color(c("f_text")).underline())
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.open_thread(p.clone(), n, window, cx);
                     }))
                     .child(ref_label)
             });
-            body = body.child(h_flex().flex_wrap().gap(px(8.0)).children(extra));
+            body = body.child(h_flex().flex_wrap().gap(px(10.0)).children(extra));
         }
 
         body.into_any_element()
@@ -734,7 +735,7 @@ impl FennecWindow {
                 row.child(ui::icon("chevron", 10.0, c("f_muted").opacity(0.6)))
             });
 
-        let mut body = v_flex().w_full().gap(px(2.5)).child(header);
+        let mut body = v_flex().w_full().gap(px(4.0)).child(header);
 
         // When collapsed with >1 items, show compact inline thread refs preview (up to 4).
         if !expanded && count > 1 {
@@ -754,14 +755,14 @@ impl FennecWindow {
             }
             if !preview_refs.is_empty() {
                 body = body.child(
-                    h_flex().flex_wrap().gap(px(8.0)).children(
+                    h_flex().flex_wrap().gap(px(10.0)).children(
                         preview_refs.into_iter().enumerate().map(|(i, (num, ref_key))| {
                             let p = project.to_owned();
                             div()
                                 .id(SharedString::from(format!("wake-agg-ref-{key}-{i}")))
                                 .cursor_pointer()
-                                .text_size(px(11.5))
-                                .text_color(c("f_muted"))
+                                .text_size(px(11.0))
+                                .text_color(c("f_muted").opacity(0.7))
                                 .hover(|s| s.text_color(c("f_text")).underline())
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     this.open_thread(p.clone(), num, window, cx);
@@ -825,7 +826,7 @@ impl FennecWindow {
                         .w_full()
                         .pt(px(2.0))
                         .pl(px(2.0))
-                        .gap(px(2.0))
+                        .gap(px(4.0))
                         .children(rows),
                 );
             }
