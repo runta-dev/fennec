@@ -137,10 +137,10 @@ fn a_sessions_card_opens_its_thread_in_the_session_modal(cx: &mut TestAppContext
             app.session_modal.as_ref().and_then(|m| m.address.as_deref()),
             Some("t1")
         );
-        // FEN-440: request 1 is running, so it opens on its terminal.
+        // FEN-1175: even a running thread opens on Overview.
         assert_eq!(
             app.session_modal.as_ref().map(|m| m.tab),
-            Some(super::session_modal::ModalTab::Session)
+            Some(super::session_modal::ModalTab::Overview)
         );
         assert!(
             app.route == Some(Route::Project("fennec".into())),
@@ -646,17 +646,12 @@ fn mark_done_visibility_follows_live_status_on_every_surface(cx: &mut TestAppCon
 }
 
 #[gpui::test]
-fn the_open_picks_session_for_a_running_thread_and_overview_otherwise(cx: &mut TestAppContext) {
-    use super::session_modal::ModalTab::{Overview, Session};
+fn every_open_lands_on_overview(cx: &mut TestAppContext) {
+    use super::session_modal::ModalTab::Overview;
     let (app, cx) = window(cx);
     app.update(cx, |app, _| app.board_scope = None);
-    // FEN-440: running (1) opens on Session, in review (2) and failed (3)
-    // on Overview.
-    open(&app, cx, 1);
-    assert_eq!(tab_of(&app, cx), Some(Session));
-    assert!(cx.debug_bounds("session-modal-overview").is_none());
-    close(&app, cx);
-    for n in [2, 3] {
+    // FEN-1175: running (1), in review (2) and failed (3) all open on Overview.
+    for n in [1, 2, 3] {
         open(&app, cx, n);
         assert_eq!(tab_of(&app, cx), Some(Overview), "thread {n}");
         assert!(cx.debug_bounds("session-modal-overview").is_some(), "thread {n}");
@@ -665,37 +660,69 @@ fn the_open_picks_session_for_a_running_thread_and_overview_otherwise(cx: &mut T
 }
 
 #[gpui::test]
-fn a_status_change_or_open_again_leaves_the_tab_alone_until_the_next_open(cx: &mut TestAppContext) {
+fn the_session_pick_is_not_remembered_across_opens(cx: &mut TestAppContext) {
     use super::session_modal::ModalTab::{Overview, Session};
     let (app, cx) = window(cx);
-    // No board scope: thread 2 has no live session, and resuming it must
-    // not reach the machine's real board.
+    // No board scope: resuming must not reach the machine's real board.
     app.update(cx, |app, _| app.board_scope = None);
     open(&app, cx, 1);
-    assert_eq!(tab_of(&app, cx), Some(Session));
-    // The person picks Overview; a refresh (still running) doesn't take it back,
-    // nor does opening the same thread again while it shows.
-    let tab = cx.debug_bounds("modal-tab-overview").expect("Overview tab");
-    cx.simulate_click(tab.center(), Modifiers::default());
-    cx.run_until_parked();
     assert_eq!(tab_of(&app, cx), Some(Overview));
-    set_status(&app, cx, 1, "working");
-    open(&app, cx, 1);
-    assert_eq!(tab_of(&app, cx), Some(Overview), "kept the person's pick");
-    // It finishes while shown on Session: it stays there.
     let tab = cx.debug_bounds("modal-tab-session").expect("Session tab");
     cx.simulate_click(tab.center(), Modifiers::default());
     cx.run_until_parked();
+    assert_eq!(tab_of(&app, cx), Some(Session));
+    // A status change while it shows doesn't switch.
     set_status(&app, cx, 1, "review");
     assert_eq!(tab_of(&app, cx), Some(Session), "a status change doesn't switch");
-    // Opened again later, the status then decides.
-    close(&app, cx);
+    // Opening it again, while shown or later, lands on Overview.
     open(&app, cx, 1);
-    assert_eq!(tab_of(&app, cx), Some(Overview), "not running any more");
+    assert_eq!(tab_of(&app, cx), Some(Overview), "open again while shown");
+    let tab = cx.debug_bounds("modal-tab-session").expect("Session tab");
+    cx.simulate_click(tab.center(), Modifiers::default());
+    cx.run_until_parked();
     close(&app, cx);
-    set_status(&app, cx, 2, "working");
-    open(&app, cx, 2);
-    assert_eq!(tab_of(&app, cx), Some(Session), "running again");
+    set_status(&app, cx, 1, "working");
+    open(&app, cx, 1);
+    assert_eq!(tab_of(&app, cx), Some(Overview), "the next open");
+}
+
+#[gpui::test]
+fn the_overview_peek_shows_the_agents_lines_and_opens_session(cx: &mut TestAppContext) {
+    use super::session_modal::ModalTab::{Overview, Session};
+    use super::thread_peek::{Peek, Run};
+    let (app, cx) = window(cx);
+    app.update(cx, |app, _| app.board_scope = None);
+    open(&app, cx, 1);
+    let detail = detailed_request(1, "working", vec![thread_msg(1, "", "Brief.".into())]);
+    app.update(cx, |app, cx| {
+        app.session_modal.as_mut().unwrap().detail = Some(detail);
+        let line = |t: &str| vec![Run { text: t.into(), ..Run::default() }];
+        app.thread_peek.insert(
+            "t1".into(),
+            Peek { address: "t1".into(), lines: vec![line("● Reading files"), line("  ⎿ Read 40 lines")], bg: None },
+        );
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("overview-working").is_some(), "working line");
+    let peek = cx.debug_bounds("overview-peek").expect("peek under the working line");
+    let working = cx.debug_bounds("overview-working").unwrap();
+    assert!(peek.top() >= working.bottom(), "peek sits under the working line");
+    assert_eq!(tab_of(&app, cx), Some(Overview));
+    cx.simulate_click(peek.center(), Modifiers::default());
+    cx.run_until_parked();
+    assert_eq!(tab_of(&app, cx), Some(Session), "a click on the peek opens Session");
+    // Not running: no peek.
+    close(&app, cx);
+    set_status(&app, cx, 1, "review");
+    open(&app, cx, 1);
+    let detail = detailed_request(1, "review", vec![thread_msg(1, "", "Brief.".into())]);
+    app.update(cx, |app, cx| {
+        app.session_modal.as_mut().unwrap().detail = Some(detail);
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("overview-peek").is_none(), "no peek once in review");
 }
 
 /// FEN-548: render-layer deduplicates by message id, hides routine-opened

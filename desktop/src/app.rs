@@ -26,6 +26,7 @@ mod panes;
 pub(crate) mod root;
 mod row_motion;
 mod session_modal;
+mod thread_peek;
 pub(crate) mod skeleton;
 pub(crate) mod swap;
 mod mark_done;
@@ -197,6 +198,10 @@ pub struct FennecWindow {
     viewer_return: Option<FocusHandle>,
     viewer_refocus: bool,
     session_modal: Option<session_modal::SessionModal>,
+    /// FEN-1175: the last screen read of each working agent shown in a
+    /// thread's Overview, by address, and the reads in flight.
+    thread_peek: HashMap<String, thread_peek::Peek>,
+    peek_reads: thread_peek::Reads,
     login_admission: Option<String>,
     /// The last-saved project and drafts, kept across restarts (THI-121).
     local_state: local_state::Saved,
@@ -458,6 +463,8 @@ impl FennecWindow {
             viewer_return: None,
             viewer_refocus: false,
             session_modal: None,
+            thread_peek: HashMap::new(),
+            peek_reads: Default::default(),
             login_admission: None,
             status_override: HashMap::new(),
             local_state: Default::default(),
@@ -533,6 +540,7 @@ impl FennecWindow {
             this.start_layout(window, cx);
             this.follow_cloud(window, cx);
             this.follow_billing(window, cx);
+            this.follow_thread_peek(window, cx);
         }
         if crate::preview::active() {
             this.app_preferences.billing = crate::preview::billing();

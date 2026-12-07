@@ -125,10 +125,11 @@ impl FennecWindow {
     /// event line, a `KEY-n` link, the request list in Settings), shows it in this
     /// modal over the project's channel. There is no thread page any more.
     /// FEN-330: it opens on the overview (the thread's conversation); the
-    /// agent's screen is the Session tab. FEN-440 (user, #860): a thread
-    /// that is running when it is opened opens on Session instead. Only the
-    /// open picks the tab: a status change while it shows, or the person's
-    /// own pick, is left alone; the next open looks again. A thread whose
+    /// agent's screen is the Session tab. FEN-1175 (user, 2026-12-07): every
+    /// open lands on Overview, running or not, and the last tab picked is not
+    /// remembered (this replaces FEN-440's "a running thread opens on
+    /// Session"); the Overview's peek of the agent's lines opens Session. A
+    /// thread whose
     /// session ended is resumed only when that tab is picked; one that never
     /// started says so there.
     pub(crate) fn open_thread(
@@ -161,13 +162,8 @@ impl FennecWindow {
             .and_then(|list| list.iter().find(|r| r.number == number))
             .and_then(|r| r.active_session(&self.sessions))
             .map(|s| s.address.clone());
-        let running = self
-            .requests
-            .get(&project)
-            .and_then(|list| list.iter().find(|r| r.number == number))
-            .is_some_and(|r| thread_running(&r.status));
-        if self.show_modal(Some((project, number)), address, return_focus, window, cx) && running {
-            self.pick_modal_tab(ModalTab::Session, window, cx);
+        if !self.show_modal(Some((project, number)), address, return_focus, window, cx) {
+            self.pick_modal_tab(ModalTab::Overview, window, cx);
         }
     }
 
@@ -595,6 +591,8 @@ impl FennecWindow {
             Some(OverviewAnchor::ItemTop(ix)) => m.scroll.scroll_to_item_at(ix, px(12.0)),
             None => {}
         }
+        // FEN-1175: the agent's latest lines under the working line.
+        let peek_box = if working { self.thread_peek_box(cx) } else { None };
         let clear_wheel = m.anchor.clone();
         let list = v_flex()
             .id("overview-conversation")
@@ -621,6 +619,7 @@ impl FennecWindow {
                         .when(!who.is_empty(), |d| d.child(ui::agent_icon(&who, 13.0)))
                         .child(tf("thread_working", &[("agent", if who.is_empty() { "" } else { sessions::agent_name(&who) })])),
                 )
+                .children(peek_box)
             })
             .when_some(failed, |d, reason| {
                 d.child(
