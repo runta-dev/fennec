@@ -1289,16 +1289,19 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         let center = UNUserNotificationCenter.current()
         center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
             guard granted else { return }
-            let content = UNMutableNotificationContent()
-            content.title = "Fennec"; content.body = body; content.sound = .default
-            content.userInfo = ["fennec_action": "billing-plans"]
-            center.add(UNNotificationRequest(identifier: id, content: content, trigger: nil)) { error in
-                if remember && error == nil { UserDefaults.standard.set(true, forKey: id) }
+            center.getNotificationSettings { settings in
+                guard settings.alertSetting == .enabled else { return }
+                let content = UNMutableNotificationContent()
+                content.title = "Fennec"; content.body = body; content.sound = .default
+                content.userInfo = ["fennec_action": "billing-plans"]
+                center.add(UNNotificationRequest(identifier: id, content: content, trigger: nil)) { error in
+                    if remember && error == nil { UserDefaults.standard.set(true, forKey: id) }
+                }
             }
         }
     }
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification, withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
-        completionHandler([.banner, .sound])
+        completionHandler([.banner, .list, .sound])
     }
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {
         if response.notification.request.content.userInfo["fennec_action"] as? String == "billing-plans" {
