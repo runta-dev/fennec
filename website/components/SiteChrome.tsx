@@ -1,5 +1,4 @@
 import { ArrowDown, ArrowUpRight } from 'lucide-react';
-import ThemeToggle from './ThemeToggle';
 import { YEAR_LIVE } from './yearLive';
 export const runta = 'https://runta.com/';
 export const repo = 'https://github.com/runta-dev/fennec';
@@ -9,9 +8,9 @@ export const repo = 'https://github.com/runta-dev/fennec';
 export type Brand = { name: string; sub?: string; logo: string; home: string; nav: { label: string; href: string; tag?: string }[] };
 
 // Links are absolute ("/self-hosted/") so they work from every page. Fennec's
-// header shows the wordmark, a Pricing link and Download; the theme toggle
-// sits at the end of the footer, which links Pricing, Self-hosted, Year with
-// Agents (once yearLive.ts says it is live), GitHub, Runta and Privacy.
+// header shows the wordmark, a Pricing link and Download; its footer links
+// Pricing, Self-hosted, Year with Agents (once yearLive.ts says it is live),
+// GitHub, Runta and Privacy.
 export const fennecBrand: Brand = {
   name: 'Fennec', logo: '/fennec.svg', home: '/',
   nav: [{ label: 'Pricing', href: '/pricing/' }, { label: 'Self-hosted', href: '/self-hosted/' }, ...(YEAR_LIVE ? [{ label: 'Year with Agents', href: '/year/' }] : [])],
@@ -31,5 +30,5 @@ export function SiteHeader({ brand = fennecBrand, cta = { label: 'Get started', 
 }
 
 export function SiteFooter({ brand = fennecBrand, tagline = 'Always-on home for your agents.' }: { brand?: Brand; tagline?: string }) {
-  return <footer><Wordmark brand={brand} size={28}/><p className="footer-attribution">{tagline} Built by <a href={runta}>Runta</a>.</p><div>{brand.nav.map(l => <a key={l.href} href={l.href}>{l.label}{l.tag && <span className="nav-tag">{l.tag}</span>}</a>)}<a href={repo}>GitHub</a><a href={runta}>Runta</a><a href="/privacy/">Privacy</a></div><small>© {new Date().getFullYear()} Runta</small><ThemeToggle/></footer>;
+  return <footer><Wordmark brand={brand} size={28}/><p className="footer-attribution">{tagline} Built by <a href={runta}>Runta</a>.</p><div>{brand.nav.map(l => <a key={l.href} href={l.href}>{l.label}{l.tag && <span className="nav-tag">{l.tag}</span>}</a>)}<a href={repo}>GitHub</a><a href={runta}>Runta</a><a href="/privacy/">Privacy</a></div><small>© {new Date().getFullYear()} Runta</small></footer>;
 }
