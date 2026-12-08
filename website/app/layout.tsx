@@ -33,7 +33,6 @@ export default function Layout({ children }: { children: ReactNode }) {
     <html lang="en" data-theme="dark" suppressHydrationWarning>
       <head>
         <link rel="preload" href="/fonts/InterVariable.woff2" as="font" type="font/woff2" crossOrigin="anonymous"/>
-        <link rel="preload" href="/fonts/InstrumentSerif-Regular.woff2" as="font" type="font/woff2" crossOrigin="anonymous"/>
         <script dangerouslySetInnerHTML={{ __html: gaScript }}/>
         <script async src={`https://www.googletagmanager.com/gtag/js?id=${gaId}`}/>
       </head>
