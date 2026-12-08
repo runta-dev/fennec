@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fennec/internal/localssh"
 	"fennec/internal/placement"
 	"fennec/internal/tailnet"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -560,5 +562,23 @@ cd "$workdir" && HOME="$root" exec sh -c "$*"
 	}
 	if !strings.Contains(out, "edited\nnew\n") {
 		t.Fatalf("unexpected output: %q", out)
+	}
+}
+
+func TestRelayTimeoutWatchSplitWrites(t *testing.T) {
+	var out bytes.Buffer
+	watch := &relayTimeoutWatch{w: &out}
+	line := "build output\n" + localssh.RelayTimeoutMarker + " (10 min); its process group was killed.\n"
+	for i := 0; i < len(line); i += 7 {
+		end := min(i+7, len(line))
+		watch.Write([]byte(line[i:end]))
+	}
+	if !watch.seen() || out.String() != line {
+		t.Fatalf("seen=%v out=%q", watch.seen(), out.String())
+	}
+	quiet := &relayTimeoutWatch{w: io.Discard}
+	quiet.Write([]byte("exit 130\n"))
+	if quiet.seen() {
+		t.Fatal("ordinary output must not count as a relay timeout")
 	}
 }

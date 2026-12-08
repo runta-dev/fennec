@@ -30,6 +30,14 @@ worker computers (`internal/runtime/fennec_builds.md`).
   worker prints a start marker right before the command; once it was seen, the
   command is never run again anywhere, whatever its exit status or a dropped
   connection.
+- **Mac relay time limit (FEN-1225).** The Mac relay caps an ordinary
+  command at 10 minutes. build-exec sends its build as
+  `FENNEC_BUILD_EXEC=1 sh -c ...`; the relay gives such a command 6 hours
+  instead. Either way the command's process group is killed as soon as the
+  caller disconnects or signals. When the relay stops a command at its limit
+  it writes `Fennec: the Mac relay stopped this command at its time limit
+  (...)` to stderr; build-exec then says so and exits 124 instead of the bare
+  130.
 - **Source sync.** HEAD plus every tracked change and untracked, unignored file
   become one snapshot commit built with a private index (the caller's index
   and files are untouched). It is pushed over SSH to

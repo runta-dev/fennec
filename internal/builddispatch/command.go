@@ -16,6 +16,7 @@ import (
 	"fennec/internal/board"
 	"fennec/internal/clipboardbridge"
 	"fennec/internal/cpusched"
+	"fennec/internal/localssh"
 	"fennec/internal/placement"
 	"flag"
 	"fmt"
@@ -34,6 +35,11 @@ import (
 // ExitDeferred is build-exec's exit status when no computer had room
 // within --wait: nothing ran, try again later (EX_TEMPFAIL).
 const ExitDeferred = 75
+
+// ExitRelayTimeout is build-exec's exit status when the Mac relay stopped
+// the build at its time limit (the timeout(1) convention), instead of the
+// bare 130 the killed process group leaves (FEN-1225).
+const ExitRelayTimeout = 124
 
 // started is the line the worker writes to stderr right before the command
 // runs. Everything before it is preparation, safe to retry elsewhere.
@@ -396,12 +402,19 @@ func (executor runner) runWorker(ctx context.Context, worker placement.Worker, s
 	if code, err := executor.local(ctx, push, io.Discard, stderr); err != nil || code != 0 {
 		return false, 0, nil
 	}
-	watch := &startWatch{w: stderr}
+	timeout := &relayTimeoutWatch{w: stderr}
+	watch := &startWatch{w: timeout}
 	script := remoteScript(base, s, placement.Slots(worker.Metrics), submodules, command)
-	code, err := executor.local(ctx, append(append([]string{}, executor.ssh...), worker.Alias, "sh -c "+quote(script)), stdout, watch)
+	// The prefix tells a Mac relay this is a build, which gets the relay's
+	// build time limit rather than its ordinary command limit (FEN-1225).
+	code, err := executor.local(ctx, append(append([]string{}, executor.ssh...), worker.Alias, localssh.BuildExecPrefix+"sh -c "+quote(script)), stdout, watch)
 	watch.flush()
 	if !watch.started() {
 		return false, 0, nil
+	}
+	if timeout.seen() && code != 0 {
+		fmt.Fprintf(stderr, "fennec: the build on %s was stopped by the Mac relay's time limit, not by the build itself; it was not run again\n", worker.Alias)
+		return true, ExitRelayTimeout, nil
 	}
 	if code == 255 && err == nil {
 		err = errors.New("ssh exited 255")
@@ -478,6 +491,35 @@ set +e
 printf '\036fennec-build-started\n' >&2
 ` + strings.Join(quoteAll(command), " ") + `
 `
+}
+
+// relayTimeoutWatch passes stderr through and notes the Mac relay's
+// time-limit line, which may arrive split across writes.
+type relayTimeoutWatch struct {
+	mu    sync.Mutex
+	w     io.Writer
+	found bool
+	tail  []byte
+}
+
+func (r *relayTimeoutWatch) Write(p []byte) (int, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !r.found {
+		r.tail = append(r.tail, p...)
+		if bytes.Contains(r.tail, []byte(localssh.RelayTimeoutMarker)) {
+			r.found, r.tail = true, nil
+		} else if keep := len(localssh.RelayTimeoutMarker); len(r.tail) > keep {
+			r.tail = append(r.tail[:0], r.tail[len(r.tail)-keep:]...)
+		}
+	}
+	return r.w.Write(p)
+}
+
+func (r *relayTimeoutWatch) seen() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.found
 }
 
 // startWatch passes a worker's stderr through and notes the started line,

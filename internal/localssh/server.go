@@ -353,7 +353,10 @@ func RunWithApproval(ctx context.Context, directory string, input io.Reader, out
 			return
 		}
 		started := time.Now()
-		runCtx, cancelRun := context.WithTimeout(operation, 10*time.Minute)
+		// build-exec builds get a longer cap than ordinary commands; both are
+		// killed as soon as the caller disconnects or signals (FEN-1225).
+		limit := relayExecLimitFor(command)
+		runCtx, cancelRun := context.WithTimeout(operation, limit)
 		defer cancelRun()
 		cmd, effectiveMode := sandbox.Command(runCtx, runPolicy, home, "", command)
 		// The cloud computer runs this command on the Mac: a selected agent it
@@ -406,6 +409,9 @@ func RunWithApproval(ctx context.Context, directory string, input io.Reader, out
 			if code < 0 {
 				code = 130
 			}
+		}
+		if runErr != nil && operation.Err() == nil && errors.Is(runCtx.Err(), context.DeadlineExceeded) {
+			io.WriteString(session.Stderr(), relayTimeoutNotice(limit))
 		}
 		errSnippet := stderrPreview.String()
 		blocked := false
