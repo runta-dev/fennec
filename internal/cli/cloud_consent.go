@@ -355,17 +355,27 @@ func wrapConsentPath(label string, parts []string, separator string, limit int) 
 // numbered prompt.
 const consentMinColumns = 34
 
+// consentPanelWidth is 78 columns, widened so the switch-back hint stays on
+// one line when the terminal has room for it (a long agent name such as
+// Codex CLI needs more). The panel is indented one column when it fits with
+// the indent; otherwise it takes columns-1 and the hint wraps at the
+// separators.
+func consentPanelWidth(c cloudConsentCopy, separator string, columns int) (int, string) {
+	panel := max(78, textWidth(c.pathLabel+strings.Join(c.path, separator))+6)
+	if panel+2 <= columns {
+		return panel, " "
+	}
+	return min(panel, columns-1), ""
+}
+
 // renderCloudConsent draws the panel for a terminal columns wide: at most 78
 // columns, indented one column when the terminal has room for it.
 func renderCloudConsent(c cloudConsentCopy, columns, selected int, local bool) []string {
-	panel, indent := 78, " "
-	if columns < 80 {
-		panel, indent = columns-1, ""
-	}
 	topLeft, topRight, bottomLeft, bottomRight, line, side, pointer, separator := "╭", "╮", "╰", "╯", "─", "│", "›", " › "
 	if !c.unicode {
 		topLeft, topRight, bottomLeft, bottomRight, line, side, pointer, separator = "+", "+", "+", "+", "-", "|", ">", " > "
 	}
+	panel, indent := consentPanelWidth(c, separator, columns)
 	inner := panel - 2
 	textLimit := inner - 4
 	colored := c.color != colorNone

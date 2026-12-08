@@ -28,9 +28,9 @@ func TestCloudConsentPanelFitsTerminal(t *testing.T) {
 	for _, columns := range []int{34, 44, 79, 80, 120} {
 		for _, color := range []consentColor{colorNone, color16, color256, colorTrue} {
 			for _, unicode := range []bool{true, false} {
-				for _, body := range []string{"Keeps running while your Mac sleeps or is offline", "Mac 睡眠或断网时，它也会继续运行"} {
+				for _, body := range []string{"Keeps running while your Mac sleeps or is offline", "Mac \u7761\u7720\u6216\u65ad\u7f51\u65f6\uff0c\u5b83\u4e5f\u4f1a\u7ee7\u7eed\u8fd0\u884c"} {
 					rows := renderCloudConsent(consentTestCopy(body, unicode, color), columns, 1, true)
-					panel := min(78, columns-1)
+					panel, _ := consentPanelWidth(consentTestCopy(body, unicode, color), map[bool]string{true: " \u203a ", false: " > "}[unicode], columns)
 					for i, row := range rows {
 						cells := textWidth(stripSGR(row))
 						if cells >= columns {
@@ -77,8 +77,8 @@ func TestCloudConsentWithoutLocalCLIOffersOnlyContinue(t *testing.T) {
 }
 
 func TestWrapConsentKeepsSpaceBeforeWideText(t *testing.T) {
-	lines := wrapConsent("Mac 睡眠或断网时，它也会继续运行", 72)
-	if len(lines) != 1 || !strings.HasPrefix(lines[0], "Mac 睡") {
+	lines := wrapConsent("Mac \u7761\u7720\u6216\u65ad\u7f51\u65f6\uff0c\u5b83\u4e5f\u4f1a\u7ee7\u7eed\u8fd0\u884c", 72)
+	if len(lines) != 1 || !strings.HasPrefix(lines[0], "Mac \u7761") {
 		t.Fatalf("wrap = %q", lines)
 	}
 	for _, line := range wrapConsent("Keeps running while your Mac sleeps or is offline", 20) {
@@ -125,5 +125,25 @@ func TestCloudConsentPlainPrompt(t *testing.T) {
 		}
 		reader.Close()
 		sink.Close()
+	}
+}
+
+// A wide terminal keeps the switch-back hint on one line even when a long
+// agent name makes it wider than the 78-column panel (FEN-1201, 12-08 10:44).
+func TestCloudConsentHintOneLineInWideTerminal(t *testing.T) {
+	c := consentTestCopy("Keeps running while your Mac sleeps or is offline", true, colorTrue)
+	for _, columns := range []int{84, 100, 200} {
+		rows := 0
+		for _, row := range renderCloudConsent(c, columns, 0, true) {
+			if strings.Contains(stripSGR(row), "Run location") || strings.Contains(stripSGR(row), "This Mac \u2502") {
+				rows++
+			}
+		}
+		if rows != 1 {
+			t.Fatalf("columns %d: hint spans %d rows", columns, rows)
+		}
+	}
+	if panel, _ := consentPanelWidth(c, " \u203a ", 200); panel > 90 {
+		t.Fatalf("panel %d grew past what the hint needs", panel)
 	}
 }
