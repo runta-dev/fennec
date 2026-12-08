@@ -4,9 +4,10 @@
    text (design-system.css); the headline is set in Geist like the Pricing
    title and balances its lines so no word is left alone on the last one. */
 :root .fennec-landing .hero h1 { font-family:var(--font-display); font-weight:500; font-size:clamp(34px, 4vw + 20px, 64px); letter-spacing:-0.045em; line-height:1.02; margin-bottom:20px; text-wrap:balance; }
-/* The hero's GitHub button is solid black so it reads over the aurora. */
+/* The hero's GitHub button is solid black so it reads over the glow; on
+   hover it inverts like every outline button (design-system.css). */
 :root .fennec-landing .hero .button.secondary { background:#000; color:#fafafa; }
-:root .fennec-landing .hero .button.secondary:hover { background:color-mix(in srgb, #f28629 10%, #000); color:#fdba74; border-color:#f28629; }
+:root .fennec-landing .hero .button.secondary:hover { background:#fff; color:#111113; }
 :root .fennec-landing .hero > p { font-size:clamp(17px, 0.6vw + 13px, 20px); line-height:1.5; max-width:900px; text-wrap:pretty; color:color-mix(in srgb, var(--text) 85%, transparent); }
 .fennec-landing .hero-actions { flex-wrap:wrap; }
 /* Rows holding a Download button align to the top, so the Apple Silicon hint

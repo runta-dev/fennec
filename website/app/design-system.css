@@ -139,13 +139,13 @@
 :root .button.secondary { background: transparent; color: var(--text); border-color: var(--border-strong); }
 /* Buttons lift a pixel on hover and press in on click, at full opacity (the
    site-wide a:hover fade does not apply to them). The white primary buttons
-   stay white and gain a warm glow; outline buttons turn orange: border,
-   label and a faint fill. */
+   turn orange with a warm glow; outline buttons invert to a white fill with
+   black text. */
 :root .button, :root .nav-download { transition: transform .18s ease, box-shadow .18s ease, background-color .18s ease, border-color .18s ease, color .18s ease; }
 :root .button:hover, :root .nav-download:hover { opacity: 1; transform: translateY(-1px); box-shadow: none; background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); border-color: color-mix(in srgb, var(--text) 38%, transparent); }
 :root .button:active, :root .nav-download:active { transform: translateY(0) scale(.98); }
-:root .button.secondary:hover { border-color: #f28629; color: #fdba74; background: rgba(242, 134, 41, .08); }
-:root .button.primary:hover, :root .nav-download:hover { background: #fff; color: #111113; border-color: transparent; box-shadow: 0 10px 28px -10px rgba(242, 134, 41, .6), 0 0 0 1px rgba(255, 255, 255, .35); }
+:root .button.secondary:hover { background: #fff; color: #111113; border-color: #fff; }
+:root .button.primary:hover, :root .nav-download:hover { background: #f28629; color: #111113; border-color: transparent; box-shadow: 0 10px 28px -10px rgba(242, 134, 41, .7); }
 @media (prefers-reduced-motion: reduce) { :root .button:hover, :root .nav-download:hover, :root .button:active, :root .nav-download:active { transform: none; } }
 :root .platform-note { font-size: 14px; color: var(--muted); margin-top: 12px; }
 :root .hero-loop { margin: 8px auto 28px; max-width: 760px; }
