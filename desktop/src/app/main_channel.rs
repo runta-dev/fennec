@@ -1861,7 +1861,8 @@ impl FennecWindow {
         let plan = self.main.cull.borrow_mut().plan(&self.main.scroll, true, toward, change, shape_stamp);
         let live_computer_msg = super::computer::live_message_id(&visible);
         let active_computers = super::computer::active_ids(&visible);
-        super::computer::retain(&active_computers);
+        let live_computers = super::computer::all_active_ids(&visible);
+        super::computer::retain_live(&active_computers, &live_computers);
         for (row_index, m) in visible.into_iter().enumerate() {
             let tab_order = Some(-(row_index as isize));
             let row_key = m.id.to_string();

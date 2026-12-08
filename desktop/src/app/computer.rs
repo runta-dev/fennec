@@ -131,6 +131,20 @@ pub(super) fn active_ids(messages: &[&board::MainMessage]) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// FEN-1198: every live (`active`) agent non-system computer screen in the
+/// channel. Used by `retain_live` so an already-expanded fullscreen screen the
+/// user is operating is never dropped just because another active screen
+/// arrived in the same channel.
+pub(super) fn all_active_ids(messages: &[&board::MainMessage]) -> Vec<String> {
+    messages
+        .iter()
+        .filter(|message| message.agent && !message.system)
+        .filter_map(|message| message.computer.as_ref())
+        .filter(|computer| status(&computer.state) == Status::Live)
+        .map(|computer| computer.id.clone())
+        .collect()
+}
+
 /// Pure geometry for an inline native computer surface clipped to the channel
 /// scroll viewport (`mask`).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -187,10 +201,14 @@ pub(super) fn occlude_menu(bounds: Option<Bounds<Pixels>>, window: &Window) {
 }
 
 pub(super) fn retain(ids: &[String]) {
+    retain_live(ids, ids);
+}
+
+pub(super) fn retain_live(inline_ids: &[String], live_ids: &[String]) {
     #[cfg(target_os = "macos")]
-    native::retain(ids);
+    native::retain_live(inline_ids, live_ids);
     #[cfg(not(target_os = "macos"))]
-    let _ = ids;
+    let _ = (inline_ids, live_ids);
 }
 
 /// FEN-676: hides inline browser surfaces while a modal covers the channel
@@ -549,16 +567,21 @@ mod native {
         });
     }
 
-    /// FEN-706: drops inactive surfaces and hides every non-expanded surface
-    /// before paint. Only `place` unhides an inline surface once the message's
-    /// canvas is actually painted with a non-empty viewport-clipped frame, so
-    /// an unpainted or scrolled-away surface can never float at a stale frame
-    /// over message text or the composer.
-    pub(super) fn retain(ids: &[String]) {
-        WAITING.with(|waiting| waiting.borrow_mut().retain(|id, _| ids.contains(id)));
+    /// FEN-706 / FEN-1198: drops inactive surfaces and hides every non-expanded
+    /// surface before paint. An expanded fullscreen surface stays alive as long
+    /// as its screen is still `active` on the board (`live_ids`), even if a
+    /// newer active screen arrived in the channel.
+    pub(super) fn retain_live(inline_ids: &[String], live_ids: &[String]) {
+        WAITING.with(|waiting| waiting.borrow_mut().retain(|id, _| inline_ids.contains(id)));
         SURFACES.with(|surfaces| {
             let mut surfaces = surfaces.borrow_mut();
-            surfaces.retain(|id, _| ids.contains(id));
+            surfaces.retain(|id, surface| {
+                if surface.expanded.is_some() {
+                    live_ids.contains(id)
+                } else {
+                    inline_ids.contains(id)
+                }
+            });
             for surface in surfaces.values_mut() {
                 surface.placed = false;
                 if surface.expanded.is_none() {
@@ -769,7 +792,10 @@ mod native {
     fn escape(web: &AnyObject, event: &AnyObject) -> bool {
         let code: u16 = unsafe { msg_send![event, keyCode] };
         if code != 53 { return false; }
-        if let Some(id) = surface_id(web) { collapse(&id); return true; }
+        if let Some(id) = surface_id(web) {
+            let expanded = SURFACES.with(|surfaces| surfaces.borrow().get(&id).is_some_and(|surface| surface.expanded.is_some()));
+            if expanded { collapse(&id); return true; }
+        }
         false
     }
 
@@ -789,8 +815,11 @@ mod native {
 
     unsafe extern "C-unwind" fn preview_click(view: &AnyObject, _: Sel, _: &AnyObject) {
         if let Some(id) = surface_id(view) {
+            // FEN-1198: clicking the 12px margin around an expanded fullscreen
+            // screen must not collapse it; only the explicit Minimize button
+            // (or Escape) minimizes an expanded screen.
             let expanded = SURFACES.with(|surfaces| surfaces.borrow().get(&id).is_some_and(|surface| surface.expanded.is_some()));
-            if expanded { collapse(&id); } else { expand(&id); }
+            if !expanded { expand(&id); }
         }
     }
 
@@ -885,7 +914,7 @@ mod native {
 
 #[cfg(test)]
 mod tests {
-    use super::{active_ids, ended_label, ended_label_for, inline_geometry, live_message_id, status, waiting_page, Status};
+    use super::{active_ids, all_active_ids, ended_label, ended_label_for, inline_geometry, live_message_id, status, waiting_page, Status};
     use crate::app::request_attachments::main_draft;
     use crate::app::{FennecWindow, Route};
     use crate::board::{ComputerMessage, MainChannel, MainMessage, MessageForm, Project};
@@ -964,6 +993,7 @@ mod tests {
         let refs: Vec<&MainMessage> = list.iter().collect();
         assert_eq!(live_message_id(&refs), Some(5));
         assert_eq!(active_ids(&refs), vec!["latest-live".to_owned()]);
+        assert_eq!(all_active_ids(&refs), vec!["older-live".to_owned(), "latest-live".to_owned()]);
         assert_eq!(ended_label_for("active", true), None);
         assert_eq!(ended_label_for("active", false), Some(crate::i18n::t("computer_ended")));
     }

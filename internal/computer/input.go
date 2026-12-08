@@ -77,7 +77,7 @@ func clientMessageSize(b []byte) (size int, input, known bool) {
 		if length < 0 {
 			length = -length
 		}
-		return 8 + int(length), false, true
+		return 8 + int(length), true, true
 	case 150: // EnableContinuousUpdates
 		return 10, false, true
 	case 248: // ClientFence
@@ -85,6 +85,8 @@ func clientMessageSize(b []byte) (size int, input, known bool) {
 			return 0, false, true
 		}
 		return 9 + int(b[8]), false, true
+	case 250: // XVP client message
+		return 4, false, true
 	case 251: // SetDesktopSize
 		if !need(8) {
 			return 0, false, true

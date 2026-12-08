@@ -163,3 +163,25 @@ test('Command C, X and A become the remote Ctrl shortcut (FEN-1199)', async () =
   check.context.window.fennecComputerShortcut('z');
   assert.deepEqual(check.rfb.keys.at(-2), [0x78, 'KeyX']);
 });
+
+test('interactive mode reconnects through idle without pausing and ignores Escape during IME composition', async () => {
+  const check = await client();
+  check.context.window.fennecComputerMode(true);
+  const original = check.rfb;
+  check.setState('idle');
+  original.disconnect();
+  await new Promise(setImmediate);
+  assert.equal(check.timers.size, 1);
+  const [retry] = check.timers.values();
+  check.timers.clear();
+  retry();
+  await new Promise(setImmediate);
+  assert.notEqual(check.rfb, original);
+  assert.match(check.rfb.url, /&resume=1$/);
+
+  const countBefore = check.messages.length;
+  check.event('keydown', {key: 'Escape', isComposing: true});
+  assert.equal(check.messages.length, countBefore);
+  check.event('keydown', {key: 'Escape', keyCode: 229});
+  assert.equal(check.messages.length, countBefore);
+});

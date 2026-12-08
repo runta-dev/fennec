@@ -57,10 +57,12 @@ document.documentElement.addEventListener('mouseleave', () => {
 });
 window.addEventListener('blur', releaseInput);
 document.addEventListener('keydown', event => {
+  if (paused && interactive && !stopped) connect(true);
   if (event.key !== 'Escape') {
     if (interactive && !rfb?.viewOnly && event.code) pressed.set(event.code, getKeysym(event));
     return;
   }
+  if (event.isComposing || event.keyCode === 229) return;
   event.preventDefault();
   event.stopImmediatePropagation();
   releaseInput();
@@ -81,13 +83,14 @@ async function connect(resume = false, retrying = false) {
     if (!response.ok) throw new Error('unavailable');
     const {state} = await response.json();
     if (current !== generation || stopped) return;
-    if (state === 'idle' && !resume) { paused = true; status.hidden = true; return; }
+    if (state === 'idle' && !resume && !interactive) { paused = true; status.hidden = true; return; }
+    if (state === 'idle' && interactive) resume = true;
     if (state !== 'active' && state !== 'idle') { window.fennecComputerStop(); return; }
   } catch {
     if (current === generation && !stopped) retry = setTimeout(() => connect(resume), 1500);
     return;
   }
-  if (retrying) { retry = setTimeout(() => connect(), 1500); return; }
+  if (retrying) { retry = setTimeout(() => connect(resume), 1500); return; }
   paused = false;
   status.hidden = false;
   target.replaceChildren();

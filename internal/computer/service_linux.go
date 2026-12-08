@@ -31,29 +31,32 @@ type Record struct {
 	Project   string   `json:"project"`
 	State     string   `json:"state"`
 	Message   int      `json:"message"`
+	Number    int      `json:"number,omitempty"`
 	Session   *Session `json:"-"`
+	streams   int
 	lastInput time.Time
 }
 
 type Service struct {
-	Home           string
-	mu             sync.Mutex
-	shared         *Session
-	records        map[string]*Record
-	trace          *streamTrace
-	egress         *egressPriority
-	ctx            context.Context
-	idleTimeout    time.Duration
-	activeStreams  int
-	upgrading      bool
-	relaunching    bool
-	upgrade        *upgradePlan
-	screenEnded    chan struct{}
-	onUpgrade      func()
-	runningBuild   terminalstream.BuildInfo
-	binaryLink     string
-	startSession   func(context.Context, string) (*Session, error)
-	recoveryDelays []time.Duration
+	Home              string
+	mu                sync.Mutex
+	shared            *Session
+	records           map[string]*Record
+	trace             *streamTrace
+	egress            *egressPriority
+	ctx               context.Context
+	idleTimeout       time.Duration
+	activeInputWindow time.Duration
+	activeStreams     int
+	upgrading         bool
+	relaunching       bool
+	upgrade           *upgradePlan
+	screenEnded       chan struct{}
+	onUpgrade         func()
+	runningBuild      terminalstream.BuildInfo
+	binaryLink        string
+	startSession      func(context.Context, string) (*Session, error)
+	recoveryDelays    []time.Duration
 }
 
 func serviceSocket(home string) string {
@@ -263,8 +266,15 @@ func (service *Service) watchShared(watched *Session) {
 			if watched.cdpAlive(ctx) {
 				cdpFailures = 0
 			} else {
+				// FEN-1198: while the user is actively interacting in a live
+				// browser, never kill a still-running Chromium on transient
+				// CDP probe slowness.
+				if service.hasActiveUserInput(watched) {
+					cdpFailures = 0
+					continue
+				}
 				cdpFailures++
-				if cdpFailures >= 3 {
+				if cdpFailures >= 6 {
 					break
 				}
 			}
@@ -300,10 +310,10 @@ func (service *Service) watchShared(watched *Session) {
 
 	watched.Close()
 	removeSessionState(service.Home)
+	logServiceLine(service.Home, fmt.Sprintf("shared browser exited unexpectedly (pid=%d); scheduling automatic relaunch", watched.BrowserPID()))
 	if ended {
 		service.notifyScreenEnded()
 	}
-	logServiceLine(service.Home, fmt.Sprintf("shared browser exited unexpectedly (pid=%d); scheduling automatic relaunch", watched.BrowserPID()))
 	service.scheduleBrowserRecovery()
 }
 
@@ -541,6 +551,16 @@ func (service *Service) start(writer http.ResponseWriter, request *http.Request)
 		http.Error(writer, "browser service restarting for upgrade", http.StatusServiceUnavailable)
 		return
 	}
+	// FEN-1198: if the user is actively interacting with an open screen in this
+	// project, never retire it out from under them. For the same request, reuse
+	// the live screen directly; for a different request, open the new tab in
+	// the background and keep the active screen unretired.
+	interactive := service.activeInteractiveRecordLocked(input.Project)
+	if interactive != nil && (input.Number == 0 || interactive.Number == input.Number) {
+		writer.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(writer).Encode(interactive)
+		return
+	}
 	session, startedFresh, err := service.ensureSharedLocked(request.Context(), input.URL)
 	if err != nil {
 		http.Error(writer, "browser could not start; check cloud computer setup", 503)
@@ -562,7 +582,7 @@ func (service *Service) start(writer http.ResponseWriter, request *http.Request)
 			time.Sleep(100 * time.Millisecond)
 		}
 	} else {
-		targetID, err = session.OpenTab(request.Context(), input.URL, true)
+		targetID, err = session.OpenTab(request.Context(), input.URL, interactive == nil)
 		if err != nil {
 			http.Error(writer, "could not open browser tab", 503)
 			return
@@ -574,7 +594,11 @@ func (service *Service) start(writer http.ResponseWriter, request *http.Request)
 		return
 	}
 	id := hex.EncodeToString(nonce)
-	message, err := store.PostComputerForThread(input.Project, input.Title, id, input.Number)
+	keepMessageID := 0
+	if interactive != nil {
+		keepMessageID = interactive.Message
+	}
+	message, err := store.PostComputerForThreadKeeping(input.Project, input.Title, id, input.Number, keepMessageID)
 	if err != nil {
 		if !startedFresh && targetID != "" {
 			_ = session.CloseTab(request.Context(), targetID)
@@ -583,7 +607,7 @@ func (service *Service) start(writer http.ResponseWriter, request *http.Request)
 		return
 	}
 	for _, existing := range service.records {
-		if existing.Project == input.Project && existing.State == "active" {
+		if existing != interactive && existing.Project == input.Project && existing.State == "active" {
 			existing.State = "done"
 		}
 	}
@@ -592,6 +616,7 @@ func (service *Service) start(writer http.ResponseWriter, request *http.Request)
 		Project:  input.Project,
 		State:    "active",
 		Message:  message.ID,
+		Number:   input.Number,
 		Profile:  session.profileDir(),
 		TargetID: targetID,
 		Session:  session,
@@ -610,10 +635,12 @@ func (service *Service) stream(writer http.ResponseWriter, request *http.Request
 		return
 	}
 	service.activeStreams++
+	record.streams++
 	service.mu.Unlock()
 	defer func() {
 		service.mu.Lock()
 		service.activeStreams--
+		record.streams--
 		service.mu.Unlock()
 		service.notifyScreenEnded()
 	}()
@@ -719,6 +746,41 @@ func (service *Service) idleLimit() time.Duration {
 		return service.idleTimeout
 	}
 	return 5 * time.Minute
+}
+
+func (service *Service) activeInputLimit() time.Duration {
+	if service.activeInputWindow > 0 {
+		return service.activeInputWindow
+	}
+	return 60 * time.Second
+}
+
+func (service *Service) activeInteractiveRecordLocked(project string) *Record {
+	limit := service.activeInputLimit()
+	for _, record := range service.records {
+		if record.Project != project || record.State != "active" || record.streams <= 0 {
+			continue
+		}
+		if !record.lastInput.IsZero() && time.Since(record.lastInput) < limit {
+			return record
+		}
+	}
+	return nil
+}
+
+func (service *Service) hasActiveUserInput(session *Session) bool {
+	service.mu.Lock()
+	defer service.mu.Unlock()
+	limit := service.activeInputLimit()
+	for _, record := range service.records {
+		if record.Session != session || record.State != "active" || record.streams <= 0 {
+			continue
+		}
+		if !record.lastInput.IsZero() && time.Since(record.lastInput) < limit {
+			return true
+		}
+	}
+	return false
 }
 
 func (service *Service) viewState(record *Record, resume bool) string {
