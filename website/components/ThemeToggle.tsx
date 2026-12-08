@@ -4,11 +4,10 @@ import { Moon, Sun } from "lucide-react";
 
 export type Theme = "light" | "dark";
 
+// The site is dark unless the visitor picked light (app/layout.tsx).
 function readTheme(): Theme {
-  if (typeof document === "undefined") return "light";
-  const attr = document.documentElement.dataset.theme;
-  if (attr === "dark" || attr === "light") return attr;
-  return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  if (typeof document === "undefined") return "dark";
+  return document.documentElement.dataset.theme === "light" ? "light" : "dark";
 }
 
 function applyTheme(theme: Theme, persist: boolean) {
@@ -21,25 +20,12 @@ function applyTheme(theme: Theme, persist: boolean) {
 }
 
 export default function ThemeToggle() {
-  const [theme, setTheme] = useState<Theme>("light");
+  const [theme, setTheme] = useState<Theme>("dark");
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
     setTheme(readTheme());
     setMounted(true);
-
-    const media = window.matchMedia("(prefers-color-scheme: dark)");
-    const onSystem = (event: MediaQueryListEvent) => {
-      try {
-        const saved = localStorage.getItem("fennec-theme");
-        if (saved === "dark" || saved === "light") return;
-      } catch {}
-      const next: Theme = event.matches ? "dark" : "light";
-      setTheme(next);
-      applyTheme(next, false);
-    };
-    media.addEventListener("change", onSystem);
-    return () => media.removeEventListener("change", onSystem);
   }, []);
 
   const toggle = () => {

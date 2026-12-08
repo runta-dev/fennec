@@ -37,7 +37,7 @@ body {
   transform: scale(0.94);
 }
 
-/* Dark theme: applies when explicitly chosen OR when system prefers dark and user hasn't chosen light. */
+/* Dark theme: the default, unless the visitor picked light (app/layout.tsx). */
 :root[data-theme="dark"] {
   color-scheme: dark;
   --bg: #0e0f12;

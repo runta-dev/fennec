@@ -15,7 +15,9 @@ export const metadata = {
   twitter: { card: 'summary_large_image', title: 'Fennec — Always-on home for your agents', description: 'Fennec runs your agents on a cloud computer that stays on. Machines you already own take the heavy work, and you keep your favorite tools.', images: ['/og-wide.png'] },
 };
 
-const themeScript = `(function(){try{var s=localStorage.getItem('fennec-theme');var t=(s==='dark'||s==='light')?s:(window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');document.documentElement.dataset.theme=t;document.documentElement.style.colorScheme=t;}catch(e){}})();`;
+// Dark unless the visitor picked light with the footer toggle; the system
+// setting is not consulted. <html> starts dark too, for visitors without JS.
+const themeScript = `(function(){try{var s=localStorage.getItem('fennec-theme');var t=(s==='dark'||s==='light')?s:'dark';document.documentElement.dataset.theme=t;document.documentElement.style.colorScheme=t;}catch(e){}})();`;
 
 // Google Analytics (Runta account, Fennec property, runfennec.com stream).
 // Ads storage is never used. Visitors in the EEA, the UK and Switzerland get
@@ -31,7 +33,7 @@ if(/(^|\\.)runfennec\\.com$|^fennec\\.runta\\.com$/.test(location.hostname)){gta
 
 export default function Layout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang="en" data-theme="dark" suppressHydrationWarning>
       <head>
         <link rel="preload" href="/fonts/InterVariable.woff2" as="font" type="font/woff2" crossOrigin="anonymous"/>
         <script dangerouslySetInnerHTML={{ __html: themeScript }}/>
