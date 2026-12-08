@@ -82,7 +82,7 @@ func AttachWithLoading(runtimeID, address, sessionID, directory string, ready fu
 	defer clear()
 	command := exec.Command("/usr/bin/ssh", args[1:]...)
 	command.Stdin = os.Stdin
-	titles := &SessionTitleWriter{Writer: os.Stdout, SessionID: sessionID}
+	titles := &SessionTitleWriter{Writer: viewerStdout(), SessionID: sessionID}
 	defer titles.Flush()
 	command.Stdout = terminalOutput{titles, clear}
 	diagnostics := &sshDiagnostics{sessionID: sessionID, writer: terminalOutput{os.Stderr, clear}}

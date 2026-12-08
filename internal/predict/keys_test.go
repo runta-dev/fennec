@@ -33,6 +33,8 @@ func TestParseKeys(t *testing.T) {
 		{"\x1b]", []Key{{Kind: KeyAlt, Rune: ']', Bytes: 2}}},
 		{"\x1b]10;rgb:cdcd/d6d6/e4e4\x1b\\", []Key{{Kind: KeyNeutral, Bytes: 25}}},
 		{"\x1b]11;rgb:1111/1717/2020\x07", []Key{{Kind: KeyNeutral, Bytes: 24}}},
+		// Terminal.app answers OSC 10 with BEL; this is the reply from FEN-1205.
+		{"\x1b]10;rgb:2828/fefe/1414\x07", []Key{{Kind: KeyNeutral, Bytes: 24}}},
 		{
 			"\x1b]10;rgb:cdcd/d6d6/e4e4\x1b\\\x1b]11;rgb:1111/1717/2020\x1b\\\x1b]12;rgb:cdcd/d6d6/e4e4\x1b\\hi",
 			[]Key{

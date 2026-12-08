@@ -89,7 +89,7 @@ func ExecutePlan(plan LaunchPlan, intent LaunchIntent, home string, ready func()
 	scope := sha256.Sum256([]byte(plan.RuntimeID + "\x00" + plan.Device))
 	journal := LaunchJournal{Directory: filepath.Join(home, ".config/fennec/launch-journal", hex.EncodeToString(scope[:16]))}
 	receiptDone := launchprofile.Begin("ssh.receipt")
-	titles := &SessionTitleWriter{Writer: os.Stdout, SessionID: plan.SessionID}
+	titles := &SessionTitleWriter{Writer: viewerStdout(), SessionID: plan.SessionID}
 	defer titles.Flush()
 	output := &receiptOutput{plan: plan, writer: titles, ready: clear, accept: func(receipt LaunchReceipt) error {
 		receiptDone()

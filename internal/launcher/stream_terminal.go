@@ -111,7 +111,7 @@ func executeStream(plan LaunchPlan, intent LaunchIntent, home string, ready func
 		columns, rows = 120, 40
 	}
 	interactive := term.IsTerminal(int(os.Stdin.Fd()))
-	titles := &SessionTitleWriter{Writer: os.Stdout, SessionID: intent.RequestID}
+	titles := &SessionTitleWriter{Writer: viewerStdout(), SessionID: intent.RequestID}
 	defer titles.Flush()
 	engine := newPredictor(titles, intent.Agent, home, rows, columns, interactive && term.IsTerminal(int(os.Stdout.Fd())))
 	var mice *mouseCoalescer
