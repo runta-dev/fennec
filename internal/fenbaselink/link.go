@@ -134,7 +134,7 @@ func (link *Link) run(ctx context.Context) {
 	delay := firstRetry
 	for ctx.Err() == nil {
 		link.set(StateConnecting, nil, nil)
-		client, err := fenbase.Dial(ctx, link.target)
+		client, err := dialTarget(ctx, link.settings, link.target)
 		if err != nil {
 			if ctx.Err() != nil {
 				break

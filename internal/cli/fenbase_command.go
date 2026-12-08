@@ -5,8 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fennec/internal/account"
 	"fennec/internal/control"
 	"fennec/internal/fenbaselink"
+	"fennec/internal/runta"
 	"flag"
 	"fmt"
 	"io"
@@ -24,11 +26,15 @@ import (
 // The CLI, the daemon, Desktop and the menu bar share one context file.
 const fenbaseContextHelp = `Fenbase contexts (like kubectl contexts)
 
-  fen login [--name NAME] [--password-stdin] [--insecure-loopback] [--offline] fennec://user[:pass]@host[:port]/workspace
+  fen login [--name NAME] [--password-stdin] [--insecure-loopback] [--offline] fennec://user[:pass]@host[:port]/workspace[?ssh=runtime@ssh.runta.com]
   fen login [--name NAME] -          read the whole connection string from stdin
       Verify the server, save it as a context and make it current. Without a
       password in the string, fen asks for it (or reads it from stdin with
-      --password-stdin). The default name is workspace@host.
+      --password-stdin). The default name is workspace@host (or workspace@runtime
+      when tunneling over ?ssh=).
+  fen context create [--name NAME] [--workspace WS] [--user USER] [--context CTX] [--json]
+      Create a Fenbase server on a new Runta cloud computer, print its
+      SSH-gateway connection string once, and log in as the current context.
   fen context list [--json]          * marks the current context
   fen context current [--check]      print the current context; --check connects
   fen context use NAME
@@ -128,7 +134,7 @@ func fenbaseLogin(arguments []string, input *os.File, output io.Writer) error {
 			return err
 		}
 	}
-	settings := fenbaselink.Settings{URI: raw, InsecureLoopback: *insecure}
+	settings := fenbaselink.Settings{URI: raw, InsecureLoopback: *insecure, Home: home}
 	if _, err := settings.Target(); err != nil {
 		return err
 	}
@@ -242,6 +248,8 @@ func fenContextCommand(arguments []string, output io.Writer) error {
 			return errors.New("usage: fen context rename NAME NEW-NAME")
 		}
 		return changed(fmt.Sprintf("Renamed Fenbase context %q to %q.", rest[0], rest[1]), fenbaselink.Rename(home, rest[0], rest[1]))
+	case "create":
+		return fenContextCreate(home, rest, output)
 	case "delete", "rm":
 		if len(rest) != 1 {
 			return errors.New("usage: fen context delete NAME")
@@ -249,6 +257,50 @@ func fenContextCommand(arguments []string, output io.Writer) error {
 		return fenbaseLogout(home, rest[0], output)
 	}
 	return fmt.Errorf("unknown fen context command %q; run fen context --help", arguments[0])
+}
+
+func fenContextCreate(home string, arguments []string, output io.Writer) error {
+	usage := errors.New("usage: fen context create [--name NAME] [--workspace WS] [--user USER] [--context CTX] [--binary PATH] [--json]")
+	flags := flag.NewFlagSet("fen context create", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	name := flags.String("name", "Fenbase", "Runta cloud computer display name")
+	workspace := flags.String("workspace", "default", "initial Fenbase workspace name")
+	user := flags.String("user", "owner", "initial Fenbase admin user")
+	contextName := flags.String("context", "", "context name (default workspace@runtime-id)")
+	binaryPath := flags.String("binary", "", "path to Linux fenbase binary to upload if not pre-installed")
+	asJSON := flags.Bool("json", false, "output JSON")
+	positional, err := parseInterspersed(flags, arguments)
+	if err != nil || len(positional) != 0 {
+		return usage
+	}
+	executable, _ := os.Executable()
+	env := runta.ActiveEnvironment(home)
+	creds := &account.ScopedCredentials{
+		Base:  defaultBaseCredentials(home, executable),
+		Scope: func() string { return env.API },
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	token, err := creds.Read(ctx)
+	if err != nil || strings.TrimSpace(token) == "" {
+		return fmt.Errorf("sign in to Runta first for %s (run fen login)", env.API)
+	}
+	result, err := createHostedFenbase(ctx, home, token, hostedCreateOptions{
+		Name:       *name,
+		Workspace:  *workspace,
+		User:       *user,
+		Context:    *contextName,
+		BinaryPath: *binaryPath,
+	})
+	if err != nil {
+		return err
+	}
+	notifyDaemonFenbase()
+	if *asJSON {
+		return json.NewEncoder(output).Encode(result)
+	}
+	_, err = fmt.Fprintf(output, "Created Fenbase on Runta cloud computer %s as context %q (now current).\nConnection string (save it now; password is not stored in config.json):\n  %s\n", result.RuntimeID, result.Context, result.URI)
+	return err
 }
 
 func fenbaseLogout(home, name string, output io.Writer) error {

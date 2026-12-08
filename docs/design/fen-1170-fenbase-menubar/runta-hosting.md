@@ -1,48 +1,26 @@
-# What Runta needs to provide for one-click hosted Fenbase (FEN-1170)
+# Hosted Fenbase on Runta (FEN-1170 / FEN-1232)
 
-Checked 2026-12-07 (UTC+8) against `runta-dev/runta` `integration`
-(`4f13fba261`). Runta has `ControlService.CreateRuntime` (generic VMs, images,
-secrets) and per-runtime HTTP/HTTPS ingress (`IngressSpec`), but no service
-that provisions a Fenbase server, creates its first account and returns a
-connection string. Fennec does not compose one itself from raw runtimes: that
-would put server images, TLS, account passwords and upgrades on the client.
+Updated 2026-12-08 (UTC+8).
 
-Runta 现状：有通用云电脑和 HTTP(S) 入口，没有「新建托管 Fenbase 并返回连接串」的接口。
+## Current implementation (using existing Runta capabilities)
 
-## API
+The original FEN-1170 note assumed hosted Fenbase required a new Runta control-plane API and public TLS ingress before one-click creation could work. FEN-1232 revises that conclusion: Fennec already provisions Runta cloud computers (`POST /v2/runtimes`) and connects to them through the Runta SSH gateway (`ssh.runta.com` / `ssh.runta.xyz`), which enables `direct-tcpip` (`AllowTcpForwarding local`).
 
-- `POST /v1/fenbase/servers` `{name?, region?, idempotency_key}` →
-  `202 {id, state: "provisioning"}`. Idempotent; one server per account by default.
-- `GET /v1/fenbase/servers` and `GET /v1/fenbase/servers/{id}` →
-  `{id, state: provisioning|ready|failed|deleting, host, port, workspace, region, error?}`.
-- `POST /v1/fenbase/servers/{id}/credentials` → issues (or rotates) the
-  account's Fenbase user and returns the connection string once:
-  `{uri: "fennec://user:pass@host[:port]/workspace"}`. Runta stores only the
-  SCRAM verifier; a later call rotates instead of reading back.
-- `DELETE /v1/fenbase/servers/{id}`.
+Fennec now implements one-click hosted Fenbase end to end on top of existing Runta APIs:
 
-## Permissions
+1. **Create cloud computer**: `runta.Client.CreateIsolated` (`POST /v2/runtimes`, `FENNEC_PURPOSE=isolated-v1`) + `WaitReady` (`status == "running" && !degraded && ssh_enabled`).
+2. **Connect via SSH gateway**: `runta.Client.Connect` reuses `~/.config/fennec/cloud/runtime_key`, `/v2/ssh-keys`, `/v2/runtimes/{id}/ssh-keys`, and `/v2/ssh-host-key` (pinned host key).
+3. **Bootstrap Fenbase**: ensures the Linux `fenbase` binary is installed at `$HOME/.local/fennec/bin/fenbase`, runs `fenbase init --data "$HOME/.local/fennec/fenbase" --user <user>` (password via stdin, never argv), starts `fenbase serve --data "$HOME/.local/fennec/fenbase" --insecure-loopback` on `127.0.0.1:7443`, and creates the initial workspace via `workspace.create`.
+4. **Return SSH-gateway URI & log in**: returns `fennec://<user>:<pass>@127.0.0.1:7443/<workspace>?ssh=<runtime-id>@<ssh-gateway>` once, saves it as the current context (`origin: "runta"`), and reloads the daemon.
 
-- Callable with the signed-in Fennec device token (the token Fennec already uses
-  for runtimes and billing), scoped to the caller's own account/organization.
-- Billing: counted against the account's plan like a cloud computer, or a stated
-  allowance; creation refused with a clear code when the plan does not allow it
-  (`plan_required`, `quota_exceeded`).
+Both the daemon (`fenbase.hosted.create`, with `fenbase.status.hosting: "available"`) and CLI (`fen context create`) use this flow. All clients (`fen`, Desktop, Menubar) connect through `internal/fenbaselink` over SSH `direct-tcpip`.
 
-## Server side (Runta-owned)
+## Remaining Runta platform gaps (not blocking one-click creation)
 
-- Linux amd64 VM with user/mount/PID/network namespaces and seccomp
-  notifications (Fenbase refuses to start without them), the `fenbase` binary
-  and native harnesses from a Runta-maintained image.
-- Public TLS on a Runta hostname (`*.fenbase.runta.cloud` or similar) for
-  WebSocket `/v1`, port 7443 or 443 with the port in the returned URI.
-- Persistent workspace volume, object storage and image registry on Runta, as
-  the Fenbase design already assumes; backups and upgrades by Runta.
-- `config.json` HBA allows the account's user from anywhere over TLS.
+The SSH-gateway path works today without changing Runta's backend, but these platform improvements would make hosted Fenbase faster, more reliable, and accessible to non-SSH clients:
 
-## Fennec side (ready on the `fenbase` branch)
-
-`fenbase.hosted.create` in the daemon is a stub that answers
-`fenbase_hosting_unavailable`. With the API above it would: create → poll until
-`ready` → issue credentials → `fenbaselink.Save` with `origin: "runta"` → start
-the link. No connection string is shown to the person.
+1. **Pre-installed `fenbase` binary / dedicated image**: Runta's default cloud computer image does not include `fenbase` yet, so the client currently has to upload a local `fenbase-linux-<arch>` binary over SSH when creating a server. Shipping `fenbase` (and its native harnesses) in the Runta image removes the upload step and lets macOS/mobile clients create servers without bundling a Linux binary.
+2. **Managed process supervision & auto-start on VM resume**: Today `fenbase serve` is launched via `nohup` over SSH. If the Runta VM restarts or is paused/resumed across a host reboot, a Runta-managed systemd service (or image-baked unit) is needed so `fenbase` comes back automatically without client intervention.
+3. **Auto-wake on SSH gateway connect**: If a hosted Fenbase VM is stopped/paused when a client reconnects via `?ssh=<runtime-id>@ssh.runta.com`, the client currently needs the VM to be running. Automatic wake-on-connect (or a dedicated Fenbase endpoint) would eliminate cold reconnect failures.
+4. **Direct TLS / WebSocket ingress for non-SSH clients (iOS / Web / sharing)**: Clients that already have Fennec's Runta SSH key work over `?ssh=`, but sharing a connection string with a teammate or connecting from iOS/browser without SSH key provisioning still needs either Runta-managed TLS ingress (`wss://*.fenbase.runta.cloud/v1`) or a Runta device-token-authenticated tunnel.
+5. **Server-side credential rotation & lifecycle API**: Listing/deleting hosted Fenbase instances separately from general cloud computers, rotating SCRAM passwords without SSH access, and automated workspace backups to object storage remain future Runta-side capabilities.

@@ -156,11 +156,11 @@ func TestProtocolAuthorizationAndSharedWorker(t *testing.T) {
 	endpoint := "ws" + strings.TrimPrefix(httpServer.URL, "http") + "/v1"
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	if client, err := Dial(ctx, ConnectionURI{endpoint, "bob", "test-password-bob", "foo"}); err == nil {
+	if client, err := Dial(ctx, ConnectionURI{Endpoint: endpoint, Username: "bob", Password: "test-password-bob", Workspace: "foo"}); err == nil {
 		client.Close()
 		t.Fatal("ungranted login accepted")
 	}
-	client, err := Dial(ctx, ConnectionURI{endpoint, "alice", "test-password-alice", "foo"})
+	client, err := Dial(ctx, ConnectionURI{Endpoint: endpoint, Username: "alice", Password: "test-password-alice", Workspace: "foo"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,7 +168,7 @@ func TestProtocolAuthorizationAndSharedWorker(t *testing.T) {
 	if err = client.Call(ctx, "workspace.grant", "", map[string]string{"user": "bob"}, nil); err != nil {
 		t.Fatal(err)
 	}
-	bob, err := Dial(ctx, ConnectionURI{endpoint, "bob", "test-password-bob", "foo"})
+	bob, err := Dial(ctx, ConnectionURI{Endpoint: endpoint, Username: "bob", Password: "test-password-bob", Workspace: "foo"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +180,7 @@ func TestProtocolAuthorizationAndSharedWorker(t *testing.T) {
 	if err = client.Call(ctx, "session.create", "", map[string]string{"harness": "codex"}, &session); err != nil {
 		t.Fatal(err)
 	}
-	worker, err := Dial(ctx, ConnectionURI{endpoint, "alice", "test-password-alice", "foo"})
+	worker, err := Dial(ctx, ConnectionURI{Endpoint: endpoint, Username: "alice", Password: "test-password-alice", Workspace: "foo"})
 	if err != nil {
 		t.Fatal(err)
 	}

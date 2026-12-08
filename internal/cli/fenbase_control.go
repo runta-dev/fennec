@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fennec/internal/account"
 	"fennec/internal/control"
 	"fennec/internal/controlplane"
 	"fennec/internal/fenbaselink"
+	"fennec/internal/runta"
 	"strings"
 	"sync"
 	"time"
@@ -17,8 +19,9 @@ import (
 // one fen login and fen context use write). Passwords stay in the private
 // credentials file and this process; replies carry redacted servers only.
 type fenbaseControl struct {
-	home string
-	ctx  context.Context
+	home    string
+	ctx     context.Context
+	account *account.Manager
 
 	mu      sync.Mutex
 	link    *fenbaselink.Link
@@ -27,7 +30,7 @@ type fenbaseControl struct {
 }
 
 func installFenbase(ctx context.Context, services *daemonServices, controller *controlplane.Controller) *fenbaseControl {
-	h := &fenbaseControl{home: services.home, ctx: ctx, changed: make(chan struct{})}
+	h := &fenbaseControl{home: services.home, ctx: ctx, account: controller.Account, changed: make(chan struct{})}
 	h.reload()
 	services.fenbase = h
 	controller.FenbaseSession = h.handleSession
@@ -166,7 +169,7 @@ func (h *fenbaseControl) connect(ctx context.Context, raw json.RawMessage) (any,
 	if err := json.Unmarshal(raw, &params); err != nil {
 		return nil, &control.Fault{Code: "invalid_params", Message: "Enter a Fenbase connection string"}
 	}
-	settings := fenbaselink.Settings{URI: strings.TrimSpace(params.URI), InsecureLoopback: params.InsecureLoopback, Origin: "manual"}
+	settings := fenbaselink.Settings{URI: strings.TrimSpace(params.URI), InsecureLoopback: params.InsecureLoopback, Origin: "manual", Home: h.home}
 	if !fenbaselink.HasPassword(settings.URI) {
 		return nil, &control.Fault{Code: "invalid_uri", Message: "Use fennec://user:password@host[:port]/workspace"}
 	}
@@ -268,12 +271,54 @@ func (h *fenbaseControl) call(ctx context.Context, raw json.RawMessage) (any, er
 	return result, nil
 }
 
-// fenbaseHostingState is "unavailable" until Runta offers a hosted Fenbase
-// service: Runta has generic runtimes and HTTP(S) ingress, but nothing that
-// provisions a Fenbase server, creates its first account and returns a
-// connection string. See docs/design/fen-1170-fenbase-menubar/runta-hosting.md.
-const fenbaseHostingState = "unavailable"
+// fenbaseHostingState is "available": Fennec provisions an isolated Runta cloud
+// computer via the existing CreateRuntime flow, installs and starts Fenbase on
+// loopback, and connects through the Runta SSH gateway.
+const fenbaseHostingState = "available"
 
-func (h *fenbaseControl) hostedCreate(context.Context, json.RawMessage) (any, error) {
-	return nil, &control.Fault{Code: "fenbase_hosting_unavailable", Message: "Runta cannot create a hosted Fenbase server yet. Enter a connection string instead."}
+func (h *fenbaseControl) hostedCreate(ctx context.Context, raw json.RawMessage) (any, error) {
+	if h.account == nil {
+		return nil, &control.Fault{Code: "login_required", Message: "Sign in to Runta first"}
+	}
+	_, principal, _, ok := h.account.Session()
+	if !ok {
+		return nil, &control.Fault{Code: "login_required", Message: "Sign in to Runta first"}
+	}
+	token, isRunta := principal.RuntaToken()
+	if !isRunta || strings.TrimSpace(token) == "" {
+		return nil, &control.Fault{Code: "runta_account_required", Message: "Sign in to a Runta account to create a hosted Fenbase server"}
+	}
+	var params struct {
+		Name      string `json:"name"`
+		Workspace string `json:"workspace"`
+		User      string `json:"user"`
+		Context   string `json:"context"`
+	}
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, &params); err != nil {
+			return nil, &control.Fault{Code: "invalid_params", Message: "invalid parameters"}
+		}
+	}
+	createCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	defer cancel()
+	result, err := createHostedFenbase(createCtx, h.home, token, hostedCreateOptions{
+		Name:      params.Name,
+		Workspace: params.Workspace,
+		User:      params.User,
+		Context:   params.Context,
+	})
+	if err != nil {
+		if runta.BillingRestricted(err) {
+			return nil, &control.Fault{Code: "billing_restricted", Message: err.Error()}
+		}
+		return nil, &control.Fault{Code: "fenbase_hosted_create_failed", Message: err.Error()}
+	}
+	h.reload()
+	return map[string]any{
+		"runtime_id": result.RuntimeID,
+		"context":    result.Context,
+		"server":     result.Server,
+		"uri":        result.URI,
+		"snapshot":   h.snapshot(),
+	}, nil
 }

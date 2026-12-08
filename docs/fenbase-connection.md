@@ -10,6 +10,14 @@ uncertain outcome names the operation ID to query with `session.operation`.
 
 Connection string: `fennec://user:pass@host[:port]/workspace`, default port 7443.
 
+To connect through a Runta SSH gateway (`ssh.runta.com`, `ssh.runta.xyz`, etc.) to a Fenbase server listening on a cloud computer's loopback port, append `?ssh=<runtime-id>@<gateway>[:22]`:
+
+```text
+fennec://owner:pass@127.0.0.1:7443/default?ssh=<runtime-id>@ssh.runta.com
+```
+
+`internal/fenbaselink` reuses Fennec's existing Runta SSH gateway client (`internal/runta`), device key (`~/.config/fennec/cloud/runtime_key`), HTTPS-pinned gateway host key, and signed-in Runta token (`ScopedCredentials`) to open an SSH `direct-tcpip` channel to `host[:port]` inside the cloud computer. Because the SSH tunnel encrypts and authenticates the transport, loopback targets (`127.0.0.1`, `localhost`, `::1`) over `?ssh=` use `ws` inside the tunnel without `--insecure-loopback`; non-loopback targets still require `wss`. Every client (`fen`, Desktop, Menubar) inherits SSH-gateway support through `internal/fenbaselink`.
+
 ## Contexts, like kubectl
 
 `fen login` verifies a connection string, saves it as a named context and
@@ -18,7 +26,9 @@ connection flag, as `kubectl` uses its current context.
 
 ```sh
 fen login fennec://alice@fenbase.example/demo        # asks for the password; context demo@fenbase.example
+fen login fennec://owner@127.0.0.1/default?ssh=<runtime-id>@ssh.runta.com  # via Runta SSH gateway
 fen login --name work --password-stdin fennec://bob@fenbase.work:9443/team < password-file
+fen context create                                    # create a Fenbase on a new Runta cloud computer & log in
 fen context list                                      # * marks the current context
 fen context current                                   # prints the name; --check also connects
 fen context use demo@fenbase.example
@@ -40,7 +50,9 @@ fen logout work                                       # same as fen context dele
 | `--context NAME` on attach/call | `kubectl --context NAME` |
 
 The default context name is `workspace@host` (plus `:port` when it is not
-7443; `host` alone for a management connection with no workspace). Logging in
+7443; `host` alone for a management connection with no workspace; for `?ssh=`
+URIs it uses `workspace@<ssh-user>`, e.g. `default@<runtime-id>`, so multiple
+cloud computers on `127.0.0.1` do not collide). Logging in
 again with the same name replaces that context's server and password.
 Deleting the current context leaves none current rather than switching to
 another server silently.
@@ -114,9 +126,12 @@ status: {state, context, target, user, workspace, source, origin, error, since},
 context, make it current), `fenbase.use {name}`, `fenbase.logout {name?}`
 (default: the current context), `fenbase.reload`,
 `fenbase.call {op, session?, params?}` (not `session.attach` or `auth.*`), and
-`fenbase.hosted.create`, which answers `fenbase_hosting_unavailable` until
-Runta offers hosted Fenbase
-(see `docs/design/fen-1170-fenbase-menubar/runta-hosting.md`).
+`fenbase.hosted.create {name?, workspace?, user?, context?}`, which creates an
+isolated Runta cloud computer via `POST /v2/runtimes`, installs and starts
+`fenbase` on `127.0.0.1:7443`, creates the initial workspace, returns the
+SSH-gateway connection string once, and logs in as the current context
+(see `docs/design/fen-1170-fenbase-menubar/runta-hosting.md`). `fenbase.status.hosting`
+reports `"available"`.
 
 Desktop: Settings › Fenbase lists the contexts (Use / Log out) and logs in
 with a connection string when none is current. While a Fenbase context is

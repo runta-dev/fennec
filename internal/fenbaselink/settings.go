@@ -8,6 +8,7 @@
 package fenbaselink
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fennec/fenbase"
@@ -18,6 +19,8 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+
+	"golang.org/x/crypto/ssh"
 )
 
 // Environment overrides for one command. FENBASE_URI carries the password, so
@@ -69,6 +72,11 @@ type Settings struct {
 	Origin           string
 	Context          string
 	Source           string
+	// Home selects the Fennec home directory used for Runta credentials and SSH
+	// keys when the URI tunnels through an SSH gateway. Empty uses os.UserHomeDir.
+	Home string
+	// DialSSH overrides the SSH gateway dialer (used by tests).
+	DialSSH func(ctx context.Context, gw fenbase.SSHGateway) (*ssh.Client, error)
 }
 
 // Target parses the connection string with Fenbase's own grammar
@@ -158,19 +166,30 @@ func (config Config) Find(name string) (Context, bool) {
 
 // DefaultName names a context after its workspace and server, like
 // demo@fenbase.example, adding the port only when it is not the default.
+// For SSH-gateway URIs it uses the SSH gateway user (e.g. Runta runtime ID)
+// instead of loopback 127.0.0.1 so multiple cloud computers do not collide.
 func DefaultName(raw string) string {
 	parsed, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil {
 		return ""
 	}
 	host := parsed.Hostname()
-	if port := parsed.Port(); port != "" && port != fenbase.DefaultPort {
+	if sshParam := parsed.Query().Get("ssh"); sshParam != "" {
+		if at := strings.LastIndex(sshParam, "@"); at > 0 {
+			host = sshParam[:at]
+		}
+	} else if port := parsed.Port(); port != "" && port != fenbase.DefaultPort {
 		host += ":" + port
 	}
-	if workspace := strings.TrimPrefix(parsed.Path, "/"); workspace != "" {
-		return workspace + "@" + host
+	workspace := strings.TrimPrefix(parsed.Path, "/")
+	name := host
+	if workspace != "" {
+		name = workspace + "@" + host
 	}
-	return host
+	if len(name) > 80 {
+		name = name[:80]
+	}
+	return name
 }
 
 // Login saves (or replaces) a context from a full connection string and makes
@@ -346,7 +365,7 @@ func Resolve(home, contextFlag string, insecureLoopback bool) (Settings, error) 
 		return resolveContext(home, name, SourceFlag)
 	}
 	if value := strings.TrimSpace(os.Getenv(EnvURI)); value != "" {
-		return Settings{URI: value, InsecureLoopback: insecureLoopback, Source: SourceEnv}, nil
+		return Settings{URI: value, InsecureLoopback: insecureLoopback, Source: SourceEnv, Home: home}, nil
 	}
 	if name := strings.TrimSpace(os.Getenv(EnvContext)); name != "" {
 		return resolveContext(home, name, SourceEnvContext)
@@ -399,7 +418,7 @@ func resolveContext(home, name, source string) (Settings, error) {
 	if err != nil {
 		return Settings{}, err
 	}
-	return Settings{URI: uri, InsecureLoopback: saved.InsecureLoopback, Origin: saved.Origin, Context: name, Source: source}, nil
+	return Settings{URI: uri, InsecureLoopback: saved.InsecureLoopback, Origin: saved.Origin, Context: name, Source: source, Home: home}, nil
 }
 
 // WithPassword fills in a password read separately (from a prompt or stdin)
@@ -428,7 +447,7 @@ func HasPassword(raw string) bool {
 
 // Redact returns the connection string without its password, safe for
 // status output, logs, the context file and RPC replies:
-// fennec://user@host[:port]/workspace.
+// fennec://user@host[:port]/workspace[?ssh=user@gateway[:port]].
 func Redact(raw string) string {
 	parsed, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || parsed.Scheme != "fennec" || parsed.Host == "" {
@@ -438,5 +457,9 @@ func Redact(raw string) string {
 	if parsed.User != nil {
 		user = url.User(parsed.User.Username()).String() + "@"
 	}
-	return "fennec://" + user + parsed.Host + "/" + strings.TrimPrefix(parsed.Path, "/")
+	out := "fennec://" + user + parsed.Host + "/" + strings.TrimPrefix(parsed.Path, "/")
+	if sshParam := parsed.Query().Get("ssh"); sshParam != "" {
+		out += "?ssh=" + sshParam
+	}
+	return out
 }
