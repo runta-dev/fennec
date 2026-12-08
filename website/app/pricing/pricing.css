@@ -25,6 +25,8 @@
 .plan-price { margin-top: 20px; }
 .plan-price > div { display: flex; align-items: baseline; gap: 2px; margin-bottom: 4px; }
 .plan-price strong { font-size: 30px; font-weight: 500; letter-spacing: -0.02em; }
+/* Prices and specs use tabular figures so digits line up across the cards. */
+.plan-price, .plan li { font-variant-numeric: tabular-nums; }
 .plan-price span { font-size: 14px; color: var(--muted); }
 
 .plan ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }

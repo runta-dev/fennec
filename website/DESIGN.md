@@ -30,11 +30,13 @@ to the complete marketing page and vector diagrams.
 
 ## Fonts and illustration assets
 
-Inter Variable is obtained from the upstream `rsms/inter` repository,
-`docs/font-files/InterVariable.woff2`. Geist Mono Variable is obtained from
-`vercel/geist-font`, `fonts/GeistMono/webfonts/GeistMono[wght].woff2`.
-Both are self-hosted under `public/fonts/`, with their upstream SIL Open Font
-License files alongside. No third-party font request is needed at runtime.
+Site text uses Geist Variable (Latin subset, from Google Fonts' `Geist`
+family); code uses Geist Mono Variable from `vercel/geist-font`,
+`fonts/GeistMono/webfonts/GeistMono[wght].woff2`. Both are self-hosted under
+`public/fonts/` with the Geist SIL Open Font License alongside, and a
+size-matched Arial fallback (`Geist Fallback` in `app/design-system.css`)
+keeps text from reflowing while Geist loads. No third-party font request is
+needed at runtime. The Year page adds Bricolage Grotesque for its cards.
 
 HeroLoop, WorkflowArchitecture, MagpieArchitecture, permission and worker
 figures retain their original vector/HTML geometry and information. Their
