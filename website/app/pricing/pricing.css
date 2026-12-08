@@ -41,7 +41,10 @@
 /* The featured plan's button is filled with the fox orange in both themes;
    dark text keeps it readable (white on this orange is too faint). */
 .pricing-page .plan.is-featured .plan-action.primary { background: #f28629; color: #111113; }
-.pricing-page .plan.is-featured .plan-action.primary:hover { background: #f28629; color: #111113; box-shadow: 0 12px 30px -10px rgba(242, 134, 41, .75), 0 0 0 3px rgba(242, 134, 41, .2); }
+.pricing-page .plan.is-featured .plan-action.primary:hover { background: #fa943a; color: #111113; box-shadow: 0 12px 30px -10px rgba(242, 134, 41, .75), 0 0 0 3px rgba(242, 134, 41, .2); }
+/* Unlike the rest of the site, the plan buttons change background on hover:
+   outline ones fill white with black text, Starter's orange brightens. */
+.pricing-page .plan-action.secondary:hover { background: #fff; color: #111113; border-color: #fff; }
 
 .pricing-notes { max-width: 880px; margin: 48px auto 0; }
 .pricing-notes dl { margin: 0; display: grid; border-top: 1px solid var(--border); }
