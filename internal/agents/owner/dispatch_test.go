@@ -195,7 +195,7 @@ func TestThreadDispatchBalancesConcurrentProjects(t *testing.T) {
 				project = second
 			}
 			tools := Tools{Store: store, Project: project.ID, Author: "jordanlee"}
-			if _, err := tools.Call("thread", json.RawMessage(`{"action":"create","title":"Concurrent","body":"Check sharing"}`)); err != nil {
+			if _, err := tools.Call("thread", json.RawMessage(fmt.Sprintf(`{"action":"create","title":"Concurrent %d","body":"Check sharing"}`, index))); err != nil {
 				t.Error(err)
 			}
 		}()
@@ -225,7 +225,7 @@ func TestThreadDispatchRotatesAfterCompletion(t *testing.T) {
 	}
 	tools := Tools{Store: store, Project: project.ID, Author: "jordanlee"}
 	for index, want := range []string{"codex", "claude", "agy", "codex", "claude", "agy"} {
-		if _, err := tools.Call("thread", json.RawMessage(`{"action":"create","title":"Short task","body":"Check rotation"}`)); err != nil {
+		if _, err := tools.Call("thread", json.RawMessage(fmt.Sprintf(`{"action":"create","title":"Short task %d","body":"Check rotation"}`, index))); err != nil {
 			t.Fatal(err)
 		}
 		request, err := store.Request(project.ID, index+1)
