@@ -5224,11 +5224,7 @@
     "desktop.cloud_state_paused": {"en-US": "Paused", "en-GB": "Paused", "zh-CN": "已暂停", "zh-TW": "已暫停", "ja": "一時停止中", "ko": "일시 중지됨"},
     "desktop.cloud_new_failed": {"en-US": "Could not create the cloud computer", "en-GB": "Could not create the cloud computer", "zh-CN": "暂时无法创建云电脑", "zh-TW": "暫時無法建立雲端電腦", "ja": "クラウドコンピュータを作成できませんでした", "ko": "클라우드 컴퓨터를 만들 수 없습니다"},
     "desktop.cloud_remove_failed": {"en-US": "Could not delete the cloud computer", "en-GB": "Could not delete the cloud computer", "zh-CN": "暂时无法删除云电脑", "zh-TW": "暫時無法刪除雲端電腦", "ja": "クラウドコンピュータを削除できませんでした", "ko": "클라우드 컴퓨터를 삭제할 수 없습니다"},
-    "desktop.cloud_billing_restricted": {"en-US": "Choose a plan or add credits to create a cloud computer", "en-GB": "Choose a plan or add credits to create a cloud computer", "zh-CN": "选择套餐或充值后即可创建云电脑", "zh-TW": "選擇方案或儲值後即可建立雲端電腦", "ja": "クラウドコンピュータを作成するにはプランを選ぶかクレジットを追加してください", "ko": "클라우드 컴퓨터를 만들려면 플랜을 선택하거나 크레딧을 충전하세요"},
-    "ui.login_item_prompt_title": {"en-US": "Launch Fennec at login?", "en-GB": "Launch Fennec at login?", "zh-CN": "开机时自动启动 Fennec？", "zh-TW": "開機時自動啟動 Fennec？", "ja": "ログイン時に Fennec を起動しますか？", "ko": "로그인할 때 Fennec을 자동으로 실행할까요?"},
-    "ui.login_item_prompt_body": {"en-US": "Keeps Fennec running in the background so sessions stay ready after sleep or a restart", "en-GB": "Keeps Fennec running in the background so sessions stay ready after sleep or a restart", "zh-CN": "保持后台常驻，合盖或重启后会话也能继续", "zh-TW": "保持背景常駐，闔蓋或重開機後工作階段也能繼續", "ja": "バックグラウンドで常駐し、スリープや再起動後もセッションを続けられます", "ko": "백그라운드에서 상주하여 잠자기나 재시동 후에도 세션을 이어갈 수 있습니다"},
-    "ui.login_item_prompt_enable": {"en-US": "Turn on", "en-GB": "Turn on", "zh-CN": "开启", "zh-TW": "開啟", "ja": "オンにする", "ko": "켜기"},
-    "ui.login_item_prompt_dismiss": {"en-US": "Not now", "en-GB": "Not now", "zh-CN": "暂不开启", "zh-TW": "暫不開啟", "ja": "今はしない", "ko": "나중에"}
+    "desktop.cloud_billing_restricted": {"en-US": "Choose a plan or add credits to create a cloud computer", "en-GB": "Choose a plan or add credits to create a cloud computer", "zh-CN": "选择套餐或充值后即可创建云电脑", "zh-TW": "選擇方案或儲值後即可建立雲端電腦", "ja": "クラウドコンピュータを作成するにはプランを選ぶかクレジットを追加してください", "ko": "클라우드 컴퓨터를 만들려면 플랜을 선택하거나 크레딧을 충전하세요"}
   },
   "version": 1
 }

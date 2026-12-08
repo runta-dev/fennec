@@ -11,6 +11,7 @@ import (
 	"fennec/internal/setup"
 	"fennec/internal/sshcarrier"
 	"path/filepath"
+	"runtime"
 	"time"
 )
 
@@ -86,18 +87,24 @@ func (s *daemonServices) handlers(controller *controlplane.Controller) map[strin
 		"takeover.set": func(ctx context.Context, raw json.RawMessage) (_ any, resultErr error) {
 			started := time.Now()
 			defer func() { recordAgentLocation(raw, started, resultErr) }()
+			var request struct {
+				Agent   string
+				Enabled bool
+			}
+			json.Unmarshal(raw, &request)
 			if desktop, handled, err := s.setCodexDesktop(raw); handled {
+				if err == nil && request.Enabled && runtime.GOOS == "darwin" {
+					go func() { _, _ = initializeDefaultLoginItem(context.Background()) }()
+				}
 				return desktop, err
 			}
 			result, err := s.setTakeover(ctx, raw)
 			if err != nil {
 				return nil, err
 			}
-			var request struct {
-				Agent   string
-				Enabled bool
+			if request.Enabled && runtime.GOOS == "darwin" {
+				go func() { _, _ = initializeDefaultLoginItem(context.Background()) }()
 			}
-			json.Unmarshal(raw, &request)
 			if request.Enabled && s.needsPass(request.Agent) {
 				// Reconcile queues a follow-up pass when one is running, since that
 				// pass may already have captured an inventory without this agent.

@@ -353,16 +353,7 @@ func registerControlApplication(ctx context.Context, services *daemonServices, e
 		controller.Additional["login-item."+operation] = func(ctx context.Context, _ json.RawMessage) (any, error) { return platformLoginItem(ctx, operation) }
 	}
 	controller.Additional["login-item.initialize"] = func(ctx context.Context, _ json.RawMessage) (any, error) {
-		value, err := platformLoginItem(ctx, "status")
-		if err != nil {
-			return nil, err
-		}
-		state, _ := value.(map[string]any)
-		// Never auto-register on launch (FEN-1206); only mark already-enabled installs.
-		if state["supported"] == true && state["initialized"] != true && state["enabled"] == true {
-			return platformLoginItem(ctx, "mark-initialized")
-		}
-		return value, nil
+		return initializeDefaultLoginItem(ctx)
 	}
 	installUninstallControl(home, executable, manager, services, controller)
 	registerUpdateControl(nil, controller)

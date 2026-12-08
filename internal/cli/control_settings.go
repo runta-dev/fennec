@@ -61,9 +61,6 @@ type desktopPreferences struct {
 	// The Agents view's Get started card: hidden by the user, or finished.
 	GetStartedHidden bool `json:"get_started_hidden,omitempty"`
 	GetStartedDone   bool `json:"get_started_done,omitempty"`
-	// LoginItemPrompted records that the post-onboarding launch-at-login
-	// prompt has been answered or does not apply to an existing install (FEN-1206).
-	LoginItemPrompted bool `json:"login_item_prompted"`
 	// FennecDesktop starts the Fennec Desktop window (Contents/MacOS/fennec-desktop)
 	// when the bundle carries it. Off by default for new installs (FEN-320);
 	// upgrades from pre-FEN-171 configs that explicitly set fennec_terminal=true
@@ -155,19 +152,11 @@ func newDesktopSettingsWithMagpie(home string, installed func() bool) *desktopSe
 		if json.Unmarshal(raw, &value) == nil && validDesktop(value) {
 			// Every settings file from before FEN-793 already contains the
 			// persisted theme; only newly initialized defaults leave it unset.
-			// Settings files from before FEN-1206 belong to existing installs
-			// and must not re-prompt for launch at login.
 			var saved struct {
-				ThemeSet          *bool `json:"theme_set"`
-				LoginItemPrompted *bool `json:"login_item_prompted"`
+				ThemeSet *bool `json:"theme_set"`
 			}
-			if json.Unmarshal(raw, &saved) == nil {
-				if saved.ThemeSet == nil {
-					value.ThemeSet = true
-				}
-				if saved.LoginItemPrompted == nil {
-					value.LoginItemPrompted = true
-				}
+			if json.Unmarshal(raw, &saved) == nil && saved.ThemeSet == nil {
+				value.ThemeSet = true
 			}
 			if !value.FennecDesktop {
 				var legacy struct {
@@ -375,27 +364,26 @@ func (s *desktopSettings) set(importing bool) control.Handler {
 				Agent   string `json:"agent"`
 				Enabled bool   `json:"enabled"`
 			} `json:"magpie_agent"`
-			AutoUpdate        *bool           `json:"auto_update"`
-			NoAutoUpdate      *bool           `json:"no_auto_update"`
-			UpdateSkip        *string         `json:"update_skip"`
-			Telemetry         *bool           `json:"telemetry"`
-			Environment       *string         `json:"environment"`
-			SSHNoDelay        *bool           `json:"ssh_nodelay"`
-			NoSSHNoDelay      *bool           `json:"no_ssh_nodelay"`
-			PermissionMode    *string         `json:"permission_mode"`
-			SandboxMode       *string         `json:"sandbox_mode"`
-			SandboxNetwork    *bool           `json:"sandbox_network"`
-			SandboxRoots      json.RawMessage `json:"sandbox_roots"`
-			Theme             *string         `json:"theme"`
-			Language          *string         `json:"language"`
-			PredictiveEcho    *string         `json:"predictive_echo"`
-			GetStartedHidden  *bool           `json:"get_started_hidden"`
-			GetStartedDone    *bool           `json:"get_started_done"`
-			LoginItemPrompted *bool           `json:"login_item_prompted"`
-			FennecDesktop     *bool           `json:"fennec_desktop"`
-			AgentsWrapped     *bool           `json:"agents_wrapped"`
-			WrappedConsent    *bool           `json:"wrapped_read_consent"`
-			WrappedSeen       *bool           `json:"wrapped_seen"`
+			AutoUpdate       *bool           `json:"auto_update"`
+			NoAutoUpdate     *bool           `json:"no_auto_update"`
+			UpdateSkip       *string         `json:"update_skip"`
+			Telemetry        *bool           `json:"telemetry"`
+			Environment      *string         `json:"environment"`
+			SSHNoDelay       *bool           `json:"ssh_nodelay"`
+			NoSSHNoDelay     *bool           `json:"no_ssh_nodelay"`
+			PermissionMode   *string         `json:"permission_mode"`
+			SandboxMode      *string         `json:"sandbox_mode"`
+			SandboxNetwork   *bool           `json:"sandbox_network"`
+			SandboxRoots     json.RawMessage `json:"sandbox_roots"`
+			Theme            *string         `json:"theme"`
+			Language         *string         `json:"language"`
+			PredictiveEcho   *string         `json:"predictive_echo"`
+			GetStartedHidden *bool           `json:"get_started_hidden"`
+			GetStartedDone   *bool           `json:"get_started_done"`
+			FennecDesktop    *bool           `json:"fennec_desktop"`
+			AgentsWrapped    *bool           `json:"agents_wrapped"`
+			WrappedConsent   *bool           `json:"wrapped_read_consent"`
+			WrappedSeen      *bool           `json:"wrapped_seen"`
 		}
 		if json.Unmarshal(raw, &request) != nil {
 			return nil, &control.Fault{Code: "invalid_params", Message: "Invalid settings"}
@@ -450,9 +438,6 @@ func (s *desktopSettings) set(importing bool) control.Handler {
 		if request.GetStartedDone != nil && !importing {
 			// Completion records a successful first use, not current cloud readiness.
 			next.GetStartedDone = next.GetStartedDone || *request.GetStartedDone
-		}
-		if request.LoginItemPrompted != nil && !importing {
-			next.LoginItemPrompted = next.LoginItemPrompted || *request.LoginItemPrompted
 		}
 		if request.AgentsWrapped != nil && !importing {
 			next.AgentsWrapped = *request.AgentsWrapped
@@ -550,6 +535,30 @@ func (s *desktopSettings) set(importing bool) control.Handler {
 		return next, nil
 	}
 }
+
+var loginItemInitMu sync.Mutex
+
+// initializeDefaultLoginItem registers Fennec as a login item once, when the
+// user first switches an agent's run location to the cloud computer (FEN-1206).
+// Installs that already registered or explicitly opted out (initialized == true)
+// stay unchanged.
+func initializeDefaultLoginItem(ctx context.Context) (any, error) {
+	loginItemInitMu.Lock()
+	defer loginItemInitMu.Unlock()
+	value, err := platformLoginItem(ctx, "status")
+	if err != nil {
+		return nil, err
+	}
+	state, _ := value.(map[string]any)
+	if state["supported"] == true && state["initialized"] != true {
+		if state["enabled"] == true {
+			return platformLoginItem(ctx, "mark-initialized")
+		}
+		return platformLoginItem(ctx, "on")
+	}
+	return value, nil
+}
+
 func platformLoginItem(ctx context.Context, operation string) (any, error) {
 	binary, err := os.Executable()
 	if err != nil {

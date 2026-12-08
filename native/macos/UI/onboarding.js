@@ -423,7 +423,6 @@
   function setMainChromeHidden(hidden) {
     const wasHidden = document.body?.classList.contains('is-onboarding');
     document.body?.classList.toggle('is-onboarding', hidden);
-    window.renderLoginItemPrompt?.();
     if (wasHidden && !hidden) {
       window.syncTabIndicator?.();
       if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => window.syncTabIndicator?.());

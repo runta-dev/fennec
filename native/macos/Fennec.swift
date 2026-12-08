@@ -492,6 +492,11 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         alert.runModal()
     }
 
+    private func configureDefaultLoginItem() {
+        control.call("login-item.initialize") { [weak self] result in
+            if case .success(let value) = result { self?.render("renderLoginItem",[value]) }
+        }
+    }
     private func renderLoginItem(_ error: Bool = false) {
 	    guard controlReady else{return}
         control.call("login-item.status") { [weak self] result in
@@ -1963,7 +1968,14 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         }
         if action.hasPrefix("visible-tab:") { visibleRefreshTab = String(action.dropFirst(12)); if visibleRefreshTab == "notifications" { loadAuditLog() }; if visibleRefreshTab == "sessions" { loadRuntimes() }; if visibleRefreshTab == "computers" { loadMetrics(); loadHostMetrics(); loadTailnet(probe: true) }; pollState(); renderRefreshActivity(); return }
         if action.hasPrefix("refresh:") { visibleRefreshTab = String(action.dropFirst(8)); if visibleRefreshTab == "sessions" { loadRuntimes() } else if visibleRefreshTab == "account" { loadBilling() } else if visibleRefreshTab == "computers" { loadMetrics(); loadHostMetrics(); loadTailnet(probe: true) } else if visibleRefreshTab == "notifications" { loadAuditLog() } else { refreshAgents() }; return }
-        if action.hasPrefix("toggle-takeover:") { let agent = String(action.dropFirst(16)); mutate("takeover.set",["agent":agent,"enabled":!takeoverAgents.contains(agent)]); return }
+        if action.hasPrefix("toggle-takeover:") {
+            let agent = String(action.dropFirst(16))
+            let enabling = !takeoverAgents.contains(agent)
+            mutate("takeover.set",["agent":agent,"enabled":enabling]) { [weak self] success, _ in
+                if success && enabling { self?.configureDefaultLoginItem() }
+            }
+            return
+        }
         if action.hasPrefix("approve:") || action.hasPrefix("deny:") { let id = String(action.split(separator:":",maxSplits:1).last ?? ""); mutate("approvals.decide",["id":id,"allow":action.hasPrefix("approve:")]); return }
         for prefix in ["send-session:","read-session:","stop-session:","copy-attach:","browser-attach:","launch-agent:","select-model:","get-model:","get-agent-account:","agent-account-logout:","agent-account-cloud-sign-in:","get-local-model:","start-agent-login:","finish-agent-login:","cancel-agent-login:"] where action.hasPrefix(prefix) {
             guard let data = String(action.dropFirst(prefix.count)).data(using:.utf8),let params = (try? JSONSerialization.jsonObject(with:data)) as? [String:Any] else { return }
