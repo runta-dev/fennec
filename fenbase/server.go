@@ -87,10 +87,12 @@ type Server struct {
 	jobs             map[string]*activeExecution
 	monitors         sync.Map
 	notified         sync.Map
+	admin            *adminMetrics
+	adminWeb         *adminWeb
 }
 
 func NewServer(store *Store, config Config) *Server {
-	return &Server{Store: store, Config: config, hosts: map[string]*Host{}, workers: map[string]*executionWorker{}, pending: map[string]chan ToolResult{}, tokens: map[string]string{}, controllers: map[string]*peer{}, peers: map[*peer]bool{}}
+	return &Server{Store: store, Config: config, admin: newAdminMetrics(), hosts: map[string]*Host{}, workers: map[string]*executionWorker{}, pending: map[string]chan ToolResult{}, tokens: map[string]string{}, controllers: map[string]*peer{}, peers: map[*peer]bool{}}
 }
 
 func (server *Server) Start(ctx context.Context) {
@@ -150,6 +152,8 @@ func (server *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/v1", server.serveConnection)
 	mux.HandleFunc("/mcp/", server.serveMCP)
+	mux.HandleFunc("/admin", server.serveAdmin)
+	mux.HandleFunc("/admin/", server.serveAdmin)
 	return mux
 }
 
@@ -377,6 +381,7 @@ func (server *Server) dispatch(connection *peer, message Message) (any, error) {
 		methods = append(methods, lifecycleMethods...)
 		methods = append(methods, backupMethods...)
 		methods = append(methods, buildMethods...)
+		methods = append(methods, "admin.status")
 		return map[string]any{"version": control.Version, "methods": methods, "capabilities": []string{"cursor_attach_v1", "turn_item_v1", "pending_request_v1", "input_operation_v1", "board_v1", "operations_v1", "preview_v1", "monitors_v1", "push_v1", "computer_v1", "lifecycle_v1", "backup_v1", "build_v1"}}, nil
 	case "harness.list":
 		return HarnessCatalog(), nil
@@ -395,6 +400,12 @@ func (server *Server) dispatch(connection *peer, message Message) (any, error) {
 		return workspaces, nil
 	case "workspace.create":
 		return server.Store.CreateWorkspace(current, input.Name)
+	case "admin.status":
+		// Server-wide, so it needs no workspace; only administrators.
+		if !current.Admin {
+			return nil, errAdminRequired
+		}
+		return server.AdminStatus(), nil
 	}
 	workspaceID := message.Workspace
 	if workspaceID == "" {

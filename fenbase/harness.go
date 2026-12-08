@@ -82,6 +82,7 @@ type Host struct {
 	streamItem     string
 	approvals      map[string]nativeApproval
 	lastActive     time.Time
+	started        time.Time
 }
 
 type remoteTerminal struct {
@@ -270,7 +271,7 @@ func (server *Server) startHost(connection *peer, session Session) (any, error) 
 		cleanup()
 		return nil, err
 	}
-	host := &Host{command: process, input: input, session: session, protocol: harnessProtocol(session.Harness), cleanup: cleanup, server: server, terminals: map[string]*remoteTerminal{}, token: token, mcpURL: mcpURL, done: make(chan struct{}), lastActive: time.Now().UTC()}
+	host := &Host{command: process, input: input, session: session, protocol: harnessProtocol(session.Harness), cleanup: cleanup, server: server, terminals: map[string]*remoteTerminal{}, token: token, mcpURL: mcpURL, done: make(chan struct{}), lastActive: time.Now().UTC(), started: time.Now().UTC()}
 	host.generation = randomToken()
 	host.profile = config
 	host.key = provenance.Key

@@ -110,8 +110,30 @@ Version `fenbase/1`, JSON messages over TLS WebSocket `/v1`. Envelopes use numer
 | Session | create/list/attach/input/output/detach/stop |
 | Execution | worker attach, acquire, tool request/result, renew/release |
 | Events/export | subscribe/cursor replay; bounded trajectory chunks (COPY-like) |
+| Administration | `admin.status` (server administrators only; see Server administration) |
 
 Envelopes carry request ID, workspace UUID and session ID; output embeds a durable event sequence. One connection keeps multiple sessions attached (FEN-1122). Multiple observers are supported; the first input sender controls a session until detach/disconnect. `session.attach {after:N}` subscribes to output; `trajectory.export {after:N}` returns up to 128 events with an aggregate byte bound. No separate global subscription service is needed in v1. Each connection has at most 32 outstanding requests and a write deadline; slow peers disconnect and replay later. Request IDs correlate responses, but are **not persisted deduplication keys**: inspect state after a lost mutation response, do not blindly retry. Cloud allocation intent/identity is persisted separately.
+
+## Server administration (FEN-1233)
+
+**Who is an administrator.** A server administrator is an account whose `admin` flag is set in the durable state. `fenbase init` creates the first account as an administrator; `fenbase user-add --admin` adds more (stop the server first, as for any `user-add`). There is no other path, no configuration-file override and no implicit "first user who connects". An administrator already bypasses workspace grants (`canAccess`) and may change grants; the status view below is read-only and adds no new power.
+
+**One status, two entry points.** `Server.AdminStatus` is the only implementation. The protocol operation `admin.status` returns it to `fen admin` (and any agent using `fen call admin.status`); the built-in dashboard reads the same value from `GET /admin/api/status`. Neither path computes anything of its own. The operation needs no workspace, so a management connection (`fennec://admin@host/`) works; non-administrators get `server administrator required`.
+
+| Field | Source |
+| --- | --- |
+| Running sessions | Loaded session hosts (`server.hosts`), with id, harness, workspace, owner, state, ready, start time, last activity, PID, and CPU/RSS summed over the host's process tree. |
+| Totals | Users (and administrators), workspaces, stored sessions, deleted sessions (`deleted_sessions`, incremented by `session.delete`) and their sum as the cumulative total; open protocol connections and attached workers. |
+| Host | CPU busy percentage between two samples of `/proc/stat`, load average, `MemTotal - MemAvailable`. |
+| Service | Supervisor plus all descendants (session hosts, network helpers, sidecars): process count, CPU percentage of one core, RSS. |
+| Disk | `statfs` of the data directory; allocated size of the data directory, workspace files and session state (trajectories plus private harness state), walked at most every 15 s. |
+| Workspaces | Per workspace: owner, session count, running count, file and session-state bytes. |
+
+Linux figures come from `/proc`; on platforms without it those fields are omitted, not zero. The first read samples CPU twice 250 ms apart; later reads use the delta since the previous read.
+
+**Dashboard.** Served by the Fenbase listener itself at `/admin/` (no extra port, process or build step; assets are embedded with `go:embed`). Sign-in runs the same SCRAM-SHA-256 exchange as the protocol over `POST /admin/api/auth/begin|final`: WebCrypto derives the proof in the page, so the password never reaches the server, and the page verifies the server signature. HBA is applied with an empty workspace, as for a management connection. Success issues a random 12-hour `HttpOnly`, `SameSite=Strict` cookie (`Secure` under TLS) held only in server memory; every status read re-checks that the account still exists, is still an administrator, has the same credential epoch and is still admitted by HBA. Non-administrators who authenticate get 403. POSTs must be JSON and same-origin; responses carry a strict CSP, `frame-ancestors 'none'` and `no-store`. WebCrypto requires a secure context: the dashboard works over TLS or on `localhost`/`127.0.0.1`, which is also how an SSH port forward presents it. Restarting the server signs everyone out.
+
+**Through a Runta SSH gateway (FEN-1232).** A hosted Fenbase listens on the cloud computer's loopback and is reached by `direct-tcpip` through the gateway. `fen admin status|sessions|workspaces` use `internal/fenbaselink`, so they work on such a context unchanged. The dashboard lives on that same loopback listener: the administrator opens it through a local forward of the same tunnel at `http://127.0.0.1:<local-port>/admin/` (loopback is a secure context, so browser SCRAM works without TLS). `fen admin dashboard` currently prints the address only for direct contexts and explains the forward for `?ssh=` contexts; opening the forward itself belongs with the SSH dialer once it lands.
 
 ## Codex attachment: measured on Jarvis
 

@@ -37,6 +37,7 @@ const fenbaseContextHelp = `Fenbase contexts (like kubectl contexts)
   fen logout NAME                    forget a context and its password (fen logout alone signs out of Runta)
   fen attach [--context NAME] [--after N] [--json] <session-id>
   fen call [--context NAME] [--session ID] OPERATION [JSON | -]
+  fen admin status|sessions|workspaces|dashboard [--json]   server administrators; see fen admin --help
 
 One command can use another server: --context NAME, FENBASE_URI (a full
 connection string) or FENBASE_CONTEXT, in that order, before the current
@@ -353,6 +354,7 @@ func notifyDaemonFenbase() {
 
 // fenbaseDispatch routes the Fenbase commands before the local ones: fen
 // login <connection-string>, fen logout <context>, fen context, fen call,
+// fen admin,
 // and fen attach once a context is selected (or a Fenbase flag is given).
 func fenbaseDispatch(arguments []string, output io.Writer) (bool, error) {
 	if len(arguments) == 0 {
@@ -375,6 +377,8 @@ func fenbaseDispatch(arguments []string, output io.Writer) (bool, error) {
 		return true, fenContextCommand(arguments[1:], output)
 	case "call":
 		return true, fenCallCommand(arguments[1:], os.Stdin, output)
+	case "admin":
+		return true, fenAdminCommand(arguments[1:], output)
 	case "fenbase":
 		return true, fenbaseRemoved(arguments[1:])
 	case "attach":

@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fenbase admin</title>
+<link rel="stylesheet" href="app.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<section id="login" class="login" hidden>
+  <form id="login-form" autocomplete="on">
+    <h1>Fenbase admin</h1>
+    <label>Username<input id="username" name="username" autocomplete="username" required></label>
+    <label>Password<input id="password" name="password" type="password" autocomplete="current-password" required></label>
+    <button type="submit" id="sign-in">Sign in</button>
+    <p id="login-error" class="error" role="alert"></p>
+  </form>
+</section>
+<div id="app" hidden>
+  <header>
+    <div class="brand">Fenbase <span id="listen" class="muted"></span></div>
+    <div class="toolbar">
+      <span id="updated" class="muted"></span>
+      <button type="button" id="sign-out">Sign out</button>
+    </div>
+  </header>
+  <main>
+    <p id="failure" class="error" role="status" hidden></p>
+    <section class="metrics" aria-label="Overview">
+      <div><p>Running sessions</p><strong id="m-running">–</strong><small id="m-running-sub"></small></div>
+      <div><p>Total sessions</p><strong id="m-total">–</strong><small id="m-total-sub"></small></div>
+      <div><p>Workspaces</p><strong id="m-workspaces">–</strong><small id="m-workspaces-sub"></small></div>
+      <div><p>Users</p><strong id="m-users">–</strong><small id="m-users-sub"></small></div>
+    </section>
+    <section class="metrics resources" aria-label="Resources">
+      <div><p>CPU</p><strong id="r-cpu">–</strong><div class="track"><div id="r-cpu-bar" class="fill"></div></div><small id="r-cpu-sub"></small></div>
+      <div><p>Memory</p><strong id="r-mem">–</strong><div class="track"><div id="r-mem-bar" class="fill"></div></div><small id="r-mem-sub"></small></div>
+      <div><p>Disk</p><strong id="r-disk">–</strong><div class="track"><div id="r-disk-bar" class="fill"></div></div><small id="r-disk-sub"></small></div>
+    </section>
+    <section>
+      <h2>Active sessions <span id="active-count" class="muted"></span></h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Session</th><th>Harness</th><th>Workspace</th><th>Owner</th><th>State</th><th>Started</th><th class="num">CPU</th><th class="num">Memory</th><th class="num">Storage</th></tr></thead>
+          <tbody id="active"></tbody>
+        </table>
+      </div>
+    </section>
+    <section>
+      <h2>Workspaces</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Name</th><th>Owner</th><th class="num">Sessions</th><th class="num">Running</th><th class="num">Files</th><th class="num">Session state</th></tr></thead>
+          <tbody id="workspaces"></tbody>
+        </table>
+      </div>
+    </section>
+    <footer id="footer"></footer>
+  </main>
+</div>
+</body>
+</html>

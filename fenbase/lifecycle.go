@@ -92,6 +92,7 @@ func (store *Store) Delete(ctx context.Context, scope servicescope.Scope, id str
 			return errors.New("session outside service scope")
 		}
 		delete(state.Sessions, id)
+		state.DeletedSessions++
 		return nil
 	}); err != nil {
 		return err

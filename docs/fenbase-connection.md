@@ -60,6 +60,25 @@ command; the daemon, Desktop and the menu bar always use the current context.
 environment override) or any flag is given; otherwise it still opens the
 local session broker as before.
 
+## Server administration
+
+Administrators (the `fenbase init` account, or `fenbase user-add --admin`) can
+read the server's status from any context, including a management context with
+no workspace:
+
+```text
+fen admin status [--json] [--context NAME]       summary plus running sessions
+fen admin sessions [--json] [--context NAME]     running sessions only
+fen admin workspaces [--json] [--context NAME]   per-workspace sessions and storage
+fen admin dashboard [--context NAME]             https://host:port/admin/ for this context
+```
+
+`--json` prints the `admin.status` result unchanged, the same data the web
+dashboard at `/admin/` shows. Other accounts get "this Fenbase account is not a
+server administrator". Through a Runta SSH gateway (`?ssh=`) the CLI works as
+is; the dashboard is on the cloud computer's loopback and needs a local
+forward of that tunnel (`fenbase/DESIGN.md`, Server administration).
+
 ## Files and how the clients share them
 
 | File | Contents | Mode |

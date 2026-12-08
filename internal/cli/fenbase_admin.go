@@ -1,0 +1,231 @@
+package cli
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fennec/fenbase"
+	"fennec/internal/fenbaselink"
+	"flag"
+	"fmt"
+	"io"
+	"net/url"
+	"os"
+	"strings"
+	"text/tabwriter"
+	"time"
+)
+
+// fen admin is the command-line twin of the Fenbase dashboard at /admin/.
+// Both read the same admin.status operation (Server.AdminStatus), so an agent
+// using --json sees exactly what an administrator sees in the browser.
+const fenbaseAdminHelp = `Fenbase server administration (administrators only)
+
+  fen admin status [--json] [--context NAME]     sessions, resources, disk, workspaces and users
+  fen admin sessions [--json] [--context NAME]   running sessions with their CPU, memory and storage
+  fen admin workspaces [--json] [--context NAME] workspaces with sessions and storage
+  fen admin dashboard [--context NAME]           print the dashboard address for this server
+
+--json prints the admin.status result (or its sessions / workspaces list)
+unchanged; the dashboard reads the same data. The administrator is the account
+created by fenbase init, plus any added with fenbase user-add --admin.
+`
+
+func fenAdminCommand(arguments []string, output io.Writer) error {
+	if len(arguments) == 0 || arguments[0] == "--help" || arguments[0] == "-h" || arguments[0] == "help" {
+		_, err := io.WriteString(output, fenbaseAdminHelp)
+		return err
+	}
+	command := arguments[0]
+	flags := flag.NewFlagSet("fen admin "+command, flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	contextName := flags.String("context", "", "Fenbase context for this command")
+	insecure := flags.Bool("insecure-loopback", false, "allow a loopback FENBASE_URI without TLS")
+	asJSON := flags.Bool("json", false, "print JSON")
+	positional, err := parseInterspersed(flags, arguments[1:])
+	if err != nil || len(positional) != 0 {
+		return fmt.Errorf("usage: fen admin %s [--json] [--context NAME]; run fen admin --help", command)
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	settings, err := fenbaselink.Resolve(home, *contextName, *insecure)
+	if err != nil {
+		return err
+	}
+	switch command {
+	case "dashboard":
+		address, err := adminDashboardURL(settings)
+		if err != nil {
+			return err
+		}
+		if *asJSON {
+			return json.NewEncoder(output).Encode(map[string]string{"url": address})
+		}
+		_, err = fmt.Fprintln(output, address)
+		return err
+	case "status", "sessions", "workspaces":
+	default:
+		return fmt.Errorf("unknown fen admin command %q; run fen admin --help", command)
+	}
+	status, err := fetchAdminStatus(settings)
+	if err != nil {
+		return err
+	}
+	switch {
+	case *asJSON && command == "sessions":
+		return json.NewEncoder(output).Encode(status.Active)
+	case *asJSON && command == "workspaces":
+		return json.NewEncoder(output).Encode(status.Workspaces)
+	case *asJSON:
+		return json.NewEncoder(output).Encode(status)
+	case command == "sessions":
+		return writeAdminSessions(output, status.Active)
+	case command == "workspaces":
+		return writeAdminWorkspaces(output, status.Workspaces)
+	}
+	return writeAdminStatus(output, status)
+}
+
+func fetchAdminStatus(settings fenbaselink.Settings) (fenbase.AdminStatus, error) {
+	var status fenbase.AdminStatus
+	link, err := fenbaselink.New(settings)
+	if err != nil {
+		return status, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	link.Start(ctx)
+	defer link.Close()
+	if err := link.Call(ctx, "admin.status", "", map[string]any{}, &status); err != nil {
+		if strings.Contains(err.Error(), "administrator required") {
+			return status, errors.New("this Fenbase account is not a server administrator")
+		}
+		return status, err
+	}
+	return status, nil
+}
+
+// adminDashboardURL maps the context's protocol endpoint (wss://host:port/v1)
+// to the dashboard on the same listener (https://host:port/admin/).
+func adminDashboardURL(settings fenbaselink.Settings) (string, error) {
+	// A context that reaches the server through a Runta SSH gateway
+	// (?ssh=, FEN-1232) names the cloud computer's own loopback address, which
+	// a browser here cannot open. fen admin status works there; the dashboard
+	// needs a local forward of that same tunnel.
+	if parsed, err := url.Parse(strings.TrimSpace(settings.URI)); err == nil && parsed.Query().Get("ssh") != "" {
+		return "", errors.New("this context reaches Fenbase through a Runta SSH gateway: the dashboard is on the cloud computer's loopback and needs a local port forward; use fen admin status meanwhile")
+	}
+	target, err := settings.Target()
+	if err != nil {
+		return "", err
+	}
+	endpoint, err := url.Parse(target.Endpoint)
+	if err != nil {
+		return "", err
+	}
+	scheme := "https"
+	if endpoint.Scheme == "ws" {
+		scheme = "http"
+	}
+	return (&url.URL{Scheme: scheme, Host: endpoint.Host, Path: "/admin/"}).String(), nil
+}
+
+func adminBytes(value uint64) string {
+	units := []string{"B", "KiB", "MiB", "GiB", "TiB"}
+	size := float64(value)
+	unit := 0
+	for size >= 1024 && unit < len(units)-1 {
+		size /= 1024
+		unit++
+	}
+	if unit == 0 {
+		return fmt.Sprintf("%d B", value)
+	}
+	if size >= 100 {
+		return fmt.Sprintf("%.0f %s", size, units[unit])
+	}
+	return fmt.Sprintf("%.1f %s", size, units[unit])
+}
+
+func adminOptionalBytes(value *uint64) string {
+	if value == nil {
+		return "-"
+	}
+	return adminBytes(*value)
+}
+
+func adminPercent(value *float64) string {
+	if value == nil {
+		return "-"
+	}
+	return fmt.Sprintf("%.1f%%", *value)
+}
+
+func writeAdminStatus(output io.Writer, status fenbase.AdminStatus) error {
+	counts := status.Counts
+	table := tabwriter.NewWriter(output, 0, 0, 2, ' ', 0)
+	fmt.Fprintf(table, "Server\t%s\tup %s, pid %d, %s/%s\n", status.Server.Listen, (time.Duration(status.Server.Uptime) * time.Second).Round(time.Second), status.Server.PID, status.Server.OS, status.Server.Arch)
+	fmt.Fprintf(table, "Sessions\t%d running\t%d total (%d kept, %d deleted), %s stored\n", counts.SessionsRunning, counts.SessionsTotal, counts.SessionsStored, counts.SessionsDeleted, adminBytes(counts.SessionsBytes))
+	fmt.Fprintf(table, "Workspaces\t%d\t%s of files\n", counts.Workspaces, adminBytes(status.Disk.Workspaces))
+	administrators := "administrators"
+	if counts.Admins == 1 {
+		administrators = "administrator"
+	}
+	fmt.Fprintf(table, "Users\t%d\t%d %s\n", counts.Users, counts.Admins, administrators)
+	fmt.Fprintf(table, "Connections\t%d\t%d workers\n", counts.Connections, counts.Workers)
+	host := status.Host
+	load := ""
+	if host.Load1 != nil {
+		load = fmt.Sprintf(", load %.2f", *host.Load1)
+	}
+	fmt.Fprintf(table, "CPU\thost %s\tFenbase %s of one core, %d cores%s\n", adminPercent(host.CPUPercent), adminPercent(status.Service.CPUPercent), host.CPUs, load)
+	memory := "-"
+	if host.MemoryTotal != nil && host.MemoryUsed != nil {
+		memory = adminBytes(*host.MemoryUsed) + " / " + adminBytes(*host.MemoryTotal)
+	}
+	fmt.Fprintf(table, "Memory\thost %s\tFenbase %s in %d processes\n", memory, adminOptionalBytes(status.Service.RSS), status.Service.Processes)
+	disk := status.Disk
+	fmt.Fprintf(table, "Disk\t%s / %s\tFenbase data %s (files %s, sessions %s), %s free\n", adminBytes(disk.FilesystemUsed), adminBytes(disk.FilesystemSize), adminBytes(disk.Data), adminBytes(disk.Workspaces), adminBytes(disk.Sessions), adminBytes(disk.FilesystemFree))
+	fmt.Fprintf(table, "Data\t%s\t\n", status.Server.Data)
+	if err := table.Flush(); err != nil {
+		return err
+	}
+	fmt.Fprintln(output)
+	return writeAdminSessions(output, status.Active)
+}
+
+func writeAdminSessions(output io.Writer, sessions []fenbase.AdminSession) error {
+	if len(sessions) == 0 {
+		_, err := fmt.Fprintln(output, "No running sessions.")
+		return err
+	}
+	table := tabwriter.NewWriter(output, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(table, "SESSION\tHARNESS\tWORKSPACE\tOWNER\tSTATE\tSTARTED\tCPU\tMEMORY\tSTORAGE")
+	for _, session := range sessions {
+		started := "-"
+		if session.StartedAt != nil {
+			started = session.StartedAt.Local().Format("2006-01-02 15:04:05")
+		}
+		state := session.State
+		if state == "running" && !session.Ready {
+			state = "starting"
+		}
+		fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", session.ID, session.Harness, session.Workspace, session.Owner, state, started, adminPercent(session.CPUPercent), adminOptionalBytes(session.RSS), adminBytes(session.StorageBytes))
+	}
+	return table.Flush()
+}
+
+func writeAdminWorkspaces(output io.Writer, workspaces []fenbase.AdminWorkspaceUse) error {
+	if len(workspaces) == 0 {
+		_, err := fmt.Fprintln(output, "No workspaces.")
+		return err
+	}
+	table := tabwriter.NewWriter(output, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(table, "WORKSPACE\tOWNER\tSESSIONS\tRUNNING\tFILES\tSESSION STATE")
+	for _, workspace := range workspaces {
+		fmt.Fprintf(table, "%s\t%s\t%d\t%d\t%s\t%s\n", workspace.Name, workspace.Owner, workspace.Sessions, workspace.Running, adminBytes(workspace.Files), adminBytes(workspace.State))
+	}
+	return table.Flush()
+}

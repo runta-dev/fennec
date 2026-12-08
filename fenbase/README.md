@@ -47,6 +47,26 @@ All hosted components, including workspace volumes, image registry, object
 storage and execution VMs, reside on Runta. This binary does not provision the
 registry/object-storage service or install Desktop UI.
 
+## Administration
+
+The account created by `fenbase init` is the server administrator; add more
+with `fenbase user-add --admin` (server stopped). `fenbase serve` prints the
+dashboard address: the same listener serves it at `/admin/`, for example
+`https://fenbase.internal:7443/admin/`, or `http://127.0.0.1:7443/admin/` for a
+loopback fixture. Sign in with an administrator account; the page refreshes
+every 5 seconds. The CLI reads the same `admin.status` operation:
+
+```sh
+fen admin status [--json]       # sessions, CPU, memory, disk, workspaces, users
+fen admin sessions [--json]     # running sessions with CPU, memory, storage
+fen admin workspaces [--json]   # per-workspace sessions and storage
+fen admin dashboard             # print this context's dashboard address
+fen call admin.status           # raw operation, for agents
+```
+
+Field definitions and the security model are in `DESIGN.md` (Server
+administration).
+
 ## Connect, grant and run
 
 URI: `fennec://user:pass@host[:port]/workspace`; default port **7443**. A password
