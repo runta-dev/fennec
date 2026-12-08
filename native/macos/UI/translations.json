@@ -2956,6 +2956,13 @@
       "zh-CN": "尚未配置模型服务",
       "zh-TW": "尚未設定模型服務"
     },
+    "ui.no_agents_on_mac": {
+      "en-US": "No coding agents on this Mac yet",
+      "ja": "このMacにはまだコーディングエージェントがありません",
+      "ko": "이 Mac에는 아직 코딩 에이전트가 없습니다",
+      "zh-CN": "这台 Mac 上还没有编程智能体",
+      "zh-TW": "這台 Mac 上還沒有程式設計代理"
+    },
     "ui.not_installed": {
       "en-US": "Not installed",
       "ja": "未インストール",

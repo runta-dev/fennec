@@ -431,8 +431,18 @@ window.renderAgents = agents => {
   if (agentFoldTimer !== null || agentLocationTimer !== null || agentEffortEditing || modelSaving) { pendingAgentRender = true; return; }
   const list = document.querySelector('#agent-list');
   list.replaceChildren();
-  document.querySelector('#count').textContent = agents.length;
-  for (const agent of agents) {
+  // Agents that are not on this Mac stay out of the list, unless they already
+  // run on the cloud computer: hiding those would hide a switch that is on.
+  const shown = agents.filter(agent => agent.installed || takeoverAgents.has(agent.id));
+  document.querySelector('#count').textContent = shown.length;
+  // An empty list before discovery reports is still loading, not empty.
+  if (agents.length && !shown.length) {
+    const empty = document.createElement('div');
+    empty.className = 'runtime-empty';
+    empty.textContent = "[[i18n:ui.no_agents_on_mac]]";
+    list.append(empty);
+  }
+  for (const agent of shown) {
     const article = document.createElement('article');
     article.className = 'agent';
     const head = document.createElement('button');
