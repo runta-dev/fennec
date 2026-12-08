@@ -1,7 +1,7 @@
 /* Pricing page (app/pricing/page.tsx): the four plans side by side, each card
    with its name, price, button and what it includes; two columns,
    then one, on narrower screens. Flat cards on the page background, one
-   accent for the checks and the Pro badge. */
+   accent for the checks and Pro's badge and border. */
 .pricing-page { --plan-accent: #c8641a; max-width: calc(var(--site-width, 1152px) + 2 * var(--site-gutter, 24px)); margin: 0 auto; padding: 72px var(--site-gutter, 24px) 96px; }
 :root[data-theme="dark"] .pricing-page { --plan-accent: #f28629; }
 
@@ -11,6 +11,8 @@
 
 .plans { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
 .plan { display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 24px; }
+/* Pro, the plan we recommend, is outlined in the accent. */
+.plan.is-featured { border-color: var(--plan-accent); box-shadow: 0 0 0 1px var(--plan-accent); }
 .plan-head { padding-bottom: 18px; margin-bottom: 18px; border-bottom: 1px solid var(--border); }
 .plan-head h2 { display: flex; align-items: center; gap: 10px; margin: 0 0 6px; font-size: 19px; font-weight: 500; letter-spacing: -0.01em; }
 .plan-head p { margin: 0; font-size: 14px; color: var(--muted); }

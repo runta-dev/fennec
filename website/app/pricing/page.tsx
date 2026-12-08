@@ -4,7 +4,7 @@ import './pricing.css';
 
 export const metadata = {
   alternates: { canonical: '/pricing/' },
-  title: 'Fennec Pricing — One always-on cloud computer for your agents',
+  title: 'Fennec Pricing — One always-on cloud home for your agents',
   description: 'Starter is $30 a month and Pro is $50 a month, each enough to keep one cloud computer on all month. Model usage stays on your own provider plan. Self-hosting is free.',
   openGraph: { url: 'https://runfennec.com/pricing/', title: 'Fennec Pricing', description: 'Starter $30 / month, Pro $50 / month, Self-hosted free.', type: 'website', siteName: 'Fennec', images: [{ url: '/og-wide.png', width: 1200, height: 630, alt: 'Fennec: always-on home for your agents' }] },
 };
@@ -18,7 +18,7 @@ const download = '/download/fennec/latest';
 // the plans view of the Runta dashboard, Self-hosted its setup steps.
 const runtaPlans = 'https://dashboard.runta.com/usage?view=plans';
 type Plan = {
-  name: string; tagline: string; badge?: string;
+  name: string; tagline: string; badge?: string; featured?: boolean;
   price: string; per?: string; note: string;
   action: { label: string; href: string; primary?: boolean };
   features: string[];
@@ -32,7 +32,7 @@ const plans: Plan[] = [
     features: ['4 vCPU, 8 GiB memory, 50 GiB disk', '4 concurrent dev boxes', 'Always on, even with your laptop closed', 'Your files and sessions are kept'],
   },
   {
-    name: 'Pro', tagline: 'Double the resources', badge: 'Best value',
+    name: 'Pro', tagline: 'Double the resources', badge: 'Best value', featured: true,
     price: '$50', per: '/month', note: 'About $1.70 a day',
     action: { label: 'Upgrade to Pro', href: runtaPlans, primary: true },
     features: ['8 vCPU, 16 GiB memory, 100 GiB disk', '8 concurrent dev boxes', 'Always on, even with your laptop closed', 'Your files and sessions are kept', 'Faster builds and more agents at once'],
@@ -57,11 +57,11 @@ export default function Pricing() {
     <main className="pricing-page">
       <section className="pricing-head">
         <h1>Pricing</h1>
-        <p>One always-on cloud computer for your agents, billed through your Runta account. Model usage stays on your own provider plan or API key.</p>
+        <p>One always-on cloud home for your agents, billed through your Runta account. Model usage stays on your own provider plan or API key.</p>
       </section>
 
       <div className="plans">{plans.map(p =>
-        <article key={p.name} className="plan" aria-labelledby={'plan-' + p.name}>
+        <article key={p.name} className={'plan' + (p.featured ? ' is-featured' : '')} aria-labelledby={'plan-' + p.name}>
           <header className="plan-head">
             <h2 id={'plan-' + p.name}>{p.name}{p.badge && <span className="plan-badge">{p.badge}</span>}</h2>
             <p>{p.tagline}</p>
