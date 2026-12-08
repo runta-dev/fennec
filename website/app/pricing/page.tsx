@@ -1,6 +1,7 @@
 import { Check } from 'lucide-react';
 import { SiteHeader, SiteFooter } from '../../components/SiteChrome';
 import TextGenerate from '../../components/TextGenerate';
+import HeroGlow from '../../components/HeroGlow';
 import './pricing.css';
 
 export const metadata = {
@@ -57,6 +58,7 @@ export default function Pricing() {
   return <>
     <SiteHeader cta={{ label: 'Download for Mac', short: 'Download', href: download }}/>
     <main className="pricing-page">
+      <HeroGlow/>
       <section className="pricing-head">
         <h1><TextGenerate text="Pricing"/></h1>
         <p><TextGenerate text="One always-on cloud home for your agents, billed through your Runta account. Model usage stays on your own provider plan or API key." delay={250} step={22}/></p>
