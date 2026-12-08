@@ -25,7 +25,7 @@ const showRouting = false;
 // Every Download button reads the same as the header's, with the Apple
 // Silicon requirement in small type underneath.
 function Start() {
-  return <span className="download-stack"><a className="button primary download-button" href={download}><Download size={17}/>Download for Mac</a><small className="download-hint">Apple Silicon (M1 or later)</small></span>;
+  return <span className="download-stack"><a className="button primary download-button" href={download}><Download size={17}/>Download for Mac</a><small className="download-hint">Apple Silicon</small></span>;
 }
 
 export default function Home() {
