@@ -38,23 +38,25 @@ type sample struct {
 	ElapsedMS  int64  `json:"elapsed_ms"`
 }
 type result struct {
-	Harness        string         `json:"harness"`
-	Version        string         `json:"version"`
-	Command        []string       `json:"command"`
-	Protocol       string         `json:"protocol"`
-	Multi          bool           `json:"multi_session_requested"`
-	Samples        []sample       `json:"samples"`
-	Stop           string         `json:"stop"`
-	Error          string         `json:"error,omitempty"`
-	Host           string         `json:"host"`
-	Kernel         string         `json:"kernel"`
-	Timestamp      string         `json:"timestamp"`
-	BudgetMiB      int            `json:"budget_mib"`
-	Scope          string         `json:"scope"`
-	SessionIDs     []string       `json:"session_ids,omitempty"`
-	MockRequests   map[string]int `json:"mock_requests"`
-	CompletedTurns int            `json:"completed_turns"`
-	LeaseMS        float64        `json:"connected_lease_ms,omitempty"`
+	Harness        string           `json:"harness"`
+	Version        string           `json:"version"`
+	Command        []string         `json:"command"`
+	Protocol       string           `json:"protocol"`
+	Multi          bool             `json:"multi_session_requested"`
+	Samples        []sample         `json:"samples"`
+	Stop           string           `json:"stop"`
+	Error          string           `json:"error,omitempty"`
+	Host           string           `json:"host"`
+	Kernel         string           `json:"kernel"`
+	Timestamp      string           `json:"timestamp"`
+	BudgetMiB      int              `json:"budget_mib"`
+	Scope          string           `json:"scope"`
+	SessionIDs     []string         `json:"session_ids,omitempty"`
+	MockRequests   map[string]int   `json:"mock_requests"`
+	CompletedTurns int              `json:"completed_turns"`
+	Flow           string           `json:"agent_flow,omitempty"`
+	Leases         []map[string]any `json:"leases,omitempty"`
+	MachineEvents  []map[string]any `json:"machine_events,omitempty"`
 }
 type process struct {
 	command   *exec.Cmd

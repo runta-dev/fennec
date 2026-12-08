@@ -155,7 +155,9 @@ work are documented in [reuse-gap.md](docs/reuse-gap.md#fen-1146-implementation-
 | `version` | Pinned installation/version identity, included in the runtime compatibility key. |
 
 Fenbase supplies session-scoped HTTP MCP configuration and disables native
-executors where supported. ACP terminal callbacks use the execution worker.
+executors where supported. Native file tools stay on: the workspace is a
+writable bind mount. ACP terminal callbacks accept only `ssh <machine>
+<command>` to a machine the session acquired (see Agent machines).
 The verified provider setup for every installed harness is in
 `cmd/bench/mock.go` and `cmd/bench/setup.go`. For a complete local configuration
 with **dummy authentication only**, keep this fixture running:
@@ -246,6 +248,37 @@ Claude stores its native `session_id` and resumes that conversation explicitly.
 The existing event sequence and cursor replay remain authoritative; native
 resume does not replace them with a history snapshot.
 
+## Agent machines (FEN-1235)
+
+Agents acquire machines themselves and SSH to them; Fenbase does not reroute a
+harness's own tools. The central machine runs the agent loop and the
+workspace's files only. Every session's harness gets these MCP tools (and the
+same text as a system prompt where the harness accepts one):
+
+| Tool | Arguments | Result |
+| --- | --- | --- |
+| `machine_acquire` | `machine` (name the agent chooses), `provider` `runta`/`connected` (default: connected when there is one), `target`, `seconds` (default 900, at most 3600) | lease, state (`ready`/`provisioning`), expiry, SSH endpoint. Call again with the same name to keep waiting. |
+| `ssh` | `machine`, `command`, `timeout_seconds` | `{machine, exit, output, truncated}`; first 64 KiB of output |
+| `machine_list` | none | this session's machines |
+| `machine_renew` | `machine`, `seconds` | new expiry |
+| `machine_release` | `machine` | the lease ends; a cloud computer is deleted |
+
+`ssh` reaches only machines this session acquired, through the machine's own
+SSH path: a Runta cloud computer through the Runta SSH gateway with a
+per-lease key (FEN-1232's `PrepareOwnedSSH`/`ConnectOwned`), a paired
+machine through the Fennec relay, or an operator-registered SSH host. The
+private key never leaves Fenbase; the endpoint returned to the agent names
+host, user, gateway host key and key fingerprint. Nothing is copied between
+the workspace and the machine. Machines are released when the session stops;
+expired leases are released by the background reconciler.
+
+Operator-registered machines appear as `connected` machines for the listed
+workspaces:
+
+```json
+{"ssh_hosts":[{"name":"linux-box","address":"10.0.0.5:22","user":"agent","host_key":"ssh-ed25519 AAAA...","identity_file":"/srv/fenbase/keys/linux-box","workspaces":["demo"]}]}
+```
+
 ## Runta leases
 
 Cloud provisioning is disabled by default (`max_runtimes:0`). Configure an
@@ -255,15 +288,17 @@ explicit budget and an existing operator-authorized service credential:
 {"cloud":{"endpoint":"https://RUNTA_API_HOST","token_env":"FENBASE_RUNTA_TOKEN","max_runtimes":2,"warm_runtimes":1}}
 ```
 
-`compute.acquire {provider:"runta",seconds:900}` reserves durable allocation
-intent, creates an isolated runtime, pins SSH identity and uploads the executor.
+Agents use `machine_acquire` above. The client API below remains for
+operators: `compute.acquire {provider:"runta",seconds:900}` reserves durable
+allocation intent, creates an isolated runtime and pins SSH identity; the
+executor helper is uploaded only when `compute.execute` first needs it.
 It returns the lease when usable; `compute.renew` / `compute.release` take its
 `lease` UUID. `compute.execute {command:[...]}` routes to a connected worker or
 a ready cloud lease. SSH credentials stay on the server, not in RPC responses.
 The caller receives a managed execution capability rather than unrestricted SSH
 credentials. Warm capacity is budgeted and replenished by a background worker.
-No real paid machine was created in this change; the 100 ms cloud target is not
-yet measured. An unknown creation consumes budget until reconciliation finds
+FEN-1235 measured one Integration cloud computer acquired by an agent: ready
+about 14 s after `machine_acquire`; the 100 ms warm-pool target is not measured. An unknown creation consumes budget until reconciliation finds
 its unique runtime name; inspect `compute.list` rather than retrying creation.
 
 V1 limits: Linux amd64 central hosting, per-session host processes, bounded

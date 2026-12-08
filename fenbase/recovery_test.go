@@ -109,7 +109,7 @@ func TestPendingApprovalReconnectOwnershipAndCAS(t *testing.T) {
 	store, server, session, connection := recoveryFixture(t)
 	input := &runtimeInput{}
 	host := &Host{session: session, server: server, input: input, generation: "runtime", key: agentservice.RuntimeKey{PrincipalEpoch: 1}, trajectoryTurn: "turn"}
-	params := map[string]any{"toolCall": map[string]any{"title": "mcp__fenbase__remote_exec"}, "options": []any{map[string]any{"kind": "allow_once", "optionId": "once"}}}
+	params := map[string]any{"toolCall": map[string]any{"title": "mcp__fenbase__thread_report"}, "options": []any{map[string]any{"kind": "allow_once", "optionId": "once"}}}
 	if err := host.queueApproval(17, "session/request_permission", params); err != nil {
 		t.Fatal(err)
 	}

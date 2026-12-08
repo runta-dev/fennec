@@ -80,6 +80,39 @@ was becoming ready; the original failure is retained. A bounded retry of that
 explicit unavailable response fixed readiness; its 14:50:27 retry measured four
 hosts within budget (five exceeds it).
 
+## Agent-acquired machines (FEN-1235)
+
+2026-12-08 (UTC+8), cloud computer `runta` (Linux 6.12.8 x86_64), mock model
+provider, no real-provider login. `agent-machines.jsonl` records **10/10**
+passing runs of the scripted agent turn through the actual Fenbase server and
+the installed harness: write `native-proof.txt` with the harness's own write
+tool (Claude `Write`, agy `write_file`, Pi/OpenCode/Grok `write`, Kimi/ZCode
+`Write`, Cursor `write_args`; Codex CLI/Desktop 0.174.0 have no native file
+tool without their shell and use MCP `workspace_write`), then
+`machine_acquire` a connected machine, `ssh` a command onto it, and
+`machine_release`. The connected machine is the in-process SSH server in
+`fenbase/sshmachine`; the bench checks the file landed in the workspace, the
+SSH command's file exists on the machine and not in the workspace, and the
+lease is released. Agy and Kimi/Grok/Cursor ask ACP permission for these calls;
+Fenbase answers them automatically (thread reports/questions still go to the
+person).
+
+`agent-machines-runta.jsonl` is one Claude Code run against the **Integration**
+test account with a real Runta cloud computer: `machine_acquire` returned
+`ready` after about 16 s (14 s in an earlier run), `ssh` through
+`ssh.runta.xyz` returned `FENBASE_SSH_OUTPUT / Linux 6.12.8 x86_64 / runta`
+with exit 0, and `machine_release` deleted the runtime (`GET` 404 afterwards).
+Two samples, not a latency distribution.
+
+```sh
+FENBASE_BENCH_TOOLS=1 go run ./fenbase/cmd/bench --harness all --server-smoke
+FENBASE_BENCH_TOOLS=1 FENBASE_BENCH_MACHINE_PROVIDER=runta \
+  FENBASE_BENCH_RUNTA_ENDPOINT=https://api.runta.xyz FENBASE_BENCH_RUNTA_TOKEN=<test-account token> \
+  go run ./fenbase/cmd/bench --harness claude --server-smoke
+```
+
+`remote-tools.jsonl` below is the superseded FEN-1130 route (`remote_exec`).
+
 ## End-to-end tools and sandbox
 
 `remote-tools.jsonl` records **10/10 successful** Fenbase SCRAM authentication,

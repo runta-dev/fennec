@@ -170,7 +170,7 @@ func (server *Server) startHost(connection *peer, session Session) (any, error) 
 		return nil, errors.New("harness executable must be an absolute pinned path")
 	}
 	readOnly := append([]string{}, config.ReadOnly...)
-	for _, directory := range []string{"/usr", "/lib", "/lib64", "/etc/ssl", "/etc/ld.so.cache", "/dev/null", "/dev/urandom", work} {
+	for _, directory := range []string{"/usr", "/lib", "/lib64", "/etc/ssl", "/etc/ld.so.cache", "/dev/null", "/dev/urandom"} {
 		if _, err := os.Stat(directory); err == nil {
 			readOnly = append(readOnly, directory)
 		}
@@ -252,7 +252,9 @@ func (server *Server) startHost(connection *peer, session Session) (any, error) 
 		command = []string{executable, "_opencode"}
 		environment = append(environment, "OPENCODE_PASSWORD="+token, "OPENCODE_SERVER_PASSWORD="+token)
 	}
-	process, cleanup, err := sandboxCommand(sandboxProfile{Command: command, Directory: work, ReadOnly: readOnly, Writable: []string{home}, Environment: environment, NetworkAllow: network, Sidecar: sidecar, SidecarReady: "127.0.0.1:29999"})
+	// The workspace is a writable bind mount: harnesses read and write it with
+	// their own file tools. Execution stays denied by seccomp (FEN-1235).
+	process, cleanup, err := sandboxCommand(sandboxProfile{Command: command, Directory: work, ReadOnly: readOnly, Writable: []string{home, work}, Environment: environment, NetworkAllow: network, Sidecar: sidecar, SidecarReady: "127.0.0.1:29999"})
 	if err != nil {
 		return nil, err
 	}
@@ -297,6 +299,7 @@ func (server *Server) startHost(connection *peer, session Session) (any, error) 
 	}
 	server.hosts[session.ID] = host
 	server.hostWG.Add(1)
+	go host.watchWorkspaceLimits()
 	server.tokens[token] = session.ID
 	credentialContext, cancelCredentials := context.WithCancel(context.Background())
 	approvalDone := make(chan struct{})
@@ -333,6 +336,7 @@ func (server *Server) startHost(connection *peer, session Session) (any, error) 
 		<-credentialDone
 		<-approvalDone
 		host.finishRuntime()
+		server.releaseSessionMachines(session)
 		if profile.Revision > 0 {
 			serviceLock.Lock()
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -411,14 +415,14 @@ func (host *Host) initialize() error {
 	case "codex":
 		return host.write(map[string]any{"id": "init", "method": "initialize", "params": map[string]any{"clientInfo": map[string]string{"name": "fenbase", "version": "1"}, "capabilities": map[string]bool{"experimentalApi": true}}})
 	case "acp":
-		return host.write(map[string]any{"jsonrpc": "2.0", "id": "init", "method": "initialize", "params": map[string]any{"protocolVersion": 1, "clientCapabilities": map[string]any{"fs": map[string]bool{"readTextFile": true, "writeTextFile": true}, "terminal": true}}})
+		return host.write(map[string]any{"jsonrpc": "2.0", "id": "init", "method": "initialize", "params": map[string]any{"protocolVersion": 1, "clientCapabilities": map[string]any{"fs": map[string]bool{"readTextFile": false, "writeTextFile": false}, "terminal": true}}})
 	case "claude":
 		return host.write(map[string]any{"type": "control_request", "request_id": "init", "request": map[string]any{"subtype": "initialize", "hooks": map[string]any{}}})
 	case "pi":
 		return host.write(map[string]string{"type": "get_state", "id": "init"})
 	case "zcode":
 		work := host.server.Store.WorkPath(host.session.Workspace)
-		params := map[string]any{"workspace": map[string]string{"workspacePath": work, "workspaceKey": work}, "titleGenerationEnabled": false, "mcpServers": host.mcpServers(), "toolAllowlist": []string{"mcp__fenbase__remote_exec", "mcp__fenbase__workspace_read", "mcp__fenbase__workspace_write", "mcp__fenbase__thread_report", "mcp__fenbase__thread_ask"}}
+		params := map[string]any{"workspace": map[string]string{"workspacePath": work, "workspaceKey": work}, "titleGenerationEnabled": false, "mcpServers": host.mcpServers(), "toolAllowlist": zcodeTools}
 		config := host.profile
 		if config.SessionModel != nil {
 			params["model"] = config.SessionModel
@@ -478,7 +482,7 @@ func (host *Host) read(reader io.Reader, stderr bool) {
 			switch host.protocol {
 			case "codex":
 				host.write(map[string]string{"method": "initialized"})
-				params := map[string]any{"cwd": host.server.Store.WorkPath(host.session.Workspace), "approvalPolicy": "never", "sandbox": "read-only"}
+				params := map[string]any{"cwd": host.server.Store.WorkPath(host.session.Workspace), "approvalPolicy": "never", "sandbox": "danger-full-access"}
 				method, params := agentcmd.SessionRequest("codex", host.session.NativeID, params)
 				host.write(map[string]any{"id": "new", "method": method, "params": params})
 			case "acp":
@@ -613,20 +617,16 @@ func (host *Host) clientRequest(id any, method string, raw any) {
 		return
 	}
 	params, _ := raw.(map[string]any)
-	name, _ := params["path"].(string)
-	work := host.server.Store.WorkPath(host.session.Workspace)
-	if filepath.IsAbs(name) {
-		name, _ = filepath.Rel(work, name)
-	}
 	var result any
 	var err error
-	lock := host.server.workspaceLock(host.session.Workspace)
 	switch method {
 	case "session/requestRuntimePreferences":
 		result = map[string]any{"nativeSearchEnhancementsEnabled": false, "toolSearchMode": "off", "memoryEnabled": false, "agentAlwaysBackgroundEnabled": false}
 	case "terminal/create":
+		// ACP terminals only reach machines this session acquired, as
+		// "ssh <machine> <command>". Nothing else runs (FEN-1235).
 		command, _ := params["command"].(string)
-		arguments := []string{command}
+		arguments := []string{}
 		if values, ok := params["args"].([]any); ok {
 			for _, value := range values {
 				if text, ok := value.(string); ok {
@@ -636,14 +636,12 @@ func (host *Host) clientRequest(id any, method string, raw any) {
 				}
 			}
 		}
-		if command == "" {
-			err = errors.New("missing remote command")
-		}
-		if cwd, _ := params["cwd"].(string); cwd != "" && cwd != work {
-			err = errors.New("remote terminal cwd must be workspace root")
-		}
 		if values, ok := params["env"].([]any); ok && len(values) > 0 {
-			err = errors.New("remote environment overrides are not supported")
+			err = errors.New("environment overrides are not supported; set them in the remote command")
+		}
+		var machine, remote string
+		if err == nil {
+			machine, remote, err = terminalSSH(command, arguments)
 		}
 		if err == nil {
 			id := randomToken()
@@ -655,9 +653,8 @@ func (host *Host) clientRequest(id any, method string, raw any) {
 			go func() {
 				defer close(terminal.done)
 				defer cancel()
-				owner := host.server.Store.Snapshot().Users[host.session.Owner]
-				var failure error
-				terminal.result, failure = host.server.execute(ctx, &peer{user: owner, epoch: host.key.PrincipalEpoch}, host.session, arguments)
+				output, failure := host.server.sshMachine(ctx, host.session, machineRequest{Machine: machine, Command: remote})
+				terminal.result = ToolResult{Exit: output.Exit, Output: output.Output}
 				if failure != nil {
 					terminal.result.Error = failure.Error()
 				}
@@ -701,35 +698,8 @@ func (host *Host) clientRequest(id any, method string, raw any) {
 			default:
 			}
 		}
-	case "fs/read_text_file":
-		lock.Lock()
-		var data []byte
-		if err = host.authorized(); err == nil {
-			data, err = readFile(work, name, 0, MaxFileBytes)
-		}
-		lock.Unlock()
-		result = map[string]string{"content": string(data)}
-	case "fs/write_text_file":
-		content, _ := params["content"].(string)
-		lock.Lock()
-		if err = host.authorized(); err != nil {
-			lock.Unlock()
-			break
-		}
-		var previous []byte
-		previous, err = readFile(work, name, 0, MaxFileBytes)
-		base := ""
-		if err == nil {
-			base = digest(previous)
-		}
-		workspace := host.server.Store.Snapshot().Workspaces[host.session.Workspace]
-		if err == nil || os.IsNotExist(err) {
-			err = writeFile(work, workspace.Quota, FileWrite{Path: name, Data: []byte(content), Base: base})
-		}
-		lock.Unlock()
-		result = map[string]any{}
 	default:
-		err = errors.New("local tool execution denied; use the explicit Fenbase remote executor")
+		err = errors.New("not available on the central machine: use your own file tools for workspace files, and machine_acquire plus ssh for commands")
 	}
 	response := map[string]any{"jsonrpc": "2.0", "id": id, "result": result}
 	if host.protocol == "zcode" {
@@ -741,3 +711,11 @@ func (host *Host) clientRequest(id any, method string, raw any) {
 	}
 	host.write(response)
 }
+
+var zcodeTools = func() []string {
+	tools := []string{"Read", "Write", "Edit"}
+	for _, name := range fenbaseTools {
+		tools = append(tools, "mcp__fenbase__"+name)
+	}
+	return tools
+}()

@@ -32,6 +32,7 @@ type Config struct {
 	Gateways         []string                 `json:"gateways,omitempty"`
 	MaxJobsPerUser   int                      `json:"max_jobs_per_user,omitempty"`
 	Lifecycle        LifecycleConfig          `json:"lifecycle,omitempty"`
+	SSHHosts         []SSHHost                `json:"ssh_hosts,omitempty"`
 }
 type Message struct {
 	Version   int             `json:"v"`

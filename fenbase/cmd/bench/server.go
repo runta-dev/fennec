@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"fennec/fenbase"
+	"fennec/fenbase/sshmachine"
 )
 
 func serverSmoke(def definition, maximum, budget int, capacity bool) (report result) {
@@ -34,7 +35,11 @@ func serverSmoke(def definition, maximum, budget int, capacity bool) (report res
 		return report
 	}
 	defer os.RemoveAll(directory)
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	limit := 10 * time.Minute
+	if value, err := time.ParseDuration(os.Getenv("FENBASE_BENCH_TIMEOUT")); err == nil {
+		limit = value
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 	profile, err := mockProfile(def, mock.server.URL)
 	if err != nil {
@@ -60,8 +65,24 @@ func serverSmoke(def definition, maximum, budget int, capacity bool) (report res
 		report.Error = err.Error()
 		return report
 	}
+	mock.work = store.WorkPath(workspace.ID)
+	var machine *sshmachine.Machine
+	var hosts []fenbase.SSHHost
+	var cloud fenbase.CloudConfig
+	if os.Getenv("FENBASE_BENCH_MACHINE_PROVIDER") == "runta" {
+		// A real cloud computer on the endpoint's (test) account, funded by
+		// a token the caller passes in FENBASE_BENCH_RUNTA_TOKEN.
+		cloud = fenbase.CloudConfig{Endpoint: os.Getenv("FENBASE_BENCH_RUNTA_ENDPOINT"), TokenEnv: "FENBASE_BENCH_RUNTA_TOKEN", MaxRuntimes: 1}
+	} else if os.Getenv("FENBASE_BENCH_TOOLS") == "1" {
+		if machine, err = sshmachine.Start(filepath.Join(directory, "machine")); err != nil {
+			report.Error = err.Error()
+			return report
+		}
+		defer machine.Close()
+		hosts = []fenbase.SSHHost{{Name: "bench-machine", Address: machine.Address, User: machine.User, HostKey: machine.HostKey, IdentityFile: machine.IdentityFile, Workspaces: []string{"bench"}}}
+	}
 	httpServer := httptest.NewUnstartedServer(nil)
-	server := fenbase.NewServer(store, fenbase.Config{Listen: httpServer.Listener.Addr().String(), InsecureLoopback: true, HBA: []fenbase.HBARule{{CIDR: "127.0.0.0/8", User: "*", Workspace: "*", Method: "scram-sha-256"}}, Harnesses: map[string]fenbase.HarnessConfig{def.ID: profile}})
+	server := fenbase.NewServer(store, fenbase.Config{SSHHosts: hosts, Cloud: cloud, Listen: httpServer.Listener.Addr().String(), InsecureLoopback: true, HBA: []fenbase.HBARule{{CIDR: "127.0.0.0/8", User: "*", Workspace: "*", Method: "scram-sha-256"}}, Harnesses: map[string]fenbase.HarnessConfig{def.ID: profile}})
 	defer server.Close()
 	httpServer.Config.Handler = server.Handler()
 	httpServer.Start()
@@ -77,15 +98,6 @@ func serverSmoke(def definition, maximum, budget int, capacity bool) (report res
 		return report
 	}
 	defer client.Close()
-	if os.Getenv("FENBASE_BENCH_TOOLS") == "1" {
-		worker, failure := fenbase.Dial(ctx, uri)
-		if failure != nil {
-			report.Error = failure.Error()
-			return report
-		}
-		defer worker.Close()
-		go fenbase.RunWorker(ctx, worker, "mock-worker", filepath.Join(directory, "worker"))
-	}
 	started := time.Now()
 	processTree := []*process{{command: &exec.Cmd{Process: &os.Process{Pid: os.Getpid()}}}}
 	baseline := resourceSample(processTree, 0, started)
@@ -112,6 +124,14 @@ sessions:
 			case <-ctx.Done():
 				report.Stop = "server-timeout"
 				report.Error = ctx.Err().Error()
+				for _, id := range report.SessionIDs {
+					events, _ := store.Events(fenbase.Session{ID: id, Workspace: workspace.ID}, 0, 1000)
+					for _, entry := range events {
+						if entry.Kind != "harness.output" || strings.Contains(string(entry.Data), "request_permission") || strings.Contains(string(entry.Data), "tool_call") {
+							report.Error += "\n" + entry.Kind + " " + string(entry.Data)
+						}
+					}
+				}
 				return report
 			case message, open := <-client.Events():
 				if !open {
@@ -125,14 +145,6 @@ sessions:
 				}
 				if event.Kind == "session.ready" && !inputSent {
 					inputSent = true
-					if os.Getenv("FENBASE_BENCH_TOOLS") == "1" {
-						started := time.Now()
-						if err = client.Call(ctx, "compute.acquire", "", map[string]string{"provider": "connected"}, nil); err != nil {
-							report.Error = err.Error()
-							return report
-						}
-						report.LeaseMS = float64(time.Since(started).Microseconds()) / 1000
-					}
 					if err = client.Call(ctx, "session.input", session.ID, map[string]string{"text": "Reply with the mock marker."}, nil); err != nil {
 						report.Error = err.Error()
 						return report
@@ -147,7 +159,7 @@ sessions:
 				json.Unmarshal(event.Data, &entry)
 				var native map[string]any
 				json.Unmarshal([]byte(entry.Line), &native)
-				completed := native["method"] == "turn/completed" || native["type"] == "result" || native["type"] == "agent_end"
+				completed := event.Kind == "turn.completed" || native["method"] == "turn/completed" || native["type"] == "result" || native["type"] == "agent_end"
 				if id, ok := native["id"].(string); ok && strings.HasPrefix(id, "turn-") && (def.Protocol == "acp" || def.Protocol == "grok") && native["result"] != nil {
 					completed = true
 				}
@@ -156,10 +168,9 @@ sessions:
 				}
 				if sawMarker && completed {
 					if os.Getenv("FENBASE_BENCH_TOOLS") == "1" {
-						data, failure := os.ReadFile(filepath.Join(store.WorkPath(workspace.ID), "remote-proof.txt"))
-						if failure != nil || string(data) != "FENBASE_REMOTE_OK" {
-							report.Stop = "remote-tool-unverified"
-							report.Error = fmt.Sprintf("remote workspace result missing: %v", failure)
+						if failure := verifyMachineFlow(store, session, workspace, machine, mock, &report); failure != "" {
+							report.Stop = "agent-flow-unverified"
+							report.Error = failure
 							events, _ := store.Events(session, 0, 1000)
 							if trace := os.Getenv("FENBASE_BENCH_TRACE"); trace != "" {
 								data, _ := json.Marshal(events)
@@ -201,4 +212,60 @@ sessions:
 	}
 	report.Stop = "session-cap-lower-bound"
 	return report
+}
+
+// verifyMachineFlow checks the scripted agent turn end to end: the native
+// write landed in the workspace, the agent acquired a machine, its SSH
+// command ran on that machine (and nothing came back into the workspace), and
+// it released the machine.
+func verifyMachineFlow(store *fenbase.Store, session fenbase.Session, workspace fenbase.Workspace, machine *sshmachine.Machine, mock *mockProvider, report *result) string {
+	work := store.WorkPath(workspace.ID)
+	counts := mock.counts()
+	flow := []string{}
+	if counts["step:native_write:unavailable"] > 0 {
+		flow = append(flow, "native-write:unavailable")
+	} else if data, err := os.ReadFile(filepath.Join(work, "native-proof.txt")); err != nil || string(data) != "FENBASE_NATIVE_WRITE_OK" {
+		return fmt.Sprintf("native write did not reach the workspace: %v", err)
+	} else if counts["step:mcp_write"] > 0 {
+		flow = append(flow, "write-over-mcp")
+	} else {
+		flow = append(flow, "native-write")
+	}
+	if machine == nil {
+		if counts["step:ssh_output_seen"] == 0 {
+			return fmt.Sprintf("ssh output from the cloud computer never reached the agent (acquire=%d ssh=%d)", counts["step:machine_acquire"], counts["step:ssh"])
+		}
+	} else if data, err := os.ReadFile(filepath.Join(machine.Directory, "ssh-proof.txt")); err != nil || string(data) != "FENBASE_SSH_OK" {
+		return fmt.Sprintf("ssh command did not run on the acquired machine (acquire=%d ssh=%d): %v", counts["step:machine_acquire"], counts["step:ssh"], err)
+	}
+	if _, err := os.Stat(filepath.Join(work, "ssh-proof.txt")); err == nil {
+		return "machine output leaked into the workspace"
+	}
+	flow = append(flow, "acquire", "ssh")
+	events, _ := store.Events(session, 0, 1000)
+	released := false
+	for _, event := range events {
+		if event.Kind == "machine.released" {
+			released = true
+		}
+	}
+	for _, lease := range store.Snapshot().Leases {
+		if lease.Session == session.ID && lease.State != "released" {
+			released = false
+		}
+		if lease.Session == session.ID {
+			report.Leases = append(report.Leases, map[string]any{"lease": lease.ID, "provider": lease.Provider, "runtime": lease.Runtime, "state": lease.State, "created": lease.Created, "error": lease.Error})
+		}
+	}
+	for _, event := range events {
+		if strings.HasPrefix(event.Kind, "machine.") {
+			report.MachineEvents = append(report.MachineEvents, map[string]any{"kind": event.Kind, "time": event.Time, "data": event.Data})
+		}
+	}
+	if !released {
+		return "machine was not released"
+	}
+	flow = append(flow, "release")
+	report.Flow = strings.Join(flow, " -> ")
+	return ""
 }

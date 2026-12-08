@@ -99,6 +99,9 @@ func (server *Server) executeCloud(ctx context.Context, workspace Workspace, job
 		return ToolResult{}, err
 	}
 	defer connection.Close()
+	if err = ensureWorker(connection, selected.ID); err != nil {
+		return ToolResult{}, err
+	}
 	return server.executeSSH(ctx, workspace, job, connection, "'/tmp/fenbase-"+selected.ID+"/fenbase' execute-job")
 }
 

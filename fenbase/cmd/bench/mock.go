@@ -19,7 +19,155 @@ type mockProvider struct {
 	server   *httptest.Server
 	mu       sync.Mutex
 	requests map[string]int
-	toolSent bool
+	step     int
+	work     string
+}
+
+// The scripted agent turn (FEN-1235): write a workspace file with the
+// harness's own write tool, acquire a machine, run a command on it over SSH,
+// release it, then answer. Each model request that offers tools advances one
+// step; steps whose tool the harness does not offer are skipped and counted.
+const sshProofCommand = "printf FENBASE_SSH_OK > ssh-proof.txt; printf FENBASE_SSH_OUTPUT; echo; uname -srm; hostname"
+
+func (provider *mockProvider) nextStep(tools []any, body string) (string, string, string) {
+	if strings.Contains(body, "FENBASE_SSH_OUTPUT") {
+		provider.requests["step:ssh_output_seen"]++
+	}
+	machineProvider := os.Getenv("FENBASE_BENCH_MACHINE_PROVIDER")
+	if machineProvider == "" {
+		machineProvider = "connected"
+	}
+	type offered struct {
+		name, namespace string
+		schema          map[string]any
+	}
+	var list []offered
+	for _, entry := range tools {
+		tool, _ := entry.(map[string]any)
+		if nested, ok := tool["function"].(map[string]any); ok {
+			tool = nested
+		}
+		name, _ := tool["name"].(string)
+		schema, _ := tool["parameters"].(map[string]any)
+		if schema == nil {
+			schema, _ = tool["input_schema"].(map[string]any)
+		}
+		if schema == nil {
+			schema, _ = tool["inputSchema"].(map[string]any)
+		}
+		list = append(list, offered{name, "", schema})
+		if nested, ok := tool["tools"].([]any); ok {
+			for _, item := range nested {
+				function, _ := item.(map[string]any)
+				inner, _ := function["name"].(string)
+				innerSchema, _ := function["parameters"].(map[string]any)
+				list = append(list, offered{inner, name, innerSchema})
+			}
+		}
+	}
+	mcp := func(base string, arguments map[string]any) (string, string, string, bool) {
+		for _, tool := range list {
+			if tool.namespace != "" && tool.name == base {
+				data, _ := json.Marshal(arguments)
+				return base, tool.namespace, string(data), true
+			}
+			for _, candidate := range []string{base, "mcp__fenbase__" + base, "fenbase_" + base, "mcp_fenbase_" + base, "fenbase__" + base} {
+				if tool.name == candidate && tool.namespace == "" {
+					data, _ := json.Marshal(arguments)
+					return candidate, "", string(data), true
+				}
+			}
+		}
+		for _, tool := range list {
+			if tool.name == "call_mcp_tool" {
+				data, _ := json.Marshal(map[string]any{"ServerName": "fenbase", "ToolName": base, "Arguments": arguments})
+				return "call_mcp_tool", "", string(data), true
+			}
+			if tool.name == "use_tool" {
+				data, _ := json.Marshal(map[string]any{"tool_name": "fenbase__" + base, "tool_input": arguments})
+				return "use_tool", "", string(data), true
+			}
+		}
+		return "", "", "", false
+	}
+	relevant := false
+	for _, tool := range list {
+		if strings.HasSuffix(tool.name, "machine_acquire") || tool.name == "use_tool" || tool.name == "call_mcp_tool" {
+			relevant = true
+		}
+	}
+	if !relevant {
+		return "", "", ""
+	}
+	for provider.step < 5 {
+		step := provider.step
+		provider.step++
+		switch step {
+		case 0:
+			for _, tool := range list {
+				if tool.namespace != "" || !slicesContains([]string{"Write", "write", "write_file", "WriteFile", "write_to_file", "create_file"}, tool.name) {
+					continue
+				}
+				properties, _ := tool.schema["properties"].(map[string]any)
+				arguments := map[string]any{}
+				for _, key := range []string{"file_path", "filePath", "path", "Path", "TargetFile", "absolute_path"} {
+					if _, ok := properties[key]; ok {
+						arguments[key] = filepath.Join(provider.work, "native-proof.txt")
+						break
+					}
+				}
+				for _, key := range []string{"content", "Content", "contents", "CodeContent", "file_text"} {
+					if _, ok := properties[key]; ok {
+						arguments[key] = "FENBASE_NATIVE_WRITE_OK"
+						break
+					}
+				}
+				data, _ := json.Marshal(arguments)
+				provider.requests["step:native_write:"+tool.name]++
+				return tool.name, "", string(data)
+			}
+			if name, namespace, arguments, ok := mcp("workspace_write", map[string]any{"path": "native-proof.txt", "content": "FENBASE_NATIVE_WRITE_OK", "base": ""}); ok {
+				provider.requests["step:mcp_write"]++
+				return name, namespace, arguments
+			}
+			provider.requests["step:native_write:unavailable"]++
+		case 1:
+			if name, namespace, arguments, ok := mcp("machine_acquire", map[string]any{"machine": "m1", "provider": machineProvider}); ok {
+				provider.requests["step:machine_acquire"]++
+				return name, namespace, arguments
+			}
+		case 2:
+			// A cloud computer is still provisioning until a result says
+			// ready; acquire again with the same name to keep waiting.
+			if provider.requests["step:machine_acquire"] > 0 && !strings.Contains(body, "run commands with ssh") && provider.requests["step:machine_acquire"] < 20 {
+				provider.step = 2
+				if name, namespace, arguments, ok := mcp("machine_acquire", map[string]any{"machine": "m1", "provider": machineProvider}); ok {
+					provider.requests["step:machine_acquire"]++
+					return name, namespace, arguments
+				}
+			}
+		case 3:
+			if name, namespace, arguments, ok := mcp("ssh", map[string]any{"machine": "m1", "command": sshProofCommand}); ok {
+				provider.requests["step:ssh"]++
+				return name, namespace, arguments
+			}
+		case 4:
+			if name, namespace, arguments, ok := mcp("machine_release", map[string]any{"machine": "m1"}); ok {
+				provider.requests["step:machine_release"]++
+				return name, namespace, arguments
+			}
+		}
+	}
+	return "", "", ""
+}
+
+func slicesContains(values []string, value string) bool {
+	for _, item := range values {
+		if item == value {
+			return true
+		}
+	}
+	return false
 }
 
 func (provider *mockProvider) counts() map[string]int {
@@ -63,38 +211,51 @@ func (provider *mockProvider) serve(writer http.ResponseWriter, request *http.Re
 			writer.(http.Flusher).Flush()
 		}
 		if os.Getenv("FENBASE_BENCH_TOOLS") == "1" {
-			values := []byte{}
-			for _, argument := range []string{"/bin/sh", "-c", "printf FENBASE_REMOTE_OK > remote-proof.txt"} {
-				values = append(values, field(1, field(3, []byte(argument)))...)
+			http.NewResponseController(writer).SetReadDeadline(time.Now().Add(60 * time.Second))
+			text := func(key, value string) []byte {
+				return field(2, append(field(1, []byte(key)), field(2, field(3, []byte(value)))...))
 			}
-			entry := append(field(1, []byte("command")), field(2, field(6, values))...)
-			args := append(field(1, []byte("fenbase_remote_exec")), field(2, entry)...)
-			args = append(args, field(3, []byte("call_mock"))...)
-			args = append(args, field(4, []byte("fenbase"))...)
-			args = append(args, field(5, []byte("remote_exec"))...)
-			args = append(args, field(9, []byte("fenbase"))...)
-			execution := append([]byte{8, 1}, field(15, []byte("exec_mock"))...)
-			execution = append(execution, field(11, args)...)
-			frame(0, field(2, execution))
-			http.NewResponseController(writer).SetReadDeadline(time.Now().Add(20 * time.Second))
-			for {
-				header := make([]byte, 5)
-				if _, err := io.ReadFull(request.Body, header); err != nil {
-					break
+			mcpCall := func(tool string, arguments ...string) []byte {
+				args := field(1, []byte("fenbase_"+tool))
+				for index := 0; index+1 < len(arguments); index += 2 {
+					args = append(args, text(arguments[index], arguments[index+1])...)
 				}
-				size := binary.BigEndian.Uint32(header[1:])
-				if size > 8<<20 {
-					break
-				}
-				data := make([]byte, size)
-				if _, err := io.ReadFull(request.Body, data); err != nil {
-					break
-				}
-				if len(data) > 0 && data[0] == 18 {
-					if trace := os.Getenv("FENBASE_BENCH_TRACE"); trace != "" {
-						os.WriteFile(filepath.Join(trace, "cursor-exec.bin"), data, 0600)
+				args = append(args, field(3, []byte("call_"+tool))...)
+				args = append(args, field(4, []byte("fenbase"))...)
+				args = append(args, field(5, []byte(tool))...)
+				args = append(args, field(9, []byte("fenbase"))...)
+				return field(11, args)
+			}
+			write := append(field(1, []byte(filepath.Join(provider.work, "native-proof.txt"))), field(2, []byte("FENBASE_NATIVE_WRITE_OK"))...)
+			write = append(write, field(3, []byte("call_write"))...)
+			steps := [][]byte{field(3, write), mcpCall("machine_acquire", "machine", "m1", "provider", "connected"), mcpCall("ssh", "machine", "m1", "command", sshProofCommand), mcpCall("machine_release", "machine", "m1")}
+			names := []string{"step:native_write:write_args", "step:machine_acquire", "step:ssh", "step:machine_release"}
+			for index, step := range steps {
+				execution := append([]byte{8, byte(index + 1)}, field(15, []byte(fmt.Sprintf("exec_mock_%d", index)))...)
+				execution = append(execution, step...)
+				frame(0, field(2, execution))
+				provider.mu.Lock()
+				provider.requests[names[index]]++
+				provider.mu.Unlock()
+				for {
+					header := make([]byte, 5)
+					if _, err := io.ReadFull(request.Body, header); err != nil {
+						break
 					}
-					break
+					size := binary.BigEndian.Uint32(header[1:])
+					if size > 8<<20 {
+						break
+					}
+					data := make([]byte, size)
+					if _, err := io.ReadFull(request.Body, data); err != nil {
+						break
+					}
+					if len(data) > 0 && data[0] == 18 {
+						if trace := os.Getenv("FENBASE_BENCH_TRACE"); trace != "" {
+							os.WriteFile(filepath.Join(trace, fmt.Sprintf("cursor-exec-%d.bin", index)), data, 0600)
+						}
+						break
+					}
 				}
 			}
 		}
@@ -135,13 +296,13 @@ func (provider *mockProvider) serve(writer http.ResponseWriter, request *http.Re
 	}
 	stream, _ := body["stream"].(bool)
 	text := "FENBASE_MOCK_OK"
-	toolName := ""
-	toolNamespace := ""
-	deferredTools := false
+	toolName, toolNamespace, arguments, callID := "", "", "", "call_mock"
 	if os.Getenv("FENBASE_BENCH_TOOLS") == "1" {
 		if trace := os.Getenv("FENBASE_BENCH_TRACE"); trace != "" && body["tools"] != nil {
 			data, _ := json.Marshal(body["tools"])
-			os.WriteFile(filepath.Join(trace, "tools.json"), data, 0600)
+			os.WriteFile(filepath.Join(trace, fmt.Sprintf("tools-%d.json", time.Now().UnixNano())), data, 0600)
+			whole, _ := json.Marshal(body)
+			os.WriteFile(filepath.Join(trace, fmt.Sprintf("request-%d.json", time.Now().UnixNano())), whole, 0600)
 		}
 		tools, _ := body["tools"].([]any)
 		for _, entry := range tools {
@@ -150,39 +311,17 @@ func (provider *mockProvider) serve(writer http.ResponseWriter, request *http.Re
 				tool = nested
 			}
 			name, _ := tool["name"].(string)
-			if name == "use_tool" {
-				deferredTools = true
-			}
-			if nested, ok := tool["tools"].([]any); ok {
-				for _, item := range nested {
-					function, _ := item.(map[string]any)
-					if function["name"] == "remote_exec" {
-						toolName = "remote_exec"
-						toolNamespace = name
-					}
-				}
-			}
 			provider.mu.Lock()
 			provider.requests["tool:"+name]++
 			provider.mu.Unlock()
-			if strings.Contains(name, "remote_exec") {
-				toolName = name
-			}
 		}
-		if toolName == "" && deferredTools {
-			toolName = "use_tool"
+		if len(tools) > 0 {
+			provider.mu.Lock()
+			raw, _ := json.Marshal(body)
+			toolName, toolNamespace, arguments = provider.nextStep(tools, string(raw))
+			callID = fmt.Sprintf("call_mock_%d", provider.step)
+			provider.mu.Unlock()
 		}
-		provider.mu.Lock()
-		if provider.toolSent {
-			toolName = ""
-		} else if toolName != "" {
-			provider.toolSent = true
-		}
-		provider.mu.Unlock()
-	}
-	arguments := `{"command":["/bin/sh","-c","printf FENBASE_REMOTE_OK > remote-proof.txt"],"toolSummary":"Verify execution endpoint"}`
-	if toolName == "use_tool" {
-		arguments = `{"tool_name":"fenbase__remote_exec","tool_input":{"command":["/bin/sh","-c","printf FENBASE_REMOTE_OK > remote-proof.txt"]}}`
 	}
 	sequence := 0
 	send := func(event string, value any) {
@@ -207,7 +346,7 @@ func (provider *mockProvider) serve(writer http.ResponseWriter, request *http.Re
 	case strings.HasSuffix(request.URL.Path, "/responses"):
 		item := map[string]any{"id": "msg_mock", "type": "message", "role": "assistant", "status": "completed", "content": []any{map[string]any{"type": "output_text", "text": text, "annotations": []any{}}}}
 		if toolName != "" {
-			item = map[string]any{"id": "fc_mock", "type": "function_call", "call_id": "call_mock", "name": toolName, "arguments": arguments, "status": "completed"}
+			item = map[string]any{"id": "fc_" + callID, "type": "function_call", "call_id": callID, "name": toolName, "arguments": arguments, "status": "completed"}
 			if toolNamespace != "" {
 				item["namespace"] = toolNamespace
 			}
@@ -233,8 +372,8 @@ func (provider *mockProvider) serve(writer http.ResponseWriter, request *http.Re
 			added["arguments"] = ""
 			added["status"] = "in_progress"
 			send("response.output_item.added", map[string]any{"type": "response.output_item.added", "output_index": 0, "item": added})
-			send("response.function_call_arguments.delta", map[string]any{"type": "response.function_call_arguments.delta", "item_id": "fc_mock", "output_index": 0, "delta": arguments})
-			send("response.function_call_arguments.done", map[string]any{"type": "response.function_call_arguments.done", "item_id": "fc_mock", "output_index": 0, "arguments": arguments})
+			send("response.function_call_arguments.delta", map[string]any{"type": "response.function_call_arguments.delta", "item_id": "fc_" + callID, "output_index": 0, "delta": arguments})
+			send("response.function_call_arguments.done", map[string]any{"type": "response.function_call_arguments.done", "item_id": "fc_" + callID, "output_index": 0, "arguments": arguments})
 			send("response.output_item.done", map[string]any{"type": "response.output_item.done", "output_index": 0, "item": item})
 			send("response.completed", map[string]any{"type": "response.completed", "response": response})
 			return
@@ -247,7 +386,7 @@ func (provider *mockProvider) serve(writer http.ResponseWriter, request *http.Re
 		send("response.completed", map[string]any{"type": "response.completed", "response": response})
 	case strings.HasSuffix(request.URL.Path, "/chat/completions"):
 		if toolName != "" {
-			tool := map[string]any{"index": 0, "id": "call_mock", "type": "function", "function": map[string]string{"name": toolName, "arguments": arguments}}
+			tool := map[string]any{"index": 0, "id": callID, "type": "function", "function": map[string]string{"name": toolName, "arguments": arguments}}
 			if !stream {
 				json.NewEncoder(writer).Encode(map[string]any{"id": "chat_mock", "object": "chat.completion", "model": model, "choices": []any{map[string]any{"index": 0, "message": map[string]any{"role": "assistant", "tool_calls": []any{tool}}, "finish_reason": "tool_calls"}}})
 				return
@@ -271,7 +410,7 @@ func (provider *mockProvider) serve(writer http.ResponseWriter, request *http.Re
 		if toolName != "" {
 			var args any
 			json.Unmarshal([]byte(arguments), &args)
-			block := map[string]any{"type": "tool_use", "id": "call_mock", "name": toolName, "input": args}
+			block := map[string]any{"type": "tool_use", "id": callID, "name": toolName, "input": args}
 			if !stream {
 				json.NewEncoder(writer).Encode(map[string]any{"id": "msg_mock", "type": "message", "role": "assistant", "model": model, "content": []any{block}, "stop_reason": "tool_use", "usage": map[string]int{"input_tokens": 1, "output_tokens": 1}})
 				return
@@ -315,7 +454,11 @@ func mockSetup(def definition, home, endpoint string) ([]string, error) {
 	var err error
 	switch def.ID {
 	case "codex", "codex-desktop":
-		err = write("config.toml", fmt.Sprintf("model = 'fenbase-mock'\nmodel_provider = 'mock'\n[model_providers.mock]\nname = 'Fenbase mock'\nbase_url = '%s/v1'\nwire_api = 'responses'\nrequires_openai_auth = false\n", endpoint))
+		model := os.Getenv("FENBASE_BENCH_CODEX_MODEL")
+		if model == "" {
+			model = "fenbase-mock"
+		}
+		err = write("config.toml", fmt.Sprintf("model = '%s'\nmodel_provider = 'mock'\n[model_providers.mock]\nname = 'Fenbase mock'\nbase_url = '%s/v1'\nwire_api = 'responses'\nrequires_openai_auth = false\n", model, endpoint))
 	case "kimi":
 		err = write(".kimi-code/config.toml", fmt.Sprintf("default_model = 'mock'\n[providers.mock]\ntype = 'kimi'\nbase_url = '%s/v1'\napi_key = 'fenbase-mock'\n[models.mock]\nprovider = 'mock'\nmodel = 'fenbase-mock'\nmax_context_size = 65536\ncapabilities = ['tool_use']\n", endpoint))
 	case "grok":

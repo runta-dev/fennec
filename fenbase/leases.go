@@ -26,6 +26,9 @@ type CloudConfig struct {
 type Lease struct {
 	ID           string    `json:"id"`
 	Workspace    string    `json:"workspace"`
+	Session      string    `json:"session,omitempty"`
+	Name         string    `json:"name,omitempty"`
+	Target       string    `json:"target,omitempty"`
 	Provider     string    `json:"provider"`
 	State        string    `json:"state"`
 	Runtime      string    `json:"runtime,omitempty"`
@@ -88,7 +91,7 @@ func (server *Server) acquireLease(ctx context.Context, workspace Workspace, pro
 	count := 0
 	snapshot := server.Store.Snapshot()
 	for _, lease := range snapshot.Leases {
-		if lease.Workspace == workspace.ID && lease.State != "released" {
+		if lease.Workspace == workspace.ID && lease.Session == "" && lease.State != "released" {
 			return Lease{}, errors.New("workspace already has a lease; renew or release it")
 		}
 		principal := lease.Principal
@@ -175,6 +178,13 @@ func (server *Server) provisionCloud(ctx context.Context, lease Lease) (Lease, e
 		return lease, err
 	}
 	runtime, err := client.CreateIsolated(ctx, "fenbase-"+lease.ID)
+	var refused *runta.APIError
+	if errors.As(err, &refused) && refused.Status >= 400 && refused.Status < 500 {
+		lease.State = "released"
+		lease.Error = "Runta refused to create the cloud computer: " + refused.Error()
+		server.saveLease(lease)
+		return lease, err
+	}
 	if err != nil {
 		lease.State = "provisioning-unknown"
 		lease.Error = "creation outcome unknown; reconciliation required"
@@ -213,11 +223,10 @@ func (server *Server) prepareCloudLocked(ctx context.Context, lease Lease) (Leas
 	if err != nil {
 		return lease, err
 	}
-	defer connection.Close()
-	stop := context.AfterFunc(ctx, func() { connection.Close() })
-	defer stop()
-	if err = uploadWorker(connection, lease.ID); err != nil {
-		return lease, err
+	connection.Close()
+	lease = server.Store.Snapshot().Leases[lease.ID]
+	if lease.State == "released" || lease.State == "releasing" {
+		return lease, nil
 	}
 	lease.State = "ready"
 	lease.Error = ""

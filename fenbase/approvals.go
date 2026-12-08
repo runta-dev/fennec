@@ -23,11 +23,30 @@ func approvalMethod(method string) bool {
 	return false
 }
 
+// fenbaseTools are this server's MCP tools. Native harnesses title them in
+// several ways; each of these is approved automatically, as are native file
+// operations, which the sandbox already confines to the workspace.
+var fenbaseTools = []string{"workspace_read", "workspace_write", "machine_acquire", "ssh", "machine_list", "machine_renew", "machine_release", "thread_report", "thread_ask"}
+
+func fenbaseToolTitle(title string, names ...string) bool {
+	if len(names) == 0 {
+		names = fenbaseTools
+	}
+	for _, name := range names {
+		switch title {
+		case "mcp__fenbase__" + name, "fenbase_" + name, "fenbase__" + name, "Run mcp_fenbase_" + name, "fenbase_" + name + ": " + name, "mcp_fenbase_" + name, "MCP Tool " + name:
+			return true
+		}
+	}
+	return false
+}
+
 func remotePermission(params map[string]any) string {
 	tool, _ := params["toolCall"].(map[string]any)
 	title, _ := tool["title"].(string)
-	switch title {
-	case "mcp__fenbase__remote_exec", "mcp__fenbase__workspace_read", "mcp__fenbase__workspace_write", "mcp__fenbase__thread_report", "mcp__fenbase__thread_ask", "fenbase_remote_exec", "fenbase__remote_exec", "Run mcp_fenbase_remote_exec", "fenbase_remote_exec: remote_exec":
+	kind, _ := tool["kind"].(string)
+	fileTool := title == "Read" || title == "Write" || title == "Edit" || title == "MultiEdit"
+	if fenbaseToolTitle(title) || fileTool || kind == "read" || kind == "edit" || kind == "delete" || kind == "move" || kind == "search" {
 		options, _ := params["options"].([]any)
 		for _, entry := range options {
 			option, _ := entry.(map[string]any)
@@ -38,6 +57,15 @@ func remotePermission(params map[string]any) string {
 		}
 	}
 	return ""
+}
+
+// automaticPermission is true for requests that are the agent's own business
+// (FEN-1235): Fenbase machine and workspace tools and native file operations.
+// Thread reports and questions still go to the person.
+func automaticPermission(params map[string]any) bool {
+	tool, _ := params["toolCall"].(map[string]any)
+	title, _ := tool["title"].(string)
+	return remotePermission(params) != "" && !fenbaseToolTitle(title, "thread_report", "thread_ask")
 }
 
 func (host *Host) queueApproval(id any, method string, raw any) error {
@@ -84,6 +112,26 @@ func (host *Host) queueApproval(id any, method string, raw any) error {
 	}
 	host.approvals[request.ID] = nativeApproval{request, id, option}
 	host.lastActive = time.Now().UTC()
+	if option != "" && automaticPermission(params) {
+		// Fenbase's own tools (machine acquisition, SSH to the session's
+		// machines) and native file operations, which the sandbox confines to
+		// the workspace, are the agent's own business (FEN-1235): approve
+		// them at once instead of waiting for a person.
+		request.Decision = "allow_once"
+		request, claimed, err := host.server.Store.claimApproval(host.session, request)
+		if err != nil || !claimed {
+			return err
+		}
+		approval := nativeApproval{request, id, option}
+		if err := host.writeLocked(nativeResponse(id, approvalResult(approval, "allow_once"))); err != nil {
+			return err
+		}
+		request.State = "resolved"
+		approval.Request = request
+		host.approvals[request.ID] = approval
+		_, err = host.server.Store.AppendEvent(host.session, "request.resolved", request)
+		return err
+	}
 	host.server.notifyCanonicalAsync(host.session.Owner, host.session.Workspace, "pending:"+request.ID, board.Notification{
 		Title: "Approval required",
 		Body:  method,
