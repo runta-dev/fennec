@@ -26,6 +26,12 @@ type Plan = {
 
 const plans: Plan[] = [
   {
+    name: 'Self-hosted', tagline: 'On a Linux server you run',
+    price: 'Free', note: 'No Runta account',
+    action: { label: 'Get started', href: '/self-hosted/#deploy' },
+    features: ['Fennec’s cloud computer on your own server, with Docker', 'Your Mac connects straight to it over SSH', 'You pay your server provider, not Runta'],
+  },
+  {
     name: 'Starter', tagline: 'Your agents’ own cloud computer',
     price: '$30', per: '/month', note: 'About $1 a day',
     action: { label: 'Upgrade to Starter', href: runtaPlans },
@@ -42,12 +48,6 @@ const plans: Plan[] = [
     price: 'Custom', note: 'Run it your way',
     action: { label: 'Talk to us', href: runtaPlans },
     features: ['Bring your own cloud: AWS, GCP, Azure, or on-prem', 'Custom specs and fleets of cloud computers', 'Co-designed with our team for your workflow', 'Invoice billing'],
-  },
-  {
-    name: 'Self-hosted', tagline: 'On a Linux server you run',
-    price: 'Free', note: 'No Runta account',
-    action: { label: 'Get started', href: '/self-hosted/#deploy' },
-    features: ['Fennec’s cloud computer on your own server, with Docker', 'Your Mac connects straight to it over SSH', 'You pay your server provider, not Runta'],
   },
 ];
 
