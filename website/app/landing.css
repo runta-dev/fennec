@@ -4,7 +4,7 @@
    text (design-system.css); the headline is set in Geist like the Pricing
    title and balances its lines so no word is left alone on the last one. */
 :root .fennec-landing .hero h1 { font-family:var(--font-display); font-weight:500; font-size:clamp(34px, 4vw + 20px, 64px); letter-spacing:-0.045em; line-height:1.02; margin-bottom:20px; text-wrap:balance; }
-:root .fennec-landing .hero > p { font-size:clamp(17px, 0.6vw + 13px, 20px); line-height:1.5; max-width:900px; text-wrap:pretty; }
+:root .fennec-landing .hero > p { font-size:clamp(17px, 0.6vw + 13px, 20px); line-height:1.5; max-width:900px; text-wrap:pretty; color:color-mix(in srgb, var(--text) 85%, transparent); }
 .fennec-landing .hero-actions { flex-wrap:wrap; }
 /* Rows holding a Download button align to the top, so the Apple Silicon hint
    under it (fennec.css) hangs below the row instead of shifting its neighbours. */
