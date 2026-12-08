@@ -54,9 +54,12 @@
 .hero-aurora-bands::after{content:"";position:absolute;inset:0;background-image:var(--aurora-stripes),var(--aurora-colors);background-size:200% 100%;background-attachment:fixed;mix-blend-mode:difference;animation:aurora 60s linear infinite}
 @keyframes aurora{from{background-position:50% 50%,50% 50%}to{background-position:350% 50%,350% 50%}}
 @media(prefers-reduced-motion:reduce){.hero-aurora-bands::after{animation:none}}
-/* Fennec's header is frosted glass rather than solid, so the aurora shows
-   through it at the top of the page and content blurs behind it on scroll. */
-:root[data-theme] .site-header.fennec-header{background:color-mix(in srgb,var(--bg) 55%,transparent);-webkit-backdrop-filter:blur(18px) saturate(150%);backdrop-filter:blur(18px) saturate(150%)}
+/* Fennec's header is transparent at the very top of the page, so the aurora
+   shows through it, and fades to dark glass once the page scrolls
+   (data-at-top comes from the script in app/layout.tsx; without it the header
+   stays dark). */
+:root[data-theme] .site-header.fennec-header{background:color-mix(in srgb,var(--bg) 88%,transparent);-webkit-backdrop-filter:blur(18px) saturate(150%);backdrop-filter:blur(18px) saturate(150%);transition:background-color .35s ease,border-color .35s ease,-webkit-backdrop-filter .35s ease,backdrop-filter .35s ease}
+:root[data-theme][data-at-top] .site-header.fennec-header{background:transparent;border-color:transparent;-webkit-backdrop-filter:none;backdrop-filter:none}
 /* Text Generate Effect (components/TextGenerate.tsx): each word fades in and
    un-blurs at its own --tg-delay. */
 .tg-word{display:inline-block;animation:tg-in .7s cubic-bezier(.22,1,.36,1) both;animation-delay:var(--tg-delay,0ms)}
