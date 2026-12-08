@@ -820,7 +820,8 @@ function agentsRemovedRow(removed) {
     const plus = document.createElement('span');
     plus.className = 'agents-removed-plus';
     plus.setAttribute('aria-hidden', 'true');
-    plus.textContent = '+';
+    // A drawn plus sits on the text's center line; the + glyph sits low.
+    plus.innerHTML = '<svg viewBox="0 0 16 16"><path d="M8 3.5v9M3.5 8h9"/></svg>';
     chip.append(createAgentIcon(agent.icon), name, plus);
     chip.onclick = () => {
       hiddenAgents.delete(agent.id);
