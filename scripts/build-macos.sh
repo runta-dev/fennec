@@ -9,6 +9,11 @@ identity="${FENNEC_SIGN_IDENTITY:-Fennec Local Development}"
 deployment_target=13.0
 swift_target="$(uname -m)-apple-macos$deployment_target"
 sign_keychain="${FENNEC_SIGN_KEYCHAIN:-$HOME/Library/Keychains/login.keychain-db}"
+# Optional unlock password file for a dedicated signing keychain. Such a
+# keychain auto-locks after its idle timeout (5 min on Jarvis), and a batch can
+# wait longer than that for a build slot or the release compile, so unlock it
+# right before each codesign (FEN-1195: errSecInternalComponent).
+sign_keychain_password_file="${FENNEC_SIGN_KEYCHAIN_PASSWORD_FILE:-}"
 # One build timestamp shared by bundle metadata and every version label.
 build_stamp=$(TZ=Asia/Singapore date +%m%d%H%M | sed 's/^0*//')
 # Local builds say so in their version; release packaging passes FENNEC_RELEASE=1.
@@ -36,6 +41,9 @@ sign_artifact() {
   if [ "$identity" = - ]; then
     codesign --force --sign - "$@" "$artifact"
   else
+    if [ -n "$sign_keychain_password_file" ]; then
+      security unlock-keychain -p "$(cat "$sign_keychain_password_file")" "$sign_keychain"
+    fi
     codesign --force --options runtime --timestamp --keychain "$sign_keychain" --sign "$identity" "$@" "$artifact"
   fi
 }

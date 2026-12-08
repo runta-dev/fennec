@@ -73,6 +73,13 @@ main() {
     )
     export FENNEC_SIGN_KEYCHAIN="$HOME/Library/Keychains/fennec-macbook-dev.keychain-db"
   fi
+  # The keychain re-locks after 5 idle minutes; build-macos.sh unlocks it again
+  # before each codesign, since slot waits and compiles outlast that (FEN-1195).
+  if [ -z "${FENNEC_SIGN_KEYCHAIN_PASSWORD_FILE:-}" ] &&
+    [ "${FENNEC_SIGN_KEYCHAIN:-}" = "$HOME/Library/Keychains/fennec-macbook-dev.keychain-db" ] &&
+    [ -f "$HOME/.config/fennec-signing/macbook-development.password" ]; then
+    export FENNEC_SIGN_KEYCHAIN_PASSWORD_FILE="$HOME/.config/fennec-signing/macbook-development.password"
+  fi
   zig_version=$(cat "$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)/.zig-version")
   if [ -z "${ZIG:-}" ] && [ -x "$HOME/.local/opt/zig-aarch64-macos-$zig_version/zig" ]; then
     export ZIG="$HOME/.local/opt/zig-aarch64-macos-$zig_version/zig"
