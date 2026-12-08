@@ -1,4 +1,4 @@
-import { Check, Download } from 'lucide-react';
+import { Check } from 'lucide-react';
 import { SiteHeader, SiteFooter } from '../../components/SiteChrome';
 import './pricing.css';
 
@@ -82,10 +82,6 @@ export default function Pricing() {
           <div><dt>Beyond your plan</dt><dd>Usage past what your plan includes is charged from your Runta balance at list price.</dd></div>
           <div><dt>Changing plans</dt><dd>Choose or change a plan in Fennec after you sign in with Runta. Plans renew monthly; cancel anytime.</dd></div>
         </dl>
-      </section>
-
-      <section className="pricing-cta">
-        <span className="download-stack"><a className="button primary" href={download}><Download size={17}/>Download for Mac</a><small className="download-hint">Apple Silicon (M1 or later)</small></span>
       </section>
     </main>
     <SiteFooter/>
