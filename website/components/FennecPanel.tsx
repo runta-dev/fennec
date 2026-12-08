@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { tasks, backgroundSessions, sessionState, sessionTitle, type PanelTab } from "./demo-scenario";
+import { tasks, backgroundSessions, backgroundState, sessionState, sessionTitle, type PanelTab } from "./demo-scenario";
 
 type Props = {
   time: number; tab: PanelTab; onTab: (tab: PanelTab) => void;
@@ -48,7 +48,8 @@ export default function FennecPanel(props: Props) {
     return () => { window.removeEventListener("message", receive); element.removeEventListener("load", loaded); resize.disconnect(); };
   }, []);
   const { time, tab, stopped } = props;
-  const stateKey = tasks.map((t, i) => `${time >= t.start + 1500 && !stopped.includes(i)}:${sessionState(t, time)}:${sessionTitle(t, time)}`).join("|");
+  const stateKey = tasks.map((t, i) => `${time >= t.start + 1500 && !stopped.includes(i)}:${sessionState(t, time)}:${sessionTitle(t, time)}`)
+    .concat(backgroundSessions.map(s => { const b = backgroundState(s, time); return `${b.state}:${b.mark}`; })).join("|");
   useEffect(() => {
     if (!ready) return;
     const p = latest.current;
@@ -57,14 +58,19 @@ export default function FennecPanel(props: Props) {
       status: { state: sessionState(t, p.time).toLowerCase() },
       labels: { "fennec.session": t.session, "fennec.agent": t.command },
     }));
-    sessions.push(...backgroundSessions.map(s => ({
-      address: s.session, state: "live", agent: s.agent, title: s.title, status: { state: s.state },
-      labels: { "fennec.session": s.session, "fennec.agent": s.agent },
-    })));
+    const marks: Record<string, { mark: string; reply: string }> = {};
+    sessions.push(...backgroundSessions.map(s => {
+      const b = backgroundState(s, p.time);
+      if (b.mark) marks[s.session] = { mark: b.mark, reply: b.reply };
+      return {
+        address: s.session, state: "live", agent: s.agent, title: b.title, status: { state: b.state },
+        labels: { "fennec.session": s.session, "fennec.agent": s.agent },
+      };
+    }));
     const activity = ["uname -s && /opt/homebrew/bin/go test -race ./...", "cat go.mod hooks.go hooks_test.go AGENTS.md", "/opt/homebrew/bin/go test ./... -run TestRetryDelayEdgeCases -count=1", "git diff --stat"].map((command, i) => ({
       id: "demo-audit-" + i, kind: "exec", command, workdir: "/tmp/fennec-go-demo", decision: "auto_sandbox", blocked: false, timestamp_ms: Date.now() - (i + 1) * 8000,
     }));
-    frame.current?.contentWindow?.postMessage({ source: "fennec-demo-host", panel: p.tab.toLowerCase(), sessions, activity, theme: siteTheme }, location.origin);
+    frame.current?.contentWindow?.postMessage({ source: "fennec-demo-host", panel: p.tab.toLowerCase(), sessions, marks, activity, theme: siteTheme }, location.origin);
   }, [ready, tab, stateKey, siteTheme]);
   return <iframe ref={frame} className="native-panel" title="Fennec" src="/demo-native/index.html" sandbox="allow-scripts allow-same-origin" style={{ transformOrigin: "top left" }} />;
 }
