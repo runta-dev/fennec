@@ -82,6 +82,7 @@ type Host struct {
 	approvals      map[string]nativeApproval
 	lastActive     time.Time
 	started        time.Time
+	freshThread    bool
 }
 
 func (server *Server) startHost(connection *peer, session Session) (any, error) {
@@ -465,6 +466,9 @@ func (host *Host) read(reader io.Reader, stderr bool) {
 			return
 		}
 		host.observeTurn(message)
+		if message["id"] == "new" && message["error"] != nil && host.retryCodexThread(message["error"]) {
+			continue
+		}
 		if (message["id"] == "init" || message["id"] == "new") && message["error"] != nil {
 			detail := string(payload(message["error"]))
 			detail = host.redact(detail)
@@ -483,9 +487,7 @@ func (host *Host) read(reader io.Reader, stderr bool) {
 			switch host.protocol {
 			case "codex":
 				host.write(map[string]string{"method": "initialized"})
-				params := map[string]any{"cwd": host.server.Store.WorkPath(host.session.Workspace), "approvalPolicy": "never", "sandbox": "danger-full-access"}
-				method, params := agentcmd.SessionRequest("codex", host.session.NativeID, params)
-				host.write(map[string]any{"id": "new", "method": method, "params": params})
+				host.startCodexThread()
 			case "acp":
 				params := map[string]any{"cwd": host.server.Store.WorkPath(host.session.Workspace), "mcpServers": host.mcpServers()}
 				method, params := agentcmd.SessionRequest("acp", host.session.NativeID, params)
@@ -506,7 +508,7 @@ func (host *Host) read(reader io.Reader, stderr bool) {
 					remote, _ = session["sessionId"].(string)
 				}
 			}
-			if remote == "" {
+			if remote == "" && !host.freshThread {
 				remote = host.session.NativeID
 			}
 			if remote != "" {
@@ -539,6 +541,60 @@ func (host *Host) read(reader io.Reader, stderr bool) {
 		host.server.Store.AppendEvent(host.session, "session.error", map[string]string{"message": "native output exceeded limit or could not be read"})
 		host.Stop()
 	}
+}
+
+// startCodexThread resumes the session's Codex thread, or starts a new one
+// when there is nothing to resume. Codex writes a thread's rollout only once
+// the first turn starts, so a session that was never prompted has a
+// native_id that thread/resume rejects with "no rollout found" after a
+// restart (FEN-1242). Such a session starts a fresh thread instead.
+func (host *Host) startCodexThread() {
+	host.mu.Lock()
+	native := host.session.NativeID
+	if native != "" && !host.freshThread {
+		prompted, err := host.server.Store.SessionPrompted(host.session)
+		if err == nil && !prompted {
+			host.freshThread = true
+		}
+	}
+	if host.freshThread {
+		native = ""
+	}
+	fresh := host.freshThread && host.session.NativeID != ""
+	host.mu.Unlock()
+	if fresh {
+		host.server.Store.AppendEvent(host.session, "session.thread.fresh", map[string]string{"previous_native_id": host.session.NativeID, "reason": "never_prompted"})
+	}
+	params := map[string]any{"cwd": host.server.Store.WorkPath(host.session.Workspace), "approvalPolicy": "never", "sandbox": "danger-full-access"}
+	method, params := agentcmd.SessionRequest("codex", native, params)
+	host.write(map[string]any{"id": "new", "method": method, "params": params})
+}
+
+// retryCodexThread handles a thread/resume that Codex rejected because the
+// thread has no rollout: it starts a new thread once instead of failing the
+// session. It reports whether it took over the error.
+func (host *Host) retryCodexThread(failure any) bool {
+	if host.protocol != "codex" {
+		return false
+	}
+	detail, _ := failure.(map[string]any)
+	message, _ := detail["message"].(string)
+	if !strings.Contains(message, "no rollout found") {
+		return false
+	}
+	host.mu.Lock()
+	if host.freshThread || host.session.NativeID == "" {
+		host.mu.Unlock()
+		return false
+	}
+	host.freshThread = true
+	previous := host.session.NativeID
+	host.mu.Unlock()
+	host.server.Store.AppendEvent(host.session, "session.thread.fresh", map[string]string{"previous_native_id": previous, "reason": "no_rollout"})
+	params := map[string]any{"cwd": host.server.Store.WorkPath(host.session.Workspace), "approvalPolicy": "never", "sandbox": "danger-full-access"}
+	method, params := agentcmd.SessionRequest("codex", "", params)
+	host.write(map[string]any{"id": "new", "method": method, "params": params})
+	return true
 }
 
 func (host *Host) markReady(native string) {
