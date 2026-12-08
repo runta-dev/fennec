@@ -348,6 +348,10 @@ func (server *Server) reconcileLeases(parent context.Context) {
 		if lease.Expires.Before(time.Now()) || lease.State == "releasing" {
 			if err := server.releaseLease(ctx, lease, true); err != nil {
 				server.leaseError(lease.ID, fmt.Sprintf("lease cleanup: %v", err))
+			} else if session, ok := server.Store.Snapshot().Sessions[lease.Session]; ok && lease.Session != "" {
+				// The session's ssh config must stop naming the machine.
+				server.Store.AppendEvent(session, "machine.released", map[string]string{"machine": lease.Name, "lease": lease.ID, "reason": "lease expired"})
+				server.writeSSHConfig(ctx, session)
 			}
 		} else if lease.Provider == "runta" && lease.Runtime != "" && (lease.State == "provisioning" || lease.State == "provisioning-unknown") {
 			if _, err := server.prepareCloud(ctx, lease); err != nil {

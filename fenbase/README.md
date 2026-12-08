@@ -272,7 +272,9 @@ fenbase machine renew build 120    # minutes, at most 240 per call
 fenbase machine rm build           # release; the cloud computer is deleted
 ```
 
-Each session home has `~/.ssh/config` (one `Host` per ready machine, with
+Machines are visible per session: the workspace's connected machines plus the
+cloud computers that session created; `ls`, `ssh`, `renew` and `rm` never see
+another session's. Each session home (its own `HOME`) has `~/.ssh/config` (one `Host` per ready machine, with
 `ProxyCommand /usr/bin/fenbase machine connect <name>`) and `known_hosts`
 (pinned host keys). Private keys stay in Fenbase behind a per-session
 ssh-agent socket (`SSH_AUTH_SOCK=/run/fenbase/ssh-agent.sock`) that signs only

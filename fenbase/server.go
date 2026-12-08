@@ -90,6 +90,9 @@ type Server struct {
 	notified         sync.Map
 	admin            *adminMetrics
 	adminWeb         *adminWeb
+	// resolveCloud fills a ready cloud machine's SSH address, user, host key
+	// and signer; nil uses Runta (tests substitute a local SSH server).
+	resolveCloud func(context.Context, *agentMachine) error
 }
 
 func NewServer(store *Store, config Config) *Server {

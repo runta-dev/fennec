@@ -125,7 +125,11 @@ func (server *Server) sessionMachines(ctx context.Context, session Session, reso
 			item.State = "expired"
 		}
 		if resolve && item.State == "ready" {
-			if err := server.resolveRunta(ctx, &item); err != nil {
+			resolveCloud := server.resolveRunta
+			if server.resolveCloud != nil {
+				resolveCloud = server.resolveCloud
+			}
+			if err := resolveCloud(ctx, &item); err != nil {
 				item.State, item.Error = "unavailable", err.Error()
 			}
 		}
@@ -168,11 +172,17 @@ func (server *Server) findMachine(ctx context.Context, session Session, name str
 }
 
 // writeSSHConfig rewrites the session's ~/.ssh/config and known_hosts with
-// one Host per usable machine. Called at session start and whenever the
-// session gets or returns a machine.
+// one Host per usable machine. HOME is the session's own directory
+// (sessions/<id>/home), so each session's ssh and scp read only its own
+// config: the workspace's connected machines plus the cloud computers this
+// session created. Called at session start and whenever the session gets or
+// returns a machine (including lease expiry).
 func (server *Server) writeSSHConfig(ctx context.Context, session Session) error {
+	lock := server.workspaceLock("ssh-config-" + session.ID)
+	lock.Lock()
+	defer lock.Unlock()
 	home := filepath.Join(server.Store.SessionPath(session.Workspace, session.ID), "home")
-	config := "# Written by Fenbase: the machines this session can use. `fenbase machine ls` shows them;\n# `fenbase machine new <name>` adds a Runta cloud computer. Run commands with: ssh <machine> '<command>'\n"
+	config := "# Written by Fenbase for this session only: the machines it can use. `fenbase machine ls` shows them;\n# `fenbase machine new <name>` adds a Runta cloud computer. Run commands with: ssh <machine> '<command>'\n"
 	known := ""
 	for _, machine := range server.sessionMachines(ctx, session, true) {
 		if machine.State != "ready" {
