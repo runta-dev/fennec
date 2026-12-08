@@ -130,6 +130,9 @@ func Run(arguments []string, output io.Writer) error {
 		if len(arguments) < 3 || !launcher.Supported[arguments[1]] || !filepath.IsAbs(arguments[2]) {
 			return errors.New("invalid entry dispatch")
 		}
+		if launcher.ShouldPassthrough(arguments[1], arguments[3:]) {
+			return syscall.Exec(arguments[2], append([]string{arguments[2]}, arguments[3:]...), os.Environ())
+		}
 		home, err := os.UserHomeDir()
 		if err != nil {
 			return err
@@ -187,6 +190,10 @@ func Run(arguments []string, output io.Writer) error {
 		home, err := os.UserHomeDir()
 		if err != nil {
 			return err
+		}
+		shims := filepath.Join(home, ".local/share/fennec/shims")
+		if launcher.ShouldPassthrough(arguments[1], arguments[2:]) {
+			return launcher.ExecPassthrough(arguments[1], arguments[2:], shims)
 		}
 		if runningAsStable(home) {
 			return dispatchStable(home, arguments[1], "", arguments[2:])

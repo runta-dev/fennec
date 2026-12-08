@@ -35,10 +35,72 @@ Three layers route a local command to the cloud computer:
    (`~/.local/bin`, `~/.bun/bin`, `~/.npm-global/bin`, `~/.volta/bin`,
    `/opt/homebrew/bin`, `/usr/local/bin`, nvm and fnm installs). Only symlinks
    are wrapped.
-3. **Dispatch.** Both launchers read `~/.config/fennec/takeover.json`. A
-   selected agent is sent to the cloud broker; any other is `exec`ed locally
-   with no message. If the installed Fennec executable no longer exists, the
-   launchers run the original agent and print
+3. **Dispatch and passthrough.** All three interception layers (PATH shims via
+   `dispatch-agent`, entry wrappers via `dispatch-entry`, and shell functions /
+   stable dispatcher via `dispatch-stable`) evaluate `launcher.ShouldPassthrough`
+   before reading `takeover.json` or starting any cloud session (FEN-1222).
+   Fennec takes over only interactive terminal sessions started by the user
+   from an interactive shell. When any passthrough condition matches, Fennec
+   directly `exec`s the real executable with untouched `argv`, `stdin`,
+   `stdout`, `stderr`, environment, and exit code, skipping cloud sessions,
+   consent, and any Fennec output:
+   - **Escape hatch:** `FENNEC_PASSTHROUGH` is set to any truthy value
+     (non-empty and not `0` or `false`). Generated shims, entry wrappers, and
+     shell functions also short-circuit directly on `FENNEC_PASSTHROUGH`
+     without spawning `fen`.
+   - **Non-TTY stdio:** either `stdin` or `stdout` is not a terminal (pipes,
+     files, JSON-RPC over stdio, redirected scripts, IDE/ADE subprocesses).
+   - **Non-interactive subcommands or flags:** per-agent non-interactive modes
+     (parsing stops at `--`, and option values are skipped so global flags
+     before a subcommand such as `codex -c model=o3 app-server` still match):
+     - `codex`: `app-server`, `exec` (`e`), `exec-server`, `mcp`, `mcp-server`,
+       `proto`, `login`, `logout`, `completion`, `review`, `update`, `doctor`,
+       `sandbox`, `debug`, `apply` (`a`), `plugin`, `remote-control`, `queue`,
+       `archive`, `unarchive`, `delete`, `migrate-rollouts`, `migrate-nfs-db`,
+       `cloud`, `features`, `help`.
+     - `claude`: `-p`, `--print`, `--output-format`, `--input-format`,
+       `--sdk-url`, `--bg`, `--background`, and subcommands `mcp`, `auth`,
+       `doctor`, `gateway`, `import`, `install`, `logs`, `plugin`/`plugins`,
+       `purge`, `respawn`, `rm`, `setup-token`, `stop`/`kill`, `ultrareview`,
+       `update`/`upgrade`, `auto-mode`, `agents`, `help`.
+     - `opencode`: `--completions`, and subcommands `acp`, `api`, `auth`,
+       `debug`, `machine`, `mcp`, `models`, `pair`, `plugin`, `reload`, `run`,
+       `serve`, `service`, `session`, `stats`, `uninstall`, `update`/`upgrade`,
+       `help`.
+     - `pi`: `-p`, `--print`, `--mode json|rpc`, and subcommands `install`,
+       `remove`/`uninstall`, `update`, `list`, `auth`, `mcp`, `help`.
+     - `kimi`: `-p`, `--prompt`, `--output-format`, and subcommands `acp`,
+       `app`, `doctor`, `export`, `import-sessions`, `install-desktop`,
+       `login`, `migrate`, `provider`, `rc`/`remote`, `session`,
+       `update`/`upgrade`, `vis`, `web`, `help`.
+     - `zcode`: `-p`, `--prompt`, `--json`, `--target`, and subcommands
+       `app-server`, `commands`, `doctor`, `login`, `logout`,
+       `plugin`/`plugins`, `skills`, `version`, `help`.
+     - `cursor` (`cursor-agent` / `agent`): `-p`, `--print`, `--output-format`,
+       `--stream-partial-output`, `--list-models`, and subcommands `about`,
+       `bedrock`, `create-chat`, `install-shell-integration`, `login`,
+       `logout`, `mcp`, `models`, `persist`, `plugin`, `status`, `team`,
+       `uninstall-shell-integration`, `update`, `whoami`, `worker`, `help`.
+     - `grok`: `-p`, `--print`, `--output-format`, `--json-schema`,
+       `--include-partial-messages`, and subcommands `agent`, `clone`,
+       `completions`, `doctor`, `du`/`disk-usage`, `export`, `inspect`,
+       `leader`, `login`, `logout`, `mcp`, `memory`, `models`, `plugin`,
+       `sessions`, `setup`, `trace`, `update`, `usage`, `version`/`v`,
+       `worker`, `worktree`, `wrap`, `help`.
+     - `agy`: `-p`, `--print`, `--prompt`, `--output-format`, `--input-format`,
+       `--json-schema`, `--print-timeout`, and subcommands `acp`,
+       `agent`/`agents`, `changelog`, `conversations`, `install`, `mcp`,
+       `mic-serve`, `models`, `plugin`/`plugins`, `remote-control`, `update`,
+       `usage`, `help`.
+   - **Non-interactive caller:** the parent process (`ppid`) is not a known
+     interactive shell (for example GUI apps, Electron, Node, Python, IDE
+     helpers, `sh -c` / `zsh -c` without `-i`, or a shell executing a script
+     file). When parent inspection fails or is ambiguous, Fennec defaults to
+     passthrough.
+   Otherwise, launchers read `~/.config/fennec/takeover.json`: a selected agent
+   is sent to the cloud broker; any other is `exec`ed locally with no message.
+   If the installed Fennec executable no longer exists, the launchers run the
+   original agent and print
    `Fennec is no longer installed here. Running locally.`
 4. **Consent.** The first cloud launch of each agent from a terminal shows a
    panel before anything is created in the cloud (`internal/cli/cloud_consent.go`,
@@ -462,6 +524,10 @@ Implemented (Fennec 0.5.3):
   the broker. The result is written to
   `~/.config/fennec/diagnostics/terminal-integration.json`.
 - `fen doctor agents [--json]`.
+- Unified passthrough rules across PATH shims, entry wrappers, shell functions,
+  and the stable dispatcher (`launcher.ShouldPassthrough`, `FENNEC_PASSTHROUGH`,
+  non-TTY stdio, per-agent non-interactive subcommands/flags, and interactive
+  parent-shell check; FEN-1222).
 - The cleanup agent and one removal sequence shared by the cleanup agent, the
   daemon's Trash watcher and Uninstall, including Codex Desktop restoration.
   Startup files Fennec created are removed when emptied.

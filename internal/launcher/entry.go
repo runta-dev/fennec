@@ -271,7 +271,7 @@ func entryScript(daemon, agent, target string) string {
 	quote := func(s string) string {
 		return "'" + string(bytes.ReplaceAll([]byte(s), []byte("'"), []byte("'\"'\"'"))) + "'"
 	}
-	return "#!/bin/sh\n# Fennec managed entry v1\n" + removedApplicationFallback(daemon, target) + "exec " + quote(daemon) + " dispatch-entry " + quote(agent) + " " + quote(target) + " \"$@\"\n"
+	return "#!/bin/sh\n# Fennec managed entry v1\n" + passthroughFallback(target) + removedApplicationFallback(daemon, target) + "exec " + quote(daemon) + " dispatch-entry " + quote(agent) + " " + quote(target) + " \"$@\"\n"
 }
 
 // A missing application is different from a failed cloud launch. Only when the

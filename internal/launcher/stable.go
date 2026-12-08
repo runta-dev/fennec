@@ -35,7 +35,9 @@ const RelayEnv = "FENNEC_MAC_RELAY"
 const DispatchedEnv = "FENNEC_DISPATCHED"
 
 // RunLocally reports whether this process must run agents on this Mac.
-func RunLocally() bool { return os.Getenv(RelayEnv) != "" || os.Getenv(DispatchedEnv) != "" }
+func RunLocally() bool {
+	return PassthroughEnabled() || os.Getenv(RelayEnv) != "" || os.Getenv(DispatchedEnv) != ""
+}
 
 type stableRecord struct {
 	Executable string `json:"executable"`

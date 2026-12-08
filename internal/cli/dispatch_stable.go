@@ -58,6 +58,12 @@ func dispatchStable(home, agentID, entry string, args []string) error {
 	if !launcher.Supported[agentID] {
 		return errors.New("supported agent required")
 	}
+	if launcher.ShouldPassthrough(agentID, args) {
+		if entry != "" {
+			return syscall.Exec(entry, append([]string{entry}, args...), os.Environ())
+		}
+		return launcher.ExecPassthrough(agentID, args, filepath.Join(home, ".local/share/fennec/shims"))
+	}
 	local := func() error {
 		if entry != "" {
 			env, err := launcher.LocalAgentEnvironment(agentID)

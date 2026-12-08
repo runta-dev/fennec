@@ -56,7 +56,7 @@ func InstallShims(directory, executable string, searchPath ...string) error {
 			if Supported[agent] {
 				original, _ = ResolveOriginal(agent, paths, directory, executable)
 			}
-			script := "#!/bin/sh\n" + marker + removedApplicationFallback(executable, original) + "exec " + quote(executable) + dispatch + " \"$@\"\n"
+			script := "#!/bin/sh\n" + marker + passthroughFallback(original) + removedApplicationFallback(executable, original) + "exec " + quote(executable) + dispatch + " \"$@\"\n"
 			file, err := os.CreateTemp(directory, ".shim-")
 			if err != nil {
 				return err

@@ -68,7 +68,7 @@ func posixFunctions(shell, shims, dispatcher string, names []string) string {
 			taken = "alias " + name + " >/dev/null 2>&1 || { declare -F " + name + " >/dev/null 2>&1 && case \" $fennec_functions \" in *\" " + name + " \"*) false ;; *) true ;; esac; }"
 		}
 		b.WriteString("if ! { " + taken + "; }; then\n")
-		b.WriteString("  function " + name + " { if [ -x " + shQuote(dispatcher) + " ]; then " + shQuote(dispatcher) + " dispatch-stable " + name + " \"$@\"; else command " + name + " \"$@\"; fi; }\n")
+		b.WriteString("  function " + name + " { case \"${" + PassthroughEnv + "-}\" in ''|0|false|FALSE) ;; *) command " + name + " \"$@\"; return ;; esac; if [ -x " + shQuote(dispatcher) + " ]; then " + shQuote(dispatcher) + " dispatch-stable " + name + " \"$@\"; else command " + name + " \"$@\"; fi; }\n")
 		b.WriteString("  case \" $fennec_functions \" in *\" " + name + " \"*) ;; *) fennec_functions=\"$fennec_functions " + name + "\" ;; esac\n")
 		b.WriteString("fi\n")
 	}
@@ -115,6 +115,8 @@ func fishFunctions(shims, dispatcher string, names []string) string {
 	for _, name := range names {
 		b.WriteString("if not functions -q " + name + "; or set -q fennec_function_" + strings.ReplaceAll(name, "-", "_") + "\n")
 		b.WriteString("    function " + name + "\n")
+		b.WriteString("        if set -q " + PassthroughEnv + "; and not contains -- (string lower -- \"$" + PassthroughEnv + "\") '' 0 false\n")
+		b.WriteString("            command " + name + " $argv\n            return\n        end\n")
 		b.WriteString("        if test -x " + fishQuote(dispatcher) + "\n")
 		b.WriteString("            " + fishQuote(dispatcher) + " dispatch-stable " + name + " $argv\n")
 		b.WriteString("        else\n            command " + name + " $argv\n        end\n    end\n")
