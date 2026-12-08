@@ -122,7 +122,7 @@ export default function Home() {
         ['Are cloud and model usage included?', 'No. Cloud compute is billed through your Runta account, and model usage depends on your provider’s plan or usage billing. They are separate from the macOS companion.'],
       ].map(([q, a]) => <details key={q}><summary>{q}<span className="faq-plus" aria-hidden="true">+</span></summary><p>{a}</p></details>)}</div></section>
 
-      <section className="final-cta" data-reveal><img className="final-cta-fox" src="/fennec.svg" width="72" height="72" alt="Fennec"/><h2>Give your agents an always-on home.</h2><p>Close your laptop. Your sessions keep going.</p><Start/><a className="final-setup-link" href="#get-started">Account requirements &amp; costs</a></section>
+      <section className="final-cta" data-reveal><img className="final-cta-fox" src="/fennec.svg" width="72" height="72" alt="Fennec"/><h2>Give your agents an always-on home.</h2><p>Close your laptop. Your sessions keep going.</p><Start/></section>
     </main>
     <SiteFooter/>
   </>;

@@ -83,7 +83,6 @@
 .computer-use-aside > a { flex-shrink:0; }
 .landing-routing { padding:72px 0; }
 .landing-routing .landing-section-heading { margin-bottom:32px; }
-.final-setup-link { display:block; width:fit-content; margin:14px auto 0; color:var(--muted); font-size:11px; text-decoration:underline; text-underline-offset:3px; }
 @media(max-width:1200px) {
   .landing-benefits, .landing-setup, .landing-compare, .landing-routing, .computer-use-aside { margin-inline:32px; }
   .benefit-row, .setup-grid { gap:48px; }
