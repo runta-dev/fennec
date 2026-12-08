@@ -258,7 +258,10 @@ t('a cloud computer still being created is not ready even if one was prepared be
   assert.equal(s.card.byClass('gs-count')[0].textContent, '1 / 3');
   s.ctx.fennecPreparationStage = 'starting'; s.ctx.renderPreparation({ stage: 'starting', status: 'creating', prepared_before: 'true' });
   assert.equal(s.card.byClass('gs-count')[0].textContent, '0 / 3', 'Runta still creating the computer must undo step 1 at once');
-  assert.equal(s.card.byClass('gs-chip').length, 0);
+  // FEN-1209: step 2 stays visible while the computer is prepared, but no agent can be chosen yet.
+  const chips = s.card.byClass('gs-chip');
+  assert.equal(chips.length, 1);
+  assert.ok(chips.every(chip => chip.disabled), 'an agent must not be selectable while the cloud computer is being created');
   s.ctx.fennecPreparationStage = 'agents_installed'; s.ctx.renderPreparation({ stage: 'agents_installed', prepared_before: 'true' });
   assert.equal(s.card.byClass('gs-count')[0].textContent, '1 / 3');
 });

@@ -145,7 +145,8 @@ test('remote copy reaches the Mac only while the screen is open for input (FEN-1
   check.context.window.fennecComputerMode(true);
   check.rfb.handlers.clipboard({detail: {text: 'copied'}});
   check.rfb.handlers.clipboard({detail: {text: ''}});
-  assert.deepEqual(check.messages.filter(message => typeof message === 'object'), [{clipboard: 'copied'}]);
+  // client.js builds the message in the vm realm; copy it so the prototype check compares like with like.
+  assert.deepEqual(check.messages.filter(message => typeof message === 'object').map(message => ({...message})), [{clipboard: 'copied'}]);
 });
 
 test('Command C, X and A become the remote Ctrl shortcut (FEN-1199)', async () => {
