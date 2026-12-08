@@ -1,5 +1,8 @@
 /* Homepage storytelling; shared styles and the Computer Use page stay separate. */
 .fennec-landing .hero { padding-top:65px; padding-bottom:36px; }
+/* The homepage headline is larger than other pages' hero titles
+   (design-system.css), matching the Pricing title. */
+:root .fennec-landing .hero h1 { font-size:clamp(40px, 4vw + 20px, 64px); letter-spacing:-0.035em; line-height:1.02; margin-bottom:20px; }
 .fennec-landing .hero-actions { flex-wrap:wrap; }
 /* Rows holding a Download button align to the top, so the Apple Silicon hint
    under it (fennec.css) hangs below the row instead of shifting its neighbours. */
