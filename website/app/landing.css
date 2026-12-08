@@ -4,9 +4,23 @@
    text (design-system.css); the headline is set in Geist like the Pricing
    title and balances its lines so no word is left alone on the last one. */
 :root .fennec-landing .hero h1 { font-family:var(--font-display); font-weight:500; font-size:clamp(34px, 4vw + 20px, 64px); letter-spacing:-0.045em; line-height:1.02; margin-bottom:20px; text-wrap:balance; }
-/* The hero's GitHub button is solid black so it reads over the aurora. */
-:root .fennec-landing .hero .button.secondary { background:#000; color:#fafafa; }
+/* The hero's GitHub button is solid black so it reads over the aurora, and an
+   orange highlight travels round its border (after Aceternity UI's Moving
+   Border): a conic gradient turned by --border-angle, masked to a 1.5px ring. */
+@property --border-angle { syntax:'<angle>'; inherits:false; initial-value:0deg; }
+:root .fennec-landing .hero .button.secondary { position:relative; isolation:isolate; background:#000; color:#fafafa; }
 :root .fennec-landing .hero .button.secondary:hover { background:#18181b; color:#fafafa; }
+:root .fennec-landing .hero .button.secondary::before { content:""; position:absolute; inset:-1px; border-radius:inherit; padding:1.5px; background:conic-gradient(from var(--border-angle), transparent 0deg, transparent 240deg, #f28629 300deg, #fdba74 335deg, transparent 360deg); -webkit-mask:linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite:xor; mask-composite:exclude; animation:button-border-spin 4s linear infinite; pointer-events:none; }
+@keyframes button-border-spin { to { --border-angle:360deg; } }
+/* Download buttons: a warm band of light sweeps across every few seconds
+   (after Magic UI's Shiny Button), drawn under the label. */
+.fennec-landing .download-button { position:relative; overflow:hidden; isolation:isolate; }
+.fennec-landing .download-button::after { content:""; position:absolute; inset:0; z-index:-1; background:linear-gradient(110deg, transparent 30%, rgba(242,134,41,.32) 44%, rgba(245,180,74,.48) 50%, rgba(242,134,41,.32) 56%, transparent 70%); transform:translateX(-120%); animation:button-sheen 3.6s ease-in-out infinite; pointer-events:none; }
+@keyframes button-sheen { 0% { transform:translateX(-120%); } 55%, 100% { transform:translateX(120%); } }
+@media (prefers-reduced-motion: reduce) {
+  :root .fennec-landing .hero .button.secondary::before, .fennec-landing .download-button::after { animation:none; }
+  .fennec-landing .download-button::after { display:none; }
+}
 :root .fennec-landing .hero > p { font-size:clamp(17px, 0.6vw + 13px, 20px); line-height:1.5; max-width:900px; text-wrap:pretty; color:color-mix(in srgb, var(--text) 85%, transparent); }
 .fennec-landing .hero-actions { flex-wrap:wrap; }
 /* Rows holding a Download button align to the top, so the Apple Silicon hint
