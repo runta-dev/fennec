@@ -112,7 +112,10 @@ func fakeServer(t *testing.T, password string, received *bytes.Buffer) string {
 		w(make([]byte, 16))
 		w(uint32(4))
 		conn.Write([]byte("tart"))
-		r(20) // SetPixelFormat
+		if got := r(20); !bytes.Equal(got, []byte{0, 0, 0, 0, 32, 24, 0, 1, 0, 255, 0, 255, 0, 255, 16, 8, 0, 0, 0, 0}) {
+			t.Errorf("SetPixelFormat = %v, want little-endian BGRX", got)
+			return
+		}
 		r(16) // SetEncodings with 3 encodings
 		if got := r(10); got[0] != 3 {
 			return
@@ -129,7 +132,7 @@ func fakeServer(t *testing.T, password string, received *bytes.Buffer) string {
 		w([]byte{0, 0, 0, 1})
 		w([4]uint16{0, 0, 3, 1})
 		w(int32(0))
-		conn.Write([]byte{1, 2, 3, 0, 4, 5, 6, 0, 7, 8, 9, 0})
+		conn.Write([]byte{0, 0, 255, 0, 0, 255, 0, 0, 255, 0, 0, 0})
 		io.Copy(received, conn)
 	}()
 	return listener.Addr().String()
@@ -150,7 +153,7 @@ func TestScreenshotFollowsAResizeAndReturnsOpaquePixels(t *testing.T) {
 	if frame.Bounds().Dx() != 3 || frame.Bounds().Dy() != 1 {
 		t.Fatalf("size %v", frame.Bounds())
 	}
-	if want := []byte{1, 2, 3, 255, 4, 5, 6, 255, 7, 8, 9, 255}; !bytes.Equal(frame.Pix, want) {
+	if want := []byte{255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255}; !bytes.Equal(frame.Pix, want) {
 		t.Errorf("pixels %v, want %v", frame.Pix, want)
 	}
 }

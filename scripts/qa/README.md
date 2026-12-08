@@ -357,3 +357,18 @@ change interfaces, Wi-Fi, network services or the main pf ruleset. Before a scen
 check egress from the guest with
 `curl -sS -m 15 -o /dev/null -w '%{http_code}' https://api.runta.xyz`; a timeout is
 an environment wait, not a blocked ledger record.
+
+### Screenshot colors (FEN-1231)
+
+Tart screenshots use `test-slot.sh` → `fennec-vm-vnc` → RFB Raw pixels → PNG.
+Virtualization.framework sends little-endian BGRX even when the client requests
+RGBX. The helper now explicitly requests BGRX and decodes it at the RFB boundary.
+Do not swap channels in downloaded PNGs or screenshot wrappers. Reinstall the
+helper on Jarvis after changing `scripts/qa/vmvnc`; an app update does not update it.
+
+Pre-fix VM captures (including FEN-1156 billing evidence and patrol screenshots)
+may have red/blue reversed; the old Python helper had the same assumption.
+Previously corrected images must not be corrected again. Native macOS/CUA,
+Menubar bitmap snapshots, Desktop renderer snapshots, browser screenshots and
+iOS simulator captures do not use this helper. The Linux desktop RFB client
+already requests BGRA and decodes it correctly.
