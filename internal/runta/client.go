@@ -36,7 +36,7 @@ func IsFennecRuntime(r Runtime) bool {
 	return p == PurposeShared || p == PurposeIsolated
 }
 
-// Legacy Fennec runtime shape without a plan: 2-8 vCPU, 4-16 GiB memory, 100 GiB disk. An
+// Legacy Fennec runtime shape without a plan: 2-8 vCPU, 4-16 GiB memory, 50 GiB disk. An
 // idle machine holds 2 vCPU and 4 GiB and bursts with its load up to the
 // limits. SharedRuntimeMaxVCPUs is sent as limits.vcpus; an API that predates
 // dynamic vCPU rejects that field, so creation falls back to a fixed
@@ -47,7 +47,7 @@ const (
 	SharedRuntimeMaxVCPUs          = 8
 	SharedRuntimeBaselineMemoryMiB = 4096
 	SharedRuntimeMaxMemoryMiB      = 16384
-	SharedRuntimeDiskGiB           = 100
+	SharedRuntimeDiskGiB           = 50
 
 	// fixedSharedRuntimeVCPUs sizes a runtime on an API without dynamic vCPU,
 	// and is the baseline of runtimes created with the earlier 4-8 vCPU
@@ -786,7 +786,7 @@ func (c *Client) Resume(ctx context.Context, id string) error {
 // legacy fixed 2c4g or fixed 2c16g machine) to 4 GiB baseline / 16 GiB max
 // dynamic memory scaling so idle memory automatically drops back to 4 GiB.
 // vCPU and disk are left alone: changing them needs a restart or full
-// shutdown, so existing runtimes get the 2-8 vCPU / 100 GiB shape on recreate.
+// shutdown, so existing runtimes get the 2-8 vCPU / 50 GiB shape on recreate.
 func (c *Client) reconcileSharedResources(ctx context.Context, r Runtime, expectedOwner string) Runtime {
 	if HasShape(r, StarterShape) || HasShape(r, ProShape) {
 		return r

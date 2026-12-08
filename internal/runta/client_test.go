@@ -138,10 +138,10 @@ func TestCreateFallsBackWithoutDynamicVCPU(t *testing.T) {
 			fmt.Fprint(w, `{"error":{"code":"invalid_request","message":"unknown field vcpus"}}`)
 			return
 		}
-		if body.Resources.Requests["vcpus"] != float64(4) || body.Resources.Requests["disk_gib"] != float64(100) || body.Resources.Limits["memory_mib"] != float64(16384) {
+		if body.Resources.Requests["vcpus"] != float64(4) || body.Resources.Requests["disk_gib"] != float64(50) || body.Resources.Limits["memory_mib"] != float64(16384) {
 			t.Errorf("unexpected fallback resources: %+v", body.Resources)
 		}
-		fmt.Fprint(w, `{"data":{"id":"shared","owner_user_id":"mine","environment_variables":{"FENNEC_PURPOSE":"shared-v1"},"resources":{"current":{"vcpus":4,"memory_mib":4096,"observed_disk_gib":1},"requests":{"vcpus":4,"memory_mib":4096,"disk_gib":100},"limits":{"memory_mib":16384}}}}`)
+		fmt.Fprint(w, `{"data":{"id":"shared","owner_user_id":"mine","environment_variables":{"FENNEC_PURPOSE":"shared-v1"},"resources":{"current":{"vcpus":4,"memory_mib":4096,"observed_disk_gib":1},"requests":{"vcpus":4,"memory_mib":4096,"disk_gib":50},"limits":{"memory_mib":16384}}}}`)
 	}))
 	defer server.Close()
 	c := Client{Endpoint: server.URL}

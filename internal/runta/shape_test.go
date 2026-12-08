@@ -42,9 +42,9 @@ func TestCurrentPlanShape(t *testing.T) {
 		plan   string
 		want   Shape
 	}{
-		{"disabled", http.StatusServiceUnavailable, "pro", Shape{2, 8, 4096, 16384, 100}},
-		{"unavailable", http.StatusPreconditionFailed, "starter", Shape{2, 8, 4096, 16384, 100}},
-		{"no subscription", http.StatusOK, "", Shape{2, 8, 4096, 16384, 100}},
+		{"disabled", http.StatusServiceUnavailable, "pro", Shape{2, 8, 4096, 16384, 50}},
+		{"unavailable", http.StatusPreconditionFailed, "starter", Shape{2, 8, 4096, 16384, 50}},
+		{"no subscription", http.StatusOK, "", Shape{2, 8, 4096, 16384, 50}},
 		{"starter", http.StatusOK, "starter", Shape{2, 4, 4096, 8192, 50}},
 		{"pro", http.StatusOK, "pro", Shape{4, 8, 8192, 16384, 100}},
 	} {
@@ -147,7 +147,7 @@ func TestCreateIntentsUseThePlanShape(t *testing.T) {
 		t.Fatalf("pro intent %v %v", requests, limits)
 	}
 	requests, limits = resources(sharedCreateIntents(Shape{})[0])
-	if requests["vcpus"] != 2 || limits["vcpus"] != uint32(8) || requests["disk_gib"] != uint32(100) {
+	if requests["vcpus"] != 2 || limits["vcpus"] != uint32(8) || requests["disk_gib"] != uint32(50) {
 		t.Fatalf("default intent %v %v", requests, limits)
 	}
 }
