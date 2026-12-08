@@ -1,0 +1,11 @@
+[Unit]
+Description=Run the cloud disk guard when a CI job asks for room (FEN-1251)
+
+[Path]
+# The self-hosted runner (fennecci) cannot run the root guard itself. The BYOC
+# job writes this file when it has less than 12 GB free; root sweeps at once.
+PathChanged=/var/lib/fennec-ci/disk-sweep/request
+Unit=cloud-disk-sweep-request.service
+
+[Install]
+WantedBy=multi-user.target

@@ -42,3 +42,15 @@ the build dispatcher. Build the deployment artifact on Linux, atomically replace
 `/root/.local/bin/cloud-disk-guard`, and verify the timer/service executable path
 and installed binary build information. No desktop app rebuild is needed for
 changes confined to this guard.
+
+Caches of done threads under `~/.fen` (FEN-1251): `~/.fen` stays protected, but
+a directory carrying a valid `CACHEDIR.TAG` inside the workspace folder of a
+done thread (`~/.fen/workspaces/<workspace>/<folder named for the thread>`) or
+inside a session folder whose every request is done is removed once untouched
+for an hour and unused. Running, review and needs-you threads, untagged data,
+session records, symlinks and caches inside checkouts with uncommitted changes
+are kept.
+
+BYOC verify needs 12 GB free. With less, the job writes
+`/var/lib/fennec-ci/disk-sweep/request`; `cloud-disk-sweep-request.path` starts
+a forced sweep as root, which writes `/var/lib/fennec-ci/disk-sweep/done`.

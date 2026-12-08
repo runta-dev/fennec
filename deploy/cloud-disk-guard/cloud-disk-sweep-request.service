@@ -1,0 +1,12 @@
+[Unit]
+Description=Cloud disk guard sweep requested by a CI job (FEN-1251)
+
+[Service]
+Type=oneshot
+User=root
+Environment=HOME=/root
+Environment=PATH=/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+# --force: pressure caps even below the 85% threshold, as BYOC needs 12 GB.
+ExecStart=/root/.local/bin/cloud-disk-guard sweep --threshold=85 --force --log=/root/.local/state/cloud-disk-sweep.log
+# The job waits for this marker, success or not.
+ExecStopPost=/bin/sh -c 'date +%%s > /var/lib/fennec-ci/disk-sweep/done && chown fennecci: /var/lib/fennec-ci/disk-sweep/done'

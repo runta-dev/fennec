@@ -1355,6 +1355,7 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 		TrimGoCache(ctx, cfg, activePaths, pressure),
 		TrimPackageCaches(cfg, pressure),
 		CleanTmp(cfg, statuses, activePaths, pressure),
+		TrimFinishedThreadCaches(ctx, cfg, statuses, activePaths),
 		CleanOldTerminalBinaries(cfg, activePaths),
 		CleanDocker(ctx, cfg, statuses, pressure),
 		RotateLogs(ctx, cfg),
