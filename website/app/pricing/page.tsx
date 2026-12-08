@@ -14,8 +14,9 @@ const download = '/download/fennec/latest';
 // Plans and sizes are the Runta saving plans the app sells
 // (internal/runta/shape.go; ui.plans_* in native/macos/UI/translations.json).
 // Prices are from Runta's docs/fennec-plans.md. Keep all three in step.
-// Each card's button sits under its price: the paid plans and Enterprise open
-// the plans view of the Runta dashboard, Self-hosted its setup steps.
+// Each card's button sits under its price: the paid plans open the plans view
+// of the Runta dashboard, Enterprise emails Runta support, and Self-hosted
+// opens its setup steps.
 const runtaPlans = 'https://dashboard.runta.com/usage?view=plans';
 type Plan = {
   name: string; tagline: string; badge?: string; featured?: boolean;
@@ -34,7 +35,7 @@ const plans: Plan[] = [
   {
     name: 'Starter', tagline: 'Your agents’ own cloud computer',
     price: '$30', per: '/month', note: 'About $1 a day',
-    action: { label: 'Upgrade to Starter', href: runtaPlans },
+    action: { label: 'Start with Starter', href: runtaPlans },
     features: ['Best for web development and light workloads', '4 vCPU, 8 GiB memory, 50 GiB disk', '4 concurrent dev boxes', 'Always on, even with your laptop closed', 'Your files and sessions are kept'],
   },
   {
@@ -46,7 +47,7 @@ const plans: Plan[] = [
   {
     name: 'Enterprise', tagline: 'Built around your team',
     price: 'Custom', note: 'Run it your way',
-    action: { label: 'Talk to us', href: runtaPlans },
+    action: { label: 'Talk to us', href: 'mailto:support@runta.com?subject=Fennec%20Enterprise' },
     features: ['Bring your own cloud: AWS, GCP, Azure, or on-prem', 'Custom specs and fleets of cloud computers', 'Co-designed with our team for your workflow', 'Invoice billing'],
   },
 ];
