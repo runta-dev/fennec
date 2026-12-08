@@ -180,11 +180,6 @@ html.motion-enabled .supported-agents[data-revealed="true"] li {
 .fennec-landing .text-link svg {
   transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
-/* The button itself lifts 1.5px on hover, so the icon moves 3px to end up
-   visibly lower than at rest instead of standing still on screen. */
-.fennec-landing .button.primary:hover svg:first-child {
-  transform: translateY(3px);
-}
 .fennec-landing .text-link:hover svg {
   transform: translate(2.5px, -2.5px);
 }
