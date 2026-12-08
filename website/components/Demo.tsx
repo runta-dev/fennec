@@ -4,7 +4,7 @@ import { BatteryMedium, ChevronDown, Monitor, Plus, PanelLeft, Terminal, X } fro
 import FennecPanel from "./FennecPanel";
 import MenuBarFox from "./MenuBarFox";
 import RecordedTerminal from "./RecordedTerminal";
-import { duration, pickerStart, pickerDuration, tasks, sessionState, sessionTitle, type PanelTab } from "./demo-scenario";
+import { pickerStart, pickerDuration, tasks, sessionState, sessionTitle, scriptTime, clockTime, totalDuration, type PanelTab } from "./demo-scenario";
 import "./demo.css";
 
 export default function Demo() {
@@ -25,7 +25,7 @@ export default function Demo() {
     const motion = matchMedia("(prefers-reduced-motion: reduce)");
     const onMotion = () => {
       reducedMotion.current = motion.matches;
-      if (motion.matches) { clearTimeout(resumeTimer.current); setPlaying(false); setTime(duration); }
+      if (motion.matches) { clearTimeout(resumeTimer.current); setPlaying(false); setTime(totalDuration); }
       else if (!userPaused.current) setPlaying(true);
     };
     onMotion();
@@ -40,13 +40,13 @@ export default function Demo() {
     if (!playing || !visible || hidden) return;
     let frame = 0, last = performance.now();
     const tick = (now: number) => {
-      if (now - last >= 45) { const elapsed = Math.min(now - last, 150); last = now; setTime(value => Math.min(duration + 2000, value + elapsed)); }
+      if (now - last >= 45) { const elapsed = Math.min(now - last, 150); last = now; setTime(value => Math.min(totalDuration + 2000, value + elapsed)); }
       frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick); return () => cancelAnimationFrame(frame);
   }, [playing, visible, hidden]);
   useEffect(() => {
-    if (time < duration + 2000) return;
+    if (time < totalDuration + 2000) return;
     setTime(0);
     setPanelOverride(null);
     setTabOverride(null);
@@ -54,9 +54,10 @@ export default function Demo() {
     // Remount the isolated native document to reset its own fixture state too.
     setCycle(value => value + 1);
   }, [time]);
-  const current = time >= pickerStart ? 3 : tasks.filter(task => time >= task.start).length - 1, active = tabOverride ?? current;
-  const panel: PanelTab = panelOverride ?? (time < 1500 ? "Agents" : time >= pickerStart + pickerDuration && time < pickerStart + pickerDuration + 4000 ? "Governance" : time >= pickerStart + pickerDuration + 4000 && time < duration - 1000 ? "Account" : "Sessions");
-  const sessions = tasks.map((task, index) => ({ task, index })).filter(({ task, index }) => time >= task.start + 1500 && !stopped.includes(index));
+  const t = scriptTime(time);
+  const current = t >= pickerStart ? 3 : tasks.filter(task => t >= task.start).length - 1, active = tabOverride ?? current;
+  const panel: PanelTab = panelOverride ?? (t < 1500 ? "Agents" : t >= pickerStart + pickerDuration && t < pickerStart + pickerDuration + 4000 ? "Governance" : t >= pickerStart + pickerDuration + 4000 && t < duration - 1000 ? "Account" : "Sessions");
+  const sessions = tasks.map((task, index) => ({ task, index })).filter(({ task, index }) => t >= task.start + 1500 && !stopped.includes(index));
   const pause = () => {
     setPlaying(false);
     clearTimeout(resumeTimer.current);
@@ -68,7 +69,7 @@ export default function Demo() {
     }, 8000);
   };
   function attach(index: number) { pause(); setTabOverride(index); setPanelOverride("Sessions"); }
-  const task = tasks[Math.min(active, 2)], age = time - (active === 3 ? pickerStart : task.start), shell = age < 1200;
+  const task = tasks[Math.min(active, 2)], age = t - (active === 3 ? pickerStart : task.start), shell = age < 1200;
   return <section id="demo" ref={root} className="workflow-demo" aria-label="Fennec terminal workflow" data-playing={playing && visible && !hidden} data-cycle={cycle} tabIndex={0} onKeyDown={event => {
     if (event.target !== event.currentTarget) return;
     if (event.key === " ") { event.preventDefault(); clearTimeout(resumeTimer.current); userPaused.current = playing; setPanelOverride(null); setTabOverride(null); setPlaying(!playing); }
@@ -83,14 +84,14 @@ export default function Demo() {
           <div className="herdr-project"><span>F</span>fennec-go-demo</div>
           <div className="herdr-sidebar-heading herdr-agents-heading">Agents <span>{sessions.length}</span></div>
           {["Working", "Idle"].map(state => {
-            const group = sessions.filter(({ task }) => sessionState(task, time) === state);
-            return group.length > 0 && <div className="herdr-group" key={state}><small>{state} <span>{group.length}</span></small>{group.map(({ task, index }) => <button key={task.command} className={active === index ? "selected" : ""} onClick={() => attach(index)} title={sessionTitle(task, time)}><img src={"/icons/" + task.icon} alt=""/><span>{sessionTitle(task, time)}</span><span className={"herdr-state " + state.toLowerCase()}/></button>)}</div>;
+            const group = sessions.filter(({ task }) => sessionState(task, t) === state);
+            return group.length > 0 && <div className="herdr-group" key={state}><small>{state} <span>{group.length}</span></small>{group.map(({ task, index }) => <button key={task.command} className={active === index ? "selected" : ""} onClick={() => attach(index)} title={sessionTitle(task, t)}><img src={"/icons/" + task.icon} alt=""/><span>{sessionTitle(task, t)}</span><span className={"herdr-state " + state.toLowerCase()}/></button>)}</div>;
           })}
         </aside>
         <div className="herdr-main">
           <div className="herdr-tabs" role="tablist" aria-label="Terminal tabs">
-            {Array.from({ length: current + 1 }, (_, index) => <button role="tab" aria-selected={active === index} aria-controls="demo-terminal" id={"terminal-tab-" + index} key={index} onClick={() => { pause(); setTabOverride(index); }}>{index < 3 && time >= tasks[index].start + 1500 ? <img src={"/icons/" + tasks[index].icon} alt=""/> : <Terminal size={14}/>}<span>{index + 1}</span><X size={12} aria-hidden="true"/></button>)}
-            <button className="herdr-new-tab" aria-label="Open next terminal tab" disabled={current === 3} onClick={() => { clearTimeout(resumeTimer.current); userPaused.current = false; setTime(current === 2 ? pickerStart : tasks[current + 1].start); setTabOverride(null); setPanelOverride(null); setPlaying(true); }}><Plus size={17}/></button>
+            {Array.from({ length: current + 1 }, (_, index) => <button role="tab" aria-selected={active === index} aria-controls="demo-terminal" id={"terminal-tab-" + index} key={index} onClick={() => { pause(); setTabOverride(index); }}>{index < 3 && t >= tasks[index].start + 1500 ? <img src={"/icons/" + tasks[index].icon} alt=""/> : <Terminal size={14}/>}<span>{index + 1}</span><X size={12} aria-hidden="true"/></button>)}
+            <button className="herdr-new-tab" aria-label="Open next terminal tab" disabled={current === 3} onClick={() => { clearTimeout(resumeTimer.current); userPaused.current = false; setTime(clockTime(current === 2 ? pickerStart : tasks[current + 1].start)); setTabOverride(null); setPanelOverride(null); setPlaying(true); }}><Plus size={17}/></button>
           </div>
           <div className="herdr-terminal" id="demo-terminal" role="tabpanel" aria-labelledby={"terminal-tab-" + active}>
             <div className="herdr-terminal-heading">
@@ -115,7 +116,7 @@ export default function Demo() {
           <span className="mac-menubar-item" title="Antigravity"><img src="/icons/antigravity.svg" width="15" height="15" alt="Antigravity"/></span>
           <span className="mac-menubar-item" aria-hidden="true"><BatteryMedium size={18}/></span>
         </div>
-        <div className="fennec-window" id="demo-fennec-panel" data-open={panelOpen} inert={!panelOpen}><FennecPanel key={cycle} time={time} tab={panel} onTab={value => { pause(); setPanelOverride(value); }} onAttach={attach} onInteract={pause} stopped={stopped} onStop={index => { pause(); setStopped(value => [...value, index]); }} /></div>
+        <div className="fennec-window" id="demo-fennec-panel" data-open={panelOpen} inert={!panelOpen}><FennecPanel key={cycle} time={t} clock={time} tab={panel} onTab={value => { pause(); setPanelOverride(value); }} onAttach={attach} onInteract={pause} stopped={stopped} onStop={index => { pause(); setStopped(value => [...value, index]); }} /></div>
       </div>
     </div>
   </section>;

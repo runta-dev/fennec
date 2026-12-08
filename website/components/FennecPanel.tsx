@@ -3,7 +3,8 @@ import { useEffect, useRef, useState } from "react";
 import { tasks, backgroundSessions, backgroundState, sessionState, sessionTitle, type PanelTab } from "./demo-scenario";
 
 type Props = {
-  time: number; tab: PanelTab; onTab: (tab: PanelTab) => void;
+  // time is script time (tasks); clock is the demo clock (background beats).
+  time: number; clock: number; tab: PanelTab; onTab: (tab: PanelTab) => void;
   onAttach: (index: number) => void; onInteract: () => void;
   stopped: number[]; onStop: (index: number) => void;
 };
@@ -47,9 +48,9 @@ export default function FennecPanel(props: Props) {
     resize.observe(element.parentElement!);
     return () => { window.removeEventListener("message", receive); element.removeEventListener("load", loaded); resize.disconnect(); };
   }, []);
-  const { time, tab, stopped } = props;
+  const { time, clock, tab, stopped } = props;
   const stateKey = tasks.map((t, i) => `${time >= t.start + 1500 && !stopped.includes(i)}:${sessionState(t, time)}:${sessionTitle(t, time)}`)
-    .concat(backgroundSessions.map(s => { const b = backgroundState(s, time); return `${b.state}:${b.mark}`; })).join("|");
+    .concat(backgroundSessions.map(s => { const b = backgroundState(s, clock); return `${b.state}:${b.mark}`; })).join("|");
   useEffect(() => {
     if (!ready) return;
     const p = latest.current;
@@ -60,7 +61,7 @@ export default function FennecPanel(props: Props) {
     }));
     const marks: Record<string, { mark: string; reply: string }> = {};
     sessions.push(...backgroundSessions.map(s => {
-      const b = backgroundState(s, p.time);
+      const b = backgroundState(s, p.clock);
       if (b.mark) marks[s.session] = { mark: b.mark, reply: b.reply };
       return {
         address: s.session, state: "live", agent: s.agent, title: b.title, status: { state: b.state },
