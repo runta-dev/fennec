@@ -8,15 +8,18 @@
 .pricing-head { text-align: center; margin-bottom: 40px; }
 .pricing-head h1 { font-family: var(--font-display); font-size: clamp(44px, 4vw + 20px, 64px); font-weight: 500; letter-spacing: -0.045em; line-height: 1; margin: 0; }
 
-.plans { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-template-rows: auto 1fr; gap: 14px 16px; }
-.plans > .plan { grid-column: 1; grid-row: 2; }
-/* Starter, Pro and Enterprise, the plans Runta hosts, share the grid's last
-   three columns under one heading: a link to Runta's pricing and a hairline
-   running the width of the group. */
-.plan-group { grid-column: 2 / -1; grid-row: 1 / -1; display: grid; grid-template-columns: subgrid; grid-template-rows: subgrid; }
-.plan-group-head { grid-column: 1 / -1; display: flex; align-items: center; gap: 14px; }
-.plan-group-head::after { content: ""; flex: 1; height: 1px; background: var(--border-strong, var(--border)); }
+/* Starter, Pro and Enterprise, the plans Runta hosts, sit in one box beside
+   Self-hosted, under a heading that links to Runta's pricing. All four cards
+   are the same width: Self-hosted's column is a quarter of what is left once
+   the box's padding, borders and inner gaps (--plans-extra) are taken out,
+   and Self-hosted drops by the box's padding and heading so its top and
+   bottom line up with the boxed cards. */
+.plans { --gap: 16px; --box-pad: 16px; --head-h: 22px; --head-gap: 14px; --plans-extra: calc(3 * var(--gap) + 2 * var(--box-pad) + 2px); display: grid; grid-template-columns: calc((100% - var(--plans-extra)) / 4) minmax(0, 1fr); gap: var(--gap); align-items: stretch; }
+.plans > .plan { margin: calc(1px + var(--box-pad) + var(--head-h) + var(--head-gap)) 0 calc(1px + var(--box-pad)); }
+.plan-group { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: var(--head-h) 1fr; gap: var(--head-gap) var(--gap); padding: var(--box-pad); border: 1px solid var(--border); border-radius: 20px; background: color-mix(in srgb, var(--text) 2.5%, transparent); }
+.plan-group-head { grid-column: 1 / -1; display: flex; align-items: center; padding-left: 4px; }
 .plan-group-head a { display: inline-flex; align-items: center; gap: 4px; font-size: 14px; font-weight: 500; color: color-mix(in srgb, var(--text) 88%, transparent); white-space: nowrap; }
+.plan-group-head a img { width: 20px; height: 20px; margin-right: 4px; }
 .plan-group-head a svg { color: var(--muted); transition: transform .18s ease, color .18s ease; }
 .plan-group-head a:hover { opacity: 1; color: var(--text); }
 .plan-group-head a:hover svg { color: var(--plan-accent); transform: translate(1px, -1px); }
@@ -68,13 +71,14 @@
 .pricing-notes dd { margin: 0; font-size: 14px; line-height: 1.5; color: var(--muted); }
 
 @media (max-width: 1100px) {
-  .plans { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: none; max-width: 880px; margin: 0 auto; }
-  .plans > .plan { grid-column: 1 / -1; grid-row: auto; }
-  .plan-group { grid-column: 1 / -1; grid-row: auto; grid-template-rows: none; margin-top: 14px; }
+  .plans { grid-template-columns: minmax(0, 1fr); max-width: 880px; margin: 0 auto; }
+  .plans > .plan { margin: 0; }
+  .plan-group { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: var(--head-h); }
   .plan-group > .plan:last-child { grid-column: 1 / -1; }
 }
 @media (max-width: 680px) {
-  .plans { grid-template-columns: minmax(0, 1fr); max-width: 560px; }
+  .plans { max-width: 560px; --box-pad: 10px; }
+  .plan-group { grid-template-columns: minmax(0, 1fr); border-radius: 18px; }
   .plan-group > .plan:last-child { grid-column: auto; }
 }
 @media (max-width: 640px) {
