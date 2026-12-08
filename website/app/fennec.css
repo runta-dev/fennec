@@ -41,6 +41,11 @@
 @media(max-width:760px){.cu-bench{margin:0 24px;padding-bottom:60px}.cu-bench h2{font-size:30px;letter-spacing:-1px}.cu-table-card{padding:18px 14px;overflow-x:auto}.cu-table-head{flex-direction:column;gap:4px}.cu-score{min-width:180px}.cu-bar{max-width:90px}}
 /* Sub-brand lockup (Fennec Computer Use) and its hero. */
 .wordmark{white-space:nowrap}.brand-lockup{display:flex;align-items:center;gap:10px;min-width:0}.brand-by{font-size:13px;color:var(--muted);white-space:nowrap;padding-top:3px}.brand-by:hover{color:var(--text)}.header-link{font-size:14px;color:var(--muted);padding:7px 8px;white-space:nowrap}.header-link:hover{color:var(--text)}.cta-short{display:none}@media(max-width:480px){.cta-long{display:none}.cta-short{display:inline}.brand-lockup{flex-direction:column;align-items:flex-start;gap:0}.brand-by{font-size:11px;padding:0;margin:-4px 0 0 41px}}
+/* Text Generate Effect (components/TextGenerate.tsx): each word fades in and
+   un-blurs at its own --tg-delay. */
+.tg-word{display:inline-block;animation:tg-in .7s cubic-bezier(.22,1,.36,1) both;animation-delay:var(--tg-delay,0ms)}
+@keyframes tg-in{from{opacity:0;filter:blur(10px);transform:translateY(4px)}}
+@media(prefers-reduced-motion:reduce){.tg-word{animation:none}}
 /* A Download for Mac button with the Apple Silicon requirement under it. */
 .download-stack{display:inline-flex;flex-direction:column;align-items:center;gap:8px}.download-hint{font-size:12px;color:var(--muted);white-space:nowrap}.wordmark-sub{margin-left:.32em;color:#858585;font-weight:inherit}
 .cu-mark{display:block;margin:0 auto 26px;border-radius:20px}
