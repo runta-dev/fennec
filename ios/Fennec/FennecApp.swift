@@ -57,6 +57,16 @@ struct FennecApp: App {
                 }
             }
             #endif
+            // FEN-1251: signing in or out replaces the window's content in
+            // one step. Sign out also swaps the board, so an animation from
+            // inside the old page (Activities animates its thread rows when
+            // they change) used to animate the swap: the old navigation
+            // stack, still on Account, stayed behind as a second window, and
+            // after the next sign-in the app showed Account, not home.
+            .transaction(value: app.auth.status == .signedIn || app.preview) { transaction in
+                transaction.disablesAnimations = true
+                transaction.animation = nil
+            }
             .id(app.environment)
             .environment(app)
             .environment(app.auth)
