@@ -59,8 +59,6 @@ type Runner struct {
 	DiscordWebSend DiscordWebSendFunc
 	// Outbound drafts and sends approved messages to outside people (FEN-715).
 	Outbound *Outbound
-	// NotionReply posts comments to Notion pages or discussions (FEN-714).
-	NotionReply NotionReplyFunc
 	// agenda is the work-session and onboarding deadline state in memory.
 	agenda *agendaState
 	// FinishFlushAfter and FinishReuseLimit tune the pre-timeout flush and

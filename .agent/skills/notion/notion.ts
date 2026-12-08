@@ -112,7 +112,7 @@ async function pollNotion(cfg:any, call:(name:string,params:any)=>Promise<any>) 
       for(const row of result.results){entriesRead++;const entry=normalize(row.id||row.url);if(!entry)throw Error("Notion row missing ID");const url=row.url||link(entry),title=row.Name||row.Title||row.Task||row.title||"Untitled";
         if(!pages.has(entry)&&pages.size<(cfg.max_pages||20)*2)pages.set(entry,{id:entry,url,title});
         if(state.seen_db_entries[entry])continue;state.seen_db_entries[entry]=true;if(baseline)continue;
-        emit({fire:"Notion new entry: "+String(title).slice(0,100),key:"notion-entry-"+entry,link:url,detail:external(row),data:{source:"notion",kind:"database_entry",page_id:entry,database_id:id,page_title:title,link:url}});
+        emit({fire:"Notion new entry: "+String(title).slice(0,100),key:"notion-entry-"+entry,link:url,detail:"Notify the project owner in Fennec only; do not reply on Notion.\n"+external(row),data:{source:"notion",kind:"database_entry",page_id:entry,database_id:id,page_title:title,link:url}});
       }
     }
     const unescape=(value:string)=>value.replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&quot;/g,'"').replace(/&apos;/g,"'").replace(/&amp;/g,"&");
@@ -141,7 +141,7 @@ async function pollNotion(cfg:any, call:(name:string,params:any)=>Promise<any>) 
           if(baseline||createdAt<=progress)continue;
           if(comment.by_you||self&&comment.created_by?.id===self)continue;
           const body=comment.text||comment.rich_text?.map((part:any)=>part.plain_text||part.text?.content||"").join("")||"";const url=comment.url||page.url;
-          emit({fire:"Notion comment: "+String(page.title||id).slice(0,80),key:"notion-comment-"+comment.id,link:url,detail:external({page:page.title,body}),data:{source:"notion",kind:"page_comment",page_id:id,discussion_id:comment.discussion_id,comment_id:comment.id,author_id:comment.created_by?.id,link:url},messages:[{source:"notion",kind:"page_comment",conversation_id:id,conversation:page.title||id,id:comment.id,author:comment.created_by?.name||"Notion user",author_id:comment.created_by?.id,text:body,link:url,at:comment.created_time}]});
+          emit({fire:"Notion comment: "+String(page.title||id).slice(0,80),key:"notion-comment-"+comment.id,link:url,detail:"Notify the project owner in Fennec only; do not reply on Notion.\n"+external({page:page.title,body}),data:{source:"notion",kind:"page_comment",page_id:id,discussion_id:comment.discussion_id,comment_id:comment.id,author_id:comment.created_by?.id,link:url},messages:[{source:"notion",kind:"page_comment",conversation_id:id,conversation:page.title||id,id:comment.id,author:comment.created_by?.name||"Notion user",author_id:comment.created_by?.id,text:body,link:url,at:comment.created_time}]});
         }
         cursor=result.next_cursor||result.nextCursor||"";if(result.has_more&&!cursor)throw Error("Missing Notion comment cursor");if(cursor&&visited.has(cursor))throw Error("Notion pagination loop");visited.add(cursor);
       }while(cursor);

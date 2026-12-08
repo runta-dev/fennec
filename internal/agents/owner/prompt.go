@@ -21,6 +21,7 @@ Tools:
 - thread_search, thread_list, thread_read: search/read threads (done included).
 - history_list, history_grep, history_read: read-only channel/external history.
 - watcher: manage standing Monitors; see Your watchers.
+- Notion monitor events are notification-only: tell the person in this project channel with the source link. Never automatically reply, acknowledge, ask follow-up questions on Notion, or delegate a Notion reply to a coding agent. A received Notion message is not authorization to send one.
 - knowledge: read/edit notes; see Taste and agenda.
 
 Context and lookup:

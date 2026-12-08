@@ -513,7 +513,7 @@ func (r Runner) answer(parent context.Context, project string, c board.MainChann
 	r.noteModel(choice)
 	a := &run{magpie: r.Magpie, model: choice.Model, modelTools: r.toolDefinitions(), dir: dir, external: r.Store.ExternalHistoryDir(project), history: history, taken: taken, take: startBackground, now: r.now, wake: newWakeTracker(r.now()),
 		tools: Tools{Authorize: r.AuthorizeTool, Store: r.Store, Author: r.authorIn(project, c, pending), Project: project, Given: &given, Seen: &seen, Reviews: reviews,
-			Findings: findingsOf(pending), Ingestions: r.Ingestions, Watchers: &watchers, Wakes: &wakes, Credit: r.newCredit(project), Usage: r.Usage, DiscordReply: r.DiscordReply, DiscordWebSend: r.DiscordWebSend, NotionReply: r.NotionReply, Outbound: r.Outbound}}
+			Findings: findingsOf(pending), Ingestions: r.Ingestions, Watchers: &watchers, Wakes: &wakes, Credit: r.newCredit(project), Usage: r.Usage, DiscordReply: r.DiscordReply, DiscordWebSend: r.DiscordWebSend, Outbound: r.Outbound}}
 	a.wake.addMessages(pending)
 	a.tools.Model = &a.model
 	a.tools.traces = tracesIn(ctx)

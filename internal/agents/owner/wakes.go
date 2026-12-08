@@ -189,8 +189,6 @@ func (w *wakeTracker) noteTool(name string, raw []byte, out string, err error) {
 		}
 	case "discord_reply":
 		w.addSummary("Replied on Discord")
-	case "notion_reply":
-		w.addSummary("Replied on Notion")
 	case "outbound":
 		w.addSummary("Sent external reply")
 	}

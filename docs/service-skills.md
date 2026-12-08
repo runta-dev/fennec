@@ -87,8 +87,9 @@ Retained until approved cutover, or because it serves shared functionality:
   They are used by live routines and approved outbound replies, not by these
   skills. Removing them now would stop existing commands or break reply receipts.
 - Generic browser automation/login screens, ingestion supervision, routine
-  health, outbound approvals and receipts. Existing owner discord_reply,
-  notion_reply and outbound tools remain for authorized responses.
+  health, outbound approvals and receipts. Existing owner discord_reply and outbound tools remain for authorized
+  responses. Notion monitoring only notifies the owner in Fennec; the owner
+  notion_reply tool was removed (FEN-1249).
 - Admin-only Analytics CLI/check and private Google Docs/GitHub monitor scripts;
   the Analytics owner-registration bridge is deleted. The CLI is not distributed
   as a product service integration and the skill does not invoke it.

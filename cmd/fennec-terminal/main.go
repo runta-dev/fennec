@@ -414,13 +414,6 @@ func run() (int, error) {
 				}
 				return res.MessageID, res.Link, nil
 			},
-			NotionReply: func(ctx context.Context, pageID, discussionID, text string) (string, string, error) {
-				res, err := notion.ReplyWithConfig(ctx, home, pageID, discussionID, text)
-				if err != nil {
-					return "", "", err
-				}
-				return res.CommentID, res.Link, nil
-			},
 		})
 		runner.Run(ctx)
 		deadline := time.NewTimer(5 * time.Second)

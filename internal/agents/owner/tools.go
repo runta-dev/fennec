@@ -78,8 +78,6 @@ type Tools struct {
 	DiscordWebSend DiscordWebSendFunc
 	// Outbound drafts and sends approved messages to outside people (FEN-715).
 	Outbound *Outbound
-	// NotionReply posts a comment to a Notion page or discussion thread (FEN-714).
-	NotionReply NotionReplyFunc
 }
 
 // Reviews tracks the "→ review" events handed to one run and which of
@@ -560,8 +558,6 @@ func (t Tools) Call(name string, raw json.RawMessage) (string, error) {
 		return t.activity(raw)
 	case "discord_reply":
 		return t.discordReply(raw)
-	case "notion_reply":
-		return t.notionReply(raw)
 	case "outbound":
 		return t.outbound(raw)
 	case "thread":
