@@ -1994,7 +1994,6 @@
       "zh-CN": "取消",
       "zh-TW": "取消"
     },
-    "ui.cloud_computer": {
     "ui.cloud_consent_title": {"en-US":"{agent} will run on your cloud computer","en-GB":"{agent} will run on your cloud computer","zh-CN":"{agent} 将在云电脑上运行","zh-TW":"{agent} 將在雲端電腦上執行","ja":"{agent} はクラウドコンピュータで実行されます","ko":"{agent}은(는) 클라우드 컴퓨터에서 실행됩니다"},
     "ui.cloud_consent_body": {"en-US":"Keeps running while your Mac sleeps or is offline","en-GB":"Keeps running while your Mac sleeps or is offline","zh-CN":"Mac 睡眠或断网时，它也会继续运行","zh-TW":"Mac 睡眠或斷網時，它也會繼續執行","ja":"Macがスリープ中やオフラインでも実行を続けます","ko":"Mac이 잠자기 상태이거나 오프라인이어도 계속 실행됩니다"},
     "ui.cloud_consent_continue": {"en-US":"Continue","en-GB":"Continue","zh-CN":"继续","zh-TW":"繼續","ja":"続行","ko":"계속"},
@@ -2006,6 +2005,7 @@
     "ui.cloud_consent_switched": {"en-US":"{agent} now runs on This Mac","en-GB":"{agent} now runs on This Mac","zh-CN":"{agent} 已改为在本机运行","zh-TW":"{agent} 已改為在本機執行","ja":"{agent} はこのMacで実行されるようになりました","ko":"이제 {agent}은(는) 이 Mac에서 실행됩니다"},
     "ui.cloud_consent_switch_unsaved": {"en-US":"Couldn't save the run location. {agent} runs on This Mac this time","en-GB":"Couldn't save the run location. {agent} runs on This Mac this time","zh-CN":"运行位置没能保存，本次在本机运行 {agent}","zh-TW":"執行位置未能儲存，本次在本機執行 {agent}","ja":"実行場所を保存できませんでした。今回は {agent} をこのMacで実行します","ko":"실행 위치를 저장하지 못했습니다. 이번에는 이 Mac에서 {agent}을(를) 실행합니다"},
     "ui.cloud_consent_not_started": {"en-US":"Not started","en-GB":"Not started","zh-CN":"未启动","zh-TW":"未啟動","ja":"開始していません","ko":"시작하지 않았습니다"},
+    "ui.cloud_computer": {
       "en-US": "Cloud computer",
       "ja": "クラウドコンピューター",
       "ko": "클라우드 컴퓨터",
