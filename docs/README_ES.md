@@ -9,11 +9,11 @@
 Ejecuta Codex, Claude Code, Antigravity y otros agentes de programación en una computadora en la nube siempre encendida. Cierra el portátil y siguen trabajando; los Mac y equipos Linux que ya tienes pueden encargarse de las compilaciones pesadas, y puedes consultar su progreso desde tu iPhone cuando quieras.
 
 <p align="center">
-  <a href="https://github.com/runta-dev/fennec"><img src="https://img.shields.io/github/stars/runta-dev/fennec?style=flat&amp;label=%E2%98%85&amp;color=F38D25" alt="GitHub stars" /></a>
-  <a href="https://github.com/runta-dev/fennec/releases/latest"><img src="https://img.shields.io/github/v/release/runta-dev/fennec?style=flat&amp;color=181818&amp;label=release" alt="Última versión" /></a>
-  <img src="https://img.shields.io/badge/macOS-Apple%20Silicon-181818?style=flat&amp;logo=apple&amp;logoColor=white" alt="macOS Apple Silicon" />
-  <a href="https://testflight.apple.com/join/D7rsJRPs"><img src="https://img.shields.io/badge/iOS-TestFlight-0D96F6?style=flat&amp;logo=apple&amp;logoColor=white" alt="iOS TestFlight" /></a>
-  <a href="https://runta.com/"><img src="https://img.shields.io/badge/Powered%20by-Runta-F38D25?style=flat" alt="Powered by Runta" /></a>
+  <a href="https://github.com/runta-dev/fennec"><img src="images/badges/github-stars.svg" alt="GitHub stars" /></a>
+  <a href="https://github.com/runta-dev/fennec/releases/latest"><img src="images/badges/latest-release.svg" alt="Última versión" /></a>
+  <img src="images/badges/macos-apple-silicon.svg" alt="macOS Apple Silicon" />
+  <a href="https://testflight.apple.com/join/D7rsJRPs"><img src="images/badges/ios-testflight.svg" alt="iOS TestFlight" /></a>
+  <a href="https://runta.com/"><img src="images/badges/powered-by-runta.svg" alt="Powered by Runta" /></a>
 </p>
 
 <p align="center">

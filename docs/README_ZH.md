@@ -9,11 +9,11 @@
 在一台始终在线的云电脑上运行 Codex、Claude Code、Antigravity 等编程 Agent。合上笔记本，Agent 照常干活；你已有的闲置 Mac 和 Linux 机器可以分担繁重的构建；用 iPhone 随时查看进度。
 
 <p align="center">
-  <a href="https://github.com/runta-dev/fennec"><img src="https://img.shields.io/github/stars/runta-dev/fennec?style=flat&amp;label=%E2%98%85&amp;color=F38D25" alt="GitHub stars" /></a>
-  <a href="https://github.com/runta-dev/fennec/releases/latest"><img src="https://img.shields.io/github/v/release/runta-dev/fennec?style=flat&amp;color=181818&amp;label=release" alt="最新正式版" /></a>
-  <img src="https://img.shields.io/badge/macOS-Apple%20Silicon-181818?style=flat&amp;logo=apple&amp;logoColor=white" alt="macOS Apple Silicon" />
-  <a href="https://testflight.apple.com/join/D7rsJRPs"><img src="https://img.shields.io/badge/iOS-TestFlight-0D96F6?style=flat&amp;logo=apple&amp;logoColor=white" alt="iOS TestFlight" /></a>
-  <a href="https://runta.com/"><img src="https://img.shields.io/badge/Powered%20by-Runta-F38D25?style=flat" alt="由 Runta 提供支持" /></a>
+  <a href="https://github.com/runta-dev/fennec"><img src="images/badges/github-stars.svg" alt="GitHub stars" /></a>
+  <a href="https://github.com/runta-dev/fennec/releases/latest"><img src="images/badges/latest-release.svg" alt="最新正式版" /></a>
+  <img src="images/badges/macos-apple-silicon.svg" alt="macOS Apple Silicon" />
+  <a href="https://testflight.apple.com/join/D7rsJRPs"><img src="images/badges/ios-testflight.svg" alt="iOS TestFlight" /></a>
+  <a href="https://runta.com/"><img src="images/badges/powered-by-runta.svg" alt="由 Runta 提供支持" /></a>
 </p>
 
 <p align="center">
