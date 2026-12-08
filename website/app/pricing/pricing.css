@@ -19,6 +19,7 @@
 .plan-group { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: var(--head-h) 1fr; gap: var(--head-gap) var(--gap); padding: var(--box-pad); border: 1px solid var(--border); border-radius: 20px; background: color-mix(in srgb, var(--text) 2.5%, transparent); }
 .plan-group-head { grid-column: 1 / -1; display: flex; align-items: center; padding-left: 4px; }
 .plan-group-head a { display: inline-flex; align-items: center; gap: 4px; font-size: 14px; font-weight: 500; color: color-mix(in srgb, var(--text) 88%, transparent); white-space: nowrap; }
+.plan-group-head a img { width: 20px; height: 20px; margin-right: 4px; }
 .plan-group-head a svg { color: var(--muted); transition: transform .18s ease, color .18s ease; }
 .plan-group-head a:hover { opacity: 1; color: var(--text); }
 .plan-group-head a:hover svg { color: var(--plan-accent); transform: translate(1px, -1px); }
