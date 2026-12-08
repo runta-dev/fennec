@@ -32,7 +32,7 @@ export default function Home() {
     <SiteHeader cta={{ label: 'Download', href: download }}/>
     <main className="fennec-landing">
       <section className="hero">
-        <h1 className="hero-enter">Fennec: an always-on home <span>for your agents.</span></h1>
+        <h1 className="hero-enter">An always-on home <span>for your agents.</span></h1>
         <p className="hero-enter hero-delay-1">Run Claude Code, Codex, Pi, and more all together, in our cloud or on hardware you own. <br/>It still feels like localhost, your agents’ home away from 127.0.0.1</p>
         <HeroLoop/>
         <div className="hero-actions hero-enter hero-delay-2">
