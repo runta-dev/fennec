@@ -147,8 +147,10 @@
 @media (prefers-reduced-motion: reduce) { :root .button:hover, :root .nav-download:hover, :root .button:active, :root .nav-download:active { transform: none; } }
 :root .platform-note { font-size: 14px; color: var(--muted); margin-top: 12px; }
 :root .hero-loop { margin: 8px auto 28px; max-width: 760px; }
+/* The homepage demo breaks out of the page column: up to 96px wider than
+   the header's content on each side, with slimmer side margins. */
 :root .fennec-landing .demo-wrap,
-:root .fennec-landing .demo-wrap:has(.workflow-demo) { max-width: calc(var(--site-width) + 2 * var(--site-gutter)); padding-inline: var(--site-gutter); }
+:root .fennec-landing .demo-wrap:has(.workflow-demo) { max-width: calc(var(--site-width) + 2 * 96px + 32px); padding-inline: 16px; }
 :root .workflow-demo { font-family: var(--font-sans); }
 :root .mac-menubar { background: var(--surface-subtle); color: var(--text); border: 1px solid var(--border-strong); box-shadow: none; }
 :root .mac-menubar-item img { filter: brightness(0); }
