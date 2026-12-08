@@ -960,3 +960,16 @@ nav button{padding:3px 7px}
 .agent-model-empty .agent-model-empty-action:active{background:color-mix(in srgb,var(--text) 12%,transparent)}
 .agent-model-empty .agent-model-empty-action:disabled{opacity:.5}
 .cloud-consent{margin-top:8px;padding:10px 0 0;border-top:1px solid var(--line)}.cloud-consent-review{margin:0;padding:12px;border-top:0;border-bottom:1px solid var(--line);background:var(--card)}.cloud-consent-title{font-size:12.5px;font-weight:500}.cloud-consent-note{font-size:11.5px;line-height:1.5;margin:3px 0 0}.cloud-consent-choice,.cloud-consent-row{display:flex;align-items:flex-start;gap:9px;padding:8px 0;font-size:12px}.cloud-consent-choice+.cloud-consent-choice,.cloud-consent-row+.cloud-consent-row{border-top:1px solid var(--line)}.cloud-consent-choice input{margin:2px 0 0;accent-color:var(--orange)}.cloud-consent-choice-text{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}.cloud-consent-choice-text strong{font-weight:500}.cloud-consent-choice-text span{color:var(--muted);font-size:11px;overflow-wrap:anywhere}.cloud-consent-actions{display:flex;justify-content:flex-end;margin-top:8px}.cloud-consent-allow{height:26px;padding:0 12px;border-radius:7px;font-size:12px}.cloud-consent-status{min-height:1.5em;font-size:11px;margin:4px 0 0}.cloud-consent-section{padding:10px 12px;border-top:1px solid var(--line)}.cloud-consent-section:first-child{border-top:0}.cloud-consent-heading{font-size:12.5px;font-weight:500}.cloud-consent-row{align-items:center}.cloud-consent-row-action{flex:none}
+/* Remove an agent from the Agents tab, and add it back. */
+.agent-remove-row{display:flex;align-items:center;gap:8px;margin-top:8px}
+.agent-remove{border:0;background:transparent;margin-left:-7px;padding:3px 7px;border-radius:6px;font-size:11.5px;font-weight:500;color:var(--muted)}
+.agent-remove:hover:not(:disabled){filter:none;color:#c4453c;background:color-mix(in srgb,#c4453c 10%,transparent)}
+.agent-remove-note{font-size:11px;color:var(--muted)}
+.agents-removed{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:8px 12px;border-top:1px solid var(--line)}
+.agents-removed:first-child{border-top:0}
+.agents-removed-label{font-size:11.5px;color:var(--muted);margin-right:2px}
+.agents-removed-chip{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 8px;border-radius:7px;font-size:12px;font-weight:500}
+.agents-removed-chip .agent-icon{width:14px;height:14px}
+.agents-removed-plus{color:var(--muted);font-size:13px;line-height:1}
+.agents-removed-chip:hover{filter:none;background:var(--expanded)}
+.agents-removed-chip:hover .agents-removed-plus{color:var(--orange)}

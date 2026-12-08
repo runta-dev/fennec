@@ -67,7 +67,7 @@
   const candidates = () => {
     const order = ['codex', 'claude'];
     return (typeof detectedAgents === 'undefined' ? [] : detectedAgents)
-      .filter(a => a.installed && a.cloudSupported && a.id !== 'codex-desktop')
+      .filter(a => a.installed && a.cloudSupported && a.id !== 'codex-desktop' && !(typeof hiddenAgents !== 'undefined' && hiddenAgents.has(a.id)))
       .sort((a, b) => ((order.indexOf(a.id) + 1) || 9) - ((order.indexOf(b.id) + 1) || 9));
   };
   const activeAgents = () => candidates().filter(a => activeTakeoverAgents.has(a.id));

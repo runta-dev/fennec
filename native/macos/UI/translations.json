@@ -2974,6 +2974,34 @@
       "zh-CN": "尚未配置模型服务",
       "zh-TW": "尚未設定模型服務"
     },
+    "ui.remove_agent": {
+      "en-US": "Remove from Agents",
+      "ja": "エージェントから削除",
+      "ko": "에이전트에서 제거",
+      "zh-CN": "从智能体中移除",
+      "zh-TW": "從代理中移除"
+    },
+    "ui.remove_agent_cloud_note": {
+      "en-US": "It goes back to running on this Mac",
+      "ja": "このMacでの実行に戻ります",
+      "ko": "이 Mac에서 다시 실행됩니다",
+      "zh-CN": "它会改回在这台 Mac 上运行",
+      "zh-TW": "它會改回在這台 Mac 上執行"
+    },
+    "ui.removed_agents": {
+      "en-US": "Removed",
+      "ja": "削除済み",
+      "ko": "제거됨",
+      "zh-CN": "已移除",
+      "zh-TW": "已移除"
+    },
+    "ui.add_back": {
+      "en-US": "Add back",
+      "ja": "元に戻す",
+      "ko": "다시 추가",
+      "zh-CN": "重新添加",
+      "zh-TW": "重新加入"
+    },
     "ui.no_agents_on_mac": {
       "en-US": "No coding agents on this Mac yet",
       "ja": "このMacにはまだコーディングエージェントがありません",

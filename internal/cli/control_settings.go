@@ -34,8 +34,11 @@ type desktopPreferences struct {
 	Revision        uint64   `json:"revision"`
 	Magpie          bool     `json:"magpie"`
 	MagpieOffAgents []string `json:"magpie_off_agents,omitempty"`
-	NoAutoUpdate    bool     `json:"no_auto_update,omitempty"`
-	UpdateSkip      string   `json:"update_skip,omitempty"`
+	// HiddenAgents are agents the person removed from the Agents tab. They run
+	// on this Mac as before; the tab offers to add them back.
+	HiddenAgents []string `json:"hidden_agents,omitempty"`
+	NoAutoUpdate bool     `json:"no_auto_update,omitempty"`
+	UpdateSkip   string   `json:"update_skip,omitempty"`
 	// NoTelemetry turns off usage telemetry (internal/telemetry reads it
 	// straight from settings.json; docs/telemetry.md). On by default.
 	NoTelemetry    bool     `json:"no_telemetry,omitempty"`
@@ -228,6 +231,9 @@ func validDesktop(value desktopPreferences) bool {
 	if len(value.MagpieOffAgents) > 32 {
 		return false
 	}
+	if len(value.HiddenAgents) > 32 {
+		return false
+	}
 	if len(value.UpdateSkip) > 64 || strings.ContainsAny(value.UpdateSkip, "\x00\r\n ") {
 		return false
 	}
@@ -364,6 +370,10 @@ func (s *desktopSettings) set(importing bool) control.Handler {
 				Agent   string `json:"agent"`
 				Enabled bool   `json:"enabled"`
 			} `json:"magpie_agent"`
+			HiddenAgent *struct {
+				Agent  string `json:"agent"`
+				Hidden bool   `json:"hidden"`
+			} `json:"hidden_agent"`
 			AutoUpdate       *bool           `json:"auto_update"`
 			NoAutoUpdate     *bool           `json:"no_auto_update"`
 			UpdateSkip       *string         `json:"update_skip"`
@@ -408,6 +418,20 @@ func (s *desktopSettings) set(importing bool) control.Handler {
 			if !slices.Contains(agent.CloudAgentIDs(), id) || agentcmd.NativeOnly(id) {
 				return nil, &control.Fault{Code: "invalid_params", Message: "Unsupported agent"}
 			}
+		}
+		if request.HiddenAgent != nil && !importing {
+			id := request.HiddenAgent.Agent
+			if id != "codex-desktop" && !slices.Contains(agent.CloudAgentIDs(), id) {
+				return nil, &control.Fault{Code: "invalid_params", Message: "Unsupported agent"}
+			}
+			hidden := slices.DeleteFunc(slices.Clone(next.HiddenAgents), func(other string) bool { return other == id })
+			if request.HiddenAgent.Hidden {
+				hidden = append(hidden, id)
+			}
+			if len(hidden) == 0 {
+				hidden = nil
+			}
+			next.HiddenAgents = hidden
 		}
 		if request.AutoUpdate != nil && !importing {
 			next.NoAutoUpdate = !*request.AutoUpdate

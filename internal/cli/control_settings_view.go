@@ -22,7 +22,7 @@ func desktopSettingsResponse(home string, prefs desktopPreferences, summary audi
 		roots = []string{}
 	}
 	return map[string]any{
-		"revision": prefs.Revision, "magpie": prefs.Magpie, "magpie_off_agents": magpieOffAgents(prefs), "no_auto_update": prefs.NoAutoUpdate, "update_skip": prefs.UpdateSkip,
+		"revision": prefs.Revision, "magpie": prefs.Magpie, "magpie_off_agents": magpieOffAgents(prefs), "hidden_agents": hiddenAgents(prefs), "no_auto_update": prefs.NoAutoUpdate, "update_skip": prefs.UpdateSkip,
 		"telemetry": !prefs.NoTelemetry && telemetry.SettingEnabled(home), "telemetry_forced_off": !telemetry.SettingEnabled(""),
 		"telemetry_install_id": telemetry.InstallID(home),
 		"environment":          env.Name, "api_endpoint": env.API, "dashboard_url": env.Dashboard, "ssh_host": env.SSHHost,
@@ -38,6 +38,13 @@ func desktopSettingsResponse(home string, prefs desktopPreferences, summary audi
 		"wrapped_ready":  wrappedReadyView(prefs.WrappedLastOutput, prefs.WrappedGeneratedAt),
 		"askable_agents": anyAskableCLI(newWrappedPathResolver(home, os.Getenv).available),
 	}
+}
+
+func hiddenAgents(prefs desktopPreferences) []string {
+	if prefs.HiddenAgents == nil {
+		return []string{}
+	}
+	return prefs.HiddenAgents
 }
 
 func magpieOffAgents(prefs desktopPreferences) []string {

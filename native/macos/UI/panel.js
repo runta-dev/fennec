@@ -10,6 +10,10 @@ let authorized = false;
 // profile or billing, and the account menu unpairs instead of signing out.
 let selfHosted = false;
 let takeoverAgents = new Set();
+// Agents the person removed from the Agents tab (settings hidden_agents).
+let hiddenAgents = new Set();
+// A removal or add-back waiting for the saved settings to echo it.
+const hiddenAgentsSaving = new Map();
 let takeoverChanging = false;
 let takeoverSelectionKnown = false;
 let activeTakeoverAgents = new Set();
@@ -433,12 +437,14 @@ window.renderAgents = agents => {
   const list = document.querySelector('#agent-list');
   list.replaceChildren();
   window.appendCloudCredentialReview?.(list);
-  // Agents that are not on this Mac stay out of the list, unless they already
-  // run on the cloud computer: hiding those would hide a switch that is on.
-  const shown = agents.filter(agent => agent.installed || takeoverAgents.has(agent.id));
+  // Agents that are not on this Mac, or that the person removed, stay out of
+  // the list unless they run on the cloud computer: hiding those would hide a
+  // switch that is on.
+  const shown = agents.filter(agent => takeoverAgents.has(agent.id) || (agent.installed && !hiddenAgents.has(agent.id)));
+  const removed = agents.filter(agent => agent.installed && hiddenAgents.has(agent.id) && !takeoverAgents.has(agent.id));
   document.querySelector('#count').textContent = shown.length;
   // An empty list before discovery reports is still loading, not empty.
-  if (agents.length && !shown.length) {
+  if (agents.length && !shown.length && !removed.length) {
     const empty = document.createElement('div');
     empty.className = 'runtime-empty';
     empty.textContent = "[[i18n:ui.no_agents_on_mac]]";
@@ -734,12 +740,75 @@ window.renderAgents = agents => {
       }
 
     }
+    appendAgentRemove(detail, agent, takeoverAgents.has(agent.id), desktop);
     clip.append(detail);
     fold.append(clip);
     article.append(head, fold);
     list.append(article);
   }
+  if (removed.length) list.append(agentsRemovedRow(removed));
 };
+// Removing an agent only takes it out of this tab. One that runs on the cloud
+// computer goes back to this Mac first, so nothing keeps running out of sight.
+function appendAgentRemove(detail, agent, onCloud, desktop) {
+  const row = document.createElement('div');
+  row.className = 'agent-remove-row';
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'agent-remove';
+  button.textContent = "[[i18n:ui.remove_agent]]";
+  button.disabled = takeoverChanging;
+  row.append(button);
+  if (onCloud) {
+    const note = document.createElement('span');
+    note.className = 'agent-remove-note';
+    note.textContent = "[[i18n:ui.remove_agent_cloud_note]]";
+    row.append(note);
+  }
+  const hide = () => {
+    hiddenAgents.add(agent.id);
+    hiddenAgentsSaving.set(agent.id, true);
+    takeoverAgents.delete(agent.id);
+    if (expandedAgent === agent.id) expandedAgent = null;
+    send('settings:' + JSON.stringify({hidden_agent: {agent: agent.id, hidden: true}}));
+    window.renderAgents(detectedAgents);
+  };
+  button.onclick = () => {
+    if (!onCloud) { hide(); return; }
+    const back = () => { send('toggle-takeover:' + agent.id); hide(); };
+    if (desktop) confirmCodexDesktopRestart(false, back); else back();
+  };
+  detail.append(row);
+}
+function agentsRemovedRow(removed) {
+  const row = document.createElement('div');
+  row.className = 'agents-removed';
+  const label = document.createElement('span');
+  label.className = 'agents-removed-label';
+  label.textContent = "[[i18n:ui.removed_agents]]";
+  row.append(label);
+  for (const agent of removed) {
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.className = 'agents-removed-chip';
+    const name = agent.name.split(' / ')[0];
+    chip.title = "[[i18n:ui.add_back]]" + ' ' + name;
+    chip.setAttribute('aria-label', chip.title);
+    const plus = document.createElement('span');
+    plus.className = 'agents-removed-plus';
+    plus.setAttribute('aria-hidden', 'true');
+    plus.textContent = '+';
+    chip.append(createAgentIcon(agent.icon), name, plus);
+    chip.onclick = () => {
+      hiddenAgents.delete(agent.id);
+      hiddenAgentsSaving.set(agent.id, false);
+      send('settings:' + JSON.stringify({hidden_agent: {agent: agent.id, hidden: false}}));
+      window.renderAgents(detectedAgents);
+    };
+    row.append(chip);
+  }
+  return row;
+}
 window.renderLogin = (message, busy) => {
   const notice = document.querySelector('#notice');
   const text = (message || '').trim();
@@ -1075,6 +1144,11 @@ window.renderPreferences = value => {
 
  window.renderMagpiePreference(value.magpie === true);
  window.renderMagpieAgents(value.magpie_off_agents);
+ hiddenAgents = new Set(Array.isArray(value.hidden_agents) ? value.hidden_agents : []);
+ for (const [id, hidden] of hiddenAgentsSaving) {
+  if (hiddenAgents.has(id) === hidden) hiddenAgentsSaving.delete(id);
+  else if (hidden) hiddenAgents.add(id); else hiddenAgents.delete(id);
+ }
  window.renderUpdatePreferences?.(value);
  window.renderTelemetryPreference(value);
  window.renderDeveloperPreferences?.(value);
