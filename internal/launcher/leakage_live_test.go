@@ -20,10 +20,10 @@ import (
 // herdr-core, predict.Engine, viewerStdout/apcFilter, terminalinput.Decoder,
 // terminalstate.Restore) against a real cloud agent.
 //
-// Driven by scripts/test-terminal-leakage.py with FENNEC_LIVE_LEAKAGE_TEST=1.
+// Driven by scripts/terminal-leakage (go run ./scripts/terminal-leakage) with FENNEC_LIVE_LEAKAGE_TEST=1.
 func TestLiveTerminalLeakage(t *testing.T) {
 	if os.Getenv("FENNEC_LIVE_LEAKAGE_TEST") != "1" {
-		t.Skip("set FENNEC_LIVE_LEAKAGE_TEST=1 (see scripts/test-terminal-leakage.py)")
+		t.Skip("set FENNEC_LIVE_LEAKAGE_TEST=1 (see scripts/terminal-leakage)")
 	}
 	agent := os.Getenv("FENNEC_LIVE_AGENT")
 	if agent == "" {
