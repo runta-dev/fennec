@@ -16,7 +16,7 @@ const download = '/download/fennec/latest';
 // Prices are from Runta's docs/fennec-plans.md. Keep all three in step.
 // Each card's button sits under its price: the paid plans open the plans view
 // of the Runta dashboard, Enterprise emails Runta support, and Self-hosted
-// opens its setup steps.
+// opens the Self-hosted page.
 const runtaPlans = 'https://dashboard.runta.com/usage?view=plans';
 type Plan = {
   name: string; tagline: string; badge?: string; featured?: boolean;
@@ -29,7 +29,7 @@ const plans: Plan[] = [
   {
     name: 'Self-hosted', tagline: 'On a Linux server you run',
     price: 'Free', note: 'No Runta account',
-    action: { label: 'Get started', href: '/self-hosted/#deploy' },
+    action: { label: 'Get started', href: '/self-hosted/' },
     features: ['Fennec’s cloud computer on your own server, with Docker', 'Your Mac connects straight to it over SSH', 'You pay your server provider, not Runta'],
   },
   {
