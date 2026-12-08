@@ -813,7 +813,7 @@ func (t Tools) thread(action, title, body, agent, ref, status, text string, imag
 			cutoff := time.Now().Add(-idempotentWindow)
 			for i := len(existing.Messages) - 1; i >= 0; i-- {
 				m := existing.Messages[i]
-				if i < len(existing.Messages)-1 && m.At.Before(cutoff) {
+				if m.At.Before(cutoff) {
 					break
 				}
 				if m.Author == t.Author && len(m.Attachments) == len(images) && normalizeIdem(m.Body) == wantBody {
