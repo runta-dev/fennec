@@ -91,7 +91,7 @@
     "ui.cloud_credentials_review_body": {"en-US":"Agents on your cloud computer can use every credential copied there from this Mac. Only the providers you check are copied, and copies of the rest are removed","zh-CN":"云电脑上的智能体可以使用从这台 Mac 复制过去的所有凭据。只会复制你勾选的服务商，其余的副本会被移除","zh-TW":"雲端電腦上的智慧體可以使用從這台 Mac 複製過去的所有憑證。只會複製你勾選的服務商，其餘的副本會被移除","ja":"クラウドコンピュータ上のエージェントは、この Mac からコピーされたすべての認証情報を使えます。チェックしたプロバイダだけをコピーし、それ以外のコピーは削除します","ko":"클라우드 컴퓨터의 에이전트는 이 Mac에서 복사된 모든 자격 증명을 사용할 수 있습니다. 선택한 공급자만 복사되며 나머지 복사본은 삭제됩니다"},
     "ui.cloud_credentials_review_confirm": {"en-US":"Confirm","zh-CN":"确认","zh-TW":"確認","ja":"確定","ko":"확인"},
     "ui.cloud_credentials_allow_title": {"en-US":"Allow {provider} on your cloud computer?","zh-CN":"允许在云电脑上使用 {provider}？","zh-TW":"允許在雲端電腦上使用 {provider}？","ja":"クラウドコンピュータで {provider} を許可しますか？","ko":"클라우드 컴퓨터에서 {provider}을(를) 허용할까요?"},
-    "ui.cloud_credentials_allow_note": {"en-US":"Copies {items} from this Mac to your cloud computer. Agents you run there can use it. You can revoke this in Providers","zh-CN":"会把 {items} 从这台 Mac 复制到云电脑。你在那里运行的智能体都可以使用。可在“服务商”中撤销","zh-TW":"會把 {items} 從這台 Mac 複製到雲端電腦。你在那裡執行的智慧體都可以使用。可在「服務商」中撤銷","ja":"{items} をこの Mac からクラウドコンピュータにコピーします。そこで実行するエージェントが使えます。プロバイダでいつでも取り消せます","ko":"{items}을(를) 이 Mac에서 클라우드 컴퓨터로 복사합니다. 그곳에서 실행하는 에이전트가 사용할 수 있습니다. 공급자에서 취소할 수 있습니다"},
+    "ui.cloud_credentials_allow_note": {"en-US":"Copies {items} from this Mac to your cloud computer. Agents you run there can use it","zh-CN":"会把 {items} 从这台 Mac 复制到云电脑。你在那里运行的智能体都可以使用","zh-TW":"會把 {items} 從這台 Mac 複製到雲端電腦。你在那裡執行的智慧體都可以使用","ja":"{items} をこの Mac からクラウドコンピュータにコピーします。そこで実行するエージェントが使えます","ko":"{items}을(를) 이 Mac에서 클라우드 컴퓨터로 복사합니다. 그곳에서 실행하는 에이전트가 사용할 수 있습니다"},
     "ui.cloud_credentials_allow": {"en-US":"Allow","zh-CN":"允许","zh-TW":"允許","ja":"許可","ko":"허용"},
     "ui.cloud_credentials_needs_permission": {"en-US":"Needs your permission to use this provider","zh-CN":"需要你允许使用此服务商","zh-TW":"需要你允許使用此服務商","ja":"このプロバイダの使用には許可が必要です","ko":"이 공급자를 사용하려면 허용이 필요합니다"},
     "ui.cloud_credentials_section": {"en-US":"On your cloud computer","zh-CN":"云电脑上的凭据","zh-TW":"雲端電腦上的憑證","ja":"クラウドコンピュータ上の認証情報","ko":"클라우드 컴퓨터의 자격 증명"},
@@ -137,8 +137,8 @@
     "ui.provider_kind_relays_hint": {"en-US":"one key, many vendors","zh-CN":"一个密钥，多家厂商","zh-TW":"一個金鑰，多家廠商","ja":"1 つのキーで複数ベンダー","ko":"키 하나로 여러 공급업체"},
     "ui.provider_already_added": {"en-US":"{name} is already added — open it","zh-CN":"{name} 已添加，点击打开","zh-TW":"{name} 已新增，點擊開啟","ja":"{name} は追加済みです。開く","ko":"{name}은(는) 이미 추가됨 — 열기"},
     "ui.provider_add_none": {"en-US":"Nothing called “{query}”. More providers are in Magpie.","zh-CN":"没有找到“{query}”。更多服务商请在 Magpie 中添加。","zh-TW":"沒有找到「{query}」。更多服務商請在 Magpie 中新增。","ja":"「{query}」は見つかりません。その他のプロバイダは Magpie で追加できます。","ko":"“{query}”을(를) 찾을 수 없습니다. 더 많은 공급자는 Magpie에서 추가하세요."},
-    "ui.provider_add": {"en-US":"Add a provider","zh-CN":"添加服务商","zh-TW":"新增服務商","ja":"プロバイダを追加","ko":"공급자 추가"},
-    "ui.provider_add_first": {"en-US":"Add your first provider","zh-CN":"添加第一个服务商","zh-TW":"新增第一個服務商","ja":"最初のプロバイダを追加","ko":"첫 공급자 추가"},
+    "ui.provider_add": {"en-US":"Add models","zh-CN":"添加模型","zh-TW":"新增模型","ja":"モデルを追加","ko":"모델 추가"},
+    "ui.provider_add_first": {"en-US":"Add your first model","zh-CN":"添加第一个模型","zh-TW":"新增第一個模型","ja":"最初のモデルを追加","ko":"첫 모델 추가"},
     "ui.provider_find": {"en-US":"Find a provider","zh-CN":"查找服务商","zh-TW":"搜尋服務商","ja":"プロバイダを検索","ko":"공급자 찾기"},
     "ui.provider_add_submit": {"en-US":"Add","zh-CN":"添加","zh-TW":"新增","ja":"追加","ko":"추가"},
     "ui.provider_api_key": {"en-US":"API key","zh-CN":"API 密钥","zh-TW":"API 金鑰","ja":"API キー","ko":"API 키"},
@@ -146,8 +146,8 @@
     "ui.provider_callback": {"en-US":"Paste the authorization code or callback URL","zh-CN":"粘贴授权码或回调地址","zh-TW":"貼上授權碼或回呼網址","ja":"認証コードまたはコールバック URL を貼り付け","ko":"인증 코드 또는 콜백 URL 붙여넣기"},
     "ui.provider_action_failed": {"en-US":"Could not complete this action. Try again.","zh-CN":"未能完成操作，请重试。","zh-TW":"未能完成操作，請重試。","ja":"操作を完了できませんでした。もう一度お試しください。","ko":"작업을 완료할 수 없습니다. 다시 시도하세요."},
     "ui.machines": {"en-US": "Machines", "zh-CN": "机器", "zh-TW": "機器", "ja": "マシン", "ko": "머신"},
-    "ui.providers": {"en-US": "Providers", "zh-CN": "服务商", "zh-TW": "服務商", "ja": "プロバイダー", "ko": "제공업체"},
-    "ui.providers_empty": {"en-US":"Add a provider to use models.","en-GB":"Add a provider to use models.","zh-CN":"添加服务商后即可使用模型。","zh-TW":"新增服務商後即可使用模型。","ja":"プロバイダを追加するとモデルを利用できます。","ko":"공급자를 추가하면 모델을 사용할 수 있습니다."},
+    "ui.providers": {"en-US": "Models", "zh-CN": "模型", "zh-TW": "模型", "ja": "モデル", "ko": "모델"},
+    "ui.providers_empty": {"en-US":"Add an account or API key to use models.","en-GB":"Add an account or API key to use models.","zh-CN":"添加账号或 API 密钥后即可使用模型。","zh-TW":"新增帳號或 API 金鑰後即可使用模型。","ja":"アカウントまたは API キーを追加するとモデルを利用できます。","ko":"계정 또는 API 키를 추가하면 모델을 사용할 수 있습니다."},
     "ui.providers_sign_in": {"en-US":"Sign in to an agent","zh-CN":"登录智能体","zh-TW":"登入智慧代理","ja":"エージェントにサインイン","ko":"에이전트에 로그인"},
     "ui.providers_unavailable": {"en-US":"Could not refresh usage. Try again shortly.","zh-CN":"暂时无法刷新用量，请稍后重试。","zh-TW":"暫時無法重新整理用量，請稍後再試。","ja":"使用量を更新できません。しばらくしてからお試しください。","ko":"사용량을 새로 고칠 수 없습니다. 잠시 후 다시 시도하세요."},
     "ui.provider_remaining": {"en-US":"{percent}% left","zh-CN":"剩余 {percent}%","zh-TW":"剩餘 {percent}%","ja":"残り {percent}%","ko":"{percent}% 남음"},
@@ -1332,8 +1332,8 @@
       "zh-CN": "1 个会话"
     },
     "ios.provider": {
-      "en-US": "Provider",
-      "zh-CN": "提供方"
+      "en-US": "Models",
+      "zh-CN": "模型"
     },
     "ios.sending": {
       "en-US": "Sending",
@@ -1986,8 +1986,8 @@
       "zh-CN": "选择模型",
       "zh-TW": "選擇模型"
     },
-    "ui.cloud_models_empty_sign_in": {"en-US":"No models on the cloud computer yet. Sign in to {agent} on the cloud computer or add a provider","en-GB":"No models on the cloud computer yet. Sign in to {agent} on the cloud computer or add a provider","zh-CN":"云电脑上还没有可用模型。请在云电脑上登录 {agent} 或添加服务商","zh-TW":"雲端電腦上還沒有可用模型。請在雲端電腦登入 {agent} 或新增服務商","ja":"クラウドコンピューターで使えるモデルがまだありません。クラウドで {agent} にサインインするか、プロバイダを追加してください","ko":"클라우드 컴퓨터에 아직 사용할 수 있는 모델이 없습니다. 클라우드에서 {agent}에 로그인하거나 공급자를 추가하세요"},
-    "ui.cloud_models_empty": {"en-US":"No models on the cloud computer yet. Add a provider","en-GB":"No models on the cloud computer yet. Add a provider","zh-CN":"云电脑上还没有可用模型。请添加服务商","zh-TW":"雲端電腦上還沒有可用模型。請新增服務商","ja":"クラウドコンピューターで使えるモデルがまだありません。プロバイダを追加してください","ko":"클라우드 컴퓨터에 아직 사용할 수 있는 모델이 없습니다. 공급자를 추가하세요"},
+    "ui.cloud_models_empty_sign_in": {"en-US":"No models on the cloud computer yet. Sign in to {agent} on the cloud computer or add models","en-GB":"No models on the cloud computer yet. Sign in to {agent} on the cloud computer or add models","zh-CN":"云电脑上还没有可用模型。请在云电脑上登录 {agent} 或添加模型","zh-TW":"雲端電腦上還沒有可用模型。請在雲端電腦登入 {agent} 或新增模型","ja":"クラウドコンピューターで使えるモデルがまだありません。クラウドで {agent} にサインインするか、モデルを追加してください","ko":"클라우드 컴퓨터에 아직 사용할 수 있는 모델이 없습니다. 클라우드에서 {agent}에 로그인하거나 모델을 추가하세요"},
+    "ui.cloud_models_empty": {"en-US":"No models on the cloud computer yet. Add models","en-GB":"No models on the cloud computer yet. Add models","zh-CN":"云电脑上还没有可用模型。请添加模型","zh-TW":"雲端電腦上還沒有可用模型。請新增模型","ja":"クラウドコンピューターで使えるモデルがまだありません。モデルを追加してください","ko":"클라우드 컴퓨터에 아직 사용할 수 있는 모델이 없습니다. 모델을 추가하세요"},
     "ui.cloud_models_failed": {"en-US":"Couldn't load models from the cloud computer","en-GB":"Couldn't load models from the cloud computer","zh-CN":"无法从云电脑读取模型列表","zh-TW":"無法從雲端電腦讀取模型列表","ja":"クラウドコンピューターからモデルを読み込めませんでした","ko":"클라우드 컴퓨터에서 모델을 불러오지 못했습니다"},
     "ui.choose_any_model_for_your_cloud_agents": {
       "en-US": "Choose any model for your cloud agents",
@@ -2968,11 +2968,11 @@
       "zh-TW": "本機尚未設定模型憑證"
     },
     "ui.no_model_providers_configured": {
-      "en-US": "No model providers configured",
-      "ja": "モデルサービスが未設定です",
-      "ko": "설정된 모델 서비스가 없습니다",
-      "zh-CN": "尚未配置模型服务",
-      "zh-TW": "尚未設定模型服務"
+      "en-US": "No models configured",
+      "ja": "モデルが未設定です",
+      "ko": "설정된 모델이 없습니다",
+      "zh-CN": "尚未配置模型",
+      "zh-TW": "尚未設定模型"
     },
     "ui.remove_agent": {
       "en-US": "Remove from Fennec",
@@ -3997,11 +3997,11 @@
       "zh-TW": "等待設定大模型閘道"
     },
     "ui.waiting_for_model_provider_selection": {
-      "en-US": "Waiting for model provider selection",
-      "ja": "モデルサービスの選択待ち",
-      "ko": "모델 서비스 선택 대기 중",
-      "zh-CN": "等待选择模型服务",
-      "zh-TW": "等待選擇模型服務"
+      "en-US": "Waiting for model selection",
+      "ja": "モデルの選択待ち",
+      "ko": "모델 선택 대기 중",
+      "zh-CN": "等待选择模型",
+      "zh-TW": "等待選擇模型"
     },
     "ui.working": {
       "en-US": "Working",
@@ -4510,29 +4510,45 @@
       "zh-CN": "完全访问",
       "zh-TW": "完全存取"
     },
+    "ui.model_applies_to_new_sessions": {
+      "en-GB": "Applies to new sessions. Running sessions keep their model.",
+      "en-US": "Applies to new sessions. Running sessions keep their model.",
+      "ja": "新しいセッションに適用されます。実行中のセッションのモデルは変わりません。",
+      "ko": "새 세션에 적용됩니다. 실행 중인 세션은 기존 모델을 유지합니다.",
+      "zh-CN": "仅对新会话生效，正在运行的会话保持原有模型。",
+      "zh-TW": "僅對新工作階段生效，執行中的工作階段維持原有模型。"
+    },
     "ui.activity_title": {
-      "en-GB": "Activity",
-      "en-US": "Activity",
-      "ja": "アクティビティ",
-      "ko": "활동",
-      "zh-CN": "活动",
-      "zh-TW": "活動"
+      "en-GB": "Audit log",
+      "en-US": "Audit log",
+      "ja": "監査ログ",
+      "ko": "감사 로그",
+      "zh-CN": "审计日志",
+      "zh-TW": "稽核記錄"
+    },
+    "ui.activity_description": {
+      "en-GB": "When an agent in the cloud needs something on this Mac, the request shows up here. Kept for 7 days.",
+      "en-US": "When an agent in the cloud needs something on this Mac, the request shows up here. Kept for 7 days.",
+      "ja": "クラウドのエージェントがこの Mac で何かを必要としたとき、そのリクエストがここに表示されます。7 日間保存されます。",
+      "ko": "클라우드의 에이전트가 이 Mac에서 무언가를 필요로 하면 그 요청이 여기에 표시됩니다. 7일간 보관됩니다.",
+      "zh-CN": "云端的智能体需要用到这台 Mac 时，请求会显示在这里。保留 7 天。",
+      "zh-TW": "雲端的智慧代理需要用到這台 Mac 時，請求會顯示在這裡。保留 7 天。"
     },
     "ui.activity_filter": {
-      "en-GB": "Filter activity",
-      "en-US": "Filter activity",
-      "ja": "アクティビティを絞り込む",
-      "ko": "활동 필터",
-      "zh-CN": "筛选活动",
-      "zh-TW": "篩選活動"
+      "en-GB": "Filter audit log",
+      "en-US": "Filter audit log",
+      "ja": "監査ログを絞り込む",
+      "ko": "감사 로그 필터",
+      "zh-CN": "筛选审计日志",
+      "zh-TW": "篩選稽核記錄"
     },
     "ui.activity_empty": {
-      "en-GB": "No activity in the past 7 days",
-      "en-US": "No activity in the past 7 days",
-      "ja": "過去 7 日間のアクティビティはありません",
-      "ko": "최근 7일간 활동이 없습니다",
-      "zh-CN": "近 7 天暂无活动",
-      "zh-TW": "近 7 天暫無活動"
+      "en-GB": "Nothing in the past 7 days",
+      "en-US": "Nothing in the past 7 days",
+      "ja": "過去 7 日間の記録はありません",
+      "ko": "최근 7일간 기록이 없습니다",
+      "zh-CN": "近 7 天暂无记录",
+      "zh-TW": "近 7 天暫無記錄"
     },
     "ui.activity_empty_blocked": {
       "en-GB": "Nothing blocked",
@@ -4551,12 +4567,12 @@
       "zh-TW": "沒有放行記錄"
     },
     "ui.activity_clear": {
-      "en-GB": "Clear activity",
-      "en-US": "Clear activity",
-      "ja": "アクティビティを消去",
-      "ko": "활동 지우기",
-      "zh-CN": "清空活动",
-      "zh-TW": "清除活動"
+      "en-GB": "Clear log",
+      "en-US": "Clear log",
+      "ja": "ログを消去",
+      "ko": "로그 지우기",
+      "zh-CN": "清空记录",
+      "zh-TW": "清除記錄"
     },
     "ui.audit_decision_auto_review_approved": {
       "en-GB": "Approved by auto-review",

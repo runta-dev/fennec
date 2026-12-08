@@ -1075,8 +1075,9 @@ window.appendCloudConsent = (detail, agentID, route) => {
   }
 };
 
-// Providers tab: what the cloud computer may hold of this Mac's credentials,
-// with Revoke, which removes the copy there.
+// What the cloud computer may hold of this Mac's credentials, with Revoke,
+// which removes the copy there. Not shown anywhere at the moment: it left the
+// Models tab and waits for its new place.
 window.appendCloudCredentialSection = list => {
   if (!authorized) return;
   window.loadCloudCredentials();

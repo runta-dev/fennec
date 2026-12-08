@@ -72,14 +72,18 @@ test('property: the Providers tab never shows usage rows for removed providers',
       const provider = r.pick(pool);
       return { provider, name: provider, account: r.bool() ? r.text(10) : '', windows: r.bool() ? [{ name: '5h', left: r.int(101) }] : [] };
     });
-    if (known) Object.assign(knownHost, { catalog: { providers: configured.map(id => ({ id, name: id.toUpperCase() })), presets: [], plugins: [] }, usage });
+    const models = id => Array.from({ length: r.int(5) }, (_, i) => ({ id: id + '/m' + i, name: 'm' + i, on: r.bool() }));
+    const catalog = configured.map(id => ({ id, name: id.toUpperCase(), models: models(id) }));
+    if (known) Object.assign(knownHost, { catalog: { providers: catalog, presets: [], plugins: [] }, usage });
     else unknownHost.usage = usage;
     const s = known ? tabs.known : tabs.unknown;
     await s.open();
     const rows = s.list.querySelectorAll('.provider-head:not(.provider-add-head)').map(head => head.dataset.provider);
     const expected = known ? configured : [...new Set(usage.map(u => u.provider))];
     assert.deepEqual(rows.sort(), [...expected].sort(), `configured ${known ? JSON.stringify(configured) : 'unknown'} usage ${JSON.stringify(usage.map(u => u.provider))}`);
-    assert.equal(s.document.querySelector('#provider-count').textContent, String(expected.length));
+    // The tab counts the models switched on once the accounts are known, and stays empty until then.
+    const pickable = catalog.reduce((sum, provider) => sum + provider.models.filter(model => model.on).length, 0);
+    assert.equal(s.document.querySelector('#provider-count').textContent, known ? String(pickable) : '');
   });
 });
 

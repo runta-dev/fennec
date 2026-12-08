@@ -21,6 +21,13 @@ let entryCoverage = new Map();
 let detectedAgents = [];
 let routeResults = new Map();
 let gatewayModels = [];
+// At most once a minute: renderAgents runs on every state poll.
+let modelListRefreshedAt = 0;
+function refreshModelListOnExpand() {
+  if (typeof window.preloadProviderManagement !== 'function' || Date.now() - modelListRefreshedAt < 60000) return;
+  modelListRefreshedAt = Date.now();
+  window.preloadProviderManagement();
+}
 let gatewayCatalogByID = new Map();
 // 'pending' until the cloud computer reports its models, then 'ready', or
 // 'error' when it could not list them (FEN-1182).
@@ -258,7 +265,14 @@ window.renderProviders = value => {
     .sort((a, b) => a[3] - b[3] || a[2] - b[2]);
   groups.clear();
   for (const [key, accounts] of ordered) groups.set(key, accounts);
-  document.querySelector('#provider-count').textContent = groups.size;
+  // The tab counts the models that can be picked: those switched on, as each
+  // row counts them, one listed under two providers once. Empty until the
+  // account list has loaded, never a guess.
+  const pickable = new Set();
+  for (const provider of providerManagement?.providers || []) {
+    (Array.isArray(provider.models) ? provider.models : []).forEach((model, index) => { if (model.on) pickable.add(model.id || provider.id + '#' + index); });
+  }
+  document.querySelector('#provider-count').textContent = providerManagement ? String(pickable.size) : '';
   if (providerUsageError || providerManagementError) {
     status.hidden = false;
     status.className = 'runtime-note';
@@ -352,7 +366,6 @@ window.renderProviders = value => {
     if (focused === provider) head.focus({preventScroll:true});
   }
   if (groups.size > 0 || providerAddOpen) appendProviderAdd(list);
-  window.appendCloudCredentialSection?.(list);
   if (addFocus?.isConnected) {
     addFocus.focus({preventScroll:true});
     if (addSelection) addFocus.setSelectionRange(...addSelection);
@@ -367,7 +380,7 @@ tabResizeObserver.observe(tabNavigation);
 document.querySelectorAll('[data-tab]').forEach(button=>tabResizeObserver.observe(button));
 document.querySelectorAll('[data-tab]').forEach(button => button.onclick = () => tab(button.dataset.tab));
 document.querySelector('#settings').onclick = () => tab('preferences');
-// The bell opens the notification center (Activity); pressing it again goes back.
+// The header log button (#bell) opens the audit log; pressing it again goes back.
 document.querySelector('#bell').onclick = () => tab(document.querySelector('#bell').classList.contains('active') ? 'agents' : 'notifications');
 window.renderRefreshing = () => {};
 document.querySelector('#refresh')?.remove();
@@ -720,8 +733,11 @@ window.renderAgents = agents => {
         select.onchange=()=>{window.renderModelSaving(true);send('select-model:'+JSON.stringify({agent:configAgent,model:select.value,location:local?'local':'cloud'}));};
         row.append(select,trigger);
         // An empty cloud catalog is not a choice: say why and offer the way out (FEN-1182).
+        // Opening an agent asks for the model list again, so the picker is not left on the list from the last account change.
+        if(agentMagpie&&expandedAgent===agent.id)refreshModelListOnExpand();
+        let modelControlShown=false;
         if(agentMagpie&&!local&&window.cloudModelsMissing())detail.append(cloudModelNotice(configAgent,agent.name.split(' / ')[0]));
-        else if(agentMagpie)detail.append(row);
+        else if(agentMagpie){detail.append(row);modelControlShown=true;}
         const selected=models.find(m=>m.id===current);
         if(!agentMagpie && selected?.efforts?.length){
           const levels=['',...selected.efforts];
@@ -735,8 +751,10 @@ window.renderAgents = agents => {
           const track=document.createElement('div');track.className='effort-track';
           const ticks=document.createElement('div');ticks.className='effort-ticks';ticks.setAttribute('aria-hidden','true');
           levels.forEach((_,index)=>{const tick=document.createElement('span');tick.style.left=(index/(levels.length-1)*100)+'%';ticks.append(tick);});
-          track.append(ticks,slider);effort.append(caption,track);detail.append(effort);
+          track.append(ticks,slider);effort.append(caption,track);detail.append(effort);modelControlShown=true;
         }
+        // The choice is the agent's default for sessions started from now on; Fennec does not change sessions already running.
+        if(modelControlShown){const note=document.createElement('p');note.className='agent-model-note';note.textContent="[[i18n:ui.model_applies_to_new_sessions]]";detail.append(note);}
       }
 
     }
