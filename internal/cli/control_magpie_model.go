@@ -33,6 +33,7 @@ func (s *daemonServices) setCloudMagpieModel(ctx context.Context, controller *co
 	}
 	channel := s.channel
 	runtimeID := s.config.RuntimeID
+	user := s.user
 	s.mu.Unlock()
 
 	if channel != nil && runtimeID != "" {
@@ -49,6 +50,24 @@ func (s *daemonServices) setCloudMagpieModel(ctx context.Context, controller *co
 				cancel()
 				return nil, gatherErr
 			}
+			// Provider sync consent: a switch to a provider whose credentials
+			// on this Mac are not allowed copies nothing and waits for the
+			// owner (the agent card asks). Local file reads only.
+			scope := credentialScope{user: user, consent: setup.LoadCloudCredentialConsent(credentialConsentDir(s.home), user)}
+			provider := setup.CanonicalCredentialProvider(providerOfModel(model))
+			if _, needs := setup.ScopeMagpieStores(files, []string{provider}, scope.consent); len(needs) > 0 {
+				if recorded, err := setup.AddCloudCredentialNeed(credentialConsentDir(s.home), user, agent, provider, needs[0].Items, true); err == nil {
+					scope.consent = recorded
+				}
+			}
+			if scope.routeBlocked(model) {
+				stop()
+				cancel()
+				s.mergeAndPublishRouteResult(epoch, runtimeID, controller, setup.RouteResult{Agent: agent, Model: model, Status: "consent_required"})
+				return nil, &control.Fault{Code: "consent_required", Message: "Allow cloud access to this provider first"}
+			}
+			scope.gateway = scope.consent.Gateway
+			files = scope.magpieFiles(files)
 			rttStart := time.Now()
 			desired := []setup.AgentRoute{{Agent: agent, Model: model}}
 			raw, opErr := reconcileCloudMagpieModel(opCtx, transport, desired, files)

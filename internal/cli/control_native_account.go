@@ -213,6 +213,11 @@ func (s *daemonServices) nativeAccountCloudSignIn(ctx context.Context, raw json.
 		return nil, &control.Fault{Code: "device_code_required", Message: "Sign in on the cloud computer"}
 	}
 	configDir := filepath.Join(s.home, ".config/fennec")
+	// The confirmation the panel showed ("Use {account} on your cloud
+	// computer?") is consent for this agent's provider.
+	if _, err := setup.AllowCloudCredentials(configDir, user, setup.NativeAgentCredentialProviders(source, request.Agent), false); err != nil {
+		return nil, err
+	}
 	if err := setup.SetCloudSyncPreference(configDir, user, runtimeID, request.Agent, setup.CloudSyncOptedIn); err != nil {
 		return nil, err
 	}

@@ -68,7 +68,13 @@ func (s *daemonServices) startMagpieCredentialSync(ctx context.Context, epoch ui
 		paths = append(paths, filepath.Join(s.home, ".config/magpie", name))
 	}
 	changes := setup.WatchFiles(ctx, paths, time.Minute)
-	syncer := magpieCredentialSync{gather: func() (map[string]string, error) { return setup.GatherMagpieCredentials(s.home) }}
+	// Provider sync consent: only allowed providers the cloud routes use.
+	syncer := magpieCredentialSync{gather: func() (map[string]string, error) {
+		s.mu.Lock()
+		user := s.user
+		s.mu.Unlock()
+		return scopedMagpieCredentials(s.home, user)
+	}}
 	// FEN-472: no digest is taken at start, so the first step sends the
 	// Mac's stores once per daemon start. The cloud's merge is idempotent,
 	// and a sign-in it could not take before (a revoked cloud copy) or an

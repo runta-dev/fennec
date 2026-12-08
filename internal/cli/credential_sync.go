@@ -461,6 +461,12 @@ func (s *daemonServices) runCredentialSync(ctx context.Context, epoch uint64) {
 		}
 	}
 	store := setup.NewNativeCredentialStore(ctx, s.home)
+	// Provider sync consent: a live push carries only allowed providers the
+	// agent uses; without consent it sends nothing.
+	store.Scope = func(request setup.ModelAccountsRequest) setup.ModelAccountsRequest {
+		scoped, _, _ := setup.ScopeNativeAccounts(request, setup.LoadCloudCredentialConsent(credentialConsentDir(s.home), user))
+		return scoped
+	}
 	link := func() credentialLink {
 		s.mu.Lock()
 		ready, channel, current := s.brokerReady, s.channel, s.epoch

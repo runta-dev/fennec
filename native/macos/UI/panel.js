@@ -348,6 +348,7 @@ window.renderProviders = value => {
     if (focused === provider) head.focus({preventScroll:true});
   }
   if (groups.size > 0 || providerAddOpen) appendProviderAdd(list);
+  window.appendCloudCredentialSection?.(list);
   if (addFocus?.isConnected) {
     addFocus.focus({preventScroll:true});
     if (addSelection) addFocus.setSelectionRange(...addSelection);
@@ -431,6 +432,7 @@ window.renderAgents = agents => {
   if (agentFoldTimer !== null || agentLocationTimer !== null || agentEffortEditing || modelSaving) { pendingAgentRender = true; return; }
   const list = document.querySelector('#agent-list');
   list.replaceChildren();
+  window.appendCloudCredentialReview?.(list);
   // Agents that are not on this Mac stay out of the list, unless they already
   // run on the cloud computer: hiding those would hide a switch that is on.
   const shown = agents.filter(agent => agent.installed || takeoverAgents.has(agent.id));
@@ -542,7 +544,7 @@ window.renderAgents = agents => {
       if (enabled) {
         state.textContent = "[[i18n:ui.cloud_computer]]";
       }
-      const labels = {verification_failed:"[[i18n:ui.cloud_configuration_unconfirmed]]", configuration_failed:"[[i18n:ui.cloud_configuration_unconfirmed]]", model_unavailable:"[[i18n:ui.selected_model_unavailable]]", local_gateway_not_found:"[[i18n:ui.local_model_gateway_not_found]]"};
+      const labels = {verification_failed:"[[i18n:ui.cloud_configuration_unconfirmed]]", configuration_failed:"[[i18n:ui.cloud_configuration_unconfirmed]]", model_unavailable:"[[i18n:ui.selected_model_unavailable]]", local_gateway_not_found:"[[i18n:ui.local_model_gateway_not_found]]", consent_required:"[[i18n:ui.cloud_credentials_needs_permission]]"};
       detail.querySelector('.takeover-status').textContent = activeTakeoverAgents.has(agent.id) ? '' : route && route.status !== 'configured' ? (labels[route.status] || '') : enabled ? "[[i18n:ui.connecting]]" : '';
 
       const statusNode = detail.querySelector('.takeover-status');
@@ -550,6 +552,7 @@ window.renderAgents = agents => {
         const recoveryLabels = {model_authentication_required:"[[i18n:ui.model_credentials_expired_sign_in_again]]", model_access_denied:"[[i18n:ui.model_access_denied_check_your_provider_s_limits]]"};
         if (recoveryLabels[route?.status]) statusNode.textContent = recoveryLabels[route.status];
       }
+      if (enabled) window.appendCloudConsent?.(detail, configAgent, route);
       const unknown = !takeoverSelectionKnown && agent.cloudSupported && !enabled;
       if(unknown){
         state.textContent='';state.classList.add('agent-location-skeleton','setting-skeleton');state.setAttribute('aria-label',"[[i18n:ui.loading_settings]]");toggle.hidden=true;statusNode.textContent='';
@@ -977,6 +980,7 @@ window.renderProfile = (name, fallback = false) => {
 window.renderSignedOut = () => {
   window.resetSessionList?.();
   resetProviderManagement();
+  window.resetCloudCredentials?.();
   expandedProviders.clear();
   currentProfileName = '';
   window.renderProviders?.({providers: []});
@@ -1927,6 +1931,8 @@ window.renderRouteResults = results => {
   const previous=routeResults;
   routeResults = new Map(results.map(result => [result.agent, result]));
   for(const result of results){const key=result.agent+':cloud';if(nativeAccountStates.get(key)?.status==='unavailable'||previous.get(result.agent)?.status!==result.status){nativeAccountStates.delete(key);if(nativeModelRequests.get(result.agent)==='failed')nativeModelRequests.delete(result.agent);}}
+  // Preparation records which providers the cloud agents use: ask again.
+  window.loadCloudCredentials?.(true);
   window.renderAgents(detectedAgents);
 };
 

@@ -44,6 +44,9 @@ var ErrNativeKeychainDenied = errors.New("Keychain update not allowed")
 // NativeCredentialStore reads and writes the Mac agents' own credentials.
 type NativeCredentialStore struct {
 	Source NativeSource
+	// Scope applies the owner's provider consent to what Gather returns;
+	// nil sends the gather as it is (tests).
+	Scope func(ModelAccountsRequest) ModelAccountsRequest
 	// KeychainWrite stores a Keychain item; tests replace it.
 	KeychainWrite func(ctx context.Context, service, account string, data []byte) error
 	// KeychainDelete removes a Keychain item; tests replace it.
@@ -199,6 +202,9 @@ func (st NativeCredentialStore) Gather(ctx context.Context, name string) ([]byte
 	request, err := st.Source.Gather(ctx, []string{agent})
 	if err != nil {
 		return nil, err
+	}
+	if st.Scope != nil {
+		request = st.Scope(request)
 	}
 	encoded := request.Files[name]
 	if encoded == "" {

@@ -935,3 +935,190 @@ function syncGatewayModelsFromProviders(providers) {
 function providerCount() {
   return (providerManagement?.providers || []).length;
 }
+
+// Provider sync consent. The daemon copies to the cloud computer only the
+// providers its agents use, of those the owner allowed (cloud.credentials).
+// Names and hosts only reach this page, never a credential value.
+let cloudCredentials = null;
+let cloudCredentialsRequested = false;
+let cloudCredentialsBusy = '';
+let cloudCredentialsError = '';
+const cloudCredentialsUnchecked = new Set();
+const CLOUD_PROVIDER_ALIASES = {claude:'anthropic','claude-code':'anthropic',codex:'openai','openai-codex':'openai',chatgpt:'openai',agy:'google',antigravity:'google',gemini:'google','google-gemini':'google',grok:'xai','x-ai':'xai',azure:'azure-openai','azure-openai-responses':'azure-openai',bedrock:'amazon-bedrock',aws:'amazon-bedrock'};
+const CLOUD_PROVIDER_NAMES = {anthropic:'Anthropic',openai:'OpenAI',google:'Google',xai:'xAI',cursor:'Cursor','kimi-code':'Kimi Code',moonshot:'Moonshot',zai:'Z.ai',openrouter:'OpenRouter',groq:'Groq',mistral:'Mistral','azure-openai':'Azure OpenAI','amazon-bedrock':'Amazon Bedrock',deepseek:'DeepSeek',devin:'Devin'};
+const cloudProviderId = id => { const value = String(id || '').toLowerCase().replace(/^(plugin|managed):/, ''); return CLOUD_PROVIDER_ALIASES[value] || value; };
+const cloudProviderName = id => CLOUD_PROVIDER_NAMES[id] || id;
+function cloudAgentName(id) {
+  if (id === 'magpie') return 'Magpie';
+  const agent = (typeof detectedAgents !== 'undefined' ? detectedAgents : []).find(item => item.id === id);
+  return agent ? agent.name.split(' / ')[0] : id;
+}
+function cloudCredentialItems(items) {
+  return (items || []).map(item => {
+    if (item === 'api_key') return translate('[[i18n:ui.cloud_credentials_item_api_key]]');
+    if (item === 'sign_in') return translate('[[i18n:ui.cloud_credentials_item_sign_in]]');
+    if (item.startsWith('endpoint:')) return translate('[[i18n:ui.cloud_credentials_item_endpoint]]').replace('{host}', item.slice(9));
+    if (item.startsWith('env:')) return translate('[[i18n:ui.cloud_credentials_item_env]]').replace('{name}', item.slice(4));
+    return item;
+  }).join(', ');
+}
+const cloudCredentialsToReview = () => (cloudCredentials?.providers || []).filter(item => item.in_use && item.items?.length);
+window.loadCloudCredentials = (force = false) => {
+  if (!authorized || (cloudCredentialsRequested && !force)) return;
+  cloudCredentialsRequested = true;
+  send('cloud-credentials:' + JSON.stringify({action: 'get'}));
+};
+function cloudCredentialsAction(action, providers) {
+  if (cloudCredentialsBusy) return;
+  cloudCredentialsBusy = action + ':' + providers.join(',');
+  cloudCredentialsError = '';
+  send('cloud-credentials:' + JSON.stringify({action, providers}));
+  cloudCredentialsRender();
+}
+function cloudCredentialsRender() {
+  if (typeof window.renderAgents === 'function' && typeof detectedAgents !== 'undefined') window.renderAgents(detectedAgents);
+  if (document.querySelector('#providers') && !document.querySelector('#providers').hidden) window.renderProviders?.();
+}
+window.cloudCredentialsResponse = value => {
+  cloudCredentialsBusy = '';
+  if (value && Array.isArray(value.providers)) { cloudCredentials = value; cloudCredentialsError = ''; }
+  else { cloudCredentialsRequested = false; cloudCredentialsError = typeof value?.error === 'string' ? value.error : providerText('provider_action_failed'); }
+  cloudCredentialsRender();
+};
+window.resetCloudCredentials = () => { cloudCredentials = null; cloudCredentialsRequested = false; cloudCredentialsBusy = ''; cloudCredentialsError = ''; cloudCredentialsUnchecked.clear(); };
+
+function cloudCredentialStatus(parent) {
+  const status = document.createElement('p');
+  status.className = 'cloud-consent-status';
+  status.setAttribute('role', 'status');
+  // Reserved line: a message or a removal still pending never moves the controls.
+  status.textContent = cloudCredentialsError || (cloudCredentials?.removal === 'pending' ? translate('[[i18n:ui.cloud_credentials_removal_pending]]') : ' ');
+  parent.append(status);
+}
+
+// The one-time review for an account whose cloud computer may already hold
+// copies from an earlier version: nothing new is copied, and nothing removed,
+// until the owner confirms.
+window.appendCloudCredentialReview = list => {
+  if (!authorized) return;
+  window.loadCloudCredentials();
+  const review = cloudCredentialsToReview();
+  if (!cloudCredentials || cloudCredentials.reviewed || !review.length) return;
+  const card = document.createElement('div');
+  card.className = 'cloud-consent cloud-consent-review';
+  const title = document.createElement('div');
+  title.className = 'cloud-consent-title';
+  title.textContent = translate('[[i18n:ui.cloud_credentials_review_title]]');
+  const note = document.createElement('p');
+  note.className = 'cloud-consent-note';
+  note.textContent = translate('[[i18n:ui.cloud_credentials_review_body]]');
+  card.append(title, note);
+  for (const item of review) {
+    const row = document.createElement('label');
+    row.className = 'cloud-consent-choice';
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.checked = !cloudCredentialsUnchecked.has(item.provider);
+    box.disabled = !!cloudCredentialsBusy;
+    box.onchange = () => { if (box.checked) cloudCredentialsUnchecked.delete(item.provider); else cloudCredentialsUnchecked.add(item.provider); };
+    const text = document.createElement('span');
+    text.className = 'cloud-consent-choice-text';
+    const name = document.createElement('strong');
+    name.textContent = cloudProviderName(item.provider);
+    const detail = document.createElement('span');
+    detail.textContent = cloudCredentialItems(item.items) + ' · ' + translate('[[i18n:ui.cloud_credentials_used_by]]').replace('{agents}', item.agents.map(cloudAgentName).join(', '));
+    text.append(name, detail);
+    row.append(box, text);
+    card.append(row);
+  }
+  const actions = document.createElement('div');
+  actions.className = 'cloud-consent-actions';
+  const confirm = document.createElement('button');
+  confirm.type = 'button';
+  confirm.className = 'cloud-consent-allow';
+  confirm.textContent = translate('[[i18n:ui.cloud_credentials_review_confirm]]');
+  confirm.disabled = !!cloudCredentialsBusy;
+  confirm.onclick = () => cloudCredentialsAction('review', review.map(item => item.provider).filter(provider => !cloudCredentialsUnchecked.has(provider)));
+  actions.append(confirm);
+  card.append(actions);
+  cloudCredentialStatus(card);
+  list.append(card);
+};
+
+// The agent card's question when a cloud agent uses a provider whose
+// credentials on this Mac are not allowed.
+window.appendCloudConsent = (detail, agentID, route) => {
+  if (!cloudCredentials?.reviewed) return;
+  const routed = route?.status === 'consent_required' && route.model ? cloudProviderId(route.model.split('/')[0]) : '';
+  const waiting = (cloudCredentials.providers || []).filter(item => item.in_use && !item.allowed && item.items?.length && (item.agents.includes(agentID) || item.provider === routed));
+  for (const item of waiting) {
+    const box = document.createElement('div');
+    box.className = 'cloud-consent';
+    const title = document.createElement('div');
+    title.className = 'cloud-consent-title';
+    title.textContent = translate('[[i18n:ui.cloud_credentials_allow_title]]').replace('{provider}', cloudProviderName(item.provider));
+    const note = document.createElement('p');
+    note.className = 'cloud-consent-note';
+    note.textContent = translate('[[i18n:ui.cloud_credentials_allow_note]]').replace('{items}', cloudCredentialItems(item.items));
+    const actions = document.createElement('div');
+    actions.className = 'cloud-consent-actions';
+    const allow = document.createElement('button');
+    allow.type = 'button';
+    allow.className = 'cloud-consent-allow';
+    allow.textContent = translate('[[i18n:ui.cloud_credentials_allow]]');
+    allow.disabled = !!cloudCredentialsBusy;
+    allow.onclick = event => { event.stopPropagation(); cloudCredentialsAction('allow', [item.provider]); };
+    actions.append(allow);
+    box.append(title, note, actions);
+    cloudCredentialStatus(box);
+    detail.append(box);
+  }
+};
+
+// Providers tab: what the cloud computer may hold of this Mac's credentials,
+// with Revoke, which removes the copy there.
+window.appendCloudCredentialSection = list => {
+  if (!authorized) return;
+  window.loadCloudCredentials();
+  const providers = (cloudCredentials?.providers || []).filter(item => item.allowed || (item.in_use && item.items?.length));
+  if (!providers.length) return;
+  const section = document.createElement('div');
+  section.className = 'cloud-consent-section';
+  const heading = document.createElement('div');
+  heading.className = 'cloud-consent-heading';
+  heading.textContent = translate('[[i18n:ui.cloud_credentials_section]]');
+  const note = document.createElement('p');
+  note.className = 'cloud-consent-note';
+  note.textContent = translate('[[i18n:ui.cloud_credentials_section_note]]');
+  section.append(heading, note);
+  for (const item of providers) {
+    const row = document.createElement('div');
+    row.className = 'cloud-consent-row';
+    const text = document.createElement('span');
+    text.className = 'cloud-consent-choice-text';
+    const name = document.createElement('strong');
+    name.textContent = cloudProviderName(item.provider);
+    const detail = document.createElement('span');
+    const parts = [];
+    if (item.items?.length) parts.push(cloudCredentialItems(item.items));
+    if (item.agents?.length) parts.push(translate('[[i18n:ui.cloud_credentials_used_by]]').replace('{agents}', item.agents.map(cloudAgentName).join(', ')));
+    if (!item.allowed) parts.push(translate('[[i18n:ui.cloud_credentials_not_allowed]]'));
+    detail.textContent = parts.join(' · ');
+    text.append(name, detail);
+    const busy = cloudCredentialsBusy.endsWith(':' + item.provider);
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'provider-action cloud-consent-row-action';
+    button.textContent = item.allowed ? translate('[[i18n:ui.cloud_credentials_revoke]]') : translate('[[i18n:ui.cloud_credentials_allow]]');
+    button.disabled = !!cloudCredentialsBusy;
+    button.setAttribute('aria-busy', String(busy));
+    button.onclick = () => {
+      if (!item.allowed) { cloudCredentialsAction('allow', [item.provider]); return; }
+      providerConfirm(row, 'cloud_credentials_revoke', () => cloudCredentialsAction('revoke', [item.provider]), 'cloud_credentials_revoke_confirmation');
+    };
+    row.append(text, button);
+    section.append(row);
+  }
+  cloudCredentialStatus(section);
+  list.append(section);
+};

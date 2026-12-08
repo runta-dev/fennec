@@ -8,6 +8,7 @@ import (
 	"fennec/internal/cloudstate"
 	"fennec/internal/setup"
 	"io"
+	"log"
 	"path/filepath"
 	"sync"
 	"time"
@@ -126,6 +127,23 @@ func (s *daemonServices) reconfigureExisting(ctx context.Context, epoch uint64, 
 	timings["local_prepare_wall"] = float64(time.Since(prepareStarted).Microseconds()) / 1000
 	phase = time.Now()
 	native.Agents = ids
+	// Provider sync consent: only allowed providers in use leave this Mac.
+	// A Magpie route whose provider waits for consent is not configured.
+	var scope credentialScope
+	native, scope = scopeCloudCredentials(s.home, user, native, request.Routes, magpie)
+	var held []setup.RouteResult
+	if magpie {
+		request.Accounts.Files = scope.magpieFiles(request.Accounts.Files)
+		kept := []setup.AgentRoute{}
+		for _, route := range request.Routes {
+			if scope.routeBlocked(route.Model) {
+				held = append(held, setup.RouteResult{Agent: route.Agent, Model: route.Model, Status: "consent_required"})
+				continue
+			}
+			kept = append(kept, route)
+		}
+		request.Routes = kept
+	}
 	if magpie {
 		request.Accounts.NativeFiles = native.Files
 		request.Accounts.NativeProblems = native.NativeProblems
@@ -159,6 +177,23 @@ func (s *daemonServices) reconfigureExisting(ctx context.Context, epoch uint64, 
 	if !valid {
 		return true, context.Canceled
 	}
+	ready, pruneErr := pruneCloudCredentials(ctx, s.home, user, ids, transport.Supports("cloud_credential_prune"), transport.Operate)
+	if pruneErr != nil {
+		log.Printf("cloud configuration: credential removal pending: %v", pruneErr)
+	}
+	blocked := map[string]bool{}
+	for _, id := range scope.blocked {
+		blocked[id] = true
+	}
+	for i, route := range result.Routes {
+		if ok, pruned := ready[route.Agent]; pruned && !ok && !prefs.magpieFor(route.Agent) && route.Status == "configured" {
+			result.Routes[i].Status = "credentials_required"
+		}
+		if blocked[route.Agent] && result.Routes[i].Status != "configured" {
+			result.Routes[i].Status = "consent_required"
+		}
+	}
+	result.Routes = append(result.Routes, held...)
 	// A newer user choice is already queued by the controller. Do not publish
 	// readiness for the superseded mode while that choice is being applied.
 	if !newDesktopSettings(s.home).value.sameMagpie(prefs) {

@@ -43,6 +43,9 @@ type Operation struct {
 	// caller has, and how long the cloud may hold the answer.
 	Since  string `json:"since,omitempty"`
 	WaitMS int    `json:"wait_ms,omitempty"`
+	// CredentialScope carries cloud_credential_prune: what the cloud may keep
+	// of the credentials the Mac copied (provider sync consent).
+	CredentialScope *setup.CloudCredentialScope `json:"credential_scope,omitempty"`
 }
 
 // MaxListWait caps how long a list_wait may hold its answer.
@@ -74,6 +77,12 @@ func (o Operation) Validate() error {
 			return fmt.Errorf("generation required")
 		}
 		return o.Health.Validate()
+	}
+	if o.Kind == "cloud_credential_prune" {
+		if o.CredentialScope == nil {
+			return fmt.Errorf("credential scope required")
+		}
+		return setup.ValidateCloudCredentialScope(*o.CredentialScope)
 	}
 	if o.Kind == "magpie_credentials_sync" {
 		return setup.ValidateMagpieCredentials(o.MagpieCredentials)

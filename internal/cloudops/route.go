@@ -96,6 +96,8 @@ func Operate(ctx context.Context, r *runtime.LocalRuntime, o Operation) (json.Ra
 		return marshal(setup.LocalGatewayModels(ctx))
 	case "model_accounts":
 		return marshal(setup.ApplyModelAccounts(ctx, r.Home, *o.Accounts))
+	case "cloud_credential_prune":
+		return marshal(setup.PruneCloudCredentials(ctx, r.Home, *o.CredentialScope))
 	case "magpie_credentials_sync":
 		return marshal(agentservice.Default(r.Home).SyncMagpie(ctx, o.MagpieCredentials))
 	case "connector_prepare":

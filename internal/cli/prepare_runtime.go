@@ -542,6 +542,7 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 		var err error
 		if magpie {
 			request, err = setup.GatherModelAccountsRequest(home, plugins, ids)
+			request.Files = inputs.credentials.magpieFiles(request.Files)
 			magpieStores = len(request.Files)
 			request.NativeFiles = nativeRequest.Files
 			request.NativeProblems = nativeRequest.NativeProblems
@@ -564,6 +565,27 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 	recordCredentialImport(importStarted, err, nativeRequest, magpieStores, accounts)
 	if err != nil {
 		return failStep("sync_accounts", runtime.ID, err.Error(), connection, err)
+	}
+	// Provider sync consent: the cloud keeps only allowed providers in use.
+	// A cloud computer that cannot prune yet keeps what it has; the next
+	// preparation asks again. Never a reason to fail preparation.
+	if ready, pruneErr := pruneCloudCredentials(ctx, home, inputs.credentials.user, ids, resident != nil && resident.Supports("cloud_credential_prune"), func(ctx context.Context, operation cloudops.Operation) (json.RawMessage, error) {
+		return resident.Operate(ctx, operation)
+	}); pruneErr != nil {
+		log.Printf("session preparation: credential removal pending: %v", pruneErr)
+	} else {
+		for id, ok := range ready {
+			if !ok {
+				if accounts.NativeReady == nil {
+					accounts.NativeReady = map[string]bool{}
+				}
+				accounts.NativeReady[id] = false
+			}
+		}
+	}
+	blocked := map[string]bool{}
+	for _, id := range inputs.credentials.blocked {
+		blocked[id] = true
 	}
 	emit("configuring_routes", runtime.ID, "")
 	// A credential changed on both computers that neither side could confirm
@@ -595,6 +617,9 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 			st := "credentials_required"
 			if nativeRequest.NativeProblems[route.Agent] != "" {
 				st = nativeRequest.NativeProblems[route.Agent]
+			}
+			if blocked[route.Agent] {
+				st = "consent_required"
 			}
 			if accounts.NativeReady[route.Agent] {
 				st = "configured"
@@ -681,10 +706,16 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 				if nativeRequest.NativeProblems[route.Agent] != "" {
 					status = nativeRequest.NativeProblems[route.Agent]
 				}
+				if blocked[route.Agent] {
+					status = "consent_required"
+				}
 				if accounts.NativeReady[route.Agent] {
 					status = "configured"
 				}
 				return []setup.RouteResult{{Agent: route.Agent, Status: status}}, nil
+			}
+			if inputs.credentials.routeBlocked(route.Model) {
+				return []setup.RouteResult{{Agent: route.Agent, Model: route.Model, Status: "consent_required"}}, nil
 			}
 			return configureRoute(ctx, route)
 		},
