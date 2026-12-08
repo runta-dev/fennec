@@ -44,6 +44,25 @@ node_pid=$!
 fd_pid=$!
 wait "$node_pid"
 wait "$fd_pid"
+for tool in node npx; do
+ target="$base/node/bin/$tool"
+ link="$HOME/.local/bin/$tool"
+ if [ ! -x "$target" ]; then continue; fi
+ if [ -L "$link" ]; then
+  dest=$(readlink "$link")
+  case "$dest" in
+   "$target") continue ;;
+   "$base/node/"*|"$base/node."*) ;;
+   *) continue ;;
+  esac
+ elif [ -e "$link" ]; then
+  continue
+ fi
+ tmp="$link.tmp.$$"
+ rm -f "$tmp"
+ ln -s "$target" "$tmp"
+ mv -f "$tmp" "$link"
+done
 command -v fd >/dev/null
 `
 
