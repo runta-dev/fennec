@@ -30,6 +30,11 @@
   let holdTimer = null;
   let lastActive = [];
   let preparedBefore = false;
+  let sessionServiceReady = false;
+  let discovery = 'loading';
+  let waitingFor = '';
+  let waitTimer = null;
+  let waitExpired = false;
   let coverage = null; // last renderTerminalCoverage reply
   let coverageAsked = 0;
   let coverageKey = '';
@@ -77,7 +82,7 @@
     send(force ? 'terminal-coverage-force' : 'terminal-coverage');
   }
 
-  function step(n, title, done, current, body) {
+  function step(n, title, done, current, body, showBody = current) {
     const row = el('li', 'gs-step' + (done ? ' done' : '') + (current ? ' current' : ''));
     const mark = el('span', 'gs-mark', done ? '' : String(n));
     mark.setAttribute('aria-hidden', 'true');
@@ -85,14 +90,62 @@
     const main = el('div', 'gs-main');
     const head = el('div', 'gs-title', title);
     main.append(head);
-    if (current && body) main.append(body);
+    if (showBody && body) main.append(body);
     row.append(mark, main);
     return row;
   }
 
-  function stepAgents(ready) {
+  function trackWait(reason) {
+    if (reason === waitingFor) return;
+    if (waitTimer) clearTimeout(waitTimer);
+    waitingFor = reason;
+    waitExpired = false;
+    waitTimer = reason ? setTimeout(() => { waitTimer = null; waitExpired = true; render(); }, 30_000) : null;
+  }
+
+  function preparationNote() {
+    const messages = {
+      starting: '[[i18n:ui.starting_cloud_computer]]',
+      connecting: '[[i18n:ui.connecting_to_cloud_computer]]',
+      installing_session_service: '[[i18n:ui.preparing_session_service]]',
+      migrating_credentials: '[[i18n:ui.migrating_model_credentials]]',
+      starting_magpie: '[[i18n:ui.starting_model_gateway]]',
+      configuring_routes: '[[i18n:ui.configuring_agent_models]]',
+      offline: '[[i18n:ui.offline_waiting_for_network]]',
+      failed: '[[i18n:ui.environment_preparation_failed]]',
+      disabled: '[[i18n:ui.cloud_computer_is_not_ready]]',
+      unreachable: '[[i18n:ui.cant_reach_cloud_computer]]',
+      credentials_required: '[[i18n:ui.sign_in_again_to_continue_setup]]',
+    };
+    return messages[window.fennecPreparationStage] || '[[i18n:ui.gs_preparing]]';
+  }
+
+  function stepAgents(ready, waiting, failed) {
     const body = el('div', 'gs-body');
     const found = candidates();
+    if (waiting) {
+      const problem = failed || waitExpired;
+      const message = waitExpired && !failed ? '[[i18n:ui.gs_wait_timed_out]]'
+        : waiting === 'agents' ? (failed ? '[[i18n:ui.gs_agents_failed]]' : '[[i18n:ui.gs_detecting_agents]]')
+        : waiting === 'connection' ? (failed ? '[[i18n:ui.environment_preparation_failed]]' : '[[i18n:ui.connecting_to_cloud_computer]]')
+        : waiting === 'selection' ? '[[i18n:ui.gs_loading_selection]]' : preparationNote();
+      const note = el('p', 'gs-note' + (problem ? '' : ' loading-shimmer'), message);
+      note.setAttribute('role', problem ? 'alert' : 'status');
+      body.append(note);
+      body.setAttribute('aria-busy', String(!problem));
+      if (problem) {
+        const retry = el('button', 'gs-fix', '[[i18n:ui.retry]]');
+        retry.type = 'button';
+        retry.onclick = () => {
+          trackWait('');
+          if (waiting === 'agents') discovery = 'loading';
+          send(waiting === 'agents' ? 'refresh:agents' : 'retry-runtime');
+          render();
+        };
+        body.append(retry);
+      }
+      if (!found.length || waiting === 'agents') return body;
+    }
     if (!found.length) {
       body.append(el('p', 'gs-note', "[[i18n:ui.gs_install_an_agent]]"));
       const links = el('div', 'gs-links');
@@ -104,7 +157,7 @@
       body.append(links);
       return body;
     }
-    body.append(el('p', 'gs-note', "[[i18n:ui.gs_pick_an_agent]]"));
+    if (!waiting) body.append(el('p', 'gs-note', "[[i18n:ui.gs_pick_an_agent]]"));
     const chips = el('div', 'gs-chips');
     for (const agent of found) {
       const chip = el('button', 'gs-chip'); chip.type = 'button';
@@ -115,7 +168,7 @@
       chip.append(icon, name);
       const route = routeResults.get(agent.id);
       const selected = takeoverAgents.has(agent.id);
-      if (!ready) { chip.disabled = true; chip.title = "[[i18n:ui.gs_wait_for_cloud]]"; }
+      if (!ready || waiting === 'cloud') { chip.disabled = true; chip.title = "[[i18n:ui.gs_wait_for_cloud]]"; }
       else if (route && ['credentials_required', 'credentials_unavailable'].includes(route.status) && typeof window.startAgentLogin === 'function') {
         chip.append(el('span', 'gs-chip-note', "[[i18n:ui.gs_sign_in]]"));
         chip.title = "[[i18n:ui.gs_no_sign_in_to_copy]]";
@@ -183,8 +236,12 @@
   function render() {
     const signedIn = typeof authorized !== 'undefined' && authorized;
     const selectionKnown = typeof takeoverSelectionKnown !== 'undefined' && takeoverSelectionKnown;
-    if (!signedIn) for (const name of Object.keys(lastTrue)) delete lastTrue[name];
-    if (!signedIn || !prefs.known || prefs.hidden || (prefs.done && !finishing)) { card.hidden = true; shown = ''; return; }
+    if (!signedIn) {
+      sessionServiceReady = false;
+      preparedBefore = false;
+      for (const name of Object.keys(lastTrue)) delete lastTrue[name];
+    }
+    if (!signedIn || !prefs.known || prefs.hidden || (prefs.done && !finishing)) { trackWait(''); card.hidden = true; shown = ''; return; }
     // Keep the confirmed completion view stable until its short display ends.
     if (prefs.done && finishing) return;
     // A cloud computer prepared before counts as ready while Fennec checks it
@@ -195,6 +252,7 @@
     // wait out the hold either.
     const stage = window.fennecPreparationStage || '';
     const ready = held('ready', stage === 'agents_installed'
+      || (sessionServiceReady && !['starting', 'failed', 'offline', 'disabled', 'credentials_required', 'unreachable'].includes(stage))
       || (preparedBefore && !['starting', 'failed', 'offline', 'disabled', 'credentials_required'].includes(stage)),
       stage !== 'starting');
     const activeNow = activeAgents();
@@ -206,6 +264,16 @@
     const active = activeNow.length ? activeNow : (running ? stillSelected : []);
     const started = running && held('started', hasSession(active.map(a => a.id)));
     const doneCount = [ready, running, started].filter(Boolean).length;
+    const preparationFailed = ['failed', 'offline', 'disabled', 'credentials_required', 'unreachable'].includes(stage);
+    const pendingAgent = candidates().find(agent => takeoverAgents.has(agent.id)
+      && !['credentials_required', 'credentials_unavailable', 'model_selection_required', 'model_unavailable'].includes(routeResults.get(agent.id)?.status));
+    const waiting = running ? '' : !ready || preparationFailed ? 'cloud'
+      : !candidates().length && discovery !== 'loaded' ? 'agents'
+      : !selectionKnown ? 'selection' : pendingAgent ? 'connection' : '';
+    const failed = waiting === 'agents' ? discovery === 'failed'
+      : waiting === 'connection' ? ['configuration_failed', 'verification_failed'].includes(routeResults.get(pendingAgent.id)?.status)
+      : waiting === 'cloud' && preparationFailed;
+    trackWait(waiting);
     if (running && !started) requestCoverage(false, active);
     // Before the key, so starting the timer does not rebuild the card.
     if (doneCount === 3) {
@@ -219,7 +287,7 @@
     const coverageShown = !coverage ? null : coverage.error ? 'error'
       : [active.map(a => coverage.agents?.[a.id]?.coverage || ''), coverage.snippet || ''];
     const key = JSON.stringify({
-      ready, doneCount, finishing: !!finishing, checking: checking && !coverage, fixing, coverage: coverageShown,
+      ready, doneCount, waiting, failed, waitExpired, stage: waiting === 'cloud' ? stage : '', finishing: !!finishing, checking: checking && !coverage, fixing, coverage: coverageShown,
       active: active.map(a => a.id),
       changing: takeoverChanging, known: selectionKnown, noModels: !!window.cloudModelsMissing?.(),
       agents: candidates().map(a => [a.id, a.name, a.icon, takeoverAgents.has(a.id), routeResults.get(a.id)?.status || '']),
@@ -243,7 +311,7 @@
     prep.append(el('p', 'gs-note', "[[i18n:ui.gs_preparing]]"));
     steps.append(
       step(1, "[[i18n:ui.gs_cloud_ready]]", ready, !ready, prep),
-      step(2, "[[i18n:ui.gs_run_on_cloud]]", running, ready && !running, stepAgents(ready)),
+      step(2, "[[i18n:ui.gs_run_on_cloud]]", running, ready && !running, stepAgents(ready, waiting, failed), !running),
       step(3, "[[i18n:ui.gs_start_from_terminal]]", started, running && !started, stepTerminal(active)),
     );
     card.append(head, progress, steps);
@@ -266,8 +334,15 @@
   for (const name of ['renderAgents', 'renderTakeover', 'renderHerdrSessions', 'renderRouteResults', 'renderAuthorized', 'renderSignedOut']) after(name);
   const preparation = window.renderPreparation;
   if (typeof preparation === 'function') {
-    window.renderPreparation = state => { const out = preparation(state); preparedBefore = state?.prepared_before === 'true'; render(); return out; };
+    window.renderPreparation = state => {
+      const out = preparation(state);
+      preparedBefore = state?.prepared_before === 'true' || state?.prepared_before === true;
+      sessionServiceReady = state?.session_service_ready === 'true' || state?.session_service_ready === true;
+      render();
+      return out;
+    };
   }
+  window.renderAgentDiscovery = state => { discovery = state; render(); };
   const preferences = window.renderPreferences;
   window.renderPreferences = value => {
     preferences(value);

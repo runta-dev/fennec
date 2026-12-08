@@ -115,6 +115,7 @@ t('a selected agent with a configured route still shows Connecting… until it i
 
 t('no supported agent installed: install links instead of chips', () => {
   const s = load(); s.ctx.detectedAgents = [{ ...codex, installed: false }]; s.ctx.fennecPreparationStage = 'agents_installed'; s.prefs({});
+  s.ctx.renderAgentDiscovery('loaded');
   assert.equal(s.card.byClass('gs-chip').length, 0);
   assert.match(s.card.textContent, /gs_install_an_agent/);
   s.card.byClass('gs-link')[0].click();

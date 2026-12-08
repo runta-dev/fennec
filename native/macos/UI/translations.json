@@ -4874,6 +4874,38 @@
       "zh-CN": "Fennec 正在准备你的云电脑。",
       "zh-TW": "Fennec 正在準備你的雲端電腦。"
     },
+    "ui.gs_detecting_agents": {
+      "en-US": "Looking for agents installed on this Mac",
+      "en-GB": "Looking for agents installed on this Mac",
+      "zh-CN": "正在查找这台 Mac 上已安装的 agent",
+      "zh-TW": "正在尋找這台 Mac 上已安裝的 agent",
+      "ja": "この Mac にインストールされたエージェントを確認しています",
+      "ko": "이 Mac에 설치된 에이전트를 확인하고 있습니다"
+    },
+    "ui.gs_agents_failed": {
+      "en-US": "Couldn’t check the agents on this Mac. Try again.",
+      "en-GB": "Couldn’t check the agents on this Mac. Try again.",
+      "zh-CN": "无法检查这台 Mac 上的 agent，请重试。",
+      "zh-TW": "無法檢查這台 Mac 上的 agent，請重試。",
+      "ja": "この Mac のエージェントを確認できませんでした。もう一度お試しください。",
+      "ko": "이 Mac의 에이전트를 확인하지 못했습니다. 다시 시도해 주세요."
+    },
+    "ui.gs_loading_selection": {
+      "en-US": "Checking which agents are set up on your cloud computer",
+      "en-GB": "Checking which agents are set up on your cloud computer",
+      "zh-CN": "正在检查云电脑上已配置的 agent",
+      "zh-TW": "正在檢查雲端電腦上已設定的 agent",
+      "ja": "クラウドコンピュータに設定されたエージェントを確認しています",
+      "ko": "클라우드 컴퓨터에 설정된 에이전트를 확인하고 있습니다"
+    },
+    "ui.gs_wait_timed_out": {
+      "en-US": "This is taking longer than expected. Try again.",
+      "en-GB": "This is taking longer than expected. Try again.",
+      "zh-CN": "等待时间比预期更长，请重试。",
+      "zh-TW": "等待時間比預期更長，請重試。",
+      "ja": "予想より時間がかかっています。もう一度お試しください。",
+      "ko": "예상보다 오래 걸리고 있습니다. 다시 시도해 주세요."
+    },
     "ui.gs_run_on_cloud": {
       "en-US": "Run an agent on the cloud computer",
       "ja": "クラウドコンピュータでエージェントを実行",

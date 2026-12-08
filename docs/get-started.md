@@ -42,7 +42,7 @@ never opens a window by itself.
 Each step is done or not from the state below; the card re-renders whenever
 that state changes.
 
-1. **Cloud computer ready.** Done when preparation reaches `agents_installed`.
+1. **Cloud computer ready.** Done when the session service is ready or preparation reaches `agents_installed`.
    While it doesn't, the step shows the preparation stage the panel already
    shows, and a failed stage's own retry.
 2. **Run an agent on the cloud computer.** Done when any agent this Mac has
@@ -56,6 +56,15 @@ that state changes.
    opens that agent in the list, where its model picker is; it never waits on
    "Connecting…" for a step only the user can take. No supported agent installed: "Install Codex or
    Claude Code, and Fennec will list it here." with the two install links.
+   The step's body is visible during preparation, with the current operation
+   in the existing loading style. Agent choices become available when the
+   session service and saved selection are ready, without waiting for the
+   remaining agent installations or model catalogue. Local discovery has
+   distinct loading, loaded-empty and failed states. A failed preparation or
+   discovery shows an inline retry; an unresolved wait, including connecting
+   a selected agent, offers retry after 30 seconds and still accepts late
+   successful updates. Sign-in and model-selection actions keep their existing
+   controls instead of being treated as background waits.
 3. **Start it from your terminal.** Done when a cloud session of a selected
    agent has started since the selection (the session list). Not done, the
    step shows the command to copy (`codex`, `claude`) and "in a new terminal

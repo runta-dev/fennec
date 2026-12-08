@@ -1246,9 +1246,16 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     @objc private func refreshAgents() {
         guard controlReady,!discoveringAgents else { return }
         discoveringAgents = true; renderRefreshActivity()
+        render("renderAgentDiscovery", ["loading"])
         control.call("agents.list") { [weak self] result in
             guard let self else { return }; self.discoveringAgents = false; self.renderRefreshActivity()
-            if case .success(let agents) = result { self.render("renderAgents", [agents]) }
+            switch result {
+            case .success(let agents):
+                self.render("renderAgents", [agents])
+                self.render("renderAgentDiscovery", ["loaded"])
+            case .failure:
+                self.render("renderAgentDiscovery", ["failed"])
+            }
         }
     }
     private func loadRuntimes() {
