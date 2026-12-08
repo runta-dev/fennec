@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fennec/fenbase"
 	"fmt"
+	"net"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -176,7 +177,15 @@ func DefaultName(raw string) string {
 	host := parsed.Hostname()
 	if sshParam := parsed.Query().Get("ssh"); sshParam != "" {
 		if at := strings.LastIndex(sshParam, "@"); at > 0 {
-			host = sshParam[:at]
+			sshHost := sshParam[at+1:]
+			if h, _, splitErr := net.SplitHostPort(sshHost); splitErr == nil {
+				sshHost = h
+			}
+			if idx := strings.Index(sshHost, ".ssh."); idx > 0 {
+				host = sshHost[:idx]
+			} else {
+				host = sshHost
+			}
 		}
 	} else if port := parsed.Port(); port != "" && port != fenbase.DefaultPort {
 		host += ":" + port

@@ -10,13 +10,13 @@ uncertain outcome names the operation ID to query with `session.operation`.
 
 Connection string: `fennec://user:pass@host[:port]/workspace`, default port 7443.
 
-To connect through a Runta SSH gateway (`ssh.runta.com`, `ssh.runta.xyz`, etc.) to a Fenbase server listening on a cloud computer's loopback port, append `?ssh=<runtime-id>@<gateway>[:22]`:
+To connect through a Runta SSH gateway (`ssh.runta.com`, `ssh.runta.xyz`, etc.) to a Fenbase server listening on a cloud computer's loopback port, append `?ssh=fenbase@<runtime-id>.<gateway>[:22]`:
 
 ```text
-fennec://owner:pass@127.0.0.1:7443/default?ssh=<runtime-id>@ssh.runta.com
+fennec://owner:pass@127.0.0.1:7443/default?ssh=fenbase@<runtime-id>.ssh.runta.com
 ```
 
-`internal/fenbaselink` reuses Fennec's existing Runta SSH gateway client (`internal/runta`), device key (`~/.config/fennec/cloud/runtime_key`), HTTPS-pinned gateway host key, and signed-in Runta token (`ScopedCredentials`) to open an SSH `direct-tcpip` channel to `host[:port]` inside the cloud computer. Because the SSH tunnel encrypts and authenticates the transport, loopback targets (`127.0.0.1`, `localhost`, `::1`) over `?ssh=` use `ws` inside the tunnel without `--insecure-loopback`; non-loopback targets still require `wss`. Every client (`fen`, Desktop, Menubar) inherits SSH-gateway support through `internal/fenbaselink`.
+The SSH login must use the dedicated restricted `fenbase` system user on the cloud computer (no shell, no arbitrary command execution, no agent/X11/tunnel forwarding, and `PermitOpen` restricted exclusively to `127.0.0.1:7443` / `[::1]:7443` for Fenbase and its admin dashboard). `internal/fenbaselink` reuses Fennec's existing Runta SSH gateway client (`internal/runta`), device key (`~/.config/fennec/cloud/runtime_key`), HTTPS-pinned gateway host key, and signed-in Runta token (`ScopedCredentials`) to reach the cloud computer, then authenticates as `fenbase` against the cloud computer's dedicated loopback `sshd` (`127.0.0.1:2222`, pinned key in `~/.config/fennec/fenbase/ssh/<runtime-id>.{key,known_hosts}`) and opens an SSH `direct-tcpip` channel to `host[:port]`. Because the SSH tunnel encrypts and authenticates the transport, loopback targets (`127.0.0.1`, `localhost`, `::1`) over `?ssh=` use `ws` inside the tunnel without `--insecure-loopback`; non-loopback targets still require `wss`. Every client (`fen`, Desktop, Menubar, and `fen admin dashboard`) inherits SSH-gateway support through `internal/fenbaselink`.
 
 ## Contexts, like kubectl
 
@@ -26,7 +26,7 @@ connection flag, as `kubectl` uses its current context.
 
 ```sh
 fen login fennec://alice@fenbase.example/demo        # asks for the password; context demo@fenbase.example
-fen login fennec://owner@127.0.0.1/default?ssh=<runtime-id>@ssh.runta.com  # via Runta SSH gateway
+fen login fennec://owner@127.0.0.1/default?ssh=fenbase@<runtime-id>.ssh.runta.com  # via Runta SSH gateway
 fen login --name work --password-stdin fennec://bob@fenbase.work:9443/team < password-file
 fen context create                                    # create a Fenbase on a new Runta cloud computer & log in
 fen context list                                      # * marks the current context

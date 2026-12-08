@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/pem"
 	"errors"
 	"fennec/fenbase"
 	"fennec/internal/cloudtarget"
@@ -62,7 +64,7 @@ func createHostedFenbase(ctx context.Context, home, token string, opts hostedCre
 	}
 	// Validate user and workspace names before creating a cloud computer.
 	env := runta.ActiveEnvironment(home)
-	if _, err := fenbase.ParseURI(fmt.Sprintf("fennec://%s:placeholder-password@127.0.0.1:%s/%s?ssh=check@%s", user, fenbase.DefaultPort, workspace, env.SSHHost), false); err != nil {
+	if _, err := fenbase.ParseURI(fmt.Sprintf("fennec://%s:placeholder-password@127.0.0.1:%s/%s?ssh=%s@check.%s", user, fenbase.DefaultPort, workspace, fenbase.RestrictedSSHUser, env.SSHHost), false); err != nil {
 		return hostedCreateResult{}, err
 	}
 
@@ -99,17 +101,22 @@ func createHostedFenbase(ctx context.Context, home, token string, opts hostedCre
 		return hostedCreateResult{}, err
 	}
 
+	if err := setupRestrictedFenbaseSSH(ctx, sshClient, home, rt.ID); err != nil {
+		return hostedCreateResult{}, err
+	}
+
 	if err := waitForRemoteFenbasePort(ctx, sshClient, "127.0.0.1:"+fenbase.DefaultPort); err != nil {
 		return hostedCreateResult{}, err
 	}
 
-	// Create the initial workspace over the SSH gateway management connection.
-	mgmtURI := fmt.Sprintf("fennec://%s:%s@127.0.0.1:%s/?ssh=%s@%s", user, password, fenbase.DefaultPort, rt.ID, env.SSHHost)
+	// Create the initial workspace over the restricted "fenbase" SSH tunnel.
+	sshDest := fmt.Sprintf("%s@%s.%s", fenbase.RestrictedSSHUser, rt.ID, env.SSHHost)
+	mgmtURI := fmt.Sprintf("fennec://%s:%s@127.0.0.1:%s/?ssh=%s", user, password, fenbase.DefaultPort, sshDest)
 	if err := createInitialWorkspace(ctx, home, mgmtURI, workspace); err != nil {
 		return hostedCreateResult{}, fmt.Errorf("create initial workspace %q: %w", workspace, err)
 	}
 
-	wsURI := fmt.Sprintf("fennec://%s:%s@127.0.0.1:%s/%s?ssh=%s@%s", user, password, fenbase.DefaultPort, workspace, rt.ID, env.SSHHost)
+	wsURI := fmt.Sprintf("fennec://%s:%s@127.0.0.1:%s/%s?ssh=%s", user, password, fenbase.DefaultPort, workspace, sshDest)
 	if _, err := verifyFenbase(fenbaselink.Settings{URI: wsURI, Home: home, Origin: "runta"}, 20*time.Second); err != nil {
 		return hostedCreateResult{}, fmt.Errorf("verify Fenbase connection over SSH gateway: %w", err)
 	}
@@ -286,6 +293,114 @@ nohup %s serve --data "$data" --insecure-loopback </dev/null >>"$data/server.log
 		return fmt.Errorf("start Fenbase server on cloud computer: %w", err)
 	}
 	return nil
+}
+
+func setupRestrictedFenbaseSSH(ctx context.Context, client *ssh.Client, home, runtimeID string) error {
+	sshDir := fenbaselink.FenbaseSSHDir(home)
+	if err := os.MkdirAll(sshDir, 0700); err != nil {
+		return fmt.Errorf("create fenbase SSH key directory: %w", err)
+	}
+	_, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return err
+	}
+	block, err := ssh.MarshalPrivateKey(priv, "Fennec restricted fenbase tunnel")
+	if err != nil {
+		return err
+	}
+	signer, err := ssh.NewSignerFromKey(priv)
+	if err != nil {
+		return err
+	}
+	pubLine := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(signer.PublicKey())))
+	keyPath := fenbaselink.FenbaseSSHKeyPath(home, runtimeID)
+	if err := os.WriteFile(keyPath, pem.EncodeToMemory(block), 0600); err != nil {
+		return fmt.Errorf("save restricted fenbase SSH key: %w", err)
+	}
+
+	authKeyLine := fmt.Sprintf(
+		`restrict,port-forwarding,permitopen="127.0.0.1:%s",permitopen="[::1]:%s" %s`,
+		fenbase.DefaultPort, fenbase.DefaultPort, pubLine,
+	)
+	setupScript := fmt.Sprintf(`set -eu
+if ! id -u %s >/dev/null 2>&1; then
+  useradd --system --create-home --home-dir /home/%s --shell /usr/sbin/nologin %s
+else
+  usermod --shell /usr/sbin/nologin %s
+fi
+# Unlock account for pubkey-only auth under UsePAM no while keeping password login impossible.
+usermod -p '*' %s
+chown %s:%s /home/%s
+chmod 755 /home/%s
+mkdir -p /home/%s/.ssh /etc/fenbase /run/sshd
+chmod 700 /home/%s/.ssh /etc/fenbase
+chmod 755 /run/sshd
+cat > /home/%s/.ssh/authorized_keys
+chmod 600 /home/%s/.ssh/authorized_keys
+chown -R %s:%s /home/%s/.ssh
+
+if [ ! -f /etc/fenbase/ssh_host_ed25519_key ]; then
+  ssh-keygen -q -t ed25519 -N '' -f /etc/fenbase/ssh_host_ed25519_key
+fi
+chmod 600 /etc/fenbase/ssh_host_ed25519_key
+
+cat > /etc/fenbase/sshd_config <<'CFG'
+Port %s
+ListenAddress 127.0.0.1
+HostKey /etc/fenbase/ssh_host_ed25519_key
+PidFile /run/fenbase-sshd.pid
+AllowUsers %s
+PubkeyAuthentication yes
+AuthorizedKeysFile /home/%s/.ssh/authorized_keys
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+UsePAM no
+AllowTcpForwarding local
+PermitOpen 127.0.0.1:%s [::1]:%s
+AllowStreamLocalForwarding no
+AllowAgentForwarding no
+X11Forwarding no
+PermitTunnel no
+PermitTTY no
+PermitUserRC no
+PermitUserEnvironment no
+ForceCommand /usr/sbin/nologin
+CFG
+chmod 600 /etc/fenbase/sshd_config
+
+if [ -f /run/fenbase-sshd.pid ]; then
+  kill "$(cat /run/fenbase-sshd.pid)" 2>/dev/null || true
+  rm -f /run/fenbase-sshd.pid
+fi
+/usr/sbin/sshd -t -f /etc/fenbase/sshd_config
+/usr/sbin/sshd -f /etc/fenbase/sshd_config
+cat /etc/fenbase/ssh_host_ed25519_key.pub
+`,
+		fenbase.RestrictedSSHUser, fenbase.RestrictedSSHUser, fenbase.RestrictedSSHUser,
+		fenbase.RestrictedSSHUser,
+		fenbase.RestrictedSSHUser,
+		fenbase.RestrictedSSHUser, fenbase.RestrictedSSHUser, fenbase.RestrictedSSHUser,
+		fenbase.RestrictedSSHUser,
+		fenbase.RestrictedSSHUser, fenbase.RestrictedSSHUser,
+		fenbase.RestrictedSSHUser, fenbase.RestrictedSSHUser,
+		fenbase.RestrictedSSHUser, fenbase.RestrictedSSHUser, fenbase.RestrictedSSHUser,
+		fenbaselink.FenbaseSSHPort,
+		fenbase.RestrictedSSHUser, fenbase.RestrictedSSHUser,
+		fenbase.DefaultPort, fenbase.DefaultPort,
+	)
+	hostPubOut, err := sshRunOutput(ctx, client, setupScript, []byte(authKeyLine+"\n"))
+	if err != nil {
+		return fmt.Errorf("configure restricted fenbase SSH user on cloud computer: %w", err)
+	}
+	hostPub := strings.TrimSpace(string(hostPubOut))
+	if _, _, _, _, err := ssh.ParseAuthorizedKey([]byte(hostPub)); err != nil {
+		return fmt.Errorf("invalid restricted fenbase sshd host key: %w", err)
+	}
+	knownPath := fenbaselink.FenbaseSSHKnownHostsPath(home, runtimeID)
+	if err := os.WriteFile(knownPath, []byte(hostPub+"\n"), 0600); err != nil {
+		return fmt.Errorf("save pinned fenbase host key: %w", err)
+	}
+	return waitForRemoteFenbasePort(ctx, client, net.JoinHostPort("127.0.0.1", fenbaselink.FenbaseSSHPort))
 }
 
 func waitForRemoteFenbasePort(ctx context.Context, client *ssh.Client, addr string) error {

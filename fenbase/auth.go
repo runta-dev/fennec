@@ -175,14 +175,16 @@ type ConnectionURI struct {
 
 const DefaultPort = "7443"
 
+const RestrictedSSHUser = "fenbase"
+
 func parseSSHGateway(raw string) (*SSHGateway, error) {
 	at := strings.LastIndex(raw, "@")
 	if at <= 0 || at == len(raw)-1 {
-		return nil, errors.New("invalid ssh gateway (expected user@host[:port])")
+		return nil, errors.New("invalid ssh gateway (expected fenbase@host[:port])")
 	}
 	user, hostport := raw[:at], raw[at+1:]
-	if strings.ContainsAny(user, " \t\r\n/@") {
-		return nil, errors.New("invalid ssh gateway user")
+	if user != RestrictedSSHUser {
+		return nil, errors.New("ssh gateway login must use the restricted \"fenbase\" user (expected fenbase@host[:port])")
 	}
 	host, port := hostport, "22"
 	if strings.HasPrefix(hostport, "[") {

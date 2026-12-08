@@ -21,8 +21,8 @@ import (
 
 func TestSSHURIRedactAndDefaultName(t *testing.T) {
 	home := isolate(t)
-	raw := "fennec://owner:super-secret-password@127.0.0.1:7443/demo?ssh=01a215a7-9396-70a3-ba79-b249287951d2@ssh.runta.xyz"
-	if got := Redact(raw); got != "fennec://owner@127.0.0.1:7443/demo?ssh=01a215a7-9396-70a3-ba79-b249287951d2@ssh.runta.xyz" {
+	raw := "fennec://owner:super-secret-password@127.0.0.1:7443/demo?ssh=fenbase@01a215a7-9396-70a3-ba79-b249287951d2.ssh.runta.xyz"
+	if got := Redact(raw); got != "fennec://owner@127.0.0.1:7443/demo?ssh=fenbase@01a215a7-9396-70a3-ba79-b249287951d2.ssh.runta.xyz" {
 		t.Fatalf("Redact = %q", got)
 	}
 	if got := DefaultName(raw); got != "demo@01a215a7-9396-70a3-ba79-b249287951d2" {
@@ -39,7 +39,7 @@ func TestSSHURIRedactAndDefaultName(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ResolveCurrent: %v", err)
 	}
-	if !strings.Contains(resolved.URI, "super-secret-password") || !strings.Contains(resolved.URI, "?ssh=01a215a7-9396-70a3-ba79-b249287951d2@ssh.runta.xyz") {
+	if !strings.Contains(resolved.URI, "super-secret-password") || !strings.Contains(resolved.URI, "?ssh=fenbase@01a215a7-9396-70a3-ba79-b249287951d2.ssh.runta.xyz") {
 		t.Fatalf("resolved URI = %q", resolved.URI)
 	}
 	if resolved.Home != home {
@@ -59,6 +59,10 @@ func TestRuntaAPIEndpointForSSHHost(t *testing.T) {
 		if !ok || got != want {
 			t.Fatalf("runtaAPIEndpointForSSHHost(%q) = (%q, %t), want (%q, true)", host, got, ok, want)
 		}
+	}
+	rtID, gwHost, api, ok := parseRuntaGatewayHost("", "01a215a7-9396-70a3-ba79-b249287951d2.ssh.runta.xyz")
+	if !ok || rtID != "01a215a7-9396-70a3-ba79-b249287951d2" || gwHost != "ssh.runta.xyz" || api != "https://api.runta.xyz" {
+		t.Fatalf("parseRuntaGatewayHost = (%q, %q, %q, %t)", rtID, gwHost, api, ok)
 	}
 }
 
@@ -234,11 +238,11 @@ func TestLinkConnectAndReconnectViaSSHGateway(t *testing.T) {
 	gwAddr, sshCfg, dropGateways := startTestSSHGateway(t)
 
 	var dials atomic.Int32
-	uri := "fennec://owner:" + password + "@" + ln.Addr().String() + "/?ssh=rt-test-1@ssh.runta.xyz"
+	uri := "fennec://owner:" + password + "@" + ln.Addr().String() + "/?ssh=fenbase@rt-test-1.ssh.runta.xyz"
 	link, err := New(Settings{
 		URI: uri,
 		DialSSH: func(ctx context.Context, gw fenbase.SSHGateway) (*ssh.Client, error) {
-			if gw.User != "rt-test-1" || gw.Host != "ssh.runta.xyz" {
+			if gw.User != "fenbase" || gw.Host != "rt-test-1.ssh.runta.xyz" {
 				t.Errorf("unexpected gateway %+v", gw)
 			}
 			dials.Add(1)

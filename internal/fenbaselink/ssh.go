@@ -19,6 +19,28 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
+// FenbaseSSHPort is the loopback port on which the cloud computer runs the
+// dedicated restricted sshd for the "fenbase" system user.
+const FenbaseSSHPort = "2222"
+
+// FenbaseSSHDir holds per-runtime restricted "fenbase" SSH keys and pinned
+// host keys (mode 0700 dir, 0600 files).
+func FenbaseSSHDir(home string) string {
+	return filepath.Join(home, ".config", "fennec", "fenbase", "ssh")
+}
+
+// FenbaseSSHKeyPath returns the private key path for the restricted "fenbase"
+// SSH user on runtimeID.
+func FenbaseSSHKeyPath(home, runtimeID string) string {
+	return filepath.Join(FenbaseSSHDir(home), runtimeID+".key")
+}
+
+// FenbaseSSHKnownHostsPath returns the pinned host-key file for the restricted
+// "fenbase" sshd on runtimeID.
+func FenbaseSSHKnownHostsPath(home, runtimeID string) string {
+	return filepath.Join(FenbaseSSHDir(home), runtimeID+".known_hosts")
+}
+
 func dialTarget(ctx context.Context, settings Settings, target fenbase.ConnectionURI) (*fenbase.Client, error) {
 	if target.SSH == nil {
 		return fenbase.Dial(ctx, target)
@@ -26,8 +48,26 @@ func dialTarget(ctx context.Context, settings Settings, target fenbase.Connectio
 	return dialViaSSH(ctx, settings, target)
 }
 
-// sshChannelConn wraps a direct-tcpip channel so closing the WebSocket also
-// closes its dedicated SSH client and prevents leaked gateway connections.
+// DialSSH opens a restricted "fenbase"-user SSH client for an SSH-gateway
+// Settings target. Callers (such as fen admin dashboard local port forwarding)
+// must Close the returned client when done.
+func DialSSH(ctx context.Context, settings Settings) (*ssh.Client, error) {
+	target, err := settings.Target()
+	if err != nil {
+		return nil, err
+	}
+	if target.SSH == nil {
+		return nil, errors.New("Fenbase connection does not use an SSH gateway")
+	}
+	if settings.DialSSH != nil {
+		return settings.DialSSH(ctx, *target.SSH)
+	}
+	return dialRuntaSSHGateway(ctx, settings.Home, *target.SSH)
+}
+
+// sshChannelConn wraps a direct-tcpip channel so closing it also closes its
+// owning SSH client, and ignores deadline calls (x/crypto/ssh tcpChan rejects
+// SetDeadline, which gorilla/websocket invokes during handshake and I/O).
 type sshChannelConn struct {
 	net.Conn
 	sshClient *ssh.Client
@@ -51,6 +91,9 @@ func (c *sshChannelConn) Close() error {
 
 func dialViaSSH(ctx context.Context, settings Settings, target fenbase.ConnectionURI) (*fenbase.Client, error) {
 	gw := *target.SSH
+	if gw.User != fenbase.RestrictedSSHUser {
+		return nil, fmt.Errorf("SSH gateway login must use the restricted %q user, got %q", fenbase.RestrictedSSHUser, gw.User)
+	}
 	dialSSH := settings.DialSSH
 	if dialSSH == nil {
 		dialSSH = func(ctx context.Context, gw fenbase.SSHGateway) (*ssh.Client, error) {
@@ -108,6 +151,23 @@ func runtaAPIEndpointForSSHHost(home, host string) (string, bool) {
 	return "", false
 }
 
+// parseRuntaGatewayHost parses "<runtime-id>.ssh.<zone>" into (runtimeID,
+// gatewayHost, apiEndpoint).
+func parseRuntaGatewayHost(home, host string) (runtimeID, gatewayHost, apiEndpoint string, ok bool) {
+	lower := strings.ToLower(strings.TrimSpace(host))
+	idx := strings.Index(lower, ".ssh.")
+	if idx <= 0 {
+		return "", "", "", false
+	}
+	runtimeID = host[:idx]
+	gatewayHost = host[idx+1:]
+	apiEndpoint, ok = runtaAPIEndpointForSSHHost(home, gatewayHost)
+	if !ok {
+		return "", "", "", false
+	}
+	return runtimeID, gatewayHost, apiEndpoint, true
+}
+
 // loadRuntaToken reads the signed-in Runta device token for apiEndpoint using
 // Fennec's existing ScopedCredentials store (Keychain helper on macOS, or
 // ~/.config/fennec/credentials / FENNEC_CREDENTIALS_FILE).
@@ -143,13 +203,35 @@ func dialRuntaSSHGateway(ctx context.Context, home string, gw fenbase.SSHGateway
 			return nil, err
 		}
 	}
+	if gw.User != fenbase.RestrictedSSHUser {
+		return nil, fmt.Errorf("SSH gateway login must use the restricted %q user, got %q", fenbase.RestrictedSSHUser, gw.User)
+	}
 	if gw.Port != "" && gw.Port != "22" {
 		return nil, fmt.Errorf("Runta SSH gateway %s uses port 22, got %s", gw.Host, gw.Port)
 	}
-	apiEndpoint, ok := runtaAPIEndpointForSSHHost(home, gw.Host)
+	runtimeID, _, apiEndpoint, ok := parseRuntaGatewayHost(home, gw.Host)
 	if !ok {
-		return nil, fmt.Errorf("unsupported SSH gateway host %q", gw.Host)
+		return nil, fmt.Errorf("unsupported Runta SSH gateway host %q (expected <runtime-id>.ssh.runta.com)", gw.Host)
 	}
+	keyPath := FenbaseSSHKeyPath(home, runtimeID)
+	keyBytes, err := os.ReadFile(keyPath)
+	if err != nil {
+		return nil, fmt.Errorf("read restricted fenbase SSH key %s: %w", keyPath, err)
+	}
+	signer, err := ssh.ParsePrivateKey(keyBytes)
+	if err != nil {
+		return nil, fmt.Errorf("parse restricted fenbase SSH key: %w", err)
+	}
+	knownPath := FenbaseSSHKnownHostsPath(home, runtimeID)
+	knownBytes, err := os.ReadFile(knownPath)
+	if err != nil {
+		return nil, fmt.Errorf("read pinned fenbase host key %s: %w", knownPath, err)
+	}
+	hostKey, _, _, _, err := ssh.ParseAuthorizedKey(knownBytes)
+	if err != nil {
+		return nil, fmt.Errorf("parse pinned fenbase host key: %w", err)
+	}
+
 	token, err := loadRuntaToken(ctx, home, apiEndpoint)
 	if err != nil || strings.TrimSpace(token) == "" {
 		if errors.Is(err, account.ErrNotFound) || token == "" {
@@ -162,5 +244,30 @@ func dialRuntaSSHGateway(ctx context.Context, home string, gw fenbase.SSHGateway
 		Token:        strings.TrimSpace(token),
 		NoSSHNoDelay: !runta.SSHNoDelayEnabled(home),
 	}
-	return client.Connect(ctx, gw.User, cloudtarget.RuntaDir(home))
+	// Hop 1: connect through Runta's SSH gateway to the cloud computer.
+	outerSSH, err := client.Connect(ctx, runtimeID, cloudtarget.RuntaDir(home))
+	if err != nil {
+		return nil, err
+	}
+	// Hop 2: authenticate as the restricted "fenbase" system user on the
+	// cloud computer's dedicated loopback sshd (127.0.0.1:2222).
+	hop2Addr := net.JoinHostPort("127.0.0.1", FenbaseSSHPort)
+	rawHop2, err := outerSSH.DialContext(ctx, "tcp", hop2Addr)
+	if err != nil {
+		_ = outerSSH.Close()
+		return nil, fmt.Errorf("dial restricted fenbase sshd at %s: %w", hop2Addr, err)
+	}
+	wrappedHop2 := &sshChannelConn{Conn: rawHop2, sshClient: outerSSH}
+	innerCfg := &ssh.ClientConfig{
+		User:            fenbase.RestrictedSSHUser,
+		Auth:            []ssh.AuthMethod{ssh.PublicKeys(signer)},
+		HostKeyCallback: ssh.FixedHostKey(hostKey),
+		Timeout:         20 * time.Second,
+	}
+	conn, chans, reqs, err := ssh.NewClientConn(wrappedHop2, hop2Addr, innerCfg)
+	if err != nil {
+		_ = wrappedHop2.Close()
+		return nil, fmt.Errorf("restricted fenbase SSH handshake failed: %w", err)
+	}
+	return ssh.NewClient(conn, chans, reqs), nil
 }

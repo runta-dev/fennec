@@ -26,7 +26,7 @@ import (
 // The CLI, the daemon, Desktop and the menu bar share one context file.
 const fenbaseContextHelp = `Fenbase contexts (like kubectl contexts)
 
-  fen login [--name NAME] [--password-stdin] [--insecure-loopback] [--offline] fennec://user[:pass]@host[:port]/workspace[?ssh=runtime@ssh.runta.com]
+  fen login [--name NAME] [--password-stdin] [--insecure-loopback] [--offline] fennec://user[:pass]@host[:port]/workspace[?ssh=fenbase@runtime.ssh.runta.com]
   fen login [--name NAME] -          read the whole connection string from stdin
       Verify the server, save it as a context and make it current. Without a
       password in the string, fen asks for it (or reads it from stdin with
