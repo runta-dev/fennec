@@ -57,11 +57,12 @@
 :root[data-theme] .site-header.fennec-header{background:color-mix(in srgb,var(--bg) 88%,transparent);-webkit-backdrop-filter:blur(18px) saturate(150%);backdrop-filter:blur(18px) saturate(150%);transition:background-color .35s ease,border-color .35s ease,-webkit-backdrop-filter .35s ease,backdrop-filter .35s ease}
 :root[data-theme][data-at-top] .site-header.fennec-header{background:transparent;border-color:transparent;-webkit-backdrop-filter:none;backdrop-filter:none}
 /* Glowing cards (components/GlowingCards.tsx, which keeps the same list): an
-   orange arc over the card's border, aimed by --glow-angle at the pointer and
-   faded in by --glow-active as the pointer comes near. The arc is a conic
-   gradient masked to a 2px ring with a soft drop-shadow glow. */
+   orange-to-purple arc (purple at its centre) over the card's border, aimed
+   by --glow-angle at the pointer and faded in by --glow-active as the
+   pointer comes near. The arc is a conic gradient masked to a 2px ring with
+   a soft purple and orange drop-shadow glow. */
 :is(.benefit-proof,.permission-showcase,.mobile-stage,.setup-costs,.plan){position:relative}
-:is(.benefit-proof,.permission-showcase,.mobile-stage,.setup-costs,.plan)::after{content:"";position:absolute;inset:-1px;border-radius:inherit;padding:2px;pointer-events:none;background:conic-gradient(from calc(var(--glow-angle,0deg) - 55deg),transparent 0deg,#f28629 30deg,#fdba74 55deg,#f28629 80deg,transparent 110deg);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;filter:drop-shadow(0 0 8px rgba(242,134,41,.7));opacity:var(--glow-active,0);transition:opacity .2s ease}
+:is(.benefit-proof,.permission-showcase,.mobile-stage,.setup-costs,.plan)::after{content:"";position:absolute;inset:-1px;border-radius:inherit;padding:2px;pointer-events:none;background:conic-gradient(from calc(var(--glow-angle,0deg) - 60deg),transparent 0deg,#f28629 25deg,#e0569b 45deg,#a855f7 60deg,#e0569b 75deg,#f28629 95deg,transparent 120deg);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;filter:drop-shadow(0 0 8px rgba(168,85,247,.55)) drop-shadow(0 0 4px rgba(242,134,41,.5));opacity:var(--glow-active,0);transition:opacity .2s ease}
 /* Text Generate Effect (components/TextGenerate.tsx): each word fades in and
    un-blurs at its own --tg-delay. */
 .tg-word{display:inline-block;animation:tg-in .7s cubic-bezier(.22,1,.36,1) both;animation-delay:var(--tg-delay,0ms)}
