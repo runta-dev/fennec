@@ -4,7 +4,7 @@ import { BatteryMedium, ChevronDown, Monitor, Plus, PanelLeft, Terminal, X } fro
 import FennecPanel from "./FennecPanel";
 import MenuBarFox from "./MenuBarFox";
 import RecordedTerminal from "./RecordedTerminal";
-import { pickerStart, pickerDuration, tasks, sessionState, sessionTitle, scriptTime, clockTime, totalDuration, type PanelTab } from "./demo-scenario";
+import { duration, pickerStart, pickerDuration, tasks, sessionState, sessionTitle, scriptTime, clockTime, totalDuration, type PanelTab } from "./demo-scenario";
 import "./demo.css";
 
 export default function Demo() {
