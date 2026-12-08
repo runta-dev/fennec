@@ -63,7 +63,7 @@ Every event carries these:
 | `install_id` | A random ID made on this device only for telemetry. Turning telemetry off deletes it; turning it back on makes a new one. | random UUID |
 | `session_id` | A random ID made each time the app starts, so the events of one run can be put in order | random UUID |
 | `user_id` | Your Fennec account ID, only while you are signed in (schema 2 and later). Never your email or name. | lower-case UUID |
-| `project_id`, `message_id`, `run_id` | Optional owner correlation IDs; session sends use `run_id` for a terminal identity digest | UUID format |
+| `project_id`, `message_id`, `run_id` | Optional owner correlation IDs; session sends use `run_id` for a terminal identity digest; `relay_*` events use `run_id` for a random `outage_id` linking one outage's drop, reconnect rounds, and recovery | UUID format |
 | `occurred_at_ms` | Time the sender recorded the event, distinct from the collector's `timestamp` | Unix milliseconds |
 | `instrumentation` | Owner-lifecycle capability, absent on older schema-2 senders | `1` |
 | `env` *(routing only)* | Runta backend environment derived from the active Runta API domain; chooses the dataset (`fennec_telemetry` vs `fennec_telemetry_integration`) and is not stored as a column | `prod`, `integration` |
@@ -164,7 +164,7 @@ model decoding after a successful reply is outside this measurement.
 
 | Client | Operations and events |
 | --- | --- |
-| Menu bar app (and its Fennec service) | `app_started`, `login`, `agent_location`, `preparation`, `preparation_failed`, `preparation_slow`, `preparation_step`, `credential_import`, `reconnect`, `request`, `project_create`, `projects_load`, `threads_load`, `messages_load`, `message_send`, `ui_hang`, `relay_disconnected`, `relay_reconnected` |
+| Menu bar app (and its Fennec service) | `app_started`, `login`, `agent_location`, `preparation`, `preparation_failed`, `preparation_slow`, `preparation_step`, `credential_import`, `reconnect`, `request`, `project_create`, `projects_load`, `threads_load`, `messages_load`, `message_send`, `ui_hang`, `relay_disconnected`, `relay_reconnect_step`, `relay_reconnected` |
 | Fennec Desktop | `project_switch`, `project_switch_fresh`, `channel_open`, `channel_open_fresh`, and the service's operations above for the requests it makes (in-flight timings are discarded when the app goes to background or the window is minimized/hidden) |
 | `fen` command line | the same service operations, as `client` = `cli` |
 | iOS | `app_started`, `login`, `channel_open`, `project_switch`, `message_send`, `projects_load`, `threads_load`, `messages_load`, `client_reply_received`, `client_reply_displayed` |
@@ -396,20 +396,47 @@ The app's interface did not respond for at least 1 second, with `surface`
 (`panel`, `channel`, `thread`, `terminal`, `settings`, `onboarding`, `other`)
 and `duration_ms`.
 
-### `relay_disconnected` and `relay_reconnected`
+### `relay_disconnected`, `relay_reconnect_step` and `relay_reconnected`
 
 The menu bar app's Fennec service keeps a link (the Relay) from this Mac to
-the cloud computer so agents there can run commands on the Mac. These two
-events count how often that link drops and how long it takes to come back.
+the cloud computer so agents there can run commands on the Mac. These events
+count how often that link drops, how long it takes to come back, and which
+setup stage each reconnect round spent time or failed in (FEN-1111, FEN-1221).
 A drop is a link that had been verified (its first health check passed) and
 then ended, or a stop and start of the Fennec service. `relay_disconnected` is
-sent for each drop and `relay_reconnected` when the link is verified again.
+sent for each drop, `relay_reconnect_step` for each setup stage of the first 5
+reconnect rounds during that outage, and `relay_reconnected` when the link is
+verified again. All three are emitted by the Mac daemon (`client` = `menubar`
+or `cli`) and carry the same random UUID v4 `outage_id` in `run_id` (`blob19`)
+when `attempts` = 1.
 
 | Field | Meaning |
 | --- | --- |
-| `step` | Why it dropped (see below). `relay_reconnected` repeats the reason of the drop it recovers from |
-| `attempts` | How many drops (or recoveries) the event stands for, normally 1 |
-| `duration_ms` | `relay_disconnected`: total time connected before dropping. `relay_reconnected`: total time offline |
+| `step` | `relay_disconnected` / `relay_reconnected`: why it dropped (see below). `relay_reconnect_step`: setup stage (`relay_ssh`, `relay_master`, `relay_tunnel`, `relay_probe`, `relay_probe_rebuild`) |
+| `attempts` | `relay_disconnected` / `relay_reconnected`: how many drops (or recoveries) the event stands for, normally 1. `relay_reconnect_step`: 1-based round number in this outage |
+| `duration_ms` | `relay_disconnected`: total time connected before dropping. `relay_reconnect_step`: stage duration. `relay_reconnected`: total time offline |
+| `calls_started` | `relay_reconnected` only (when `attempts` = 1): cumulative reconnect rounds attempted during this outage |
+| `outcome`, `error` | `relay_reconnect_step` only: `ok`, `failed`, `timeout`, or `canceled`, and the classified failure reason (`timeout`, `refused`, `auth`, `canceled`, `network`, `unavailable`, `remote_command`, `invalid`, `unknown`) without hostnames, IPs, or raw stderr |
+| `run_id` | Random UUID v4 `outage_id` joining `relay_disconnected`, `relay_reconnect_step`, and `relay_reconnected` for the same outage (omitted on folded multi-outage summaries) |
+
+Reconnect round stages (`relay_reconnect_step.step`):
+
+| `step` | Meaning |
+| --- | --- |
+| `relay_ssh` | Acquiring or handshaking the SSH connection to the cloud computer (`SharedSSH` or `Connect`) |
+| `relay_master` | Cloud resident `connector_prepare` / relay master bootstrap and pairing key setup |
+| `relay_tunnel` | Cold pairing/relay/alias setup (when needed) and opening the first reverse bridge |
+| `relay_probe` | First end-to-end health probe (`connector_health` -> cloud resident `ProbeMac`) |
+| `relay_probe_rebuild` | First health probe failed specifically while rebuilding the replacement SSH ControlMaster (`ProbeMac` `rebuilding=true`) |
+
+Note that `ProbeMac` runs inside the cloud computer's resident (`fennec-terminal`):
+the cloud resident does not emit separate relay telemetry events, but once it
+runs a version with FEN-1221 it classifies OpenSSH stderr locally into a fixed
+reason word (`timeout`, `refused`, `auth`, `canceled`, `network`,
+`remote_command`) without leaking hostnames, IPs, or raw stderr, so the Mac's
+`relay_probe` failure reason is more specific than generic exit status 255.
+
+Drop reasons (`relay_disconnected.step` / `relay_reconnected.step`):
 
 | `step` | Meaning |
 | --- | --- |
@@ -424,14 +451,18 @@ sent for each drop and `relay_reconnected` when the link is verified again.
 | `unknown` | None of the above |
 
 The first three are not network drops; leave them out when counting real
-drops. Each kind of event is sent at most 12 times an hour. During a burst of
-drops the rest are added up and sent later, as one event per reason with their
-total `attempts` and `duration_ms`, so count drops with
-`SUM(attempts × _sample_interval)`, not rows. Sleep is detected from the gap
-between the wall clock and the clock that stops while the Mac sleeps; no system
-logs are read. The service keeps the link's state in
+drops. `relay_disconnected` and `relay_reconnected` are each sent at most 12
+times an hour; during a burst of drops the rest are added up and sent later,
+as one event per reason with their total `attempts` and `duration_ms`, so count
+drops with `SUM(attempts × _sample_interval)`, not rows. `relay_reconnect_step`
+is sent only for the first 5 rounds of each outage and at most 60 step events
+per hour, while `relay_reconnected.calls_started` still records the total
+rounds attempted during the outage. Sleep is detected from the gap between the
+wall clock and the clock that stops while the Mac sleeps; no system logs are
+read. The service keeps the link's state in
 `~/.config/fennec/ssh/relay-link.json` on this Mac to tell a restart from a
-drop; nothing from it is sent other than these fields.
+drop and keep the outage ID and round count across restarts; nothing from it is
+sent other than these fields.
 
 ## Matching a bug report to its events
 

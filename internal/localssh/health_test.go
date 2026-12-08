@@ -414,3 +414,23 @@ func TestProbeMacPreservesCancellationCause(t *testing.T) {
 		t.Fatalf("probe lost its cancellation cause: %v", err)
 	}
 }
+
+func TestClassifyProbeErrorOmitsHostDetails(t *testing.T) {
+	cases := []struct {
+		err  error
+		want string
+	}{
+		{context.DeadlineExceeded, "timeout"},
+		{context.Canceled, "canceled"},
+		{&exec.ExitError{Stderr: []byte("ssh: connect to host 192.0.2.10 port 22: Connection refused\n")}, "refused"},
+		{&exec.ExitError{Stderr: []byte("alice@Mac.local: Permission denied (publickey).\n")}, "auth"},
+		{&exec.ExitError{Stderr: []byte("kex_exchange_identification: Connection closed by remote host\n")}, "network"},
+		{&exec.ExitError{Stderr: []byte("ssh: connect to host 192.0.2.10 port 22: Operation timed out\n")}, "timeout"},
+		{&exec.ExitError{Stderr: []byte("unexpected ssh failure\n")}, "remote_command"},
+	}
+	for _, tc := range cases {
+		if got := classifyProbeError(tc.err); got != tc.want {
+			t.Errorf("classifyProbeError(%v) = %q, want %q", tc.err, got, tc.want)
+		}
+	}
+}

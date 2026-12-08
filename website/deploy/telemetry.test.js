@@ -331,3 +331,23 @@ test('drops pre-0.5.45 versions at ingestion while keeping 0.5.45+, post-0.5.45 
   assert.deepEqual(await res.json(), { accepted: 3, dropped: 4 });
   assert.deepEqual(points.map(p => p.blobs[2]), ['0.5.45', '0.3.12060353-dev', '0.1.127']);
 });
+
+test('relay outage correlation and per-round setup steps keep only schema fields (FEN-1221)', () => {
+  const OUTAGE = 'a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d';
+  const disc = sanitizeEvent({ ...base, event: 'relay_disconnected', step: 'probe_failed', duration_ms: 600000, attempts: 1, run_id: OUTAGE, host: 'Mac.local' });
+  assert.equal(disc.run_id, OUTAGE);
+  assert.equal(disc.host, undefined);
+  const step = sanitizeEvent({ ...base, event: 'relay_reconnect_step', step: 'relay_probe', outcome: 'failed', error: 'refused', duration_ms: 4120, attempts: 2, run_id: OUTAGE, stderr: '192.0.2.1 refused' });
+  assert.equal(step.step, 'relay_probe');
+  assert.equal(step.outcome, 'failed');
+  assert.equal(step.error, 'refused');
+  assert.equal(step.attempts, 2);
+  assert.equal(step.run_id, OUTAGE);
+  assert.equal(step.stderr, undefined);
+  const rec = sanitizeEvent({ ...base, event: 'relay_reconnected', step: 'probe_failed', duration_ms: 556838, attempts: 1, calls_started: 8, run_id: OUTAGE });
+  assert.equal(rec.calls_started, 8);
+  assert.equal(rec.run_id, OUTAGE);
+  const p = dataPoint(rec);
+  assert.equal(p.blobs[schema.columns.blobs.indexOf('run_id')], OUTAGE);
+  assert.equal(p.doubles[schema.columns.doubles.indexOf('calls_started')], 8);
+});

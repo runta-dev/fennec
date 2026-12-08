@@ -1,13 +1,16 @@
 package localssh
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"slices"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -250,9 +253,126 @@ func TestRelayLinkSchema(t *testing.T) {
 			t.Errorf("%s fields = %v", event, fields)
 		}
 	}
+	if schema.Events[relayLinkEventReconnected].Fields["calls_started"] != "number" {
+		t.Errorf("relay_reconnected.calls_started = %q", schema.Events[relayLinkEventReconnected].Fields["calls_started"])
+	}
+	stepFields := schema.Events[relayLinkEventReconnectStep].Fields
+	if stepFields["step"] != "enum:step" || stepFields["outcome"] != "enum:outcome" || stepFields["error"] != "enum:error" || stepFields["duration_ms"] != "number" || stepFields["attempts"] != "number" {
+		t.Errorf("%s fields = %v", relayLinkEventReconnectStep, stepFields)
+	}
 	for _, reason := range RelayLinkReasons {
 		if !slices.Contains(schema.Enums["step"], reason) {
 			t.Errorf("step %q is not in telemetry-schema.json", reason)
 		}
+	}
+	for _, stage := range RelayReconnectSteps {
+		if !slices.Contains(schema.Enums["step"], stage) {
+			t.Errorf("step %q is not in telemetry-schema.json", stage)
+		}
+	}
+	if !slices.Contains(schema.Enums["error"], "refused") {
+		t.Errorf("error %q is not in telemetry-schema.json", "refused")
+	}
+}
+
+func TestRelayReconnectRoundCorrelationAndVolumeCap(t *testing.T) {
+	var rawEvents []struct {
+		name   string
+		fields telemetry.Fields
+	}
+	record := func(name string, f telemetry.Fields) {
+		cp := telemetry.Fields{}
+		for k, v := range f {
+			cp[k] = v
+		}
+		rawEvents = append(rawEvents, struct {
+			name   string
+			fields telemetry.Fields
+		}{name, cp})
+	}
+	c := newRelayClock()
+	path := filepath.Join(t.TempDir(), "relay-link.json")
+	m := newRelayLinkMetrics(path, nil, record, c.now)
+
+	// Before first verification, StartRound returns nil (not an outage).
+	if r := m.StartRound(); r != nil {
+		t.Fatalf("StartRound before initial connect = %v, want nil", r)
+	}
+	m.Connected()
+	c.advance(5 * time.Minute)
+	m.Ended(fmt.Errorf("%w: exit status 255", errMacUnreachable))
+
+	// Run 8 rounds: first 5 emit relay_reconnect_step, rounds 6..8 are silent
+	// but still counted in relay_reconnected.calls_started.
+	for i := 1; i <= 8; i++ {
+		round := m.StartRound()
+		if round == nil {
+			t.Fatalf("round %d = nil", i)
+		}
+		round.RecordStep(RelayStepSSH, 120*time.Millisecond, nil)
+		if i < 8 {
+			round.RecordStep(RelayStepProbe, 4*time.Second, fmt.Errorf("Mac SSH probe failed (fresh=true, rebuilding=false, reason=refused): exit status 255"))
+		} else {
+			round.RecordStep(RelayStepProbe, 300*time.Millisecond, nil)
+			round.Finish()
+			m.Connected()
+		}
+	}
+
+	var discOutage, recOutage string
+	var stepEvents int
+	var recRounds int
+	for _, ev := range rawEvents {
+		switch ev.name {
+		case relayLinkEventDisconnected:
+			discOutage, _ = ev.fields["run_id"].(string)
+		case relayLinkEventReconnectStep:
+			stepEvents++
+			if ev.fields["run_id"] != discOutage {
+				t.Fatalf("step run_id = %v, want %q", ev.fields["run_id"], discOutage)
+			}
+			if ev.fields["attempts"].(int) > relayDetailRoundLimit {
+				t.Fatalf("emitted step for round %d beyond cap %d", ev.fields["attempts"], relayDetailRoundLimit)
+			}
+			if ev.fields["step"] == RelayStepProbe && ev.fields["error"] != "refused" {
+				t.Fatalf("probe error = %v, want refused", ev.fields["error"])
+			}
+		case relayLinkEventReconnected:
+			recOutage, _ = ev.fields["run_id"].(string)
+			recRounds, _ = ev.fields["calls_started"].(int)
+		}
+	}
+	if discOutage == "" || discOutage != recOutage {
+		t.Fatalf("outage IDs mismatch: disconnected=%q reconnected=%q", discOutage, recOutage)
+	}
+	if stepEvents != relayDetailRoundLimit*2 {
+		t.Fatalf("stepEvents = %d, want %d", stepEvents, relayDetailRoundLimit*2)
+	}
+	if recRounds != 8 {
+		t.Fatalf("calls_started = %d, want 8", recRounds)
+	}
+}
+
+func TestClassifyRelayStepError(t *testing.T) {
+	cases := []struct {
+		err  error
+		want string
+	}{
+		{context.DeadlineExceeded, "timeout"},
+		{context.Canceled, "canceled"},
+		{syscall.ECONNREFUSED, "refused"},
+		{fmt.Errorf("Mac SSH probe failed (fresh=true, rebuilding=false, reason=auth): exit status 255"), "auth"},
+		{fmt.Errorf("Mac SSH probe failed (fresh=false, rebuilding=true, reason=refused): exit status 255"), "refused"},
+		{errors.New("permission denied (publickey)"), "auth"},
+		{errors.New("shared cloud connection unavailable"), "unavailable"},
+		{io.EOF, "network"},
+	}
+	for _, tc := range cases {
+		if got := classifyRelayStepError(tc.err); got != tc.want {
+			t.Errorf("classifyRelayStepError(%v) = %q, want %q", tc.err, got, tc.want)
+		}
+	}
+	if !isProbeRebuildError(fmt.Errorf("Mac SSH probe failed (fresh=false, rebuilding=true, reason=timeout): context deadline exceeded")) {
+		t.Fatal("expected rebuild error to be detected")
 	}
 }

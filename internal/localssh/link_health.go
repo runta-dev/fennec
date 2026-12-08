@@ -36,6 +36,10 @@ const linkProbeTimeout = macProbeTimeout + macFreshProbeTimeout + time.Second + 
 // publishes reachability; broadcasting additionally requires a stable interval.
 // Failed probes cancel the link's streams so Link reconciles the relay again.
 func monitorLink(ctx context.Context, config LinkConfig, device, alias string, emit func(string, string)) error {
+	return monitorLinkWithRound(ctx, config, device, alias, emit, nil)
+}
+
+func monitorLinkWithRound(ctx context.Context, config LinkConfig, device, alias string, emit func(string, string), round *relayRound) error {
 	health := LinkHealth{Device: device}
 	first := true
 	stableSince := time.Time{}
@@ -60,10 +64,20 @@ func monitorLink(ctx context.Context, config LinkConfig, device, alias string, e
 		}
 		if err != nil {
 			if ctx.Err() != nil {
+				if first {
+					round.RecordStep(RelayStepProbe, time.Since(probed), ctx.Err())
+				}
 				return ctx.Err()
 			}
 			failures++
 			log.Printf("device relay probe failed (%d of %d, fresh=%v, %s): %v", failures, linkUnhealthyAfter, health.Fresh, time.Since(probed).Round(time.Millisecond), err)
+			if first {
+				probeStep := RelayStepProbe
+				if isProbeRebuildError(err) {
+					probeStep = RelayStepProbeRebuild
+				}
+				round.RecordStep(probeStep, time.Since(probed), err)
+			}
 			if first || failures >= linkUnhealthyAfter {
 				return fmt.Errorf("%w: %v", errMacUnreachable, err)
 			}
@@ -76,12 +90,17 @@ func monitorLink(ctx context.Context, config LinkConfig, device, alias string, e
 		}
 		failures = 0
 		if ctx.Err() != nil {
+			if first {
+				round.RecordStep(RelayStepProbe, time.Since(probed), ctx.Err())
+			}
 			return ctx.Err()
 		}
 		if !first {
 			config.Metrics.Alive()
 		}
 		if first {
+			round.RecordStep(RelayStepProbe, time.Since(probed), nil)
+			round.Finish()
 			config.Metrics.Connected()
 			if config.onlineBatch != nil {
 				eligible = config.onlineBatch.recovered(config.RuntimeID, time.Now())

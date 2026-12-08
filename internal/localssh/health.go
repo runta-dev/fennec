@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -99,7 +100,7 @@ func probeMac(ctx context.Context, home string, h LinkHealth, run func(context.C
 			if step.Err() != nil {
 				e = step.Err()
 			}
-			return fmt.Errorf("Mac SSH probe failed (fresh=%t, rebuilding=%t): %w", fresh, rebuilding, e)
+			return fmt.Errorf("Mac SSH probe failed (fresh=%t, rebuilding=%t, reason=%s): %w", fresh, rebuilding, classifyProbeError(e), e)
 		}
 		if string(out) != command+"\n" {
 			return fmt.Errorf("Mac SSH probe response mismatch")
@@ -124,4 +125,42 @@ func probeMac(ctx context.Context, home string, h LinkHealth, run func(context.C
 		return probe(true, false)
 	}
 	return nil
+}
+
+// classifyProbeError maps a ProbeMac SSH failure to a fixed privacy-safe
+// category (never emitting hostnames, IPs, paths, or raw stderr).
+func classifyProbeError(err error) string {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return "timeout"
+	}
+	if errors.Is(err, context.Canceled) {
+		return "canceled"
+	}
+	var text string
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) && len(exitErr.Stderr) > 0 {
+		text = strings.ToLower(string(exitErr.Stderr))
+	} else if err != nil {
+		text = strings.ToLower(err.Error())
+	}
+	switch {
+	case strings.Contains(text, "timed out") || strings.Contains(text, "timeout") || strings.Contains(text, "deadline exceeded"):
+		return "timeout"
+	case strings.Contains(text, "connection refused"):
+		return "refused"
+	case strings.Contains(text, "permission denied") || strings.Contains(text, "authentication failed") ||
+		strings.Contains(text, "host key verification failed") || strings.Contains(text, "publickey") ||
+		strings.Contains(text, "too many authentication failures") || strings.Contains(text, "offending"):
+		return "auth"
+	case strings.Contains(text, "context canceled") || strings.Contains(text, "context cancelled"):
+		return "canceled"
+	case strings.Contains(text, "connection reset") || strings.Contains(text, "broken pipe") ||
+		strings.Contains(text, "connection closed") || strings.Contains(text, "closed by remote host") ||
+		strings.Contains(text, "kex_exchange_identification") || strings.Contains(text, "banner exchange") ||
+		strings.Contains(text, "network is unreachable") || strings.Contains(text, "no route to host") ||
+		strings.Contains(text, "could not resolve") || strings.Contains(text, "eof"):
+		return "network"
+	default:
+		return "remote_command"
+	}
 }

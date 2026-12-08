@@ -14,7 +14,7 @@
     "user_id": "Your Fennec account ID (a UUID), only while you are signed in. Never your email or name. Added in schema 2.",
     "project_id": "Random telemetry-only UUID, never the board project slug.",
     "message_id": "Random telemetry-only UUID for the accepted channel message.",
-    "run_id": "Random UUID for one owner execution; a retry makes a new run ID. For message_kind=session only, a UUID-formatted terminal identity digest instead (docs/telemetry.md).",
+    "run_id": "Random UUID for one owner execution; a retry makes a new run ID. For message_kind=session, a UUID-formatted terminal identity digest. For relay_disconnected, relay_reconnect_step, and relay_reconnected, a random outage ID linking one outage's drop, reconnect rounds, and recovery (docs/telemetry.md).",
     "occurred_at_ms": "Client occurrence time in Unix milliseconds. Analytics Engine timestamp is collector receipt time.",
     "instrumentation": "1 identifies senders with owner lifecycle support; absent on older schema-2 builds."
   },
@@ -41,9 +41,9 @@
     "arch": ["arm64", "amd64"],
     "op": ["login", "preparation", "project_create", "project_switch", "channel_open", "channel_open_fresh", "project_switch_fresh", "message_send", "projects_load", "threads_load", "messages_load", "reconnect", "request", "update_check", "update_download", "update_install", "agent_location"],
     "outcome": ["ok", "failed", "timeout", "canceled"],
-    "error": ["timeout", "network", "canceled", "auth", "billing", "rate_limited", "http_4xx", "http_5xx", "remote_command", "disk", "not_found", "conflict", "unknown", "quota", "provider", "no_model", "decode", "unavailable", "invalid"],
+    "error": ["timeout", "network", "canceled", "auth", "billing", "rate_limited", "http_4xx", "http_5xx", "remote_command", "disk", "not_found", "conflict", "unknown", "quota", "provider", "no_model", "decode", "unavailable", "invalid", "refused"],
     "message_kind": ["channel", "request", "followup", "session"],
-    "step": ["resolve", "resolve_discover", "resolve_start", "resolve_wait_ready", "resolve_ssh", "shell_check", "start_resident", "install_magpie", "start_magpie", "sync_accounts", "install_node", "install_agents", "recover_routes", "allocating", "migrating_credentials", "installing_session_service", "installing_magpie", "starting_magpie", "configuring_routes", "agents_installed", "unknown", "starting", "stopped", "health", "ready", "read", "busy", "retry_wait", "settling", "exhausted", "live", "history", "imported", "no_credentials", "no_model", "disabled", "offline", "checking", "latest", "found", "download", "retry", "verify", "unpack", "signature", "prepare", "waiting_for_install", "install", "not-bundle", "read-only", "uninstalled-location", "development-build", "not-writable", "capacity", "herdr", "terminal_binary", "cache_hit", "cache_miss", "daemon_restart", "unclean_restart", "rotation", "sleep_wake", "network_change", "channel_closed", "eof", "timeout", "reset", "probe_failed", "refresh_model_catalog", "save_preparation_checkpoint", "finalize_preparation", "check_connectivity", "code_expired", "poll_network", "other", "app", "denied", "uninstall", "cloud", "local", "interactive", "background", "thread"],
+    "step": ["resolve", "resolve_discover", "resolve_start", "resolve_wait_ready", "resolve_ssh", "shell_check", "start_resident", "install_magpie", "start_magpie", "sync_accounts", "install_node", "install_agents", "recover_routes", "allocating", "migrating_credentials", "installing_session_service", "installing_magpie", "starting_magpie", "configuring_routes", "agents_installed", "unknown", "starting", "stopped", "health", "ready", "read", "busy", "retry_wait", "settling", "exhausted", "live", "history", "imported", "no_credentials", "no_model", "disabled", "offline", "checking", "latest", "found", "download", "retry", "verify", "unpack", "signature", "prepare", "waiting_for_install", "install", "not-bundle", "read-only", "uninstalled-location", "development-build", "not-writable", "capacity", "herdr", "terminal_binary", "cache_hit", "cache_miss", "daemon_restart", "unclean_restart", "rotation", "sleep_wake", "network_change", "channel_closed", "eof", "timeout", "reset", "probe_failed", "refresh_model_catalog", "save_preparation_checkpoint", "finalize_preparation", "check_connectivity", "code_expired", "poll_network", "other", "app", "denied", "uninstall", "cloud", "local", "interactive", "background", "thread", "relay_ssh", "relay_master", "relay_tunnel", "relay_probe", "relay_probe_rebuild"],
     "route": ["sign_in", "account", "runtime", "projects", "threads", "messages", "send", "computer"],
     "method": ["apple", "google", "github", "email", "browser"],
     "surface": ["panel", "channel", "thread", "terminal", "settings", "onboarding", "other"]
@@ -122,12 +122,16 @@
       "fields": { "surface": "enum:surface", "duration_ms": "number" }
     },
     "relay_disconnected": {
-      "description": "The Mac's Relay link to the cloud computer dropped (FEN-1111). step is why: daemon_restart (the Fennec service stopped and started again, such as for an update), unclean_restart (it exited without stopping), rotation (it replaced its own link) or a real drop: sleep_wake, network_change, channel_closed, eof, timeout, reset, probe_failed, unknown. attempts is how many drops the event stands for (more than 1 when a burst was folded together); duration_ms is their total time connected before dropping. No addresses, device IDs or error text.",
+      "description": "The Mac's Relay link to the cloud computer dropped (FEN-1111). step is why: daemon_restart (the Fennec service stopped and started again, such as for an update), unclean_restart (it exited without stopping), rotation (it replaced its own link) or a real drop: sleep_wake, network_change, channel_closed, eof, timeout, reset, probe_failed, unknown. attempts is how many drops the event stands for (more than 1 when a burst was folded together); duration_ms is their total time connected before dropping. When attempts is 1, run_id carries a random outage ID joining this drop with its relay_reconnect_step rounds and relay_reconnected (FEN-1221). No addresses, device IDs or error text.",
       "fields": { "step": "enum:step", "duration_ms": "number", "attempts": "number" }
     },
+    "relay_reconnect_step": {
+      "description": "One setup stage of a Mac Relay reconnect round during an outage (FEN-1221). Sent by the Mac daemon for the first 5 rounds of each outage (budgeted per hour) so weak networks do not flood telemetry. run_id carries the outage ID linking relay_disconnected, its rounds, and relay_reconnected. step is the stage (relay_ssh, relay_master, relay_tunnel, relay_probe, relay_probe_rebuild), attempts is the 1-based round number in this outage, duration_ms is the stage duration, outcome is ok/failed/timeout/canceled, and error classifies failures (timeout, refused, auth, canceled, network, unavailable, remote_command, invalid, unknown) without hostnames, IPs, or raw stderr.",
+      "fields": { "step": "enum:step", "outcome": "enum:outcome", "error": "enum:error", "duration_ms": "number", "attempts": "number" }
+    },
     "relay_reconnected": {
-      "description": "The Mac's Relay link was verified again after a drop (FEN-1111). step is the drop's reason (as relay_disconnected), attempts how many recoveries the event stands for, duration_ms their total time offline.",
-      "fields": { "step": "enum:step", "duration_ms": "number", "attempts": "number" }
+      "description": "The Mac's Relay link was verified again after a drop (FEN-1111). step is the drop's reason (as relay_disconnected), attempts how many recoveries the event stands for, duration_ms their total time offline. When attempts is 1, run_id carries the outage ID and calls_started is the cumulative reconnect rounds attempted during this outage (FEN-1221).",
+      "fields": { "step": "enum:step", "duration_ms": "number", "attempts": "number", "calls_started": "number" }
     }
   }
 }
