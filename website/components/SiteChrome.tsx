@@ -10,11 +10,11 @@ export type Brand = { name: string; sub?: string; logo: string; home: string; na
 
 // Links are absolute ("/self-hosted/") so they work from every page. Fennec's
 // header shows no nav links (only the wordmark and Download); the theme toggle
-// sits at the end of the footer, which links Self-hosted, Year with Agents (once yearLive.ts says it is
-// live), GitHub, Runta and Privacy.
+// sits at the end of the footer, which links Pricing, Self-hosted, Year with
+// Agents (once yearLive.ts says it is live), GitHub, Runta and Privacy.
 export const fennecBrand: Brand = {
   name: 'Fennec', logo: '/fennec.svg', home: '/',
-  nav: [{ label: 'Self-hosted', href: '/self-hosted/' }, ...(YEAR_LIVE ? [{ label: 'Year with Agents', href: '/year/' }] : [])],
+  nav: [{ label: 'Pricing', href: '/pricing/' }, { label: 'Self-hosted', href: '/self-hosted/' }, ...(YEAR_LIVE ? [{ label: 'Year with Agents', href: '/year/' }] : [])],
 };
 
 function Wordmark({ brand, size }: { brand: Brand; size: number }) {

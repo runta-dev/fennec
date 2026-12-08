@@ -90,7 +90,7 @@ export default function Home() {
             <li><span>2</span><div><h3>Choose your agent.</h3><p>Select Cloud computer with your existing model account.</p></div></li>
             <li><span>3</span><div><h3>Start from your terminal.</h3><p>Run <code>codex</code>, <code>claude</code>, or <code>agy</code> as usual.</p></div></li>
           </ol>
-          <div className="setup-costs"><h3>What you pay for.</h3><dl><div><dt>Cloud compute</dt><dd>Billed via Runta, or your own server when <a href="/self-hosted/">self-hosted</a>.</dd></div><div><dt>Model usage</dt><dd>Covered by your existing model provider plan or API key.</dd></div></dl></div>
+          <div className="setup-costs"><h3>What you pay for.</h3><dl><div><dt>Cloud compute</dt><dd>Billed via Runta, or your own server when <a href="/self-hosted/">self-hosted</a>.</dd></div><div><dt>Model usage</dt><dd>Covered by your existing model provider plan or API key.</dd></div></dl><a className="text-link" href="/pricing/">See plans and pricing <ArrowUpRight size={15}/></a></div>
         </div>
         <div className="setup-actions"><Start/><a className="text-link" href={repo + '#get-started'}>Setup guide <ArrowUpRight size={15}/></a></div>
       </section>

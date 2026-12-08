@@ -1,0 +1,44 @@
+/* Pricing page (app/pricing/page.tsx): one card per plan, name and tagline on
+   the left, price on the right, then what the plan includes. Flat cards on
+   the page background, one accent for the checks and the Pro badge. */
+.pricing-page { --plan-accent: #c8641a; max-width: calc(880px + 2 * var(--site-gutter, 24px)); margin: 0 auto; padding: 72px var(--site-gutter, 24px) 96px; }
+:root[data-theme="dark"] .pricing-page { --plan-accent: #f28629; }
+
+.pricing-head { text-align: center; margin-bottom: 40px; }
+.pricing-head h1 { font-size: clamp(32px, 2.4vw + 23px, 44px); font-weight: 500; letter-spacing: -0.03em; line-height: 1.05; margin: 0 0 14px; }
+.pricing-head p { max-width: 620px; margin: 0 auto; font-size: 16px; line-height: 1.5; color: var(--muted); }
+
+.plans { display: grid; gap: 16px; }
+.plan { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 24px 28px; }
+.plan-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 24px; padding-bottom: 18px; margin-bottom: 18px; border-bottom: 1px solid var(--border); }
+.plan-head h2 { display: flex; align-items: center; gap: 10px; margin: 0 0 6px; font-size: 19px; font-weight: 500; letter-spacing: -0.01em; }
+.plan-head p { margin: 0; font-size: 14px; color: var(--muted); }
+.plan-badge { font-size: 12px; font-weight: 500; letter-spacing: 0; color: var(--plan-accent); border: 1px solid color-mix(in srgb, var(--plan-accent) 45%, transparent); border-radius: 6px; padding: 2px 8px; }
+.plan-price { text-align: right; flex-shrink: 0; }
+.plan-price > div { display: flex; align-items: baseline; justify-content: flex-end; gap: 2px; margin-bottom: 6px; }
+.plan-price strong { font-size: 22px; font-weight: 500; letter-spacing: -0.02em; }
+.plan-price span { font-size: 14px; color: var(--muted); }
+
+.plan-lead { margin: 0 0 10px; font-size: 14px; color: var(--muted); }
+.plan ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.plan li { display: flex; align-items: flex-start; gap: 10px; font-size: 15px; line-height: 1.4; }
+.plan li svg { flex-shrink: 0; margin-top: 2px; color: var(--plan-accent); }
+.plan-includes { margin: 16px 0 0; font-size: 13px; line-height: 1.5; color: var(--muted); }
+.plan .text-link { margin-top: 16px; }
+
+.pricing-notes { margin-top: 40px; }
+.pricing-notes dl { margin: 0; display: grid; border-top: 1px solid var(--border); }
+.pricing-notes dl > div { display: grid; grid-template-columns: 220px 1fr; gap: 16px; padding: 16px 0; border-bottom: 1px solid var(--border); }
+.pricing-notes dt { font-size: 14px; font-weight: 500; }
+.pricing-notes dd { margin: 0; font-size: 14px; line-height: 1.5; color: var(--muted); }
+
+.pricing-cta { display: flex; justify-content: center; align-items: center; gap: 24px; margin-top: 48px; flex-wrap: wrap; }
+
+@media (max-width: 640px) {
+  .pricing-page { padding-top: 40px; padding-bottom: 64px; }
+  .plan { padding: 20px; }
+  .plan-head { flex-direction: column; gap: 12px; }
+  .plan-price { text-align: left; }
+  .plan-price > div { justify-content: flex-start; }
+  .pricing-notes dl > div { grid-template-columns: 1fr; gap: 4px; }
+}
