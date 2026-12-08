@@ -103,6 +103,33 @@ func Fatal(err error) bool {
 	return errors.Is(err, fenbase.ErrAuthentication) || strings.Contains(err.Error(), "does not support") || strings.Contains(err.Error(), "invalid challenge")
 }
 
+func (link *Link) WaitReady(ctx context.Context, session string) error {
+	return waitReady(ctx, func(status any) error {
+		return link.Call(ctx, "session.runtime", session, nil, status)
+	})
+}
+
+func waitReady(ctx context.Context, read func(any) error) error {
+	for {
+		var status struct {
+			Loaded bool `json:"loaded"`
+			Ready  bool `json:"ready"`
+		}
+		if err := read(&status); err != nil {
+			return err
+		}
+		if !status.Loaded {
+			return errors.New("session runtime stopped before becoming ready")
+		}
+		if status.Ready {
+			return nil
+		}
+		if !sleep(ctx, 100*time.Millisecond) {
+			return ctx.Err()
+		}
+	}
+}
+
 func (link *Link) run(ctx context.Context) {
 	delay := firstRetry
 	for ctx.Err() == nil {

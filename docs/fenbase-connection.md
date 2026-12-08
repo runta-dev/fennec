@@ -110,6 +110,16 @@ cloud computer; logging out of the current context restores the existing Runta
 path. Menu bar: design awaiting approval in
 `docs/design/fen-1170-fenbase-menubar/`. iOS is not connected yet.
 
+`session.start` starts the native process asynchronously. `session.runtime`
+reports `loaded` and, for a loaded runtime, `ready`; a loaded process may still
+be initializing. The shared client waits for readiness before sending the
+first prompt after attach auto-start or returning a Desktop start/resume.
+Initialization failure or timeout is returned to the caller. Desktop initial
+message failures are also returned instead of being silently discarded.
+Low-level `fen call session.start` callers must check readiness before input.
+An uncertain input is never automatically resent; query `session.operation`
+using its operation ID first.
+
 ## Replaced commands
 
 The first fenbase-branch commit had `fen fenbase connect|status|disconnect|call`

@@ -94,8 +94,15 @@ func fenbaseAttach(arguments []string, input io.Reader, output io.Writer) error 
 			callCtx, stop := context.WithTimeout(ctx, 20*time.Second)
 			var response json.RawMessage
 			err = link.Call(callCtx, method, session, params, &response)
+			if err == nil && method == "session.start" {
+				err = link.WaitReady(callCtx, session)
+			}
 			if err != nil && method == "session.send" && isFenbaseNotRunning(err) {
-				if startErr := link.Call(callCtx, "session.start", session, nil, nil); startErr == nil {
+				err = link.Call(callCtx, "session.start", session, nil, nil)
+				if err == nil {
+					err = link.WaitReady(callCtx, session)
+				}
+				if err == nil {
 					retryParams := map[string]string{"text": params["text"], "operation_id": uuid.NewString()}
 					err = link.Call(callCtx, method, session, retryParams, &response)
 				}

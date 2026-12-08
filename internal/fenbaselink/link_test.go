@@ -2,12 +2,51 @@ package fenbaselink
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fennec/internal/agentservice"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
+
+func TestWaitReady(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	reads := 0
+	err := waitReady(ctx, func(status any) error {
+		reads++
+		return json.Unmarshal([]byte(fmtRuntimeStatus(reads > 1)), status)
+	})
+	if err != nil || reads != 2 {
+		t.Fatalf("readiness = %v after %d reads", err, reads)
+	}
+	if err := waitReady(ctx, func(status any) error {
+		return json.Unmarshal([]byte(`{"loaded":false}`), status)
+	}); err == nil {
+		t.Fatal("accepted a stopped runtime")
+	}
+	failure := errors.New("connection lost")
+	if err := waitReady(ctx, func(any) error { return failure }); !errors.Is(err, failure) {
+		t.Fatalf("lost read error: %v", err)
+	}
+	canceled, stop := context.WithCancel(context.Background())
+	stop()
+	if err := waitReady(canceled, func(status any) error {
+		return json.Unmarshal([]byte(fmtRuntimeStatus(false)), status)
+	}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("lost cancellation: %v", err)
+	}
+}
+
+func fmtRuntimeStatus(ready bool) string {
+	if ready {
+		return `{"loaded":true,"ready":true}`
+	}
+	return `{"loaded":true,"ready":false}`
+}
 
 func isolate(t *testing.T) string {
 	t.Helper()

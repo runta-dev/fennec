@@ -10,6 +10,8 @@ import (
 	cloudruntime "fennec/internal/runtime"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 )
@@ -44,6 +46,9 @@ func TestBuildFenbaseListingDesktopCompatibility(t *testing.T) {
 
 	listing1, stamp1 := buildFenbaseListing(status, payload1)
 	listing2, stamp2 := buildFenbaseListing(status, payload2)
+	if !reflect.DeepEqual(listing1, listing2) {
+		t.Fatalf("listing changed with input order: %+v vs %+v", listing1, listing2)
+	}
 	if stamp1 != stamp2 {
 		t.Fatalf("listing stamp changed with input order: %s vs %s", stamp1, stamp2)
 	}
@@ -100,12 +105,12 @@ func TestFenbaseControlSessionsRoundTrip(t *testing.T) {
 	t.Setenv(fenbaselink.EnvURI, "")
 	t.Setenv(fenbaselink.EnvContext, "")
 
-	store, err := fenbase.OpenStore(t.TempDir())
+	store, err := fenbase.OpenStore(filepath.Join(t.TempDir(), "store"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	if err := store.AddUser("alice", "secret", true); err != nil {
+	if err := store.AddUser("alice", "fenbase-test-password", true); err != nil {
 		t.Fatal(err)
 	}
 	var user fenbase.User
@@ -131,7 +136,7 @@ func TestFenbaseControlSessionsRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	uri := "fennec://alice:secret@" + parsed.Host + "/" + ws.Name
+	uri := "fennec://alice:fenbase-test-password@" + parsed.Host + "/" + ws.Name
 	if _, err := fenbaselink.Login(home, uri, "local-demo", true, "manual"); err != nil {
 		t.Fatal(err)
 	}

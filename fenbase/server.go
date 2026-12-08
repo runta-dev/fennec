@@ -589,7 +589,10 @@ func (server *Server) dispatch(connection *peer, message Message) (any, error) {
 		if host == nil {
 			return map[string]any{"loaded": false, "provenance": session.Runtime}, nil
 		}
-		return map[string]any{"loaded": true, "turn": host.currentTurn(), "compatibility": host.Compatibility(), "capabilities": host.Capabilities(), "provenance": session.Runtime}, nil
+		host.mu.Lock()
+		ready := host.ready
+		host.mu.Unlock()
+		return map[string]any{"loaded": true, "ready": ready, "turn": host.currentTurn(), "compatibility": host.Compatibility(), "capabilities": host.Capabilities(), "provenance": session.Runtime}, nil
 	case "session.attach":
 		server.mu.Lock()
 		host := server.hosts[session.ID]

@@ -333,6 +333,9 @@ func (h *fenbaseControl) handleSession(ctx context.Context, operation string, ra
 		if err := link.Call(callCtx, "session.start", id, nil, &result); err != nil {
 			return nil, true, fenbaseFault("attach_failed", err)
 		}
+		if err := link.WaitReady(callCtx, id); err != nil {
+			return nil, true, fenbaseFault("attach_failed", err)
+		}
 		h.notifyChanged()
 		return result, true, nil
 	default:
@@ -368,8 +371,13 @@ func (h *fenbaseControl) startSession(ctx context.Context, raw json.RawMessage) 
 	if err := link.Call(callCtx, "session.start", created.ID, nil, nil); err != nil {
 		return nil, true, fenbaseFault("launch_failed", err)
 	}
+	if err := link.WaitReady(callCtx, created.ID); err != nil {
+		return nil, true, fenbaseFault("launch_failed", err)
+	}
 	if message := strings.TrimSpace(params.Message); message != "" {
-		_ = link.Call(callCtx, "session.send", created.ID, map[string]string{"text": message, "operation_id": uuid.NewString()}, nil)
+		if err := link.Call(callCtx, "session.send", created.ID, map[string]string{"text": message, "operation_id": uuid.NewString()}, nil); err != nil {
+			return nil, true, fenbaseFault("send_failed", err)
+		}
 	}
 	h.notifyChanged()
 	return map[string]string{"session_id": normalizeFenbaseSessionID(created.ID)}, true, nil
