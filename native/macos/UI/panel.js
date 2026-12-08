@@ -761,7 +761,8 @@ function appendAgentRemove(detail, agent, onCloud, desktop) {
   const note = document.createElement('span');
   note.className = 'agent-remove-note';
   const cloudNote = onCloud ? tr("[[i18n:ui.remove_agent_cloud_note]]") : '';
-  note.textContent = confirming ? [tr("[[i18n:ui.remove_agent_confirm]]").replace('{agent}', agent.name.split(' / ')[0]), cloudNote].filter(Boolean).join(' ') : cloudNote;
+  // Only the confirmation says that a cloud agent goes back to this Mac.
+  note.textContent = confirming ? [tr("[[i18n:ui.remove_agent_confirm]]").replace('{agent}', agent.name.split(' / ')[0]), cloudNote].filter(Boolean).join(' ') : '';
   if (note.textContent) row.append(note);
   const button = (label, className, action) => {
     const element = document.createElement('button');
