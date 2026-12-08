@@ -95,7 +95,7 @@ func downloadVerifiedAsset(ctx context.Context, transport http.RoundTripper, ass
 				case <-timer.C:
 				}
 			}
-			err := fetchAssetOnce(ctx, client, candidate, expectedSum, dest, opts)
+			err := fetchAsset(ctx, client, candidate, expectedSum, dest, opts)
 			if err == nil {
 				return nil
 			}
