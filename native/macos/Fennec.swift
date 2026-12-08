@@ -2117,6 +2117,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
                             self?.render(params["location"] as? String == "local" ? "renderLocalModel" : "renderNativeModels",[value])
                         }
                     }
+                    if !success { self?.render("renderModelSaveFailed",[params["agent"] as? String ?? ""]) }
                     self?.render("renderModelSaving",[false])
                 }
             case "launch-agent:":

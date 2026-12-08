@@ -185,6 +185,8 @@ document.addEventListener('keydown',event=>{
 let nativeModelRequests = new Map();
 function loadNativeModel(agent){nativeModelRequests.set(agent,'pending');send('get-model:'+JSON.stringify({agent}));}
 let modelSaving = false;
+// The agent whose last model or effort choice was refused, '' once another choice starts.
+let modelSaveFailed='';
 let sessionDetailOpen = false;
 let activeSession = null;
 let sessionSending = false;
@@ -737,7 +739,8 @@ window.renderAgents = agents => {
         if(agentMagpie&&expandedAgent===agent.id)refreshModelListOnExpand();
         let modelControlShown=false;
         if(agentMagpie&&!local&&window.cloudModelsMissing())detail.append(cloudModelNotice(configAgent,agent.name.split(' / ')[0]));
-        else if(agentMagpie){detail.append(row);modelControlShown=true;}
+        // Without Magpie the picker lists the agent's own models; ZCode has only its default.
+        else if(agentMagpie||configAgent!=='zcode'){detail.append(row);modelControlShown=true;}
         const selected=models.find(m=>m.id===current);
         if(!agentMagpie && selected?.efforts?.length){
           const levels=['',...selected.efforts];
@@ -755,6 +758,8 @@ window.renderAgents = agents => {
         }
         // The choice is the agent's default for sessions started from now on; Fennec does not change sessions already running.
         if(modelControlShown){const note=document.createElement('p');note.className='agent-model-note';note.textContent="[[i18n:ui.model_applies_to_new_sessions]]";detail.append(note);}
+        // A refused choice says so here; the picker alone would look as if nothing had been chosen.
+        if(modelControlShown&&modelSaveFailed===configAgent){const failed=document.createElement('p');failed.className='agent-model-note is-error';failed.setAttribute('role','status');failed.textContent="[[i18n:ui.cloud_configuration_unconfirmed]]";detail.append(failed);}
       }
 
     }
@@ -1167,7 +1172,10 @@ window.exportLocalPreferences = () => {
 };
 window.renderMagpiePreference = enabled => {
  if(magpieEnabled!==enabled){nativeModelStates.clear();nativeModelRequests.clear();nativeAccountStates.clear();nativeAccountPending.clear();localGatewayModels.clear();localGatewayPending.clear();}
- magpieEnabled=true;
+ // Magpie has no switch (FEN-843), but it is on only where it is installed
+ // (FEN-828). The panel follows the service: with Magpie off the service
+ // takes an agent's own model names and refuses Magpie's.
+ magpieEnabled=enabled===true;
 
 
 };
@@ -2073,7 +2081,9 @@ window.renderModelCatalogError = error => {
   window.renderAgents(detectedAgents);
 };
 
+window.renderModelSaveFailed = agent => { modelSaveFailed=typeof agent==='string'?agent:''; };
 window.renderModelSaving = busy => {
+  if(busy)modelSaveFailed='';
   modelSaving=busy;
   document.querySelectorAll('.agent-model-trigger,.agent-effort input').forEach(control=>{control.disabled=busy;});
   if(!busy)window.renderAgents(detectedAgents);
