@@ -137,15 +137,15 @@
 :root .button { min-height: 42px; padding: 9px 20px; font-size: 16px; font-weight: 400; gap: 8px; border: 1px solid transparent; }
 :root .button.primary { background: var(--text); color: var(--bg); }
 :root .button.secondary { background: transparent; color: var(--text); border-color: var(--border-strong); }
-/* Buttons lift a pixel on hover and press in on click, at full opacity (the
-   site-wide a:hover fade does not apply to them). The white primary buttons
-   turn orange with a warm glow; outline buttons invert to a white fill with
-   black text. */
-:root .button, :root .nav-download { transition: transform .18s ease, box-shadow .18s ease, background-color .18s ease, border-color .18s ease, color .18s ease; }
-:root .button:hover, :root .nav-download:hover { opacity: 1; transform: translateY(-1px); box-shadow: none; background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); border-color: color-mix(in srgb, var(--text) 38%, transparent); }
+/* Hovered buttons keep their colours: they lift 2px (and press in on click)
+   at full opacity (the site-wide a:hover fade does not apply to them), and
+   glow. White buttons get a soft white glow and a faint halo ring; outline
+   buttons brighten their border towards white with the same halo. */
+:root .button, :root .nav-download { transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease; }
+:root .button:hover, :root .nav-download:hover { opacity: 1; transform: translateY(-2px); }
 :root .button:active, :root .nav-download:active { transform: translateY(0) scale(.98); }
-:root .button.secondary:hover { background: #fff; color: #111113; border-color: #fff; }
-:root .button.primary:hover, :root .nav-download:hover { background: #f28629; color: #111113; border-color: transparent; box-shadow: 0 10px 28px -10px rgba(242, 134, 41, .7); }
+:root .button.primary:hover, :root .nav-download:hover { box-shadow: 0 12px 30px -10px rgba(255, 255, 255, .4), 0 0 0 3px rgba(255, 255, 255, .12); }
+:root .button.secondary:hover { border-color: rgba(255, 255, 255, .65); box-shadow: 0 12px 30px -12px rgba(255, 255, 255, .25), 0 0 0 3px rgba(255, 255, 255, .08); }
 @media (prefers-reduced-motion: reduce) { :root .button:hover, :root .nav-download:hover, :root .button:active, :root .nav-download:active { transform: none; } }
 :root .platform-note { font-size: 14px; color: var(--muted); margin-top: 12px; }
 :root .hero-loop { margin: 8px auto 28px; max-width: 760px; }
