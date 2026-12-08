@@ -11,7 +11,7 @@ export const metadata = {
 
 const download = '/download/fennec/latest';
 
-// Plans, sizes and monthly hours are the Runta saving plans the app sells
+// Plans and sizes are the Runta saving plans the app sells
 // (internal/runta/shape.go; ui.plans_* in native/macos/UI/translations.json).
 // Prices are from Runta's docs/fennec-plans.md. Keep all three in step.
 // Each card's button sits under its price: the paid plans and Enterprise open
@@ -22,7 +22,6 @@ type Plan = {
   price: string; per?: string; note: string;
   action: { label: string; href: string; primary?: boolean };
   lead?: string; features: string[];
-  includes?: string;
 };
 
 const plans: Plan[] = [
@@ -31,7 +30,6 @@ const plans: Plan[] = [
     price: '$30', per: '/month', note: 'About $1 a day',
     action: { label: 'Upgrade to Starter', href: runtaPlans },
     features: ['4 vCPU, 8 GiB memory, 50 GiB disk', '4 concurrent dev boxes', 'Always on, even with your laptop closed', 'Your files and sessions are kept'],
-    includes: 'Includes 3,000 vCPU-hours, 6,000 GiB-hours of memory and 37,500 GiB-hours of disk a month, enough to run this computer all month.',
   },
   {
     name: 'Pro', tagline: 'Double the resources', badge: 'Best value',
@@ -39,7 +37,6 @@ const plans: Plan[] = [
     action: { label: 'Upgrade to Pro', href: runtaPlans, primary: true },
     lead: 'Everything in Starter, plus:',
     features: ['8 vCPU, 16 GiB memory, 100 GiB disk', '8 concurrent dev boxes', 'Faster builds and more agents at once'],
-    includes: 'Includes 6,000 vCPU-hours, 12,000 GiB-hours of memory and 75,000 GiB-hours of disk a month, enough to run this computer all month.',
   },
   {
     name: 'Enterprise', tagline: 'Built around your team',
@@ -77,14 +74,13 @@ export default function Pricing() {
           </header>
           {p.lead && <p className="plan-lead">{p.lead}</p>}
           <ul>{p.features.map(f => <li key={f}><Check size={16} strokeWidth={2}/>{f}</li>)}</ul>
-          {p.includes && <p className="plan-includes">{p.includes}</p>}
         </article>
       )}</div>
 
       <section className="pricing-notes" aria-label="Billing details">
         <dl>
           <div><dt>Model usage</dt><dd>Not included. Your agents use your existing model provider plan or API key.</dd></div>
-          <div><dt>Beyond the included hours</dt><dd>Charged from your Runta balance at list price.</dd></div>
+          <div><dt>Beyond your plan</dt><dd>Usage past what your plan includes is charged from your Runta balance at list price.</dd></div>
           <div><dt>Changing plans</dt><dd>Choose or change a plan in Fennec after you sign in with Runta. Plans renew monthly; cancel anytime.</dd></div>
         </dl>
       </section>
