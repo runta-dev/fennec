@@ -331,8 +331,8 @@ struct BillingCard: View {
                           included: includedNote(billing?.disk_included, all: billing?.disk_fully_included))
                 }
                 .fixedSize(horizontal: false, vertical: true)
-                if let plan = billing?.plan {
-                    planSection(hasPlan: !plan.isEmpty)
+                if let plan = billing?.plan, !plan.isEmpty {
+                    planSection()
                 }
             }
         }
@@ -341,17 +341,16 @@ struct BillingCard: View {
     }
 
     @ViewBuilder
-    private func planSection(hasPlan: Bool) -> some View {
+    private func planSection() -> some View {
         let labels = ["cpu": "CPU", "memory": L10n.text("ui.memory"), "storage": L10n.text("ui.disk")]
+        Divider().overlay(Theme.line)
         Text(L10n.text("ui.saving_plan_title")).font(.system(size: 13)).foregroundStyle(Theme.fg2)
             .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.top, 12)
-        if hasPlan, let status = planStatus {
-            Divider().overlay(Theme.line)
+        if let status = planStatus {
             Text(status).font(.system(size: 13)).foregroundStyle(Theme.fg2)
-                .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.top, 12)
+                .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.top, 6)
         }
-        if hasPlan, let allowances = billing?.plan_allowances, !allowances.isEmpty {
-            if planStatus == nil { Divider().overlay(Theme.line) }
+        if let allowances = billing?.plan_allowances, !allowances.isEmpty {
             Text(L10n.text("ui.plan_included_this_month")).font(.system(size: 13)).foregroundStyle(Theme.fg2)
                 .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.top, 8)
             ForEach(allowances, id: \.self) { allowance in
@@ -368,8 +367,9 @@ struct BillingCard: View {
                 }
                 .font(.system(size: 14.5)).padding(.horizontal, 16).padding(.vertical, 8)
             }
+        } else {
+            Spacer().frame(height: 12)
         }
-        Divider().overlay(Theme.line)
     }
 
     private func row(icon: String, title: String, value: String?) -> some View {

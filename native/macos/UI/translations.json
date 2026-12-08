@@ -9,13 +9,13 @@
     "ui.plans_unconfirmed": {"en-US":"Still waiting for your plan. Return here after checkout to check again","en-GB":"Still waiting for your plan. Return here after checkout to check again","zh-CN":"套餐尚未生效。付款后回到这里会继续确认","zh-TW":"方案尚未生效。付款後返回這裡會繼續確認","ja":"プランを確認中です。お支払い後に戻ると再確認します","ko":"요금제를 기다리고 있습니다. 결제 후 돌아오면 다시 확인합니다"},
     "ui.plans_upgrade_to": {"en-US":"Upgrade to {plan}","en-GB":"Upgrade to {plan}","zh-CN":"升级到 {plan}","zh-TW":"升級到 {plan}","ja":"{plan} にアップグレード","ko":"{plan}으로 업그레이드"},
     "ui.plans_card_updated": {"en-US":"Your payment method has been updated","en-GB":"Your payment method has been updated","zh-CN":"付款方式已更新","zh-TW":"付款方式已更新","ja":"支払い方法を更新しました","ko":"결제 수단이 업데이트되었습니다"},
-    "ios.balance_time_remaining": {"en-US":"About {hours} hours left at your recent usage","en-GB":"About {hours} hours left at your recent usage","zh-CN":"按最近用量约可再用 {hours} 小时"},
+    "ios.balance_time_remaining": {"en-US":"About {hours} hours left at your recent usage","en-GB":"About {hours} hours left at your recent usage","zh-CN":"按最近用量约可再用 {hours} 小时","zh-TW":"按近期用量約可再用 {hours} 小時","ja":"直近の使用量ベースで残り約 {hours} 時間","ko":"최근 사용량 기준 약 {hours}시간 남음"},
     "ui.plans_scheduled": {"en-US": "Your upgrade to {plan} is scheduled for the next hour", "en-GB": "Your upgrade to {plan} is scheduled for the next hour", "zh-CN": "已安排在下一整点升级到 {plan}", "zh-TW": "已安排在下一整點升級到 {plan}", "ja": "次の正時に {plan} へアップグレードします", "ko": "다음 정각에 {plan}으로 업그레이드될 예정입니다"},
     "ui.plans_scheduled_downgrade": {"en-US": "Your change to {plan} is scheduled for the end of this billing period", "zh-CN": "已安排在本计费周期结束后切换到 {plan}", "zh-TW": "已安排在本計費週期結束後切換到 {plan}", "ja": "現在の請求期間終了時に {plan} へ変更されます", "ko": "이번 결제 주기가 끝나면 {plan}으로 변경될 예정입니다"},
     "desktop.close": {"en-US":"Close","en-GB":"Close","zh-CN":"关闭"},
     "desktop.add_credits": {"en-US":"Add credits","en-GB":"Add credits","zh-CN":"充值"},
     "desktop.choose_a_plan": {"en-US":"Choose a plan","en-GB":"Choose a plan","zh-CN":"选择套餐"},
-    "ios.credit_exhausted_detail": {"en-US": "Your account balance has run out. Queued requests continue once your account is active again", "en-GB": "Your account balance has run out. Queued requests continue once your account is active again", "zh-CN": "账户余额已用完。账户恢复后，排队中的请求会自动继续"},
+    "ios.credit_exhausted_detail": {"en-US": "Your account balance has run out. Queued requests continue once your account is active again", "en-GB": "Your account balance has run out. Queued requests continue once your account is active again", "zh-CN": "账户余额已用完。账户恢复后，排队中的请求会自动继续", "zh-TW": "帳戶餘額已用完。帳戶恢復後，排隊中的請求會自動繼續", "ja": "アカウント残高がなくなりました。アカウントが再び有効になると、待機中のリクエストが再開されます", "ko": "계정 잔액이 소진되었습니다. 계정이 다시 활성화되면 대기 중인 요청이 계속 진행됩니다"},
     "ui.credit_low": {"en-US": "{amount} left", "en-GB": "{amount} left", "zh-CN": "余额剩 {amount}", "zh-TW": "餘額剩 {amount}", "ja": "残高 {amount}", "ko": "잔액 {amount}"},
     "desktop.credit_low": {"en-US": "{amount} left", "en-GB": "{amount} left", "zh-CN": "余额剩 {amount}"},
     "ui.credit_days": {"en-US": "{amount} left, about {days} days at your recent usage", "en-GB": "{amount} left, about {days} days at your recent usage", "zh-CN": "余额剩 {amount}，按最近 7 天用量约可再用 {days} 天", "zh-TW": "餘額剩 {amount}，按最近 7 天用量約可再用 {days} 天", "ja": "残高 {amount}、最近の使用量で約 {days} 日分", "ko": "잔액 {amount}, 최근 사용량 기준 약 {days}일"},
@@ -3779,6 +3779,7 @@
       "zh-TW": "雲端電腦上的 Agent 帳號設定未完成，請重試。"
     },
     "ui.unable_to_load_account_usage": {
+      "en-GB": "Unable to load account usage.",
       "en-US": "Unable to load account usage.",
       "ja": "使用量を取得できません。再試行してください",
       "ko": "계정 사용량을 불러올 수 없습니다. 다시 시도하세요",
