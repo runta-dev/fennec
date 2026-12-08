@@ -1,4 +1,4 @@
-// Aurora light behind the whole page, after Aceternity UI's Aurora
+// Aurora light filling the first screen, after Aceternity UI's Aurora
 // Background (ui.aceternity.com), redone in plain CSS (fennec.css,
 // .hero-aurora) so the site needs no Tailwind, animation library or client
 // script, and coloured in the fox's oranges instead of blue and violet. Place
