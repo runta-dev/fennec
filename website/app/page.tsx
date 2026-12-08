@@ -4,7 +4,6 @@ import WorkflowArchitecture from '../components/WorkflowArchitecture';
 import MagpieArchitecture from '../components/MagpieArchitecture';
 import PermissionShowcase from '../components/PermissionShowcase';
 import Demo from '../components/Demo';
-import HeroLoop from '../components/HeroLoop';
 import MobileShowcase from '../components/MobileShowcase';
 import MotionEffects from '../components/MotionEffects';
 import Comparison from '../components/Comparison';
@@ -34,7 +33,6 @@ export default function Home() {
       <section className="hero">
         <h1 className="hero-enter">An always-on home <span>for your agents.</span></h1>
         <p className="hero-enter hero-delay-1">Run Claude Code, Codex, Pi, and more all together, in our cloud or on hardware you own. <br/>It still feels like localhost, your agents’ home away from 127.0.0.1</p>
-        <HeroLoop/>
         <div className="hero-actions hero-enter hero-delay-2">
           <Start/>
           <a className="button secondary" href={repo}><Github size={18}/>GitHub</a>
