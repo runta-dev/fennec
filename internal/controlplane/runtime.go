@@ -209,6 +209,9 @@ func (c *Controller) ensureRuntime(_ context.Context, _ json.RawMessage) (any, e
 				log.Printf("cloud computer preparation %d: %s %s %s", generation, event["stage"], event["runtime_id"], event["status"])
 			}
 			c.runtime.Events[event["type"]] = event
+			if event["type"] == "runtime_progress" && event["stage"] == "replacing" {
+				c.runtime.RuntimeID = ""
+			}
 			if id := event["runtime_id"]; id != "" {
 				c.runtime.RuntimeID = id
 			}

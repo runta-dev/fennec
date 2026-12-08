@@ -340,7 +340,7 @@ func (c *Client) EnsureShared(ctx context.Context) (Runtime, error) {
 	var terminalIDs []string
 	for _, r := range runtimes {
 		if r.Owner == user && r.Environment["FENNEC_PURPOSE"] == "shared-v1" {
-			if r.Status == "deleted" || r.Status == "deleting" || r.Status == "error" || r.Status == "failed" || r.Status == "crashed" {
+			if r.Status == "deleted" || r.Status == "deleting" || r.Status == "crashed" {
 				if r.ID != "" {
 					terminalIDs = append(terminalIDs, r.ID)
 				}
@@ -356,6 +356,9 @@ func (c *Client) EnsureShared(ctx context.Context) (Runtime, error) {
 		if matches[0].ID == "" {
 			return Runtime{}, fmt.Errorf("Fennec runtime response is missing identity")
 		}
+		if matches[0].Status == "failed" || matches[0].Status == "error" {
+			return matches[0], nil
+		}
 		return c.reconcileSharedResources(ctx, matches[0], user), nil
 	}
 	baseSeed := "fennec/shared-v1/" + user
@@ -365,7 +368,7 @@ func (c *Client) EnsureShared(ctx context.Context) (Runtime, error) {
 			seed += "/after-" + gen
 		}
 	}
-	if len(terminalIDs) > 0 {
+	if seed == baseSeed && len(terminalIDs) > 0 {
 		seed += "/skip-" + strings.Join(terminalIDs, ",")
 	}
 	created, err := c.createShared(ctx, user, seed)
@@ -561,6 +564,22 @@ func (c *Client) CreateIsolated(ctx context.Context, name string) (Runtime, erro
 		return Runtime{}, err
 	}
 	seed := "fennec/isolated-v1/" + user + "/" + hex.EncodeToString(nonce[:])
+	return c.createIsolated(ctx, user, name, seed)
+}
+
+func (c *Client) RecreateIsolated(ctx context.Context, previous Runtime) (Runtime, error) {
+	user, err := c.CurrentUser(ctx)
+	if err != nil {
+		return Runtime{}, err
+	}
+	if previous.ID == "" || previous.Owner != user || previous.Environment["FENNEC_PURPOSE"] != PurposeIsolated {
+		return Runtime{}, fmt.Errorf("replacement runtime ownership or purpose mismatch")
+	}
+	return c.createIsolated(ctx, user, previous.Name, "fennec/isolated-v1/"+user+"/after-"+previous.ID)
+}
+
+func (c *Client) createIsolated(ctx context.Context, user, name, seed string) (Runtime, error) {
+	var err error
 	createShape := c.CreateShape
 	if c.ResolveCreateShape != nil {
 		createShape = c.ResolveCreateShape(ctx)

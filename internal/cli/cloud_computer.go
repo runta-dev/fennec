@@ -114,7 +114,20 @@ func (c runtaComputer) Resolve(ctx context.Context, progress func(stage, id, sta
 		var runtime runta.Runtime
 		var err error
 		user, userErr := client.CurrentUser(resolveCtx)
-		if userErr == nil {
+		if userErr != nil {
+			return "", userErr
+		}
+		pending, pendingErr := c.pendingReplacement(user)
+		if pendingErr != nil {
+			return "", pendingErr
+		}
+		if pending.Runtime.ID != "" {
+			runtime, err = c.replaceFailedComputer(resolveCtx, &client, pending.Runtime, progress)
+			if err != nil {
+				return "", err
+			}
+		}
+		if runtime.ID == "" {
 			if selectedID := runta.LoadSelectedRuntime(c.home, user); selectedID != "" {
 				rt, getErr := client.Get(resolveCtx, selectedID)
 				if getErr == nil && rt.Owner == user && runta.IsFennecRuntime(rt) && rt.Status != "deleted" && rt.Status != "deleting" {
@@ -136,6 +149,12 @@ func (c runtaComputer) Resolve(ctx context.Context, progress func(stage, id, sta
 				return "", err
 			}
 		}
+		if pending.Runtime.ID == "" && (runtime.Status == "failed" || runtime.Status == "error") {
+			runtime, err = c.replaceFailedComputer(resolveCtx, &client, runtime, progress)
+			if err != nil {
+				return "", err
+			}
+		}
 		observe(runtime)
 		computer = resolvedComputer{ID: runtime.ID, Owner: runtime.Owner}
 		if err := resolved(computer); err != nil {
@@ -148,11 +167,6 @@ func (c runtaComputer) Resolve(ctx context.Context, progress func(stage, id, sta
 		case "paused", "suspended":
 			enter(runta.ResolveStart)
 			err = client.Resume(resolveCtx, runtime.ID)
-		case "failed", "error":
-			if runtime.ErrorCode == "balance_exhausted" || runtime.ErrorCode == "billing_restricted" {
-				enter(runta.ResolveStart)
-				err = client.Start(resolveCtx, runtime.ID)
-			}
 		}
 		if err != nil {
 			return "", err

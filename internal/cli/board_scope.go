@@ -54,7 +54,7 @@ func (s *daemonServices) boardSnapshotFor(remembered bool) (board.Store, *termin
 	scope := "local"
 	verified := authorized && (s.account == nil || s.epoch == epoch) && s.user != "" && s.config.RuntimeID != "" && (s.ctx == nil || s.ctx.Err() == nil)
 	if verified {
-		scope = boardNamespace(endpoint, s.user, s.config.RuntimeID)
+		scope = replacementBoardScope(s.home, endpoint, s.user, s.config.RuntimeID)
 	}
 	channel, ctx := s.channel, s.ctx
 	s.mu.Unlock()

@@ -337,6 +337,10 @@ func (s *daemonServices) runtimeEvent(epoch uint64, event map[string]json.RawMes
 	if s.epoch != epoch || s.ctx == nil || s.ctx.Err() != nil {
 		return
 	}
+	if kind == "runtime_progress" && decodeText(event, "stage") == "replacing" {
+		s.config.RuntimeID = ""
+		s.config.PreparedRuntimeID = ""
+	}
 	if runtimeID != "" && s.config.RuntimeID == "" {
 		s.config.RuntimeID = runtimeID
 		if saved, ok := cloudtarget.ReadTakeoverPreferences(cloudtarget.TakeoverPreferencesPath(s.home), runtimeID); ok {

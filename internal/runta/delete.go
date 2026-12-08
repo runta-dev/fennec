@@ -27,6 +27,25 @@ func (c *Client) DeleteOwned(ctx context.Context, id, owner string, revision uin
 	return c.deleteOwned(ctx, id, owner, revision, IsFennecRuntime)
 }
 
+func (c *Client) DeleteFailedOwned(ctx context.Context, id, owner string) error {
+	runtime, err := c.Get(ctx, id)
+	if isRuntimeMissing(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return c.deleteOwned(ctx, id, owner, runtime.Revision, func(current Runtime) bool {
+		if !IsFennecRuntime(current) {
+			return false
+		}
+		if current.Status == "deleting" || current.Status == "deleted" {
+			return true
+		}
+		return (current.Status == "failed" || current.Status == "error") && (current.Resources == nil || current.Resources.Current.ObservedDiskGiB == 0)
+	})
+}
+
 func (c *Client) DeleteOwnedIsolated(ctx context.Context, id, owner string, revision uint64, name string) error {
 	return c.deleteOwned(ctx, id, owner, revision, func(runtime Runtime) bool {
 		return name != "" && runtime.Name == name && runtime.Environment["FENNEC_PURPOSE"] == PurposeIsolated
