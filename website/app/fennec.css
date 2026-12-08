@@ -59,10 +59,10 @@
 /* Glowing cards (components/GlowingCards.tsx, which keeps the same list): a
    wide orange arc, most of the card's edge, over its border, aimed by
    --glow-angle at the pointer and faded in by --glow-active as the pointer
-   comes near. The arc is a conic gradient masked to a 3px ring with a broad
+   comes near. The arc is a conic gradient masked to a 1.5px ring with a broad
    drop-shadow glow. */
 :is(.benefit-proof,.permission-showcase,.mobile-stage,.setup-costs,.plan){position:relative}
-:is(.benefit-proof,.permission-showcase,.mobile-stage,.setup-costs,.plan)::after{content:"";position:absolute;inset:-1px;border-radius:inherit;padding:3px;pointer-events:none;background:conic-gradient(from calc(var(--glow-angle,0deg) - 130deg),transparent 0deg,#f28629 55deg,#fb923c 130deg,#f28629 205deg,transparent 260deg);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;filter:drop-shadow(0 0 24px rgba(242,134,41,.8));opacity:var(--glow-active,0);transition:opacity .2s ease}
+:is(.benefit-proof,.permission-showcase,.mobile-stage,.setup-costs,.plan)::after{content:"";position:absolute;inset:-1px;border-radius:inherit;padding:1.5px;pointer-events:none;background:conic-gradient(from calc(var(--glow-angle,0deg) - 130deg),transparent 0deg,#f28629 55deg,#fb923c 130deg,#f28629 205deg,transparent 260deg);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;filter:drop-shadow(0 0 24px rgba(242,134,41,.8));opacity:var(--glow-active,0);transition:opacity .2s ease}
 /* Text Generate Effect (components/TextGenerate.tsx): each word fades in and
    un-blurs at its own --tg-delay. */
 .tg-word{display:inline-block;animation:tg-in .7s cubic-bezier(.22,1,.36,1) both;animation-delay:var(--tg-delay,0ms)}
