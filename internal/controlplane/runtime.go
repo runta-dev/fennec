@@ -613,7 +613,7 @@ func (c *Controller) QuiesceForUninstall(ctx context.Context) error {
 		}
 	}
 	defer c.authActions.Unlock()
-	if err := c.Account.CancelAuthorization(ctx); err != nil {
+	if err := c.Account.CancelAuthorizationForUninstall(ctx); err != nil {
 		return err
 	}
 	return c.QuiescePreparation(ctx)

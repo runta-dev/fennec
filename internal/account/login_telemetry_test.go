@@ -58,7 +58,7 @@ func TestLoginTimeoutStepInSchema(t *testing.T) {
 	if err := json.Unmarshal(raw, &schema); err != nil {
 		t.Fatal(err)
 	}
-	for _, step := range []string{loginTimeoutCodeExpired, loginTimeoutPollNetwork, loginTimeoutOther} {
+	for _, step := range []string{loginTimeoutCodeExpired, loginTimeoutPollNetwork, loginTimeoutOther, loginCanceledApp, loginCanceledDenied, loginCanceledUninstall} {
 		if !slices.Contains(schema.Enums["step"], step) {
 			t.Errorf("step %q is not in telemetry-schema.json", step)
 		}
@@ -161,4 +161,101 @@ func TestLoginErrorKinds(t *testing.T) {
 			t.Errorf("%s: got %s, want %s", code, actual, expected)
 		}
 	}
+}
+
+// FEN-1219: a canceled sign-in says who ended it, and failed browser sign-ins
+// say whether the code was shown and how many polls Runta answered.
+func TestLoginCancelSourceAndPolls(t *testing.T) {
+	prev := minPollInterval
+	minPollInterval = 10 * time.Millisecond
+	t.Cleanup(func() { minPollInterval = prev })
+
+	start := func(url string) (*Manager, context.Context, uint64) {
+		m := New(context.Background(), &memoryCredentials{}, url)
+		m.mu.Lock()
+		session, epoch := m.resetLocked("authorizing")
+		m.beginLoginLocked(epoch, "browser")
+		m.mu.Unlock()
+		return m, session, epoch
+	}
+	one := func(t *testing.T, r *telemetrytest.Receiver) map[string]any {
+		t.Helper()
+		events := r.Take()
+		if len(events) != 1 {
+			t.Fatalf("events: %v", events)
+		}
+		return events[0]
+	}
+
+	t.Run("app_cancel_before_code", func(t *testing.T) {
+		r := telemetrytest.Start(t)
+		m, _, _ := start("http://127.0.0.1:1")
+		if err := m.CancelAuthorization(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		e := one(t, r)
+		if e["outcome"] != "canceled" || e["step"] != loginCanceledApp {
+			t.Fatalf("got %v", e)
+		}
+		if _, ok := e["attempts"]; ok {
+			t.Fatalf("no code yet, attempts must be absent: %v", e)
+		}
+	})
+
+	t.Run("app_cancel_while_waiting_for_browser", func(t *testing.T) {
+		r := telemetrytest.Start(t)
+		var polls atomic.Int32
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			polls.Add(1)
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": "authorization_pending"})
+		}))
+		defer server.Close()
+		m, session, epoch := start(server.URL)
+		done := make(chan struct{})
+		go func() { m.pollTokenFrom(session, epoch, "code", 0, minPollInterval); close(done) }()
+		for polls.Load() < 2 {
+			time.Sleep(time.Millisecond)
+		}
+		if err := m.CancelAuthorization(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		<-done
+		e := one(t, r)
+		if e["outcome"] != "canceled" || e["step"] != loginCanceledApp {
+			t.Fatalf("got %v", e)
+		}
+		if n, ok := e["attempts"].(float64); !ok || n < 1 {
+			t.Fatalf("attempts: %v", e)
+		}
+	})
+
+	t.Run("denied_in_browser", func(t *testing.T) {
+		r := telemetrytest.Start(t)
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": "access_denied"})
+		}))
+		defer server.Close()
+		m, session, epoch := start(server.URL)
+		m.pollTokenFrom(session, epoch, "code", 0, minPollInterval)
+		e := one(t, r)
+		if e["outcome"] != "canceled" || e["error"] != "canceled" || e["step"] != loginCanceledDenied {
+			t.Fatalf("got %v", e)
+		}
+		if n, ok := e["attempts"].(float64); !ok || n != 1 {
+			t.Fatalf("attempts: %v", e)
+		}
+	})
+
+	t.Run("uninstall", func(t *testing.T) {
+		r := telemetrytest.Start(t)
+		m, _, _ := start("http://127.0.0.1:1")
+		if err := m.CancelAuthorizationForUninstall(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if e := one(t, r); e["outcome"] != "canceled" || e["step"] != loginCanceledUninstall {
+			t.Fatalf("got %v", e)
+		}
+	})
 }

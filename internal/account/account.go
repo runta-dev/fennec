@@ -575,6 +575,7 @@ func (m *Manager) pollTokenFrom(ctx context.Context, epoch uint64, deviceCode st
 	if interval < minPollInterval {
 		interval = minPollInterval
 	}
+	m.loginPolling(epoch)
 	wait := first
 	for {
 		timer := time.NewTimer(wait)
@@ -610,6 +611,7 @@ func (m *Manager) pollTokenFrom(ctx context.Context, epoch uint64, deviceCode st
 			}
 			continue
 		}
+		m.loginPollAnswered(epoch)
 		if status >= 500 || status == http.StatusTooManyRequests || status == http.StatusRequestTimeout {
 			m.setLoginTimeoutReason(epoch, loginTimeoutOther)
 			continue
