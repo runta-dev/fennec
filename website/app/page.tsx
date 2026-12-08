@@ -10,6 +10,7 @@ import Comparison from '../components/Comparison';
 import WorkerShowcase from '../components/WorkerShowcase';
 import TextGenerate from '../components/TextGenerate';
 import HeroGlow from '../components/HeroGlow';
+import GlowingCards from '../components/GlowingCards';
 import { agents } from '../components/agents';
 import { SiteHeader, SiteFooter, repo } from '../components/SiteChrome';
 import { YEAR_LIVE } from '../components/yearLive';
@@ -34,6 +35,7 @@ export default function Home() {
     <SiteHeader cta={{ label: 'Download for Mac', short: 'Download', href: download }}/>
     <main className="fennec-landing">
       <HeroGlow/>
+      <GlowingCards/>
       <section className="hero">
         <h1><TextGenerate text="An always-on home for your agents." step={90}/></h1>
         <p><TextGenerate text="Run Claude Code, Codex, Pi, and more all together, in our cloud or on hardware you own." delay={450} step={22}/> <br/><TextGenerate text="It still feels like localhost, your agents’ home away from 127.0.0.1" delay={850} step={22}/></p>
