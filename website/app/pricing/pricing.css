@@ -33,7 +33,6 @@
 .pricing-notes dd { margin: 0; font-size: 14px; line-height: 1.5; color: var(--muted); }
 
 .pricing-cta { display: flex; justify-content: center; align-items: flex-start; gap: 24px; margin-top: 48px; flex-wrap: wrap; }
-.pricing-cta .text-link { min-height: 42px; display: inline-flex; align-items: center; }
 
 @media (max-width: 1100px) {
   .plans { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 880px; margin: 0 auto; }

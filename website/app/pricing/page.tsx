@@ -1,5 +1,5 @@
-import { ArrowUpRight, Check, Download } from 'lucide-react';
-import { SiteHeader, SiteFooter, repo } from '../../components/SiteChrome';
+import { Check, Download } from 'lucide-react';
+import { SiteHeader, SiteFooter } from '../../components/SiteChrome';
 import './pricing.css';
 
 export const metadata = {
@@ -87,7 +87,6 @@ export default function Pricing() {
 
       <section className="pricing-cta">
         <span className="download-stack"><a className="button primary" href={download}><Download size={17}/>Download for Mac</a><small className="download-hint">Apple Silicon (M1 or later)</small></span>
-        <a className="text-link" href={repo + '#get-started'}>Setup guide <ArrowUpRight size={15}/></a>
       </section>
     </main>
     <SiteFooter/>
