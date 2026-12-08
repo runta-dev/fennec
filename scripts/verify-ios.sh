@@ -16,6 +16,13 @@ for argument in "$@"; do
       ;;
   esac
 done
+# Keep only the 2 most recent validation runs when xcodebuild is idle so
+# DerivedData (~900 MiB per run) cannot fill the internal disk.
+if ! pgrep -u "$(id -u)" -x xcodebuild >/dev/null 2>&1; then
+  ls -dt "$ios_validation_root"/run.* 2>/dev/null | tail -n +3 | while IFS= read -r stale_run; do
+    [ -d "$stale_run" ] && [ ! -L "$stale_run" ] && rm -rf "$stale_run" || true
+  done
+fi
 run_dir=$(mktemp -d "$ios_validation_root/run.XXXXXXXX")
 test_seconds="${FENNEC_VERIFY_TEST_SECONDS:-180}"
 exec 9>&-

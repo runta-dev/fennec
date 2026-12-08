@@ -322,3 +322,60 @@ pool_disk_free_kib
 		t.Fatalf("expected free space of the nearest existing parent, got %v\n%s", err, output)
 	}
 }
+
+func TestReclaimCandidatesIncludesIOSValidationAndLocalGoCache(t *testing.T) {
+	script, err := filepath.Abs("../macos-build-pool.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	home := t.TempDir()
+	state := filepath.Join(home, "state")
+	iosRoot := filepath.Join(home, "FennecValidation")
+	staleRun := filepath.Join(iosRoot, "run.AbCdEf12")
+	localGoCache := filepath.Join(home, "go-build-local")
+	externalGoCache := filepath.Join(home, "external-go-build")
+	symlinkGoCache := filepath.Join(home, "go-build-link")
+	for _, dir := range []string{state, staleRun, localGoCache, externalGoCache} {
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(externalGoCache, symlinkGoCache); err != nil {
+		t.Fatal(err)
+	}
+
+	run := func(goCache string) string {
+		t.Helper()
+		body := `
+pgrep() { return 1; }
+pool_dir="$FENNEC_DEV_STATE_DIR"
+pool_storage_dir="$pool_dir"
+pool_reclaim_candidates
+`
+		command := exec.Command("sh", "-c", `. "$1"; `+body, "candidates-test", script)
+		command.Env = append(os.Environ(),
+			"HOME="+home,
+			"FENNEC_DEV_STATE_DIR="+state,
+			"FENNEC_IOS_VALIDATION_ROOT="+iosRoot,
+			"GOCACHE="+goCache,
+		)
+		output, err := command.CombinedOutput()
+		if err != nil {
+			t.Fatalf("pool_reclaim_candidates failed: %v\n%s", err, output)
+		}
+		return string(output)
+	}
+
+	withLocal := run(localGoCache)
+	if !strings.Contains(withLocal, staleRun) {
+		t.Fatalf("expected iOS validation run dir %s in candidates, got:\n%s", staleRun, withLocal)
+	}
+	if !strings.Contains(withLocal, localGoCache) {
+		t.Fatalf("expected local Go cache %s in candidates, got:\n%s", localGoCache, withLocal)
+	}
+
+	withSymlink := run(symlinkGoCache)
+	if strings.Contains(withSymlink, symlinkGoCache) {
+		t.Fatalf("expected symlinked Go cache %s to be skipped, got:\n%s", symlinkGoCache, withSymlink)
+	}
+}

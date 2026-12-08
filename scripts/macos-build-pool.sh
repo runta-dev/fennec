@@ -129,13 +129,23 @@ pool_reclaim_candidates() {
       [ -e "$path" ] && printf '%s\n' "$path"
     done
   fi
-  # Xcode DerivedData project folders when xcodebuild is idle.
+  # Xcode DerivedData and iOS validation run directories when xcodebuild is idle.
   if ! pgrep -u "$(id -u)" -x xcodebuild >/dev/null 2>&1; then
+    for path in "${FENNEC_IOS_VALIDATION_ROOT:-$HOME/Library/Developer/FennecValidation}"/run.*; do
+      [ -d "$path" ] && [ ! -L "$path" ] && printf '%s\n' "$path"
+    done
     for path in "$HOME"/Library/Developer/Xcode/DerivedData/*; do
       [ -e "$path" ] || continue
       case "$(basename "$path")" in *.noindex|SDK*) continue ;; esac
       printf '%s\n' "$path"
     done
+  fi
+  # Local Go build cache (skip symlinks to external shared caches) when go is idle.
+  if ! pgrep -u "$(id -u)" -x go >/dev/null 2>&1; then
+    go_cache=${GOCACHE:-$HOME/Library/Caches/go-build}
+    if [ -d "$go_cache" ] && [ ! -L "$go_cache" ]; then
+      printf '%s\n' "$go_cache"
+    fi
   fi
 }
 
@@ -293,7 +303,7 @@ pool_acquire() {
             cat "$pool_owner_file" >&2
           fi
           if command -v lsof >/dev/null 2>&1; then
-            perl -e 'alarm 2; exec @ARGV or die "$!"' lsof -nP -b -w "$(pool_lock_path "$pool_owner_slot")" >&2 || true
+            perl -e 'alarm 2; exec @ARGV or die "$!"' lsof -nP -w "$(pool_lock_path "$pool_owner_slot")" >&2 || true
           fi
         done
       fi
