@@ -364,11 +364,17 @@ func TestProbeMacRebuildUsesColdHandshakeBudget(t *testing.T) {
 		remaining := time.Until(deadline)
 		switch calls {
 		case 1:
+			if !strings.Contains(strings.Join(args, " "), "ConnectTimeout=4") {
+				t.Fatal("warm SSH handshake budget does not match probe budget")
+			}
 			if remaining > macProbeTimeout {
 				t.Fatal("warm probe deadline widened")
 			}
 			return nil, errors.New("stale master")
 		case 2:
+			if !strings.Contains(strings.Join(args, " "), "ConnectTimeout=10") {
+				t.Fatal("fresh SSH handshake budget cuts short the cold probe")
+			}
 			if remaining < macFreshProbeTimeout-time.Second || !strings.Contains(strings.Join(args, " "), "ControlMaster=no") {
 				t.Fatal("fresh verification missing")
 			}
@@ -378,6 +384,9 @@ func TestProbeMacRebuildUsesColdHandshakeBudget(t *testing.T) {
 			}
 			return nil, nil
 		case 4:
+			if !strings.Contains(strings.Join(args, " "), "ConnectTimeout=10") {
+				t.Fatal("replacement SSH handshake budget cuts short the cold probe")
+			}
 			if remaining < macFreshProbeTimeout-time.Second {
 				return nil, fmt.Errorf("cold handshakes exceed warm deadline: %s", remaining)
 			}
@@ -391,5 +400,17 @@ func TestProbeMacRebuildUsesColdHandshakeBudget(t *testing.T) {
 	})
 	if err != nil || calls != 4 {
 		t.Fatalf("recovery failed: calls=%d error=%v", calls, err)
+	}
+}
+
+func TestProbeMacPreservesCancellationCause(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	err := probeMac(ctx, t.TempDir(), LinkHealth{Device: "aabbccdd"}, func(context.Context, ...string) ([]byte, error) {
+		cancel()
+		return nil, errors.New("signal: killed")
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("probe lost its cancellation cause: %v", err)
 	}
 }

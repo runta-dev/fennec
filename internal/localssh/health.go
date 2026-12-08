@@ -89,14 +89,17 @@ func probeMac(ctx context.Context, home string, h LinkHealth, run func(context.C
 		}
 		step, cancel := context.WithTimeout(ctx, timeout)
 		defer cancel()
-		args := []string{"-F", filepath.Join(home, ".ssh/config"), "-o", "BatchMode=yes", "-o", "ConnectTimeout=3", "-o", "ConnectionAttempts=1", "-o", "StrictHostKeyChecking=yes"}
+		args := []string{"-F", filepath.Join(home, ".ssh/config"), "-o", "BatchMode=yes", "-o", fmt.Sprintf("ConnectTimeout=%d", int(timeout/time.Second)), "-o", "ConnectionAttempts=1", "-o", "StrictHostKeyChecking=yes"}
 		if fresh {
 			args = append(args, "-o", "ControlMaster=no", "-o", "ControlPath=none")
 		}
 		args = append(args, "--", alias, command)
 		out, e := run(step, args...)
 		if e != nil {
-			return fmt.Errorf("Mac SSH probe failed: %w", e)
+			if step.Err() != nil {
+				e = step.Err()
+			}
+			return fmt.Errorf("Mac SSH probe failed (fresh=%t, rebuilding=%t): %w", fresh, rebuilding, e)
 		}
 		if string(out) != command+"\n" {
 			return fmt.Errorf("Mac SSH probe response mismatch")
