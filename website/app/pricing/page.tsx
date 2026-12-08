@@ -2,7 +2,6 @@ import { Check } from 'lucide-react';
 import { SiteHeader, SiteFooter } from '../../components/SiteChrome';
 import TextGenerate from '../../components/TextGenerate';
 import HeroGlow from '../../components/HeroGlow';
-import GlowingCards from '../../components/GlowingCards';
 import './pricing.css';
 
 export const metadata = {
@@ -60,7 +59,6 @@ export default function Pricing() {
     <SiteHeader cta={{ label: 'Download for Mac', short: 'Download', href: download }}/>
     <main className="pricing-page">
       <HeroGlow/>
-      <GlowingCards/>
       <section className="pricing-head">
         <h1><TextGenerate text="Pricing"/></h1>
       </section>
