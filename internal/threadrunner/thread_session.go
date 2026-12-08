@@ -151,7 +151,11 @@ func continueThread(ctx context.Context, runtime *r.LocalRuntime, store board.St
 		launchedModel = model
 		id := request.Session
 		if latest.State != "starting" || id == "" || latest.Session != latest.ID {
-			id = fmt.Sprintf("%x", sha256.Sum256([]byte(previous+"/resume")))[:32]
+			seed := previous + "/resume"
+			if previous == "" {
+				seed = fmt.Sprintf("%s/%d/%s/fresh", project, number, request.Session)
+			}
+			id = fmt.Sprintf("%x", sha256.Sum256([]byte(seed)))[:32]
 		}
 		continued = previous != ""
 		device := store.Routing().Device

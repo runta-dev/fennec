@@ -35,7 +35,11 @@ func PasteRequestImages(ctx context.Context, store board.Store, query func(conte
 }
 
 // SendRequest journals both text and images, so reconnects cannot submit twice.
-func SendRequest(ctx context.Context, store board.Store, query func(context.Context, string, any) (json.RawMessage, error), terminal string, request board.Request, prompt string) (err error) {
+func SendRequest(ctx context.Context, store board.Store, query func(context.Context, string, any) (json.RawMessage, error), terminal string, request board.Request, prompt string) error {
+	return sendRequest(ctx, store, query, terminal, request, prompt, nil)
+}
+
+func sendRequest(ctx context.Context, store board.Store, query func(context.Context, string, any) (json.RawMessage, error), terminal string, request board.Request, prompt string, verify func(context.Context) error) (err error) {
 	defer func() {
 		if err != nil {
 			err = fmt.Errorf("%w: %w", ErrInputUnconfirmed, err)
@@ -102,6 +106,12 @@ func SendRequest(ctx context.Context, store board.Store, query func(context.Cont
 		return err
 	}
 	text := requestDeliveryText(images, paths, prompt)
+	if verify != nil {
+		if err = verify(ctx); err != nil {
+			os.Remove(marker)
+			return err
+		}
+	}
 	mark(ctx, "deliver_prepare")
 	raw, err := sendWhenSettled(ctx, query, terminal, text)
 	mark(ctx, "send")

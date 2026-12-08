@@ -194,7 +194,8 @@ func (r Runner) agendaIfDue(project string, m *agendaMem, now time.Time) (time.T
 	if digest && now.Sub(a.Woke) >= r.Agenda.minGap() && !r.dispatchPending(project) {
 		why = append(why, "daily summary")
 	}
-	if !dispatch.IdleSince.IsZero() && now.Sub(dispatch.IdleSince) >= dispatchGap && now.Sub(a.Woke) >= r.Agenda.minGap() && !r.dispatchPending(project) {
+	capacityGap := dispatchCapacityGap(r.Agenda.minGap(), a.Sessions)
+	if !dispatch.IdleSince.IsZero() && now.Sub(dispatch.IdleSince) >= dispatchGap && now.Sub(a.Woke) >= capacityGap && !r.dispatchPending(project) {
 		why = append(why, "unused dispatch capacity")
 	}
 	// FEN-484 / FEN-919 / FEN-926: an agenda not yet in the three-section
@@ -484,7 +485,7 @@ func (t Tools) agenda(raw json.RawMessage) (string, error) {
 const agendaGuide = `Your agenda: AGENDA.md is the project's Roadmap. The person owns Goals; you advance Working and Next.
 {AGENDA_FORMAT}
 Work sessions run around the clock after changes or unused capacity.
-- On "## Agenda format", migrate legacy content losslessly to the three-section format: collapse old objectives into concise priority-ordered lines under Goals preserving original intent, strip all [O·KR] labels, merge Backlog/Later into Next, drop any legacy Shipped section, and keep every open item, dependency and thread link. Read the final AGENDA and call agenda action=reviewed with its review_revision after actually reviewing it.
+- On "## Agenda format", migrate legacy content losslessly to the three-section format: collapse old objectives into concise priority-ordered lines under Goals preserving original intent, strip all [O·KR] labels, merge Backlog/Later into Next, drop any legacy Shipped section, and keep every open item, dependency and thread link. Read the final AGENDA and call agenda action=reviewed with its review_revision after actually reviewing it. Never rewrite a well-formed three-section AGENDA.md back into OKRs or 4/5 sections.
 - Before creating a thread, search existing threads with thread_search. Advance Working items by priority, follow up or retry stalled threads, and never restart work already moving. Remove completed items from Working instead of moving them to a Shipped section (completed activity appears in Wakeups). Only change or close Goals when the person confirms.
 Accepting threads: verify implementation yourself and close within TASTE authorization. Human-owned Goals and work explicitly reserved for personal inspection stay for human confirmation. Keep human-review items in one active checklist via replace="review_list" (posts fresh at bottom and hides previous checklist when adding new items; edits in place otherwise).
 Quota: use the supplied dispatchable subscription allowance. Plenty: keep three independent threads moving where code does not overlap; normal/unknown: one; tight: necessary repairs and human requests. Leave agent empty unless the person named one. Review, decisions and credentials block only dependent work. Promote Next items into Working when capacity permits, and replenish Next within the project's Goals. A capacity wake requires dispatching available work or recording a concrete dependency for every remaining candidate. Never expose quota figures unless asked.

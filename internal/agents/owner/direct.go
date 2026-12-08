@@ -32,8 +32,21 @@ import (
 // and the history files are rendered while the request is on its way, and
 // the board's description is cached until the board changes.
 
-// maxSteps caps the model calls of one turn.
-const maxSteps = 40
+// maxSteps caps the model calls of one turn; maxToolCallsPerTurn caps the
+// total tool calls across a turn so a runaway wake cannot burn hundreds of
+// tool calls (FEN-1238).
+var (
+	maxSteps            = 15
+	maxToolCallsPerTurn = 40
+)
+
+// noReleaseError wraps an error from an owner run that already took visible
+// actions, so the runner must not roll back Handled and re-process the same
+// message batch (FEN-1238).
+type noReleaseError struct{ err error }
+
+func (e *noReleaseError) Error() string { return e.err.Error() }
+func (e *noReleaseError) Unwrap() error { return e.err }
 
 // Claude Code moves an open MCP tool call to a background task after 120s and
 // delivers its result as a plain-text <task-notification> that strips inline
@@ -103,6 +116,7 @@ type run struct {
 	take     func()
 	messages []chatMessage
 	acted    bool // it called a tool that changed something
+	replied  bool // it posted a visible reply (post, form, or thread ask)
 	// actions are those calls, as tool:action (FEN-442: a watcher
 	// review's outcome).
 	actions []string
@@ -130,6 +144,8 @@ type turnResult struct {
 // results), so an interrupted turn leaves a valid conversation.
 func (r *run) turn(ctx context.Context, sent func(time.Time)) turnResult {
 	r.pendingFinish = false
+	turnToolCalls := 0
+	budgetWarned := false
 	for step := 0; step < maxSteps; step++ {
 		started := time.Now()
 		tracesIn(ctx).record("owner_model_started", started, nil)
@@ -247,6 +263,13 @@ func (r *run) turn(ctx context.Context, sent func(time.Time)) turnResult {
 			done = append(done, chatMessage{Role: "tool", ToolCallID: call.ID, Content: out})
 
 		}
+		turnToolCalls += len(m.ToolCalls)
+		if !finished && !budgetWarned && len(done) > 1 && (step >= maxSteps-2 || turnToolCalls >= maxToolCallsPerTurn-6) {
+			budgetWarned = true
+			if prev, ok := done[len(done)-1].Content.(string); ok {
+				done[len(done)-1].Content = prev + "\n\n[Budget notice: you are near the per-wake step/tool limit. Stop reading more history or threads, take your final action or reply now, and call finish.]"
+			}
+		}
 		r.messages = append(r.messages, done...)
 		if ctx.Err() != nil {
 			return turnResult{err: ctx.Err()}
@@ -258,6 +281,9 @@ func (r *run) turn(ctx context.Context, sent func(time.Time)) turnResult {
 			}
 			r.pendingFinish = true
 			return turnResult{text: text}
+		}
+		if turnToolCalls >= maxToolCallsPerTurn {
+			return turnResult{err: fmt.Errorf("stopped after %d tool calls", turnToolCalls)}
 		}
 	}
 	return turnResult{err: fmt.Errorf("stopped after %d model calls", maxSteps)}
@@ -299,8 +325,12 @@ func (r *run) call(ctx context.Context, name, args string) (string, error) {
 		}
 	}
 	r.acted = true
-	r.actions = append(r.actions, actionName(name, raw))
+	act := actionName(name, raw)
+	r.actions = append(r.actions, act)
 	out, err := r.tools.Call(name, raw)
+	if err == nil && (name == "post" || name == "form" || act == "thread:ask") {
+		r.replied = true
+	}
 	r.wake.noteTool(name, raw, out, err)
 	return out, err
 }
@@ -445,13 +475,17 @@ func (r Runner) answer(parent context.Context, project string, c board.MainChann
 	// FEN-593: the take turns Working on, and a reply turns it off only
 	// for messages already taken. A reply that a quick answer posted first
 	// left the channel working after it, so tools that act wait for taken.
-	took := make(chan error, 1)
+	type takeResult struct {
+		count int
+		err   error
+	}
+	took := make(chan takeResult, 1)
 	taken := make(chan struct{})
 	go func() {
 		<-background
-		_, err := r.Store.TakeMainThrough(project, last, true)
+		claimed, err := r.Store.TakeMainThrough(project, last, true)
 		close(taken)
-		took <- err
+		took <- takeResult{count: len(claimed), err: err}
 	}()
 	dir := r.Store.MainWorkDir(project)
 	history := make(chan struct{})
@@ -581,21 +615,33 @@ func (r Runner) answer(parent context.Context, project string, c board.MainChann
 	busy, lastText, reported := true, "", false
 	// The model is already working; only now wait for the messages to be
 	// marked handled, before looking for newer ones.
-	if err := <-took; err != nil {
+	if takeRes := <-took; takeRes.err != nil {
 		stopTurn()
 		<-results
-		return err
+		return takeRes.err
+	} else if takeRes.count == 0 {
+		// Another run already claimed these messages (FEN-1238).
+		stopTurn()
+		<-results
+		settled = true
+		return nil
 	}
 	check := time.NewTicker(200 * time.Millisecond)
 	defer check.Stop()
 	finish := func(err error) error {
 		stopTurn()
+		alreadyHandled := a.acted && (!person || a.replied)
 		if parent.Err() != nil || errors.Is(err, context.Canceled) {
 			settled = true
-			if releaseErr := r.Store.ReleaseMain(project, c.Handled, seen); releaseErr != nil {
-				log.Printf("main channel %s: release interrupted messages: %v", project, releaseErr)
+			if !alreadyHandled {
+				if releaseErr := r.Store.ReleaseMain(project, c.Handled, seen); releaseErr != nil {
+					log.Printf("main channel %s: release interrupted messages: %v", project, releaseErr)
+				}
 			}
 			if parent.Err() == nil {
+				if alreadyHandled {
+					return nil
+				}
 				return fmt.Errorf("%w: %w", errUnavailable, err)
 			}
 			return parent.Err()
@@ -605,6 +651,9 @@ func (r Runner) answer(parent context.Context, project string, c board.MainChann
 		}
 		if err != nil {
 			settled = true
+			if alreadyHandled {
+				return &noReleaseError{err: err}
+			}
 		}
 		return err
 	}
@@ -613,7 +662,12 @@ func (r Runner) answer(parent context.Context, project string, c board.MainChann
 		select {
 		case res := <-results:
 			busy = false
-			if ctx.Err() != nil {
+			if res.err == nil && a.pendingFinish {
+				lastText = res.text
+				if ctx.Err() != nil {
+					return nil
+				}
+			} else if ctx.Err() != nil {
 				return finish(ctx.Err())
 			}
 			if !reported {

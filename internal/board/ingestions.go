@@ -313,13 +313,28 @@ func (s Store) WakeOwnerWith(project string, w OwnerWake, body string, attachmen
 		body = body[:cut] + "…"
 	}
 	var m MainMessage
+	var deduplicated bool
 	_, err := s.changeMain(project, func(c *MainChannel) error {
+		// FEN-1238: coalesce identical pending quiet wakes so repeated monitor
+		// or routine fires do not pile up while an owner is busy or settling.
+		for _, existing := range c.MainPending() {
+			if existing.Quiet && existing.Wake != nil &&
+				existing.Wake.Ingestion == w.Ingestion &&
+				existing.Wake.Kind == w.Kind &&
+				existing.Wake.Number == w.Number &&
+				existing.Body == body &&
+				len(existing.Attachments) == len(attachments) {
+				m = existing
+				deduplicated = true
+				return nil
+			}
+		}
 		m = MainMessage{ID: c.Next, Author: MainEventAuthor, System: true, Quiet: true, Wake: &w, Body: body, Attachments: attachments, At: s.now()}
 		c.Next++
 		c.Messages = append(c.Messages, m)
 		return nil
 	})
-	if err == nil {
+	if err == nil && !deduplicated {
 		// FEN-442: every wake counts in the watcher's ledger.
 		if e := s.LedgerFired(project, w.Ingestion); e != nil {
 			log.Printf("watcher ledger %s/%s: %v", project, w.Ingestion, e)

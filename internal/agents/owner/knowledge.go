@@ -130,6 +130,20 @@ func (t Tools) knowledge(raw json.RawMessage) (string, error) {
 		if err != nil {
 			return "", err
 		}
+		// FEN-1238: once a project's AGENDA.md has passed roadmap-v2 review,
+		// keep a.Reviewed in sync with subsequent well-formed edits by the
+		// owner so normal Roadmap updates do not re-trigger format rewrites.
+		if c.ID == board.AgendaDoc && board.AgendaOldFormat(c.Body) == "" {
+			if book, bookErr := t.Store.WatcherBook(t.Project); bookErr == nil && book.Agenda != nil && strings.HasPrefix(book.Agenda.Reviewed, board.AgendaReviewVersion) {
+				rev := board.AgendaReviewRevision(c.Body)
+				_, _ = t.Store.ChangeAgenda(t.Project, func(agenda *board.AgendaBook) error {
+					if strings.HasPrefix(agenda.Reviewed, board.AgendaReviewVersion) {
+						agenda.Reviewed = rev
+					}
+					return nil
+				})
+			}
+		}
 		where := docName(c.ID)
 		if change.Section != "" {
 			where += " › " + change.Section

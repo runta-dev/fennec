@@ -101,9 +101,9 @@ var MaxRun = 30 * time.Minute
 const mainPoll = time.Second
 
 // eventSettle is how long thread events wait for more before an owner agent
-// starts on them alone, so threads that finish together get one answer
-// (FEN-312). A person's message never waits.
-var eventSettle = 3 * time.Second
+// starts on them alone, so bursts of thread events and monitor fires get one
+// answer (FEN-312, FEN-1238). A person's message never waits.
+var eventSettle = 10 * time.Second
 
 // eventRescan is how often thread events are looked for without a change.
 const eventRescan = 10 * time.Second
@@ -127,6 +127,7 @@ type mainCheckState struct {
 	computersKey    board.MainFileKey
 	boardStamp      string
 	hasPendingEvent bool
+	firstPendingAt  time.Time
 	lastPendingAt   time.Time
 }
 
@@ -172,16 +173,30 @@ func (r Runner) Run(ctx context.Context) (runErr error) {
 	} else if moved != "" {
 		log.Printf("main channel: moved the board-wide channel to project %s", moved)
 	}
-	// An agent of an earlier service run is gone with it.
+	// An agent of an earlier service run is gone with it, unless another
+	// process still holds this project's owner lock (FEN-1238).
 	projects, _ := r.Store.MainProjects()
 	for _, p := range projects {
+		release, locked, lockErr := lockProjectOwner(r.Store.MainDir(p))
+		if lockErr != nil {
+			log.Printf("main channel %s: owner lock: %v", p, lockErr)
+		} else if !locked {
+			log.Printf("main channel %s: skipping startup recovery; another owner holds the lock", p)
+			continue
+		}
 		if c, err := r.Store.Main(p); err == nil && c.InFlight != nil {
 			if err := r.Store.ReleaseMain(p, *c.InFlight, c.Handled); err != nil {
+				if release != nil {
+					release()
+				}
 				return fmt.Errorf("recover main channel %s: %w", p, err)
 			}
 		}
 		if err := r.Store.SetMainWorking(p, false); err != nil {
 			log.Printf("main channel %s: %v", p, err)
+		}
+		if release != nil {
+			release()
 		}
 		// Stores the messages of channels from before the daily records
 		// (FEN-310), and whatever an earlier failure left out.
@@ -261,7 +276,7 @@ func (r Runner) Run(ctx context.Context) (runErr error) {
 				prev.boardStamp == boardStamp &&
 				!running[p] &&
 				(retryAt[p].IsZero() || now.Before(retryAt[p])) &&
-				(!prev.hasPendingEvent || now.Sub(prev.lastPendingAt) < eventSettle) {
+				(!prev.hasPendingEvent || (now.Sub(prev.lastPendingAt) < eventSettle && (eventSettle <= 0 || now.Sub(prev.firstPendingAt) < 3*eventSettle))) {
 				continue
 			}
 			c, err := r.Store.Main(p)
@@ -285,6 +300,7 @@ func (r Runner) Run(ctx context.Context) (runErr error) {
 				reason = "settling"
 				if len(pending) > 0 {
 					state.hasPendingEvent = true
+					state.firstPendingAt = pending[0].At
 					state.lastPendingAt = pending[len(pending)-1].At
 				}
 			}
@@ -383,6 +399,15 @@ func (r Runner) Run(ctx context.Context) (runErr error) {
 }
 
 func (r Runner) start(ctx context.Context, project string, c board.MainChannel, woke time.Time) runDone {
+	release, locked, lockErr := lockProjectOwner(r.Store.MainDir(project))
+	if lockErr != nil {
+		log.Printf("main channel %s: owner lock: %v", project, lockErr)
+	} else if !locked {
+		log.Printf("main channel %s: skipping wake; another owner session holds the project lock", project)
+		return runDone{project: project}
+	} else {
+		defer release()
+	}
 	traces := &runTraces{runID: telemetry.NewTrace("").StartRun().RunID}
 	ctx = context.WithValue(ctx, traceContextKey{}, traces)
 	traces.add(c.MainPending())
@@ -398,6 +423,11 @@ func (r Runner) start(ctx context.Context, project string, c board.MainChannel, 
 		if err != nil {
 			log.Printf("main channel %s: owner agent: %v", project, err)
 		}
+		return runDone{project: project}
+	}
+	var noRelease *noReleaseError
+	if errors.As(err, &noRelease) {
+		log.Printf("main channel %s: owner agent stopped after acting (not re-queuing batch): %v", project, noRelease.err)
 		return runDone{project: project}
 	}
 	through := c.Handled
@@ -488,7 +518,7 @@ func ready(pending []board.MainMessage, now time.Time) bool {
 	if board.HasPersonMessage(pending) || hasImmediateWake(pending) {
 		return true
 	}
-	return now.Sub(pending[len(pending)-1].At) >= eventSettle
+	return now.Sub(pending[len(pending)-1].At) >= eventSettle || (eventSettle > 0 && now.Sub(pending[0].At) >= 3*eventSettle)
 }
 
 func hasImmediateWake(pending []board.MainMessage) bool {
