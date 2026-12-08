@@ -45,8 +45,10 @@
 /* Unlike the rest of the site, the plan buttons change background on hover:
    outline ones are edged in white and fill orange with dark text, and
    Starter's orange brightens. */
-.pricing-page .plan-action.secondary { border-color: #fff; }
-.pricing-page .plan-action.secondary:hover { background: #f28629; color: #111113; border-color: #f28629; }
+.pricing-page .plan-action.secondary { border-color: #fff; transition: transform .18s ease, border-color .18s ease, color .18s ease, background-color .18s ease; }
+/* Hovering anywhere on a card readies its button: orange border and label. */
+.pricing-page .plan:hover .plan-action.secondary { border-color: #f28629; color: #f28629; }
+.pricing-page .plan .plan-action.secondary:hover { background: #f28629; color: #111113; border-color: #f28629; }
 
 .pricing-notes { max-width: 880px; margin: 48px auto 0; }
 .pricing-notes dl { margin: 0; display: grid; border-top: 1px solid var(--border); }
