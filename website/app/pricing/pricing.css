@@ -1,7 +1,7 @@
-/* Pricing page (app/pricing/page.tsx): the plans side by side, each card with
-   its name, price, what it includes and its monthly hours; one column on
-   narrow screens. Flat cards on the page background, one accent for the
-   checks and the Pro badge. */
+/* Pricing page (app/pricing/page.tsx): the four plans side by side, each card
+   with its name, price, what it includes and its monthly hours; two columns,
+   then one, on narrower screens. Flat cards on the page background, one
+   accent for the checks and the Pro badge. */
 .pricing-page { --plan-accent: #c8641a; max-width: calc(var(--site-width, 1152px) + 2 * var(--site-gutter, 24px)); margin: 0 auto; padding: 72px var(--site-gutter, 24px) 96px; }
 :root[data-theme="dark"] .pricing-page { --plan-accent: #f28629; }
 
@@ -9,7 +9,7 @@
 .pricing-head h1 { font-size: clamp(32px, 2.4vw + 23px, 44px); font-weight: 500; letter-spacing: -0.03em; line-height: 1.05; margin: 0 0 14px; }
 .pricing-head p { max-width: 620px; margin: 0 auto; font-size: 16px; line-height: 1.5; color: var(--muted); }
 
-.plans { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.plans { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
 .plan { display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 24px; }
 .plan-head { padding-bottom: 18px; margin-bottom: 18px; border-bottom: 1px solid var(--border); }
 .plan-head h2 { display: flex; align-items: center; gap: 10px; margin: 0 0 6px; font-size: 19px; font-weight: 500; letter-spacing: -0.01em; }
@@ -38,8 +38,11 @@
 .pricing-cta { display: flex; justify-content: center; align-items: flex-start; gap: 24px; margin-top: 48px; flex-wrap: wrap; }
 .pricing-cta .text-link { min-height: 42px; display: inline-flex; align-items: center; }
 
-@media (max-width: 900px) {
-  .plans { grid-template-columns: minmax(0, 1fr); max-width: 560px; margin: 0 auto; }
+@media (max-width: 1100px) {
+  .plans { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 880px; margin: 0 auto; }
+}
+@media (max-width: 680px) {
+  .plans { grid-template-columns: minmax(0, 1fr); max-width: 560px; }
 }
 @media (max-width: 640px) {
   .pricing-page { padding-top: 40px; padding-bottom: 64px; }

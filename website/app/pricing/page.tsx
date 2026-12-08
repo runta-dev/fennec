@@ -14,6 +14,8 @@ const download = '/download/fennec/latest';
 // Plans, sizes and monthly hours are the Runta saving plans the app sells
 // (internal/runta/shape.go; ui.plans_* in native/macos/UI/translations.json).
 // Prices are from Runta's docs/fennec-plans.md. Keep all three in step.
+// Enterprise has no fixed terms: "Talk to us" emails Runta support, the
+// address the app gives for plan problems.
 type Plan = {
   name: string; tagline: string; badge?: string;
   price: string; per?: string; note: string;
@@ -34,6 +36,12 @@ const plans: Plan[] = [
     lead: 'Everything in Starter, plus:',
     features: ['8 vCPU, 16 GiB memory, 100 GiB disk', '8 concurrent dev boxes', 'Faster builds and more agents at once'],
     includes: 'Includes 6,000 vCPU-hours, 12,000 GiB-hours of memory and 75,000 GiB-hours of disk a month, enough to run this computer all month.',
+  },
+  {
+    name: 'Enterprise', tagline: 'Built around your team',
+    price: 'Custom', note: 'Run it your way',
+    features: ['Bring your own cloud: AWS, GCP, Azure, or on-prem', 'Custom specs and fleets of cloud computers', 'Co-designed with our team for your workflow', 'Invoice billing'],
+    link: { label: 'Talk to us', href: 'mailto:support@runta.com?subject=Fennec%20Enterprise' },
   },
   {
     name: 'Self-hosted', tagline: 'On a Linux server you run',
