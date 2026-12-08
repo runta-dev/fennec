@@ -346,7 +346,11 @@ func serveWithIdleTimeout(ctx context.Context, input io.Reader, output io.Writer
 				if frame.Type == "attach" {
 					terminal, command, err = attachers[0](session.ctx, *frame.Terminal)
 				} else {
-					terminal, command, err = start(session.ctx, *frame.Launch)
+					launch := *frame.Launch
+					if len(frame.TermEnv) > 0 && len(launch.TerminalEnv) == 0 {
+						launch.TerminalEnv = cloudruntime.SanitizeTerminalEnv(frame.TermEnv)
+					}
+					terminal, command, err = start(session.ctx, launch)
 				}
 				if err != nil {
 					var reference cloudruntime.SessionReferenceError
@@ -381,7 +385,12 @@ func serveWithIdleTimeout(ctx context.Context, input io.Reader, output io.Writer
 				if !regexp.MustCompile(`^[A-Za-z0-9+._-]{1,64}$`).MatchString(terminalType) {
 					terminalType = "xterm-256color"
 				}
-				command.Env = append(command.Env, "TERM="+terminalType)
+				attachEnv := cloudruntime.SanitizeTerminalEnv(frame.TermEnv)
+				if attachEnv == nil {
+					attachEnv = map[string]string{}
+				}
+				attachEnv["TERM"] = terminalType
+				command.Env = cloudruntime.MergeTerminalEnv(command.Env, attachEnv)
 				file, err := pty.StartWithSize(command, &pty.Winsize{Rows: session.rows, Cols: session.columns})
 				if err == nil {
 					session.file, session.fd, err = pollablePTY(file)

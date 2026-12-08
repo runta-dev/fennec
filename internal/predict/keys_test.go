@@ -45,15 +45,26 @@ func TestParseKeys(t *testing.T) {
 			},
 		},
 		{"\x1bP1+r544e=787465726d\x1b\\", []Key{{Kind: KeyNeutral, Bytes: 22}}},
+		{"\x1bP>|Apple_Terminal 470.2\x1b\\", []Key{{Kind: KeyNeutral, Bytes: 26}}},
+		{"\x1bP!|00000000\x1b\\", []Key{{Kind: KeyNeutral, Bytes: 14}}},
+		{"\x1b]4;0;rgb:0000/0000/0000\x07", []Key{{Kind: KeyNeutral, Bytes: 25}}},
+		{"\x1b]52;c;aGVsbG8=\x1b\\", []Key{{Kind: KeyNeutral, Bytes: 17}}},
+		// Truncated/overflowed string control must never fall through to KeyAlt + KeyText.
+		{"\x1b]52;c;truncated-payload", []Key{{Kind: KeyNeutral, Bytes: 24}}},
 		{"\x1b_Gi=1;OK\x1b\\", []Key{{Kind: KeyNeutral, Bytes: 11}}},
-		{"\x1b[6;16;8t\x1b[?62;22c\x1b[?997;1n\x1b[48;24;80;384;640t\x1b[?2004;1$y\x1b[?1u", []Key{
+		{"\x1b[6;16;8t\x1b[?62;22c\x1b[?997;1n\x1b[48;24;80;384;640t\x1b[?2004;1$y\x1b[8;2$y\x1b[?1u\x1b[24;1R\x1b[?1;1R", []Key{
 			{Kind: KeyNeutral, Bytes: 9},
 			{Kind: KeyNeutral, Bytes: 9},
 			{Kind: KeyNeutral, Bytes: 9},
 			{Kind: KeyNeutral, Bytes: 19},
 			{Kind: KeyNeutral, Bytes: 11},
+			{Kind: KeyNeutral, Bytes: 7},
 			{Kind: KeyNeutral, Bytes: 5},
+			{Kind: KeyNeutral, Bytes: 7},
+			{Kind: KeyNeutral, Bytes: 7},
 		}},
+		// Shift+F3 (CSI 1;2R) remains KeyUnknown, not CPR.
+		{"\x1b[1;2R", []Key{{Kind: KeyUnknown, Bytes: 6}}},
 	}
 	for _, tc := range cases {
 		got := ParseKeys([]byte(tc.in))

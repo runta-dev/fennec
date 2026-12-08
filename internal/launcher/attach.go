@@ -2,7 +2,9 @@ package launcher
 
 import (
 	"fennec/internal/cloudtarget"
+	"fennec/internal/terminalstate"
 	"fmt"
+	"golang.org/x/term"
 	"io"
 	"os"
 	"os/exec"
@@ -89,6 +91,9 @@ func AttachWithLoading(runtimeID, address, sessionID, directory string, ready fu
 	defer diagnostics.Flush()
 	command.Stderr = diagnostics
 	err = command.Run()
+	if term.IsTerminal(int(os.Stdout.Fd())) {
+		_, _ = io.WriteString(os.Stdout, terminalstate.Reset)
+	}
 	diagnostics.Finish(err)
 	if exit, ok := err.(*exec.ExitError); ok {
 		code := exit.ExitCode()

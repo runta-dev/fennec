@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fennec/internal/cloudtarget"
+	cloudruntime "fennec/internal/runtime"
 	"fennec/internal/terminalstate"
 	"fennec/internal/terminalstream"
 	"fmt"
@@ -44,7 +45,15 @@ func ExecuteColdStream(ctx context.Context, plan LaunchPlan, intent LaunchIntent
 	if err != nil {
 		cols, rows = 120, 40
 	}
-	opening := terminalstream.Frame{Type: "launch", ID: intent.RequestID, Launch: plan.Launch, Rows: rows, Columns: cols, Term: os.Getenv("TERM"), Display: facts}
+	launch := *plan.Launch
+	var termEnv map[string]string
+	if term.IsTerminal(int(os.Stdin.Fd())) {
+		termEnv = cloudruntime.CaptureLocalTerminalEnv()
+		if len(launch.TerminalEnv) == 0 {
+			launch.TerminalEnv = termEnv
+		}
+	}
+	opening := terminalstream.Frame{Type: "launch", ID: intent.RequestID, Launch: &launch, Rows: rows, Columns: cols, Term: os.Getenv("TERM"), TermEnv: termEnv, Display: facts}
 	opening.HookBridge = len(plan.Launch.Hooks) > 0
 	payload, err := json.Marshal(opening)
 	if err != nil {

@@ -50,7 +50,7 @@ func (d *Decoder) Feed(data []byte) ([]byte, bool) {
 				end++
 			}
 			complete := end > i+2 && (data[end-1] == 7 || (data[end-1] == '\\' && data[end-2] == 27))
-			if !complete && end-i <= 512 {
+			if !complete && end-i <= maxStringControlBytes {
 				d.pending = append([]byte(nil), data[i:end]...)
 				break
 			}
@@ -107,6 +107,10 @@ func (d *Decoder) Flush() []byte {
 // EscapeWait bounds the wait for a lone ESC or a partial keyboard sequence.
 // Recognized string controls are buffered separately across idle polls.
 const EscapeWait = 10
+
+// maxStringControlBytes bounds a partial OSC/DCS/APC terminal reply (such as
+// OSC 52 clipboard replies or XTVERSION/Kitty responses) held across reads.
+const maxStringControlBytes = 64 << 10
 
 // PollTimeout returns the poll timeout in milliseconds: EscapeWait while a
 // partial sequence is held, idle otherwise.

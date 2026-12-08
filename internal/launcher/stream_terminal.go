@@ -9,6 +9,7 @@ import (
 	"fennec/internal/filewatch"
 	"fennec/internal/hookbridge"
 	"fennec/internal/launchprofile"
+	cloudruntime "fennec/internal/runtime"
 	"fennec/internal/terminalinput"
 	"fennec/internal/terminalstate"
 	"fennec/internal/terminalstream"
@@ -184,7 +185,11 @@ func executeStream(plan LaunchPlan, intent LaunchIntent, home string, ready func
 		return err
 	}
 	defer hooks.close()
-	if err := send(terminalstream.Frame{Type: "connect", Rows: rows, Columns: columns, Term: os.Getenv("TERM"), Display: display, HookBridge: hooks != nil, Features: streamFeatures(engine)}); err != nil {
+	var termEnv map[string]string
+	if interactive {
+		termEnv = cloudruntime.CaptureLocalTerminalEnv()
+	}
+	if err := send(terminalstream.Frame{Type: "connect", Rows: rows, Columns: columns, Term: os.Getenv("TERM"), TermEnv: termEnv, Display: display, HookBridge: hooks != nil, Features: streamFeatures(engine)}); err != nil {
 		if owner != nil && owner.receipt.SessionID != "" {
 			return StreamLostError{owner.receipt}
 		}

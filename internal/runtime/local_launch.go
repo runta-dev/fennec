@@ -54,6 +54,10 @@ type LocalLaunch struct {
 	// agent command with no terminal attached, such as Codex's app-server
 	// updater). Clients leave it out of the sessions they list (FEN-773).
 	Background bool `json:"background,omitempty"`
+	// TerminalEnv carries allowlisted local terminal identity variables
+	// (TERM_PROGRAM, TERM_PROGRAM_VERSION, COLORTERM, etc.) to herdr-core's
+	// terminal.run so cloud agents see the real outer terminal (FEN-1211).
+	TerminalEnv map[string]string `json:"terminal_env,omitempty"`
 }
 
 // ShellAgent: a login shell on the cloud computer, as a session (FEN-749).
@@ -184,6 +188,9 @@ func (request LocalLaunch) Validate() error {
 	}
 	if request.Prompt != "" && (!PromptAgents[request.Agent] || request.NativeLogin || len(request.Prompt) > MaxLaunchPrompt || strings.ContainsRune(request.Prompt, 0)) {
 		return fmt.Errorf("invalid launch prompt")
+	}
+	if err := ValidateTerminalEnv(request.TerminalEnv); err != nil {
+		return err
 	}
 	return nil
 }
@@ -453,12 +460,21 @@ func (runtime *LocalRuntime) Launch(ctx context.Context, request LocalLaunch) (L
 	}
 	arguments = append(arguments, "--")
 	argv := cpusched.CommandFor(runtime.Home, request.ID, command)
-	if display := LastDisplay(runtime.Home); display != nil && runtime.Query != nil {
-		// Nobody is attached yet: the CLI can't pass colors, so the agent's
-		// OSC 10/11 queries at startup would get Ghostty's dark defaults and
-		// Codex would keep a dark composer under a light theme (FEN-33).
-		// Same terminal as `hc run --bg --no-parent --outlive-parent`.
-		raw, err = runtime.Query(ctx, "terminal.run", map[string]any{"argv": argv, "cwd": cwd, "labels": labels, "no_parent": true, "outlive_parent": true, "display": display})
+	display := LastDisplay(runtime.Home)
+	termEnv := resolveCloudTerminalEnv(request.TerminalEnv, terminfoExists)
+	if (display != nil || len(termEnv) > 0) && runtime.Query != nil {
+		// Pass viewer colors and/or terminal identity via terminal.run so the
+		// agent sees the real outer terminal (e.g. Apple_Terminal instead of
+		// herdr-core's default ghostty + truecolor) and accurate theme colors
+		// from its first output (FEN-33, FEN-1211).
+		params := map[string]any{"argv": argv, "cwd": cwd, "labels": labels, "no_parent": true, "outlive_parent": true}
+		if display != nil {
+			params["display"] = display
+		}
+		if len(termEnv) > 0 {
+			params["env"] = termEnv
+		}
+		raw, err = runtime.Query(ctx, "terminal.run", params)
 	} else {
 		raw, err = runtime.Run(ctx, append(arguments, argv...)...)
 	}

@@ -63,10 +63,13 @@ func TestRestoreDisablesReportingBeforeEchoAndDiscardsQueuedReports(t *testing.T
 			}
 			if !fail {
 				assertKeyboardReset(t, output.String())
-				for _, mode := range []string{"9", "1000", "1001", "1002", "1003", "1004", "1005", "1006", "1015", "1016"} {
+				for _, mode := range []string{"1", "9", "1000", "1001", "1002", "1003", "1004", "1005", "1006", "1015", "1016", "2004", "2026", "2031", "2048"} {
 					if !strings.Contains(output.String(), "\x1b[?"+mode+"l") {
 						t.Fatalf("mode %s left enabled", mode)
 					}
+				}
+				if !strings.Contains(output.String(), "\x1b>") {
+					t.Fatal("application keypad left enabled")
 				}
 			}
 			// Inspect the queue in raw mode, so canonical buffering cannot hide leftovers.

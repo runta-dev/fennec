@@ -54,6 +54,12 @@ func OfferLocal(ctx context.Context, transport *Transport, directory string, ope
 		connection.SetReadDeadline(time.Time{})
 		opening.Rows, opening.Columns = hello.Rows, hello.Columns
 		opening.Term = hello.Term
+		opening.TermEnv = hello.TermEnv
+		if opening.Type == "launch" && opening.Launch != nil && len(hello.TermEnv) > 0 && len(opening.Launch.TerminalEnv) == 0 {
+			launch := *opening.Launch
+			launch.TerminalEnv = hello.TermEnv
+			opening.Launch = &launch
+		}
 		opening.Display = hello.Display
 		opening.HookBridge = hello.HookBridge
 		for _, feature := range hello.Features {
