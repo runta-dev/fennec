@@ -10,6 +10,7 @@ import (
 	"fennec/internal/launchprofile"
 	"fennec/internal/runta"
 	"fennec/internal/setup"
+	"fennec/internal/telemetry"
 	"fennec/internal/terminalstream"
 	"fmt"
 	"golang.org/x/crypto/ssh"
@@ -346,7 +347,35 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 		cacheStatus("installation_hit_configuration_changed")
 	}
 	if !installationReady {
-		if err := setup.Exec(ctx, connection, "test -d / && command -v sh >/dev/null"); err != nil {
+		replaceConnection := func(next *ssh.Client) {
+			if resident != nil {
+				resident.Close()
+				resident = nil
+			}
+			previous := connection
+			previousRetained := retained
+			connection = next
+			retained = false
+			if len(retain) == 1 && retain[0].Connection != nil {
+				retained = retain[0].Connection(runtime.ID, next)
+			}
+			if previous != nil && (!previousRetained || !retained) {
+				previous.Close()
+			}
+		}
+		err := runShellCheckWithRetry(
+			ctx,
+			connection,
+			func(stepCtx context.Context, client *ssh.Client) error {
+				return setup.Exec(stepCtx, client, shellCheckScript)
+			},
+			func(stepCtx context.Context) (*ssh.Client, error) {
+				return computer.Reconnect(stepCtx, runtime.ID)
+			},
+			replaceConnection,
+			shellCheckRetryBackoffs,
+		)
+		if err != nil {
 			return failStep("shell_check", runtime.ID, "shell check failed", connection, err)
 		}
 	}
@@ -755,6 +784,73 @@ func stablePreparedRoute(status string) bool {
 		return true
 	}
 	return false
+}
+
+const shellCheckScript = "test -d / && command -v sh >/dev/null"
+
+// shellCheckRetryBackoffs defines the short local retry delays for transient
+// SSH network failures during shell_check so a brief drop reconnects in-step
+// instead of restarting the whole preparation pass (FEN-1216).
+var shellCheckRetryBackoffs = []time.Duration{
+	500 * time.Millisecond,
+	1500 * time.Millisecond,
+}
+
+func isRetryableShellCheckError(err error) bool {
+	if err == nil {
+		return false
+	}
+	switch telemetry.ErrorKind(err) {
+	case "network", "timeout":
+		return true
+	default:
+		return false
+	}
+}
+
+func runShellCheckWithRetry(
+	ctx context.Context,
+	conn *ssh.Client,
+	exec func(context.Context, *ssh.Client) error,
+	reconnect func(context.Context) (*ssh.Client, error),
+	onReconnect func(*ssh.Client),
+	backoffs []time.Duration,
+) error {
+	err := exec(ctx, conn)
+	if err == nil || !isRetryableShellCheckError(err) || ctx.Err() != nil {
+		return err
+	}
+	for i, delay := range backoffs {
+		log.Printf("session preparation shell_check retry=%d/%d backoff_ms=%d err=%s", i+1, len(backoffs), delay.Milliseconds(), setup.SanitizeFailureText(err.Error(), 256))
+		if delay > 0 {
+			timer := time.NewTimer(delay)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return ctx.Err()
+			case <-timer.C:
+			}
+		} else if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		next, reconnectErr := reconnect(ctx)
+		if reconnectErr != nil {
+			err = reconnectErr
+			if !isRetryableShellCheckError(err) || ctx.Err() != nil {
+				return err
+			}
+			continue
+		}
+		conn = next
+		if onReconnect != nil {
+			onReconnect(next)
+		}
+		err = exec(ctx, conn)
+		if err == nil || !isRetryableShellCheckError(err) || ctx.Err() != nil {
+			return err
+		}
+	}
+	return err
 }
 
 // artifactsDir is where the Linux terminal service binaries the cloud

@@ -25,10 +25,11 @@ type preparationStepTiming struct {
 // preparationTiming follows one preparation, from its first pass to ready or
 // to giving up, across automatic retries.
 type preparationTiming struct {
-	epoch    uint64
-	started  time.Time
-	attempts int
-	slow     *time.Timer
+	epoch       uint64
+	started     time.Time
+	passStarted time.Time
+	attempts    int
+	slow        *time.Timer
 	// offlineSince is when the connection to the cloud computer was lost;
 	// the next ready is then timed as a reconnect, not a preparation.
 	offlineSince time.Time
@@ -118,6 +119,7 @@ func (c *Controller) beginPreparationLocked(epoch uint64) {
 }
 
 func (p *preparationTiming) startPass(at time.Time) {
+	p.passStarted = at
 	p.currentStep = "prepare"
 	p.stepStarted = at
 	p.steps = nil
@@ -207,7 +209,17 @@ func (p *preparationTiming) failed(err, ctxErr error, retrying bool) {
 	if err == nil {
 		err = ctxErr
 	}
-	fields := telemetry.Fields{"step": "unknown", "error": telemetry.ErrorKind(err), "retrying": retrying, "attempts": p.attempts}
+	passStart := p.passStarted
+	if passStart.IsZero() {
+		passStart = p.started
+	}
+	fields := telemetry.Fields{
+		"step":        "unknown",
+		"error":       telemetry.ErrorKind(err),
+		"retrying":    retrying,
+		"attempts":    p.attempts,
+		"duration_ms": max(int64(0), time.Since(passStart).Milliseconds()),
+	}
 	var step *setup.StepError
 	if errors.As(err, &step) {
 		fields["step"] = stageName(step.Step)

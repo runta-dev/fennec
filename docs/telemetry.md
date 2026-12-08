@@ -233,7 +233,7 @@ computer; only these fields are sent:
 | `exit_code` | Exit code of the command that failed on the cloud computer; absent when the connection ended before the command reported one (`error` is then `network`) | number |
 | `retrying` | Whether Fennec will retry by itself | `true`, `false` |
 | `attempts` | Which pass this was | number |
-| `duration_ms` | Resolve failures only: how long the failed phase ran | number |
+| `duration_ms` | How long the failed pass ran (or, for resolve failures, how long the failed phase ran) | number |
 | `runtime_state` | Resolve failures only: the last state of the cloud computer that Fennec read | number, see below |
 
 Finding and connecting to the cloud computer (resolve) has four phases, sent

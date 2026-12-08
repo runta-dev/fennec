@@ -223,3 +223,51 @@ func TestPreparationStepTimingsOnSuccess(t *testing.T) {
 		}
 	}
 }
+
+// FEN-1216: preparation_failed reports elapsed duration_ms for the failed pass
+// while preserving ResolveError's phase duration on resolve failures.
+func TestPreparationFailedDurationMS(t *testing.T) {
+	r := telemetrytest.Start(t)
+	c := &Controller{}
+
+	// Pass 1 fails at shell_check after running for ~5s.
+	c.beginPreparationLocked(1)
+	c.preparation.started = time.Now().Add(-5 * time.Second)
+	c.preparation.passStarted = c.preparation.started
+	c.preparation.failed(&setup.StepError{Step: "shell_check", Err: errors.New("EOF")}, nil, true)
+
+	// Pass 2 starts later and fails terminally after ~50ms.
+	c.beginPreparationLocked(1)
+	c.preparation.passStarted = time.Now().Add(-50 * time.Millisecond)
+	c.preparation.failed(&setup.StepError{Step: "shell_check", Err: errors.New("EOF")}, nil, false)
+
+	events := r.Take()
+	if len(events) != 3 {
+		t.Fatalf("expected 3 events, got %d: %v", len(events), events)
+	}
+	pass1 := events[0]
+	if pass1["event"] != "preparation_failed" || pass1["step"] != "shell_check" || pass1["retrying"] != true {
+		t.Fatalf("unexpected pass 1 event: %v", pass1)
+	}
+	pass1MS, ok := pass1["duration_ms"].(float64)
+	if !ok || pass1MS < 4000 {
+		t.Fatalf("pass 1 duration_ms=%v, want >= 4000", pass1["duration_ms"])
+	}
+
+	pass2 := events[1]
+	if pass2["event"] != "preparation_failed" || pass2["step"] != "shell_check" || pass2["retrying"] != false {
+		t.Fatalf("unexpected pass 2 event: %v", pass2)
+	}
+	pass2MS, ok := pass2["duration_ms"].(float64)
+	if !ok || pass2MS < 40 || pass2MS >= 4000 {
+		t.Fatalf("pass 2 duration_ms=%v, want in [40, 4000)", pass2["duration_ms"])
+	}
+
+	finished := events[2]
+	if finished["event"] != "operation_finished" || finished["op"] != "preparation" || finished["outcome"] != "failed" {
+		t.Fatalf("unexpected operation_finished event: %v", finished)
+	}
+	if totalMS := finished["duration_ms"].(float64); totalMS < 4000 {
+		t.Fatalf("total duration_ms=%v, want >= 4000", totalMS)
+	}
+}
