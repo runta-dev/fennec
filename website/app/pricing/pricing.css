@@ -9,6 +9,12 @@
 .pricing-head h1 { font-family: var(--font-display); font-size: clamp(44px, 4vw + 20px, 64px); font-weight: 500; letter-spacing: -0.045em; line-height: 1; margin: 0; }
 
 .plans { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+/* Glowing cards (components/GlowingCards.tsx): a wide orange arc, most of
+   the card's edge, over its border, aimed by --glow-angle at the pointer and
+   faded in by --glow-active as the pointer comes near. The arc is a conic
+   gradient masked to a 1.5px ring with a broad drop-shadow glow. */
+.plan { position: relative; }
+.plan::after { content: ""; position: absolute; inset: -1px; border-radius: inherit; padding: 1.5px; pointer-events: none; background: conic-gradient(from calc(var(--glow-angle, 0deg) - 130deg), transparent 0deg, #f28629 55deg, #fb923c 130deg, #f28629 205deg, transparent 260deg); -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; filter: drop-shadow(0 0 24px rgba(242, 134, 41, .8)); opacity: var(--glow-active, 0); transition: opacity .2s ease; }
 .plan { display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 24px; }
 /* The featured plan (Starter, Most popular): a thin accent edge, a faint accent
    wash at the top of the card and a soft glow beneath it. */
