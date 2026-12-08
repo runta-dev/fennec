@@ -20,7 +20,8 @@ const download = '/download/fennec/latest';
 // Each card's button sits under its price: the paid plans open the plans view
 // of the Runta dashboard, Enterprise emails Runta support, and Self-hosted
 // opens the Self-hosted page. The three plans Runta hosts sit together under
-// a "Fennec Cloud, hosted by Runta" heading; "hosted by Runta", with Runta's
+// a "Fennec Cloud, hosted by Runta" heading, each name after its logo (the
+// Fennec fox for Fennec Cloud); "hosted by Runta", with Runta's
 // logo (the app's native/macos/UI/icons/runta-logo-icon.png), links to
 // Runta's own pricing.
 const runtaPlans = 'https://dashboard.runta.com/usage?view=plans';
@@ -87,7 +88,7 @@ export default function Pricing() {
       <div className="plans">
         <PlanCard p={selfHosted}/>
         <div className="plan-group" role="group" aria-label="Fennec Cloud, hosted by Runta">
-          <div className="plan-group-head"><span className="plan-group-name">Fennec Cloud</span><a href={runtaPricing}>hosted by<img src="/icons/runta.png" width="18" height="18" alt=""/>Runta<ArrowUpRight size={15} strokeWidth={2}/></a></div>
+          <div className="plan-group-head"><span className="plan-group-name"><img src="/fennec.svg" width="20" height="20" alt=""/>Fennec Cloud</span><a href={runtaPricing}>hosted by<img src="/icons/runta.png" width="18" height="18" alt=""/>Runta<ArrowUpRight size={15} strokeWidth={2}/></a></div>
           {hosted.map(p => <PlanCard key={p.name} p={p}/>)}
         </div>
       </div>

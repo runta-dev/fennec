@@ -18,7 +18,8 @@
 .plans > .plan { margin: calc(1px + var(--box-pad) + var(--head-h) + var(--head-gap)) 0 calc(1px + var(--box-pad)); }
 .plan-group { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: var(--head-h) 1fr; gap: var(--head-gap) var(--gap); padding: var(--box-pad); border: 1px solid var(--border); border-radius: 20px; background: color-mix(in srgb, var(--text) 2.5%, transparent); }
 .plan-group-head { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; padding-left: 4px; white-space: nowrap; }
-.plan-group-name { font-size: 15px; font-weight: 500; color: var(--text); }
+.plan-group-name { display: inline-flex; align-items: center; gap: 6px; font-size: 15px; font-weight: 500; color: var(--text); }
+.plan-group-name img { width: 20px; height: 20px; }
 .plan-group-head a { display: inline-flex; align-items: center; gap: 4px; font-size: 14px; color: var(--muted); }
 .plan-group-head a img { width: 18px; height: 18px; margin-left: 2px; }
 .plan-group-head a svg { color: var(--muted); transition: transform .18s ease, color .18s ease; }
