@@ -523,4 +523,33 @@ mod other_session_tests {
         local["title"] = json!("zsh");
         assert_eq!(other_session_title(&from_terminals(&[local])[0]), "site");
     }
+
+    // FEN-1202: Fenbase sessions adapted by the daemon appear in Sessions
+    // with their harness icon and title.
+    #[test]
+    fn fenbase_sessions_appear_in_other_sessions() {
+        let id = "11111111111141118111111111111111";
+        let record = json!({
+            "id": id,
+            "address": format!("cloud:tfenbase{id}"),
+            "name": "codex",
+            "agent": "codex",
+            "title": "codex · 11111111",
+            "state": "live",
+            "status": {"app": "codex", "state": "working"},
+            "status_ms": 1700000000000u64,
+            "labels": {
+                "fennec.session": id,
+                "fennec.agent": "codex",
+                "fennec.source": "fenbase"
+            }
+        });
+        let parsed = from_terminals(&[record]);
+        let other = other_sessions(&parsed);
+        assert_eq!(other.len(), 1);
+        assert_eq!(other[0].name, id);
+        assert_eq!(other[0].agent, "codex");
+        assert_eq!(other[0].state, State::Working);
+        assert_eq!(other_session_title(other[0]), "codex · 11111111");
+    }
 }

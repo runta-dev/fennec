@@ -100,8 +100,15 @@ Runta offers hosted Fenbase
 (see `docs/design/fen-1170-fenbase-menubar/runta-hosting.md`).
 
 Desktop: Settings › Fenbase lists the contexts (Use / Log out) and logs in
-with a connection string when none is current. Menu bar: design awaiting
-approval in `docs/design/fen-1170-fenbase-menubar/`. iOS is not connected yet.
+with a connection string when none is current. While a Fenbase context is
+current, the daemon routes `sessions.list`, `sessions.wait`, `sessions.start`,
+`sessions.stop`, `sessions.send`, `sessions.read`, and `sessions.resume` over
+the shared `internal/fenbaselink` connection so Desktop's Sessions sidebar and
+session page list, create, stop, attach, stream, and auto-reconnect Fenbase
+sessions (with cursor backfill via `fen attach`) without requiring a Runta
+cloud computer; logging out of the current context restores the existing Runta
+path. Menu bar: design awaiting approval in
+`docs/design/fen-1170-fenbase-menubar/`. iOS is not connected yet.
 
 ## Replaced commands
 

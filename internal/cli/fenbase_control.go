@@ -20,14 +20,18 @@ type fenbaseControl struct {
 	home string
 	ctx  context.Context
 
-	mu    sync.Mutex
-	link  *fenbaselink.Link
-	stamp string
+	mu      sync.Mutex
+	link    *fenbaselink.Link
+	stamp   string
+	changed chan struct{}
 }
 
 func installFenbase(ctx context.Context, services *daemonServices, controller *controlplane.Controller) *fenbaseControl {
-	h := &fenbaseControl{home: services.home, ctx: ctx}
+	h := &fenbaseControl{home: services.home, ctx: ctx, changed: make(chan struct{})}
 	h.reload()
+	services.fenbase = h
+	controller.FenbaseSession = h.handleSession
+	controller.FenbaseActive = h.active
 	controller.Additional["fenbase.status"] = h.status
 	controller.Additional["fenbase.connect"] = h.connect
 	controller.Additional["fenbase.use"] = h.use
@@ -49,13 +53,37 @@ func (h *fenbaseControl) replace(link *fenbaselink.Link, stamp string) {
 	h.mu.Lock()
 	previous := h.link
 	h.link, h.stamp = link, stamp
+	changed := h.changed
+	h.changed = make(chan struct{})
 	h.mu.Unlock()
+	if changed != nil {
+		close(changed)
+	}
 	if previous != nil {
 		previous.Close()
 	}
 	if link != nil {
 		link.Start(h.ctx)
 	}
+}
+
+func (h *fenbaseControl) notifyChanged() {
+	h.mu.Lock()
+	changed := h.changed
+	h.changed = make(chan struct{})
+	h.mu.Unlock()
+	if changed != nil {
+		close(changed)
+	}
+}
+
+func (h *fenbaseControl) changes() <-chan struct{} {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.changed == nil {
+		h.changed = make(chan struct{})
+	}
+	return h.changed
 }
 
 // reload connects to the current context. The daemon ignores FENBASE_URI and

@@ -28,6 +28,42 @@ func TestFenbaseAttachCommandsHaveDurableInputIdentity(t *testing.T) {
 	if _, _, err := fenbaseInput("/approve"); err == nil {
 		t.Fatal("malformed approval accepted")
 	}
+	method, params, err = fenbaseInput("/start")
+	if err != nil || method != "session.start" || params != nil {
+		t.Fatal(method, params, err)
+	}
+}
+
+func TestFenbaseAttachReplaysUserPromptOnlyDuringHistoryReplay(t *testing.T) {
+	data, err := json.Marshal(agentservice.TurnItem{
+		Turn:   "turn-1",
+		ItemID: "user-1",
+		Item:   &transcript.Item{Kind: "user", Text: "hello fenbase"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	event := agentservice.SessionEvent{Sequence: 1, Kind: "item.updated", Data: data}
+
+	var live bytes.Buffer
+	if err := printFenbaseEventAt(&live, event, false, map[string]string{}, false); err != nil {
+		t.Fatal(err)
+	}
+	if live.String() != "" {
+		t.Fatalf("live user echo should be suppressed, got %q", live.String())
+	}
+
+	var replay bytes.Buffer
+	displayed := map[string]string{}
+	if err := printFenbaseEventAt(&replay, event, false, displayed, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := printFenbaseEventAt(&replay, event, false, displayed, true); err != nil {
+		t.Fatal(err)
+	}
+	if replay.String() != "> hello fenbase\n" {
+		t.Fatalf("replay output = %q", replay.String())
+	}
 }
 
 func TestFenbaseAttachDoesNotPrintCompletedTextTwice(t *testing.T) {

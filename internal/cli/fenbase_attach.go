@@ -80,6 +80,9 @@ func fenbaseAttach(arguments []string, input io.Reader, output io.Writer) error 
 		scanner.Buffer(make([]byte, 4096), 1<<20)
 		for scanner.Scan() {
 			line := scanner.Text()
+			if strings.TrimSpace(line) == "" {
+				continue
+			}
 			if line == "/quit" {
 				return
 			}
@@ -91,10 +94,16 @@ func fenbaseAttach(arguments []string, input io.Reader, output io.Writer) error 
 			callCtx, stop := context.WithTimeout(ctx, 20*time.Second)
 			var response json.RawMessage
 			err = link.Call(callCtx, method, session, params, &response)
+			if err != nil && method == "session.send" && isFenbaseNotRunning(err) {
+				if startErr := link.Call(callCtx, "session.start", session, nil, nil); startErr == nil {
+					retryParams := map[string]string{"text": params["text"], "operation_id": uuid.NewString()}
+					err = link.Call(callCtx, method, session, retryParams, &response)
+				}
+			}
 			stop()
 			if err != nil {
 				fmt.Fprintln(diagnostics, err)
-			} else if !*jsonOutput {
+			} else if !*jsonOutput && method != "session.send" {
 				fmt.Fprintln(output, string(response))
 			}
 		}
@@ -124,7 +133,7 @@ func fenbaseAttach(arguments []string, input io.Reader, output io.Writer) error 
 			if !*jsonOutput && event.Sequence <= boundary && strings.HasPrefix(event.Kind, "request.") {
 				return nil
 			}
-			return printFenbaseEvent(output, event, *jsonOutput, displayed)
+			return printFenbaseEventAt(output, event, *jsonOutput, displayed, event.Sequence <= boundary)
 		},
 		OnDetach: func(cursor uint64) {
 			if !*jsonOutput {
@@ -161,9 +170,24 @@ func fenbaseInput(line string) (string, map[string]string, error) {
 			return "session.request", map[string]string{"request_id": parts[1]}, nil
 		case "/runtime":
 			return "session.runtime", nil, nil
+		case "/start":
+			return "session.start", nil, nil
 		}
 	}
 	return "session.send", map[string]string{"text": line, "operation_id": uuid.NewString()}, nil
+}
+
+func isFenbaseNotRunning(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "session is not running")
+}
+
+func sanitizeFenbaseText(text string) string {
+	return strings.Map(func(character rune) rune {
+		if unicode.IsControl(character) && character != '\n' && character != '\t' {
+			return -1
+		}
+		return character
+	}, text)
 }
 
 func printFenbaseApproval(output io.Writer, request agentservice.PendingRequest) {
@@ -171,6 +195,10 @@ func printFenbaseApproval(output io.Writer, request agentservice.PendingRequest)
 }
 
 func printFenbaseEvent(output io.Writer, event agentservice.SessionEvent, jsonOutput bool, displayed map[string]string) error {
+	return printFenbaseEventAt(output, event, jsonOutput, displayed, false)
+}
+
+func printFenbaseEventAt(output io.Writer, event agentservice.SessionEvent, jsonOutput bool, displayed map[string]string, replaying bool) error {
 	if jsonOutput {
 		return json.NewEncoder(output).Encode(event)
 	}
@@ -185,7 +213,19 @@ func printFenbaseEvent(output io.Writer, event agentservice.SessionEvent, jsonOu
 			_, err := fmt.Fprintf(output, "\nTurn %s completed\n", value.Turn)
 			return err
 		}
-		if value.Item != nil && value.Item.Kind != "user" && value.Item.Text != "" {
+		if value.Item != nil && value.Item.Text != "" {
+			if value.Item.Kind == "user" {
+				if !replaying {
+					return nil
+				}
+				key := value.Turn + "/" + value.ItemID
+				if displayed[key] == value.Item.Text {
+					return nil
+				}
+				displayed[key] = value.Item.Text
+				_, err := fmt.Fprintf(output, "> %s\n", sanitizeFenbaseText(value.Item.Text))
+				return err
+			}
 			key := value.Turn + "/" + value.ItemID
 			text := value.Item.Text
 			if value.Delta {
@@ -194,13 +234,7 @@ func printFenbaseEvent(output io.Writer, event agentservice.SessionEvent, jsonOu
 				text = strings.TrimPrefix(text, displayed[key])
 				displayed[key] = value.Item.Text
 			}
-			text = strings.Map(func(character rune) rune {
-				if unicode.IsControl(character) && character != '\n' && character != '\t' {
-					return -1
-				}
-				return character
-			}, text)
-			_, err := fmt.Fprint(output, text)
+			_, err := fmt.Fprint(output, sanitizeFenbaseText(text))
 			return err
 		}
 	case "request.pending":

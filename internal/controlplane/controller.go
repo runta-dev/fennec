@@ -31,6 +31,10 @@ type Controller struct {
 	Connectivity        *connectivity.Monitor
 	Prepare             func(context.Context, account.Principal, io.Writer) error
 	Session             func(context.Context, account.Principal, string, string, SessionParams) (any, error)
+	// FenbaseSession routes sessions.* to the active Fenbase context when one
+	// is selected, returning handled=false to keep the Runta cloud path.
+	FenbaseSession      func(context.Context, string, json.RawMessage) (any, bool, error)
+	FenbaseActive       func() bool
 	CloudConnection     func(epoch uint64) string
 	RunningTerminal     func(epoch uint64, runtimeID string) *TerminalStatus
 	RelayActiveCommands func() int
@@ -249,7 +253,7 @@ func (c *Controller) Handlers() map[string]control.Handler {
 			if blocked {
 				return nil, &control.Fault{Code: "uninstall_pending", Message: "Finish the pending uninstall before changing Fennec"}
 			}
-			if cloudPaused && (strings.HasPrefix(name, "sessions.") || strings.HasPrefix(name, "agent.login.")) {
+			if cloudPaused && (strings.HasPrefix(name, "sessions.") || strings.HasPrefix(name, "agent.login.")) && !(strings.HasPrefix(name, "sessions.") && c.FenbaseActive != nil && c.FenbaseActive()) {
 				return nil, &control.Fault{Code: "cloud_disabled", Message: "Create a cloud computer to continue"}
 			}
 			return handler(ctx, raw)

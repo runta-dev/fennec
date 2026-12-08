@@ -20,6 +20,11 @@ type SessionParams = agentservice.SessionParams
 
 func (c *Controller) sessionHandler(operation string) control.Handler {
 	return func(ctx context.Context, raw json.RawMessage) (result any, resultErr error) {
+		if c.FenbaseSession != nil {
+			if value, handled, err := c.FenbaseSession(ctx, operation, raw); handled {
+				return value, err
+			}
+		}
 		var params SessionParams
 		if len(raw) > 0 && string(raw) != "null" {
 			decoder := json.NewDecoder(bytes.NewReader(raw))

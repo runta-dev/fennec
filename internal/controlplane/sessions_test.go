@@ -49,6 +49,41 @@ func TestSessionCannotSubstituteAccountOrRuntime(t *testing.T) {
 	}
 }
 
+func TestFenbaseSessionHookBypassesRuntaLoginAndCloudPause(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	manager := account.New(ctx, &testCredentials{}, "")
+	fenbaseActive := true
+	c := &Controller{
+		Account: manager,
+		Session: func(context.Context, account.Principal, string, string, SessionParams) (any, error) {
+			t.Fatal("Runta session handler should not be called while Fenbase handles the request")
+			return nil, nil
+		},
+		FenbaseActive: func() bool { return fenbaseActive },
+		FenbaseSession: func(_ context.Context, operation string, _ json.RawMessage) (any, bool, error) {
+			if !fenbaseActive {
+				return nil, false, nil
+			}
+			return map[string]any{"source": "fenbase", "op": operation}, true, nil
+		},
+	}
+	c.cloudPaused = true
+	c.cloudPausedEpoch = manager.Snapshot().Epoch
+	handlers := c.Handlers()
+	got, err := handlers["sessions.list"](ctx, json.RawMessage(`{}`))
+	if err != nil {
+		t.Fatalf("Fenbase sessions.list failed while signed out/paused: %v", err)
+	}
+	if got.(map[string]any)["source"] != "fenbase" {
+		t.Fatalf("unexpected result: %+v", got)
+	}
+	fenbaseActive = false
+	if _, err := handlers["sessions.list"](ctx, json.RawMessage(`{}`)); err == nil {
+		t.Fatal("expected fallback to reject when Fenbase is inactive and cloud is paused")
+	}
+}
+
 // Re-preparing the same computer (a retry, or a reconcile after a settings or
 // credential change) must not refuse session operations: the broker serving
 // that computer stays up while preparation runs.

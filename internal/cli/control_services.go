@@ -43,6 +43,7 @@ type daemonServices struct {
 	boardCore                                  *boardLocalCore
 	boardCloudWrites                           atomic.Uint64
 	auditStore                                 *audit.Store
+	fenbase                                    *fenbaseControl
 	sandboxPolicy                              func() sandbox.Policy
 	network                                    *connectivity.Monitor
 	nativeLoginMu                              sync.Mutex

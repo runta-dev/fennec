@@ -1,0 +1,198 @@
+package cli
+
+import (
+	"context"
+	"encoding/json"
+	"fennec/fenbase"
+	"fennec/internal/agentservice"
+	"fennec/internal/control"
+	"fennec/internal/fenbaselink"
+	cloudruntime "fennec/internal/runtime"
+	"net/http/httptest"
+	"net/url"
+	"testing"
+	"time"
+)
+
+func TestBuildFenbaseListingDesktopCompatibility(t *testing.T) {
+	idA := "11111111-1111-4111-8111-111111111111"
+	idB := "22222222-2222-4222-8222-222222222222"
+	idC := "33333333-3333-4333-8333-333333333333"
+	normA := "11111111111141118111111111111111"
+	normB := "22222222222242228222222222222222"
+	normC := "33333333333343338333333333333333"
+	created := time.Date(2026, 12, 8, 2, 0, 0, 0, time.UTC)
+	active := time.Date(2026, 12, 8, 2, 5, 0, 0, time.UTC)
+
+	status := fenbaselink.Status{Context: "demo@127.0.0.1:7443", Workspace: "demo"}
+	payload1 := fenbaseSessionListPayload{
+		Terminals: []cloudruntime.LocalTerminal{
+			{ID: normB, Address: "tfenbase" + normB, Name: "claude", Agent: "claude", State: "live", Status: json.RawMessage(`{"state":"working"}`), Labels: map[string]string{"fennec.session": normB, "fennec.agent": "claude", "fennec.workspace": "ws-uuid"}},
+			{ID: normA, Address: "tfenbase" + normA, Name: "codex", Agent: "codex", State: "live", Status: json.RawMessage(`{"state":"idle"}`), Labels: map[string]string{"fennec.session": normA, "fennec.agent": "codex", "fennec.workspace": "ws-uuid"}},
+			{ID: normC, Address: "tfenbase" + normC, Name: "codex", Agent: "codex", State: "live", Status: json.RawMessage(`{"state":"idle"}`), Labels: map[string]string{"fennec.session": normC, "fennec.agent": "codex", "fennec.workspace": "ws-uuid"}},
+		},
+		Sessions: []agentservice.Session{
+			{ID: idA, Workspace: "ws-uuid", Harness: "codex", State: "running", Created: created, LastActivity: active},
+			{ID: idB, Workspace: "ws-uuid", Harness: "claude", State: "running", Created: created},
+			{ID: idC, Workspace: "ws-uuid", Harness: "codex", State: "archived", Created: created},
+		},
+	}
+	payload2 := fenbaseSessionListPayload{
+		Terminals: []cloudruntime.LocalTerminal{payload1.Terminals[2], payload1.Terminals[0], payload1.Terminals[1]},
+		Sessions:  payload1.Sessions,
+	}
+
+	listing1, stamp1 := buildFenbaseListing(status, payload1)
+	listing2, stamp2 := buildFenbaseListing(status, payload2)
+	if stamp1 != stamp2 {
+		t.Fatalf("listing stamp changed with input order: %s vs %s", stamp1, stamp2)
+	}
+	if listing1["loaded"] != true || listing1["runtime_id"] != "fenbase:demo@127.0.0.1:7443" {
+		t.Fatalf("unexpected listing header: %+v", listing1)
+	}
+	terminals := listing1["terminals"].([]map[string]any)
+	if len(terminals) != 3 {
+		t.Fatalf("expected 3 terminals, got %d", len(terminals))
+	}
+	first := terminals[0]
+	labels := first["labels"].(map[string]string)
+	if labels["fennec.session"] != normA || labels["fennec.agent"] != "codex" || labels["fennec.source"] != "fenbase" {
+		t.Fatalf("unexpected labels: %+v", labels)
+	}
+	if labels["fennec.workspace"] != "" || labels["fennec.project"] != "" {
+		t.Fatalf("fenbase session must omit project/workspace labels so Desktop lists it under Sessions: %+v", labels)
+	}
+	if first["status"].(map[string]string)["app"] != "codex" || first["status_ms"].(int64) != active.UnixMilli() {
+		t.Fatalf("unexpected status/timestamps: %+v", first)
+	}
+	if terminals[1]["status"].(map[string]string)["state"] != "working" {
+		t.Fatalf("working status lost: %+v", terminals[1])
+	}
+	if terminals[2]["state"] != "exited" {
+		t.Fatalf("archived session should be marked exited: %+v", terminals[2])
+	}
+}
+
+func TestFenbaseControlNoContextFallsBack(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv(fenbaselink.EnvConfig, "")
+	t.Setenv(fenbaselink.EnvURI, "")
+	t.Setenv(fenbaselink.EnvContext, "")
+
+	h := &fenbaseControl{home: home, ctx: context.Background(), changed: make(chan struct{})}
+	if h.active() {
+		t.Fatal("active without a context")
+	}
+	if _, handled, err := h.handleSession(context.Background(), "list", nil); handled || err != nil {
+		t.Fatalf("handleSession = %v, %v", handled, err)
+	}
+	if _, handled, err := h.waitSessions(context.Background(), json.RawMessage(`{}`)); handled || err != nil {
+		t.Fatalf("waitSessions = %v, %v", handled, err)
+	}
+	if _, handled, err := h.startSession(context.Background(), json.RawMessage(`{"agent":"codex"}`)); handled || err != nil {
+		t.Fatalf("startSession = %v, %v", handled, err)
+	}
+}
+
+func TestFenbaseControlSessionsRoundTrip(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv(fenbaselink.EnvConfig, "")
+	t.Setenv(fenbaselink.EnvURI, "")
+	t.Setenv(fenbaselink.EnvContext, "")
+
+	store, err := fenbase.OpenStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if err := store.AddUser("alice", "secret", true); err != nil {
+		t.Fatal(err)
+	}
+	var user fenbase.User
+	for _, candidate := range store.Snapshot().Users {
+		if candidate.Name == "alice" {
+			user = candidate
+			break
+		}
+	}
+	ws, err := store.CreateWorkspace(user, "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := fenbase.NewServer(store, fenbase.Config{
+		InsecureLoopback: true,
+		HBA:              []fenbase.HBARule{{CIDR: "127.0.0.1/32", User: "*", Workspace: "*", Method: "scram-sha-256"}},
+	})
+	httpServer := httptest.NewServer(server.Handler())
+	defer httpServer.Close()
+	defer server.Close()
+
+	parsed, err := url.Parse(httpServer.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	uri := "fennec://alice:secret@" + parsed.Host + "/" + ws.Name
+	if _, err := fenbaselink.Login(home, uri, "local-demo", true, "manual"); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	h := &fenbaseControl{home: home, ctx: ctx, changed: make(chan struct{})}
+	h.reload()
+	defer h.replace(nil, "")
+
+	// Plain cloud shell is rejected cleanly on Fenbase.
+	_, handled, err := h.startSession(ctx, json.RawMessage(`{"agent":"shell"}`))
+	if !handled || err == nil {
+		t.Fatalf("shell start = handled:%v err:%v", handled, err)
+	}
+	var fault *control.Fault
+	if !asControlFault(err, &fault) || fault.Code != "not_supported" {
+		t.Fatalf("expected not_supported fault, got %v", err)
+	}
+
+	// Create a session directly on Fenbase and list it via handleSession + waitSessions.
+	var created agentservice.Session
+	if err := h.current().Call(ctx, "session.create", "", map[string]string{"harness": "codex"}, &created); err != nil {
+		t.Fatal(err)
+	}
+	res, handled, err := h.handleSession(ctx, "list", nil)
+	if !handled || err != nil {
+		t.Fatalf("list = handled:%v err:%v", handled, err)
+	}
+	listing := res.(map[string]any)
+	terminals := listing["terminals"].([]map[string]any)
+	if len(terminals) != 1 || terminals[0]["id"] != normalizeFenbaseSessionID(created.ID) {
+		t.Fatalf("unexpected terminals: %+v", terminals)
+	}
+
+	waited, handled, err := h.waitSessions(ctx, json.RawMessage(`{"since":"","wait_ms":1000}`))
+	if !handled || err != nil {
+		t.Fatalf("waitSessions = handled:%v err:%v", handled, err)
+	}
+	if waited.(map[string]any)["stamp"] == "" {
+		t.Fatal("waitSessions did not return stamp")
+	}
+
+	// Stopping via handleSession succeeds and updates Fenbase.
+	if _, handled, err := h.handleSession(ctx, "stop", json.RawMessage(`{"session_id":"`+normalizeFenbaseSessionID(created.ID)+`"}`)); !handled || err != nil {
+		t.Fatalf("stop = handled:%v err:%v", handled, err)
+	}
+
+	// Logging out of Fenbase restores fallback (handled=false).
+	if err := fenbaselink.Delete(home, "local-demo"); err != nil {
+		t.Fatal(err)
+	}
+	if _, handled, err := h.handleSession(ctx, "list", nil); handled || err != nil {
+		t.Fatalf("after logout: handled:%v err:%v", handled, err)
+	}
+}
+
+func asControlFault(err error, target **control.Fault) bool {
+	fault, ok := err.(*control.Fault)
+	if ok {
+		*target = fault
+	}
+	return ok
+}
