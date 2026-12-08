@@ -214,15 +214,6 @@
 :root[data-theme] .fennec-landing {
   background: var(--bg);
 }
-:root[data-theme] .fennec-landing :is(.benefit-proof, .permission-showcase, .mobile-stage, .magpie-architecture, .architecture-side) {
-  background-color: var(--frost-base);
-  background-image:
-    url('/textures/frost-noise.svg'),
-    radial-gradient(ellipse at 12% 8%, var(--frost-light), transparent 65%),
-    radial-gradient(ellipse at 92% 85%, var(--frost-shade), transparent 70%);
-  background-size: 128px 128px, 100% 100%, 100% 100%;
-  background-blend-mode: var(--frost-blend), normal, normal;
-}
 :root .fennec-landing :is(.landing-benefits, .landing-mobile, .landing-setup, .landing-compare, .computer-use-aside, .landing-routing, .faq-section) {
   position: relative;
   border-color: var(--site-rule);

@@ -20,15 +20,16 @@ const showComparison = false;
 // The "Any agent. Any provider." Magpie routing section
 // (components/MagpieArchitecture.tsx) is hidden too.
 const showRouting = false;
-// The build is for Apple Silicon Macs, so every Download button says so.
+// Every Download button reads the same as the header's; step 1 of the setup
+// says the build needs Apple Silicon.
 function Start() {
-  return <a className="button primary download-button" href={download}><Download size={17}/><span className="download-label">Download<small>Apple Silicon</small></span></a>;
+  return <a className="button primary download-button" href={download}><Download size={17}/><span className="download-label">Download for Mac</span></a>;
 }
 
 export default function Home() {
   return <>
     <MotionEffects/>
-    <SiteHeader cta={{ label: 'Download', href: download }}/>
+    <SiteHeader cta={{ label: 'Download for Mac', short: 'Download', href: download }}/>
     <main className="fennec-landing">
       <section className="hero">
         <h1 className="hero-enter">An always-on home <span>for your agents.</span></h1>
@@ -54,11 +55,11 @@ export default function Home() {
           <WorkflowArchitecture/>
         </article>
         <article className="benefit-row" data-reveal>
-          <div className="benefit-copy"><h3>Same session. Same context.</h3><p>Detach anytime. Run <code>fen</code> to jump right back into any live session.</p></div>
+          <div className="benefit-copy"><h3>Same session. Same context.</h3><p>Close your laptop or detach anytime; the session keeps running in the cloud. Run <code>fen</code> to jump right back in.</p></div>
           <figure className="benefit-proof resume-proof"><code><span>›</span> fen<i className="terminal-cursor" aria-hidden="true"/></code><div className="resume-session"><img src="/icons/codex-color.svg" width="22" height="22" alt=""/><div><strong>Fix duplicate webhook deliveries</strong><span>Codex · maple-river</span></div><ArrowRight size={16}/></div></figure>
         </article>
         <article className="benefit-row" data-reveal>
-          <div className="benefit-copy"><h3>Your Mac, on your terms.</h3><p>Agents reach local files and tools only as far as you allow: Ask for approval, Approve for me, or Full access.</p></div>
+          <div className="benefit-copy"><h3>Your Mac, on your terms.</h3><p>Your agents run in the cloud, but they reach the files and tools on your Mac only as far as you allow: Ask for approval, Approve for me, or Full access.</p></div>
           <PermissionShowcase/>
         </article>
         <article className="benefit-row" data-reveal>
@@ -76,7 +77,7 @@ export default function Home() {
             <li><Check size={16}/><strong>Follow replies and commands</strong></li>
             <li><Check size={16}/><strong>Reply, stop, or start</strong></li>
           </ul>
-          <div className="mobile-actions"><a className="button primary" href="https://testflight.apple.com/join/D7rsJRPs"><Smartphone size={17}/>Join TestFlight<ArrowUpRight size={16}/></a></div>
+          <div className="mobile-actions"><a className="button primary" href="https://testflight.apple.com/join/D7rsJRPs"><Smartphone size={17}/>Get the iPhone beta<ArrowUpRight size={16}/></a></div>
         </div>
         <figure className="mobile-stage" aria-label="Fennec for iPhone"><MobileShowcase/></figure>
       </section>
@@ -89,9 +90,9 @@ export default function Home() {
             <li><span>2</span><div><h3>Choose your agent.</h3><p>Select Cloud computer with your existing model account.</p></div></li>
             <li><span>3</span><div><h3>Start from your terminal.</h3><p>Run <code>codex</code>, <code>claude</code>, or <code>agy</code> as usual.</p></div></li>
           </ol>
-          <div className="setup-costs"><h3>What you pay for.</h3><dl><div><dt>Cloud compute</dt><dd>Billed via Runta, or your own server when <a href="/self-hosted/">self-hosted</a>.</dd></div><div><dt>Model usage</dt><dd>Covered by your existing model provider plan or API key.</dd></div></dl><a className="text-link" href={repo + '#get-started'}>Setup guide <ArrowUpRight size={15}/></a></div>
+          <div className="setup-costs"><h3>What you pay for.</h3><dl><div><dt>Cloud compute</dt><dd>Billed via Runta, or your own server when <a href="/self-hosted/">self-hosted</a>.</dd></div><div><dt>Model usage</dt><dd>Covered by your existing model provider plan or API key.</dd></div></dl></div>
         </div>
-        <div className="setup-actions"><Start/><a className="text-link" href={repo + '/releases?q=v0.&expanded=true'}>Release notes <ArrowUpRight size={15}/></a></div>
+        <div className="setup-actions"><Start/><a className="text-link" href={repo + '#get-started'}>Setup guide <ArrowUpRight size={15}/></a></div>
       </section>
 
       {showComparison && <section className="landing-compare" id="compare" aria-labelledby="compare-title" data-reveal>
@@ -118,7 +119,7 @@ export default function Home() {
         ['Are cloud and model usage included?', 'No. Cloud compute is billed through your Runta account, and model usage depends on your provider’s plan or usage billing. They are separate from the macOS companion.'],
       ].map(([q, a]) => <details key={q}><summary>{q}<span className="faq-plus" aria-hidden="true">+</span></summary><p>{a}</p></details>)}</div></section>
 
-      <section className="final-cta" data-reveal><img className="final-cta-fox" src="/fennec.svg" width="72" height="72" alt="Fennec"/><h2>Connect your spare machine.</h2><p>Idle machines take the heavy builds.</p><Start/><a className="final-setup-link" href="#get-started">Account requirements &amp; costs</a></section>
+      <section className="final-cta" data-reveal><img className="final-cta-fox" src="/fennec.svg" width="72" height="72" alt="Fennec"/><h2>Give your agents an always-on home.</h2><p>Close your laptop. Your sessions keep going.</p><Start/><a className="final-setup-link" href="#get-started">Account requirements &amp; costs</a></section>
     </main>
     <SiteFooter/>
   </>;
