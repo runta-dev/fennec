@@ -959,3 +959,14 @@ nav button{padding:3px 7px}
 .agent-model-empty .agent-model-empty-action:hover{background:color-mix(in srgb,var(--text) 6%,transparent);filter:none}
 .agent-model-empty .agent-model-empty-action:active{background:color-mix(in srgb,var(--text) 12%,transparent)}
 .agent-model-empty .agent-model-empty-action:disabled{opacity:.5}
+/* FEN-1206: post-onboarding launch-at-login prompt, flat card without decorative icons. */
+.login-item-prompt{margin-bottom:9px;padding:12px}
+.login-item-prompt-title{margin:0;font-size:13px;font-weight:500;line-height:18px;color:var(--text)}
+.login-item-prompt-body{margin:4px 0 10px;font-size:12px;line-height:1.45;color:var(--muted)}
+.login-item-prompt-actions{display:flex;align-items:center;gap:6px}
+.login-item-prompt-enable{height:28px;padding:0 12px;border:0;border-radius:7px;background:var(--text);color:var(--card);font-size:12px;font-weight:500;line-height:28px;transition:opacity .12s ease}
+.login-item-prompt-enable:hover:not(:disabled){opacity:.86;filter:none}
+.login-item-prompt-enable:active:not(:disabled){opacity:.74}
+.login-item-prompt-dismiss{height:28px;padding:0 10px;border:0;border-radius:7px;background:transparent;color:var(--muted);font-size:12px;font-weight:400;line-height:28px;transition:background-color .12s ease,color .12s ease}
+.login-item-prompt-dismiss:hover:not(:disabled){color:var(--text);background:color-mix(in srgb,var(--text) 6%,transparent);filter:none}
+.login-item-prompt-dismiss:active:not(:disabled){background:color-mix(in srgb,var(--text) 11%,transparent)}

@@ -215,6 +215,7 @@ function tab(name) {
   });
   syncTabIndicator();
   if (typeof requestAnimationFrame === 'function') requestAnimationFrame(syncTabIndicator);
+  window.renderLoginItemPrompt?.(name);
 }
 let providerUsage = null;
 let providerUsageError = false;
@@ -1168,6 +1169,7 @@ window.renderLoginItem = value => {
 };
 if (loginItemSwitch) loginItemSwitch.onclick = () => {
   loginItemSwitch.disabled = true;
+  send('settings:' + JSON.stringify({ login_item_prompted: true }));
   send('login-item:' + (loginItemSwitch.getAttribute('aria-checked') === 'true' ? 'off' : 'on'));
 };
 if (loginItemApproval) loginItemApproval.onclick = () => send('login-item:settings');

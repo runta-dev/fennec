@@ -358,11 +358,9 @@ func registerControlApplication(ctx context.Context, services *daemonServices, e
 			return nil, err
 		}
 		state, _ := value.(map[string]any)
-		if state["supported"] == true && state["initialized"] != true {
-			if state["enabled"] == true {
-				return platformLoginItem(ctx, "mark-initialized")
-			}
-			return platformLoginItem(ctx, "on")
+		// Never auto-register on launch (FEN-1206); only mark already-enabled installs.
+		if state["supported"] == true && state["initialized"] != true && state["enabled"] == true {
+			return platformLoginItem(ctx, "mark-initialized")
 		}
 		return value, nil
 	}

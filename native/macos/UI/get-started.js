@@ -184,7 +184,7 @@
     const signedIn = typeof authorized !== 'undefined' && authorized;
     const selectionKnown = typeof takeoverSelectionKnown !== 'undefined' && takeoverSelectionKnown;
     if (!signedIn) for (const name of Object.keys(lastTrue)) delete lastTrue[name];
-    if (!signedIn || !prefs.known || prefs.hidden || (prefs.done && !finishing)) { card.hidden = true; shown = ''; return; }
+    if (!signedIn || !prefs.known || prefs.hidden || (prefs.done && !finishing)) { card.hidden = true; shown = ''; window.renderLoginItemPrompt?.(); return; }
     // Keep the confirmed completion view stable until its short display ends.
     if (prefs.done && finishing) return;
     // A cloud computer prepared before counts as ready while Fennec checks it
@@ -233,7 +233,7 @@
     const close = el('button', 'icon ios-app-close gs-close'); close.type = 'button';
     close.setAttribute('aria-label', "[[i18n:ui.gs_hide]]"); close.title = "[[i18n:ui.gs_hide]]";
     close.innerHTML = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="m6 6 8 8M14 6l-8 8"/></svg>';
-    close.onclick = () => { prefs.hidden = true; card.hidden = true; shown = ''; save({ get_started_hidden: true }); };
+    close.onclick = () => { prefs.hidden = true; card.hidden = true; shown = ''; save({ get_started_hidden: true }); window.renderLoginItemPrompt?.(); };
     head.append(title, count, close);
     const progress = el('div', 'gs-progress');
     progress.setAttribute('aria-hidden', 'true');
@@ -256,6 +256,7 @@
     }
     if (doneCount === 3) card.append(el('p', 'gs-finished', "[[i18n:ui.gs_detach_hint]]"));
     card.hidden = false;
+    window.renderLoginItemPrompt?.();
   }
 
   const after = name => {

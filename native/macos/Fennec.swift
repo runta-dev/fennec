@@ -238,7 +238,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
 	        self.controlStarting=false
 	        self.controlReady=success
 	        guard success else{return}
-            self.configureDefaultLoginItem()
+            self.renderLoginItem()
 	        self.importPreferences()
             self.refreshAgents()
             self.pollState()
@@ -492,15 +492,14 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         alert.runModal()
     }
 
-    private func configureDefaultLoginItem() {
-        control.call("login-item.initialize") { [weak self] result in
-            if case .success(let value) = result { self?.render("renderLoginItem",[value]) }
-        }
-    }
     private func renderLoginItem(_ error: Bool = false) {
 	    guard controlReady else{return}
         control.call("login-item.status") { [weak self] result in
-            if case .success(let value) = result { self?.render("renderLoginItem",[value]) }
+            if case .success(let value) = result {
+                var payload = value as? [String:Any] ?? [:]
+                if error { payload["error"] = true }
+                self?.render("renderLoginItem",[payload])
+            }
         }
     }
     private func setLoginItem(_ enabled: Bool) {

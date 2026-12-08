@@ -30,7 +30,7 @@ func desktopSettingsResponse(home string, prefs desktopPreferences, summary audi
 		"permission_mode": effectivePermissionPreset(prefs), "sandbox_mode": policy.Mode, "sandbox_network": policy.Network,
 		"sandbox_roots": roots, "effective_sandbox_roots": policy.WritableRoots, "audit_summary": summary,
 		"theme": prefs.Theme, "theme_set": prefs.ThemeSet, "language": prefs.Language, "initialized": prefs.Initialized,
-		"get_started_done": prefs.GetStartedDone, "get_started_hidden": prefs.GetStartedHidden,
+		"get_started_done": prefs.GetStartedDone, "get_started_hidden": prefs.GetStartedHidden, "login_item_prompted": prefs.LoginItemPrompted,
 		"fennec_desktop": prefs.FennecDesktop, "agents_wrapped": wrappedGOOS == "darwin" && !prefs.NoAgentsWrapped, "wrapped_read_consent": prefs.WrappedReadConsent,
 		"wrapped_seen": prefs.WrappedSeen || prefs.WrappedReadConsent,
 		// askable_agents is live: hide the optional ask item when no CLI is here.
