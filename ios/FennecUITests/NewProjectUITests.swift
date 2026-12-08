@@ -54,7 +54,7 @@ final class NewProjectUITests: XCTestCase {
     func testNewProjectEnglish() {
         verifyNewProject(
             language: "en-US",
-            newProjectMenuTitle: "New project",
+            newProjectMenuTitle: "New workspace",
             defaultAgentLabel: "Default agent",
             screenshotName: "ios-new-project-en"
         )
@@ -63,7 +63,7 @@ final class NewProjectUITests: XCTestCase {
     func testNewProjectChinese() {
         verifyNewProject(
             language: "zh-CN",
-            newProjectMenuTitle: "新建项目",
+            newProjectMenuTitle: "新建工作区",
             defaultAgentLabel: "默认 Agent",
             screenshotName: "ios-new-project-zh"
         )

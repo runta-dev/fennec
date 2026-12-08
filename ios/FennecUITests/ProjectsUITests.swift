@@ -85,7 +85,8 @@ final class ProjectsUITests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
         field.typeText("117")
-        let hit = app.descendants(matching: .any)["request-117"].firstMatch
+        // Home lists request 117 too (FEN-1121), behind the sheet.
+        let hit = app.scrollViews["search-results"].descendants(matching: .any)["request-117"].firstMatch
         XCTAssertTrue(hit.waitForExistence(timeout: 5))
         shot(app, "24-search")
         hit.tap()

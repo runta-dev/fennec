@@ -553,6 +553,8 @@ struct RequestSearchSheet: View {
                     RequestSearchResults(query: query, open: open)
                 }
             }
+            // Home's rows stay behind the sheet with the same identifiers.
+            .accessibilityIdentifier("search-results")
             .pageBackground()
             .navigationTitle(L10n.text("ios.search"))
             .navigationBarTitleDisplayMode(.inline)
