@@ -61,7 +61,6 @@ export default function Pricing() {
       <HeroMeteors/>
       <section className="pricing-head">
         <h1><TextGenerate text="Pricing"/></h1>
-        <p><TextGenerate text="One always-on cloud home for your agents, billed through your Runta account. Model usage stays on your own provider plan or API key." delay={250} step={22}/></p>
       </section>
 
       <div className="plans">{plans.map(p =>
