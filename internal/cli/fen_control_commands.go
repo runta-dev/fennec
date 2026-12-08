@@ -168,10 +168,14 @@ func fenControlCommand(arguments []string, output io.Writer) (bool, error) {
 		}
 		method = "runtime.metrics"
 	case "runtime":
-		if len(args) != 2 || (args[1] != "status" && args[1] != "ensure" && args[1] != "retry") {
-			return true, fmt.Errorf("usage: fen runtime status|ensure|retry")
+		if len(args) != 2 || (args[1] != "status" && args[1] != "ensure" && args[1] != "retry" && args[1] != "start") {
+			return true, fmt.Errorf("usage: fen runtime status|ensure|retry|start")
 		}
-		method = "runtime." + args[1]
+		if args[1] == "start" {
+			method = "runtime.retry"
+		} else {
+			method = "runtime." + args[1]
+		}
 	case "chatgpt":
 		if len(args) == 2 && args[1] == "open" {
 			return true, chatgptOpen(output)
@@ -411,7 +415,7 @@ Usage: fen [attach [session-id]]
   fen workspaces [--local] | threads <workspace> [--local]
   fen session create|steer|status|output|answer|stop|retry|done [--json]
     Run fen session --help for flags, stdin input and exit codes.
-  fen runtime status|ensure|retry
+  fen runtime status|ensure|retry|start
   fen takeover [agent on|off | routing]
   fen chatgpt [status|on|off|open]  (run ChatGPT.app's codex app-server in the cloud)
   fen model <agent> [model|default] [effort]  (Cursor: the effort is part of the model id, pass none)

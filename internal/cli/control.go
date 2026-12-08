@@ -256,7 +256,7 @@ func registerControlApplication(ctx context.Context, services *daemonServices, e
 		prefs := settings.snapshot().(desktopPreferences)
 		return effectiveSandboxPolicy(home, prefs)
 	}
-	controller := &controlplane.Controller{Account: manager, Connectivity: network, Prepare: services.prepare, Session: services.session, Services: services.snapshot, CloudConnection: services.cloudConnection, RunningTerminal: services.runningTerminal, RelayActiveCommands: services.activeRelayCommands}
+	controller := &controlplane.Controller{Account: manager, Connectivity: network, Prepare: services.prepare, Session: services.session, Services: services.snapshot, CloudConnection: services.cloudConnection, UnreachableCause: services.cloudUnreachableCause, RunningTerminal: services.runningTerminal, RelayActiveCommands: services.activeRelayCommands}
 	controller.Additional = services.handlers(controller)
 	for method, handler := range services.tailnetHandlers() {
 		controller.Additional[method] = handler

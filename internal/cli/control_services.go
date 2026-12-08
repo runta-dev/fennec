@@ -241,6 +241,15 @@ func (s *daemonServices) prepare(ctx context.Context, principal account.Principa
 	s.mu.Unlock()
 	s.setInventory(epoch, true, nil)
 	defer s.setInventory(epoch, false, nil)
+	s.mu.Lock()
+	deadChannel := s.epoch == epoch && s.channel != nil && s.channel.needsRecovery()
+	owner, runtimeID := s.user, s.config.RuntimeID
+	s.mu.Unlock()
+	if deadChannel && owner != "" && runtimeID != "" {
+		if err := s.quiesceCloud(ctx, owner, runtimeID, epoch); err != nil {
+			return err
+		}
+	}
 	if handled, err := s.reconfigureExisting(ctx, epoch, output); handled {
 		return err
 	}
@@ -418,6 +427,9 @@ func (s *daemonServices) runtimeEvent(epoch uint64, event map[string]json.RawMes
 						listingStarted := time.Now()
 						var firstListing sync.Once
 						channel.mu.Lock()
+						channel.checkStatus = func(checkCtx context.Context) string {
+							return s.diagnoseUnreachableRuntime(checkCtx, epoch, channel.runtimeID)
+						}
 						channel.onListing = func(ctx context.Context, data []byte) {
 							firstListing.Do(func() {
 								log.Printf("session preparation first list ready elapsed_ms=%d", time.Since(listingStarted).Milliseconds())

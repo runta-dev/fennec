@@ -439,6 +439,7 @@ var mainPostPath = regexp.MustCompile(`^/v1/projects/[^/]+/main/messages$`)
 // where the board gives out runs (FEN-332), so the Mac sends it there rather
 // than into its replica, which would reach the cloud only by replication.
 var startPath = regexp.MustCompile(`^/v1/projects/[^/]+/requests(?:/[0-9]+/(?:continue|retry|file|form))?$`)
+var sessionCreatePath = regexp.MustCompile(`^/v1/projects/[^/]+/requests$`)
 var requestIndexPath = regexp.MustCompile(`^/v1/projects/[^/]+/requests/(?:index|changes)(?:/|$)`)
 var formActionPath = regexp.MustCompile(`^/v1/projects/[^/]+/requests/[0-9]+/(?:actions|secret-use)$`)
 
@@ -899,6 +900,11 @@ func installBoard(ctx context.Context, s *daemonServices, c *controlplane.Contro
 				callMethod = ""
 			}
 			remote := service.forCall(callMethod, params.Path)
+			if !remote.local && params.Method == http.MethodPost && sessionCreatePath.MatchString(params.Path) {
+				if err := c.EnsureStartedForLaunch(ctx); err != nil {
+					return nil, err
+				}
+			}
 			if !remote.local && params.Method == "POST" && mainPostPath.MatchString(params.Path) {
 				var fields map[string]any
 				if json.Unmarshal(params.Body, &fields) == nil && fields != nil {
@@ -1034,6 +1040,9 @@ func installBoard(ctx context.Context, s *daemonServices, c *controlplane.Contro
 		}
 		if (!board.Agents[params.Agent] && !shell) || len(params.Message) > 16000 || len(params.Model) > 80 || strings.ContainsAny(params.Model, "\x00\r\n") {
 			return nil, &control.Fault{Code: "invalid_params", Message: "Invalid session"}
+		}
+		if err := c.EnsureStartedForLaunch(ctx); err != nil {
+			return nil, err
 		}
 		message := strings.TrimSpace(params.Message)
 		if params.Project != "" {

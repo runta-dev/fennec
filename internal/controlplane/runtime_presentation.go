@@ -13,7 +13,9 @@ func runtimePreparation(state RuntimeState) map[string]string {
 		return map[string]string{"stage": state.Stage}
 	case "failed":
 		result["stage"] = "failed"
-		if result["status"] != "billing_restricted" && result["status"] != setup.HerdrUpdateRequiredStatus {
+		if state.Error == "billing_restricted" {
+			result["status"] = "billing_restricted"
+		} else if result["status"] != "billing_restricted" && result["status"] != setup.HerdrUpdateRequiredStatus {
 			result["status"] = "runtime_preparation_failed"
 			if state.Retrying {
 				result["stage"] = "setup_retrying"
@@ -35,6 +37,9 @@ func runtimePreparation(state RuntimeState) map[string]string {
 	}
 	if state.Connection == "unreachable" || state.Stage == "unreachable" {
 		result["stage"], result["status"] = "unreachable", "cloud_unreachable"
+		if state.Error == "billing_restricted" {
+			result["status"] = "billing_restricted"
+		}
 	} else if state.Connection == "session_unavailable" {
 		result["stage"], result["status"] = "session_unavailable", "session_unavailable"
 	}

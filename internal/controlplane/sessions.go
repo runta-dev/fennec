@@ -50,6 +50,15 @@ func (c *Controller) sessionHandler(operation string) control.Handler {
 		if !ok {
 			return nil, &control.Fault{Code: "login_required", Message: "Sign in before accessing sessions"}
 		}
+		operationCtx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		stop := context.AfterFunc(lifecycle, cancel)
+		defer stop()
+		if operation == "launch" {
+			if err := c.EnsureStartedForLaunch(operationCtx); err != nil {
+				return nil, err
+			}
+		}
 		runtime := c.runtimeSnapshot()
 		if runtime.Epoch != epoch || runtime.RuntimeID == "" {
 			return nil, &control.Fault{Code: "runtime_unavailable", Message: "Prepare the shared runtime first", Retryable: true}
@@ -57,10 +66,6 @@ func (c *Controller) sessionHandler(operation string) control.Handler {
 		if params.ExpectedRuntimeID != "" && params.ExpectedRuntimeID != runtime.RuntimeID {
 			return nil, &control.Fault{Code: "runtime_mismatch", Message: "Session runtime mismatch"}
 		}
-		operationCtx, cancel := context.WithCancel(ctx)
-		defer cancel()
-		stop := context.AfterFunc(lifecycle, cancel)
-		defer stop()
 		return c.Session(operationCtx, principal, runtime.RuntimeID, operation, params)
 	}
 }

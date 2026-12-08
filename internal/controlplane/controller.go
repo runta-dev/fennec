@@ -32,6 +32,7 @@ type Controller struct {
 	Prepare             func(context.Context, account.Principal, io.Writer) error
 	Session             func(context.Context, account.Principal, string, string, SessionParams) (any, error)
 	CloudConnection     func(epoch uint64) string
+	UnreachableCause    func(epoch uint64) string
 	RunningTerminal     func(epoch uint64, runtimeID string) *TerminalStatus
 	RelayActiveCommands func() int
 	mu                  sync.Mutex
