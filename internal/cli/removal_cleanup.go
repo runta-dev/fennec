@@ -175,7 +175,9 @@ func performRemovalCleanup(ctx context.Context, home, app string, entries []stri
 	for _, path := range []string{checkpointPath(home), installationCheckpointPath(home)} {
 		_ = os.Remove(path)
 	}
-	for _, name := range []string{"preparation.json", "preparation-cache-status.json", "route-results.json"} {
+	// cloud-consent.json too: after a reinstall each agent's first cloud
+	// launch asks again (FEN-1201).
+	for _, name := range []string{"preparation.json", "preparation-cache-status.json", "route-results.json", "cloud-consent.json"} {
 		_ = os.Remove(filepath.Join(home, ".config/fennec", name))
 	}
 	for _, entry := range entries {

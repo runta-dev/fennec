@@ -40,6 +40,20 @@ Three layers route a local command to the cloud computer:
    with no message. If the installed Fennec executable no longer exists, the
    launchers run the original agent and print
    `Fennec is no longer installed here. Running locally.`
+4. **Consent.** The first cloud launch of each agent from a terminal shows a
+   panel before anything is created in the cloud (`internal/cli/cloud_consent.go`,
+   FEN-1201): the agent will run on the cloud computer, keeps running while
+   the Mac sleeps or is offline, and can be switched back in the menu bar
+   (Agents, the agent, Run location: This Mac). Continue records the agent in
+   `~/.config/fennec/cloud-consent.json` and the panel does not return for it,
+   also after switching to This Mac and back; raising `cloudConsentVersion`
+   shows it to everyone again. "Switch back to This Mac" calls `takeover.set`
+   like the menu bar and execs the local CLI (offered only when one is
+   installed); Esc, Ctrl-C or q exits with status 130. Launches whose stdin
+   or stdout is not a terminal skip it and record nothing. Terminals under 34
+   columns or with `TERM=dumb` get a numbered prompt; `NO_COLOR` drops colors;
+   a non-UTF-8 locale gets an ASCII box in English. Delete the agent from
+   `cloud-consent.json` (or the file) to see it again.
 
 The shims, the shell block and the entry wrappers are installed in the launch
 broker's ready step (`internal/cli/launch_broker.go`), which runs only after
@@ -66,6 +80,7 @@ moves Codex Desktop back to this Mac (`disableLocked`).
 | Marked block in shell startup files | broker ready | yes | yes, while the daemon runs |
 | Entry wrapper and `.fennec-original.json` | broker ready or daemon repair | yes | yes, while the daemon runs |
 | `~/.config/fennec/takeover.json` and preferences | daemon | yes (data) | no |
+| `~/.config/fennec/cloud-consent.json` | first cloud launch | yes | yes, while the daemon runs |
 | `~/Library/LaunchAgents/com.runta.fennec.daemon.plist` | daemon install | yes | yes, while the daemon runs |
 | `CODEX_APP_SERVER_WS_URL` in launchd | ChatGPT bridge | **no** | **no** |
 | ChatGPT.app running with the bridge URL | ChatGPT bridge | **no** | **no** |

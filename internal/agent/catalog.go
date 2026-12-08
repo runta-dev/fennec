@@ -124,6 +124,17 @@ func CloudAgentIDs() []string {
 	return []string{"claude", "agy", "codex", "pi", "kimi", "zcode", "cursor", "grok", "opencode"}
 }
 
+// Name is the agent's name as the menu bar's Agents tab shows it, or id for
+// an agent outside the catalog.
+func Name(id string) string {
+	for _, d := range catalog {
+		if d.id == id {
+			return d.name
+		}
+	}
+	return id
+}
+
 // CodexDesktopID is ChatGPT.app's Codex (bundle com.openai.codex). Its codex
 // app-server can run on the cloud computer through Fennec's loopback bridge.
 // It is a desktop application, never a CLI agent prepared on the runtime.

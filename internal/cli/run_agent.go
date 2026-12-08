@@ -32,6 +32,14 @@ func runAgentOriginal(arguments []string, original string) error {
 	if err != nil {
 		return err
 	}
+	background := !isTerminal(os.Stdin) || !isTerminal(os.Stdout)
+	if !background {
+		// First cloud launch of this agent from a terminal: ask before
+		// anything is created in the cloud (FEN-1201).
+		if err := cloudConsentGate(home, arguments[0], original, arguments[1:]); err != nil {
+			return err
+		}
+	}
 	id, err := sessionid.Allocate(home)
 	if err != nil {
 		return err
@@ -50,7 +58,7 @@ func runAgentOriginal(arguments []string, original string) error {
 	if err != nil {
 		return err
 	}
-	intent := launcher.LaunchIntent{RequestID: id, Agent: arguments[0], Directory: directory, Arguments: args, Hooks: bindings, ClaudeSettings: settings, Prepare: true, Cold: os.Getenv("FENNEC_COLD_START") == "1", Background: !isTerminal(os.Stdin) || !isTerminal(os.Stdout)}
+	intent := launcher.LaunchIntent{RequestID: id, Agent: arguments[0], Directory: directory, Arguments: args, Hooks: bindings, ClaudeSettings: settings, Prepare: true, Cold: os.Getenv("FENNEC_COLD_START") == "1", Background: background}
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
 	defer cancel()
 	socket := filepath.Join(home, ".config/fennec/ipc/launch.sock")

@@ -148,7 +148,7 @@ func measure(binary, mode, root string, sample int) error {
 	if mode == "cold" {
 		cold = "1"
 	}
-	command.Env = append(os.Environ(), "TERM=xterm-256color", "NO_COLOR=", "FENNEC_DEBUG=", "FENNEC_COLD_START="+cold)
+	command.Env = append(os.Environ(), "TERM=xterm-256color", "NO_COLOR=", "FENNEC_DEBUG=", "FENNEC_COLD_START="+cold, "FENNEC_SKIP_CLOUD_CONSENT=1")
 	command.Dir = directory
 	started := time.Now()
 	terminal, err := pty.StartWithSize(command, &pty.Winsize{Rows: 40, Cols: 120})
