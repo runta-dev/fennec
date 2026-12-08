@@ -12,7 +12,9 @@ import (
 	"io"
 	"net/url"
 	"os"
+	"os/signal"
 	"strings"
+	"syscall"
 	"text/tabwriter"
 	"time"
 
@@ -27,11 +29,14 @@ const fenbaseAdminHelp = `Fenbase server administration (administrators only)
   fen admin status [--json] [--context NAME]     sessions, resources, disk, workspaces and users
   fen admin sessions [--json] [--context NAME]   running sessions with their CPU, memory and storage
   fen admin workspaces [--json] [--context NAME] workspaces with sessions and storage
-  fen admin dashboard [--context NAME]           print the dashboard address for this server
+  fen admin dashboard [--context NAME]           print address; SSH contexts open a temporary local dashboard
 
 --json prints the admin.status result (or its sessions / workspaces list)
 unchanged; the dashboard reads the same data. The administrator is the account
 created by fenbase init, plus any added with fenbase user-add --admin.
+
+SSH dashboards open in your browser and stay active until Ctrl+C.
+Use --no-open or --json to print the local URL without opening a browser.
 `
 
 func fenAdminCommand(arguments []string, output io.Writer) error {
@@ -44,6 +49,7 @@ func fenAdminCommand(arguments []string, output io.Writer) error {
 	flags.SetOutput(io.Discard)
 	contextName := flags.String("context", "", "Fenbase context for this command")
 	insecure := flags.Bool("insecure-loopback", false, "allow a loopback FENBASE_URI without TLS")
+	noOpen := flags.Bool("no-open", false, "print the SSH dashboard URL without opening a browser")
 	asJSON := flags.Bool("json", false, "print JSON")
 	positional, err := parseInterspersed(flags, arguments[1:])
 	if err != nil || len(positional) != 0 {
@@ -59,6 +65,39 @@ func fenAdminCommand(arguments []string, output io.Writer) error {
 	}
 	switch command {
 	case "dashboard":
+		target, err := settings.Target()
+		if err != nil {
+			return err
+		}
+		if target.SSH != nil {
+			ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+			defer stop()
+			forward, err := fenbaselink.ForwardDashboard(ctx, settings)
+			if err != nil {
+				return err
+			}
+			defer forward.Close()
+			if *asJSON {
+				err = json.NewEncoder(output).Encode(map[string]string{"url": forward.URL})
+			} else {
+				_, err = fmt.Fprintln(output, forward.URL)
+			}
+			if err != nil {
+				return err
+			}
+			if !*noOpen && !*asJSON {
+				if err := openInBrowser(forward.URL); err != nil {
+					fmt.Fprintf(os.Stderr, "Could not open browser: %v. Open the address above manually.\n", err)
+				}
+			}
+			fmt.Fprintln(os.Stderr, "Dashboard SSH forwarding is active. Press Ctrl+C to close it.")
+			select {
+			case <-ctx.Done():
+				return nil
+			case err := <-forward.Done:
+				return err
+			}
+		}
 		address, err := adminDashboardURL(settings)
 		if err != nil {
 			return err
@@ -113,16 +152,12 @@ func fetchAdminStatus(settings fenbaselink.Settings) (fenbase.AdminStatus, error
 // adminDashboardURL maps the context's protocol endpoint (wss://host:port/v1)
 // to the dashboard on the same listener (https://host:port/admin/).
 func adminDashboardURL(settings fenbaselink.Settings) (string, error) {
-	// A context that reaches the server through a Runta SSH gateway
-	// (?ssh=, FEN-1232) names the cloud computer's own loopback address, which
-	// a browser here cannot open. fen admin status works there; the dashboard
-	// needs a local forward of that same tunnel.
-	if parsed, err := url.Parse(strings.TrimSpace(settings.URI)); err == nil && parsed.Query().Get("ssh") != "" {
-		return "", errors.New("this context reaches Fenbase through a Runta SSH gateway: the dashboard is on the cloud computer's loopback and needs a local port forward; use fen admin status meanwhile")
-	}
 	target, err := settings.Target()
 	if err != nil {
 		return "", err
+	}
+	if target.SSH != nil {
+		return "", errors.New("SSH dashboard requires an active local forward")
 	}
 	endpoint, err := url.Parse(target.Endpoint)
 	if err != nil {

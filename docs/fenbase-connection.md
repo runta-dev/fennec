@@ -88,8 +88,16 @@ fen admin dashboard [--context NAME]             https://host:port/admin/ for th
 `--json` prints the `admin.status` result unchanged, the same data the web
 dashboard at `/admin/` shows. Other accounts get "this Fenbase account is not a
 server administrator". Through a Runta SSH gateway (`?ssh=`) the CLI works as
-is; the dashboard is on the cloud computer's loopback and needs a local
-forward of that tunnel (`fenbase/DESIGN.md`, Server administration).
+is. `fen admin dashboard --context NAME` automatically connects through `DialSSH`,
+checks `/admin/`, opens a temporary `http://127.0.0.1:<port>/admin/` address in the
+browser, and stays running until Ctrl+C (or SIGTERM). Exiting closes the local
+listener, browser connections, and SSH client. Gateway disconnects and forwarding
+failures end the command with an error. Browser launch failure leaves the printed
+address usable manually. `--no-open` skips browser launch; `--json` prints
+`{"url":"..."}` and also skips launch. Both still keep the forward alive until
+the command exits. Direct contexts continue to print their original URL and exit.
+The browser still requires Fenbase administrator sign-in; no credentials are put
+in the local URL. No manual `ssh -L` or Runta backend changes are needed.
 
 ## Files and how the clients share them
 
