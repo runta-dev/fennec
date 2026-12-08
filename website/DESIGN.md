@@ -36,7 +36,9 @@ family); code uses Geist Mono Variable from `vercel/geist-font`,
 `public/fonts/` with the Geist SIL Open Font License alongside, and a
 size-matched Arial fallback (`Geist Fallback` in `app/design-system.css`)
 keeps text from reflowing while Geist loads. No third-party font request is
-needed at runtime. The Year page adds Bricolage Grotesque for its cards.
+needed at runtime. The Year page adds Bricolage Grotesque for its cards, and
+the "Fennec" wordmark uses Inter SemiBold (`Inter-SemiBold.woff2`, Latin) to
+match the "Runta" wordmark on runta.com.
 
 HeroLoop, WorkflowArchitecture, MagpieArchitecture, permission and worker
 figures retain their original vector/HTML geometry and information. Their
