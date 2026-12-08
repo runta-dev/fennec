@@ -11,8 +11,13 @@
 
 .plans { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
 .plan { display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 24px; }
-/* The featured plan (Starter, Most popular) is outlined in the accent. */
-.plan.is-featured { border-color: var(--plan-accent); box-shadow: 0 0 0 1px var(--plan-accent); }
+/* The featured plan (Starter, Most popular): a thin accent edge, a faint accent
+   wash at the top of the card and a soft glow beneath it. */
+.plan.is-featured {
+  border-color: color-mix(in srgb, var(--plan-accent) 70%, transparent);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--plan-accent) 10%, var(--card)) 0%, var(--card) 42%);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--plan-accent) 22%, transparent), 0 18px 48px -24px color-mix(in srgb, var(--plan-accent) 60%, transparent);
+}
 .plan-head { padding-bottom: 18px; margin-bottom: 18px; border-bottom: 1px solid var(--border); }
 .plan-head h2 { display: flex; align-items: center; gap: 10px; margin: 0 0 6px; font-size: 19px; font-weight: 500; letter-spacing: -0.01em; }
 .plan-head p { margin: 0; font-size: 14px; color: var(--muted); }
