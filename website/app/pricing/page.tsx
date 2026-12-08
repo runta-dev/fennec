@@ -23,7 +23,7 @@ const download = '/download/fennec/latest';
 const runtaPlans = 'https://dashboard.runta.com/usage?view=plans';
 type Plan = {
   name: string; tagline: string; badge?: string; featured?: boolean;
-  price: string; per?: string; note: string;
+  price: string; per?: string;
   action: { label: string; href: string; primary?: boolean };
   features: string[];
 };
@@ -31,25 +31,25 @@ type Plan = {
 const plans: Plan[] = [
   {
     name: 'Self-hosted', tagline: 'On a Linux server you run',
-    price: 'Free', note: 'No Runta account',
+    price: 'Free',
     action: { label: 'Get started', href: '/self-hosted/' },
     features: ['Fennec’s cloud computer on your own server, with Docker', 'Your Mac connects straight to it over SSH', 'You pay your server provider, not Runta'],
   },
   {
     name: 'Starter', tagline: 'Your agents’ own cloud computer', badge: 'Most popular', featured: true,
-    price: '$30', per: '/month', note: 'About $1 a day',
+    price: '$30', per: '/month',
     action: { label: 'Start with Starter', href: runtaPlans, primary: true },
     features: ['Best for web development and light workloads', 'Up to 4 vCPU / 8 GiB', 'Disk up to 50 GiB', 'Max 4 dev boxes', 'Always on, even with your laptop closed', 'Your files and sessions are kept'],
   },
   {
     name: 'Pro', tagline: 'Double the resources',
-    price: '$50', per: '/month', note: 'About $1.70 a day',
+    price: '$50', per: '/month',
     action: { label: 'Start with Pro', href: runtaPlans },
     features: ['Best for heavy jobs like compiling backends', 'Up to 8 vCPU / 16 GiB', 'Disk up to 100 GiB', 'Max 8 dev boxes', 'Always on, even with your laptop closed', 'Your files and sessions are kept', 'Faster builds and more agents at once'],
   },
   {
     name: 'Enterprise', tagline: 'Built around your team',
-    price: 'Custom', note: 'Run it your way',
+    price: 'Custom',
     action: { label: 'Talk to us', href: 'mailto:support@runta.com?subject=Fennec%20Enterprise' },
     features: ['Bring your own cloud: AWS, GCP, Azure, or on-prem', 'Custom specs and fleets of cloud computers', 'Co-designed with our team for your workflow', 'Invoice billing'],
   },
@@ -72,7 +72,6 @@ export default function Pricing() {
             <p>{p.tagline}</p>
             <div className="plan-price">
               <div><strong>{p.price}</strong>{p.per && <span>{p.per}</span>}</div>
-              <p>{p.note}</p>
             </div>
             <a className={'button plan-action ' + (p.action.primary ? 'primary' : 'secondary')} href={p.action.href}>{p.action.label}</a>
           </header>
