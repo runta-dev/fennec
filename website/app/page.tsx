@@ -20,10 +20,10 @@ const showComparison = false;
 // The "Any agent. Any provider." Magpie routing section
 // (components/MagpieArchitecture.tsx) is hidden too.
 const showRouting = false;
-// Every Download button reads the same as the header's; step 1 of the setup
-// says the build needs Apple Silicon.
+// Every Download button reads the same as the header's, with the Apple
+// Silicon requirement in small type underneath.
 function Start() {
-  return <a className="button primary download-button" href={download}><Download size={17}/><span className="download-label">Download for Mac</span></a>;
+  return <span className="download-stack"><a className="button primary download-button" href={download}><Download size={17}/>Download for Mac</a><small className="download-hint">Apple Silicon (M1 or later)</small></span>;
 }
 
 export default function Home() {

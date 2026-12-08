@@ -9,7 +9,7 @@ export const repo = 'https://github.com/runta-dev/fennec';
 export type Brand = { name: string; sub?: string; logo: string; home: string; nav: { label: string; href: string; tag?: string }[] };
 
 // Links are absolute ("/self-hosted/") so they work from every page. Fennec's
-// header shows no nav links (only the wordmark and Download); the theme toggle
+// header shows the wordmark, a Pricing link and Download; the theme toggle
 // sits at the end of the footer, which links Pricing, Self-hosted, Year with
 // Agents (once yearLive.ts says it is live), GitHub, Runta and Privacy.
 export const fennecBrand: Brand = {
@@ -27,7 +27,7 @@ function Wordmark({ brand, size }: { brand: Brand; size: number }) {
 // cta.short, when given, replaces the label on phone-width screens so the
 // button leaves room for "by Runta".
 export function SiteHeader({ brand = fennecBrand, cta = { label: 'Get started', href: repo + '#get-started' } }: { brand?: Brand; cta?: { label: string; short?: string; href: string } | null }) {
-  return <header className={'site-header' + (brand === fennecBrand ? ' fennec-header' : '')}><span className="brand-lockup"><Wordmark brand={brand} size={34}/><a className="brand-by" href={runta}>by Runta</a></span>{brand !== fennecBrand && <nav aria-label="Main navigation">{brand.nav.map(l => <a key={l.href} href={l.href}>{l.label}{l.tag && <span className="nav-tag">{l.tag}</span>}</a>)}<a href={repo}>GitHub <ArrowUpRight size={12}/></a></nav>}<div className="header-actions">{cta && <a className="nav-download" href={cta.href}>{cta.short ? <><span className="cta-long">{cta.label}</span><span className="cta-short">{cta.short}</span></> : cta.label} <ArrowDown size={14}/></a>}</div></header>;
+  return <header className={'site-header' + (brand === fennecBrand ? ' fennec-header' : '')}><span className="brand-lockup"><Wordmark brand={brand} size={34}/><a className="brand-by" href={runta}>by Runta</a></span>{brand !== fennecBrand && <nav aria-label="Main navigation">{brand.nav.map(l => <a key={l.href} href={l.href}>{l.label}{l.tag && <span className="nav-tag">{l.tag}</span>}</a>)}<a href={repo}>GitHub <ArrowUpRight size={12}/></a></nav>}<div className="header-actions">{brand === fennecBrand && <a className="header-link" href="/pricing/">Pricing</a>}{cta && <a className="nav-download" href={cta.href}>{cta.short ? <><span className="cta-long">{cta.label}</span><span className="cta-short">{cta.short}</span></> : cta.label} <ArrowDown size={14}/></a>}</div></header>;
 }
 
 export function SiteFooter({ brand = fennecBrand, tagline = 'Always-on home for your agents.' }: { brand?: Brand; tagline?: string }) {

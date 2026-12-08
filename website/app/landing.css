@@ -1,9 +1,9 @@
 /* Homepage storytelling; shared styles and the Computer Use page stay separate. */
 .fennec-landing .hero { padding-top:65px; padding-bottom:36px; }
 .fennec-landing .hero-actions { flex-wrap:wrap; }
-/* Download buttons name the platform in a quieter tone to the right of the label. */
-.download-label { display:inline-flex; align-items:baseline; gap:8px; }
-.download-label small { font-size:.8em; font-weight:400; opacity:.65; }
+/* Rows holding a Download button align to the top, so the Apple Silicon hint
+   under it (fennec.css) hangs below the row instead of shifting its neighbours. */
+.fennec-landing .hero-actions { align-items:flex-start; }
 .agent-icon-stack { display:inline-flex; align-items:center; flex-shrink:0; margin-block:-1px; }
 .agent-icon-badge { display:inline-flex; align-items:center; justify-content:center; width:20px; height:20px; border-radius:50%; overflow:hidden; border:1.5px solid #f0f0f0; box-sizing:border-box; position:relative; flex-shrink:0; }
 .agent-icon-badge:not(:first-child) { margin-left:-6px; }
@@ -66,7 +66,8 @@
 .setup-costs dt { font-weight:500; }
 .setup-costs dd { margin:0; color:var(--muted); line-height:1.5; }
 .setup-costs .costs-note { font-size:11px; margin:3px 0 20px; }
-.setup-actions { display:flex; align-items:center; gap:26px; margin-top:32px; }
+.setup-actions { display:flex; align-items:flex-start; gap:26px; margin-top:32px; }
+.setup-actions .text-link { min-height:42px; display:inline-flex; align-items:center; }
 .sr-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
 .computer-use-aside { display:flex; gap:28px; align-items:center; justify-content:space-between; padding:24px 0; border-block:1px solid var(--border); }
 .computer-use-aside strong { font-size:14px; font-weight:500; }

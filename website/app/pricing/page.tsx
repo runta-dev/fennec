@@ -25,14 +25,14 @@ const plans: Plan[] = [
   {
     name: 'Starter', tagline: 'Your agents’ own cloud computer',
     price: '$30', per: '/month', note: 'About $1 a day',
-    features: ['4 vCPU, 8 GiB memory, 50 GiB disk', 'Always on, even with your laptop closed', 'Your files and sessions are kept'],
+    features: ['4 vCPU, 8 GiB memory, 50 GiB disk', '4 concurrent dev boxes', 'Always on, even with your laptop closed', 'Your files and sessions are kept'],
     includes: 'Includes 3,000 vCPU-hours, 6,000 GiB-hours of memory and 37,500 GiB-hours of disk a month, enough to run this computer all month.',
   },
   {
     name: 'Pro', tagline: 'Double the resources', badge: 'Best value',
     price: '$50', per: '/month', note: 'About $1.70 a day',
     lead: 'Everything in Starter, plus:',
-    features: ['8 vCPU, 16 GiB memory, 100 GiB disk', 'Faster builds and more agents at once'],
+    features: ['8 vCPU, 16 GiB memory, 100 GiB disk', '8 concurrent dev boxes', 'Faster builds and more agents at once'],
     includes: 'Includes 6,000 vCPU-hours, 12,000 GiB-hours of memory and 75,000 GiB-hours of disk a month, enough to run this computer all month.',
   },
   {
@@ -55,10 +55,8 @@ export default function Pricing() {
       <div className="plans">{plans.map(p =>
         <article key={p.name} className="plan" aria-labelledby={'plan-' + p.name}>
           <header className="plan-head">
-            <div>
-              <h2 id={'plan-' + p.name}>{p.name}{p.badge && <span className="plan-badge">{p.badge}</span>}</h2>
-              <p>{p.tagline}</p>
-            </div>
+            <h2 id={'plan-' + p.name}>{p.name}{p.badge && <span className="plan-badge">{p.badge}</span>}</h2>
+            <p>{p.tagline}</p>
             <div className="plan-price">
               <div><strong>{p.price}</strong>{p.per && <span>{p.per}</span>}</div>
               <p>{p.note}</p>
@@ -80,7 +78,7 @@ export default function Pricing() {
       </section>
 
       <section className="pricing-cta">
-        <a className="button primary" href={download}><Download size={17}/>Download for Mac</a>
+        <span className="download-stack"><a className="button primary" href={download}><Download size={17}/>Download for Mac</a><small className="download-hint">Apple Silicon (M1 or later)</small></span>
         <a className="text-link" href={repo + '#get-started'}>Setup guide <ArrowUpRight size={15}/></a>
       </section>
     </main>
