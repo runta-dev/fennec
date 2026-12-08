@@ -52,7 +52,7 @@ export default function Home() {
       </section>
 
       <section className="landing-benefits" id="how-it-works" aria-labelledby="benefits-title">
-        <div className="landing-section-heading" data-reveal><h2 id="benefits-title">A home that never sleeps.<br/><span>Built from machines you own.</span></h2></div>
+        <div className="landing-section-heading" data-reveal><h2 id="benefits-title">A home that never sleeps.</h2></div>
         <article className="benefit-row" data-reveal>
           <div className="benefit-copy"><h3>Always on.</h3><p>Close your laptop and the session is still there. The cloud computer keeps the work going and scales up or down with your workload.</p></div>
           <WorkflowArchitecture/>
