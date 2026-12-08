@@ -41,19 +41,15 @@
 @media(max-width:760px){.cu-bench{margin:0 24px;padding-bottom:60px}.cu-bench h2{font-size:30px;letter-spacing:-1px}.cu-table-card{padding:18px 14px;overflow-x:auto}.cu-table-head{flex-direction:column;gap:4px}.cu-score{min-width:180px}.cu-bar{max-width:90px}}
 /* Sub-brand lockup (Fennec Computer Use) and its hero. */
 .wordmark{white-space:nowrap}.brand-lockup{display:flex;align-items:center;gap:10px;min-width:0}.brand-by{font-size:13px;color:color-mix(in srgb,var(--text) 80%,transparent);white-space:nowrap;padding-top:3px}.brand-by:hover{color:var(--text)}.header-link{font-size:14px;color:color-mix(in srgb,var(--text) 88%,transparent);padding:7px 8px;white-space:nowrap}.header-link:hover{color:var(--text)}.cta-short{display:none}@media(max-width:480px){.cta-long{display:none}.cta-short{display:inline}.brand-lockup{flex-direction:column;align-items:flex-start;gap:0}.brand-by{font-size:11px;padding:0;margin:-4px 0 0 41px}}
-/* Hero background (components/HeroMeteors.tsx): meteors streaking across the
-   first screen, from the very top of the page (behind the see-through
-   header) down, fading out at its foot and scrolling away with the page.
-   Each is a 2px amber head with an 80px orange tail, turned 215deg and slid
-   900px along that line (Aceternity UI's Meteors). The main it sits in is
-   isolated so they paint above the page background but below everything
-   else; under reduced motion they are hidden. */
+/* Hero background (components/HeroGlow.tsx): a soft orange glow filling the
+   first screen, from the very top of the page (behind the see-through header)
+   down, fading out at its foot and scrolling away with the page. Three
+   blurred radial gradients: fox orange at the top centre, amber to the left,
+   warm red to the right. The main it sits in is isolated so the glow paints
+   above the page background but below everything else. */
 .fennec-landing,.pricing-page{position:relative;isolation:isolate}
 .hero-bg{position:absolute;top:-120px;left:50%;width:100vw;height:calc(100svh + 120px);transform:translateX(-50%);z-index:-1;pointer-events:none;overflow:hidden;-webkit-mask-image:linear-gradient(to bottom,#000 55%,transparent);mask-image:linear-gradient(to bottom,#000 55%,transparent)}
-.hero-meteors span{position:absolute;width:2px;height:2px;border-radius:50%;background:#fdba74;box-shadow:0 0 0 1px rgba(255,255,255,.08),0 0 8px 1px rgba(245,180,74,.55);transform:rotate(215deg);opacity:0;animation-name:meteor;animation-timing-function:linear;animation-iteration-count:infinite}
-.hero-meteors span::before{content:"";position:absolute;top:50%;transform:translateY(-50%);width:80px;height:1px;background:linear-gradient(90deg,#f28629,transparent)}
-@keyframes meteor{0%{transform:rotate(215deg) translateX(0);opacity:1}70%{opacity:1}100%{transform:rotate(215deg) translateX(-900px);opacity:0}}
-@media(prefers-reduced-motion:reduce){.hero-meteors span{display:none}}
+.hero-glow::before{content:"";position:absolute;inset:-80px;background:radial-gradient(ellipse 55% 45% at 50% 8%,rgba(242,134,41,.34),transparent 70%),radial-gradient(ellipse 38% 34% at 18% 18%,rgba(245,180,74,.16),transparent 70%),radial-gradient(ellipse 38% 34% at 82% 22%,rgba(217,72,47,.15),transparent 70%);filter:blur(40px)}
 /* Fennec's header is transparent at the very top of the page, so the aurora
    shows through it, and fades to dark glass once the page scrolls
    (data-at-top comes from the script in app/layout.tsx; without it the header

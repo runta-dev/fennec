@@ -1,7 +1,7 @@
 import { Check } from 'lucide-react';
 import { SiteHeader, SiteFooter } from '../../components/SiteChrome';
 import TextGenerate from '../../components/TextGenerate';
-import HeroMeteors from '../../components/HeroMeteors';
+import HeroGlow from '../../components/HeroGlow';
 import './pricing.css';
 
 export const metadata = {
@@ -58,7 +58,7 @@ export default function Pricing() {
   return <>
     <SiteHeader cta={{ label: 'Download for Mac', short: 'Download', href: download }}/>
     <main className="pricing-page">
-      <HeroMeteors/>
+      <HeroGlow/>
       <section className="pricing-head">
         <h1><TextGenerate text="Pricing"/></h1>
       </section>
