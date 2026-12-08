@@ -137,3 +137,29 @@ test('page removal fences pending status reads and reconnect callbacks', async (
   assert.equal(check.timers.size, 0);
   assert.equal(check.rfb, original);
 });
+
+test('remote copy reaches the Mac only while the screen is open for input (FEN-1199)', async () => {
+  const check = await client();
+  check.rfb.handlers.clipboard({detail: {text: 'preview'}});
+  assert.deepEqual(check.messages.filter(message => typeof message === 'object'), []);
+  check.context.window.fennecComputerMode(true);
+  check.rfb.handlers.clipboard({detail: {text: 'copied'}});
+  check.rfb.handlers.clipboard({detail: {text: ''}});
+  assert.deepEqual(check.messages.filter(message => typeof message === 'object'), [{clipboard: 'copied'}]);
+});
+
+test('Command C, X and A become the remote Ctrl shortcut (FEN-1199)', async () => {
+  const check = await client();
+  check.context.window.fennecComputerShortcut('c');
+  assert.deepEqual(check.rfb.keys, []);
+  check.context.window.fennecComputerMode(true);
+  check.event('mousedown');
+  check.rfb.keys.length = 0;
+  check.event('keydown', {key: 'c', code: 'KeyC', metaKey: true});
+  assert.deepEqual(check.rfb.keys, [[0xffeb, 'MetaLeft', false], [0xffec, 'MetaRight', false], [0xffe3, 'ControlLeft', true], [0x63, 'KeyC'], [0xffe3, 'ControlLeft', false]]);
+  check.rfb.keys.length = 0;
+  check.context.window.fennecComputerShortcut('x');
+  assert.deepEqual(check.rfb.keys.at(-2), [0x78, 'KeyX']);
+  check.context.window.fennecComputerShortcut('z');
+  assert.deepEqual(check.rfb.keys.at(-2), [0x78, 'KeyX']);
+});

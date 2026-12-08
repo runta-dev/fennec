@@ -131,10 +131,38 @@ async function connect(resume = false, retrying = false) {
     status.hidden = true;
     connect(false, true);
   });
+  // FEN-1199: text copied in the remote browser goes to the Mac pasteboard
+  // (plain text only, never logged). noVNC drops it while view-only, so the
+  // inline preview never touches the Mac clipboard.
+  rfb.addEventListener('clipboard', event => {
+    const text = event.detail?.text;
+    if (current !== generation || stopped || !interactive || typeof text !== 'string' || !text) return;
+    window.webkit?.messageHandlers.computer.postMessage({clipboard: text});
+  });
   rfb.addEventListener('securityfailure', () => { status.hidden = false; });
 }
+// FEN-1199: the remote browser is Linux Chromium, where copy, cut and select
+// all are Ctrl shortcuts; noVNC forwards Command as Super, which Chromium
+// ignores. Release Super and send the Ctrl shortcut instead.
+const shortcuts = {c: [0x63, 'KeyC'], x: [0x78, 'KeyX'], a: [0x61, 'KeyA']};
+window.fennecComputerShortcut = key => {
+  const shortcut = shortcuts[key];
+  if (!shortcut || !rfb || !interactive || rfb.viewOnly) return;
+  rfb.sendKey(0xffeb, 'MetaLeft', false);
+  rfb.sendKey(0xffec, 'MetaRight', false);
+  rfb.sendKey(0xffe3, 'ControlLeft', true);
+  rfb.sendKey(...shortcut);
+  rfb.sendKey(0xffe3, 'ControlLeft', false);
+};
 document.addEventListener('keydown', event => {
-  if (event.metaKey && event.code === 'KeyV') event.stopImmediatePropagation();
+  if (!event.metaKey) return;
+  if (event.code === 'KeyV') { event.stopImmediatePropagation(); return; }
+  if (event.ctrlKey || event.altKey || event.shiftKey) return;
+  const key = {KeyC: 'c', KeyX: 'x', KeyA: 'a'}[event.code];
+  if (!key || !interactive || !rfb || rfb.viewOnly) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  window.fennecComputerShortcut(key);
 }, true);
 document.addEventListener('paste', event => {
   const text = event.clipboardData?.getData('text/plain');

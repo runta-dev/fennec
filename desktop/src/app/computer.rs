@@ -420,19 +420,58 @@ mod native {
         }
     }
 
+    /// FEN-1199: the cloud browser runs on Linux, where copy is Ctrl+C. noVNC
+    /// forwards ⌘ as Super, so ⌘C/⌘X/⌘A never reached Chromium as a copy,
+    /// cut or select-all. While the screen is open for input these become
+    /// the remote Ctrl shortcut; the copied text comes back as a `clipboard`
+    /// script message.
+    fn shortcut(web: &AnyObject, event: &AnyObject) -> bool {
+        let (flags, code): (usize, u16) = unsafe { (msg_send![event, modifierFlags], msg_send![event, keyCode]) };
+        if flags & (1 << 20) == 0 || flags & ((1 << 17) | (1 << 18) | (1 << 19)) != 0 { return false; }
+        let key = match code { 8 => "c", 7 => "x", 0 => "a", _ => return false };
+        let Some(id) = surface_id(web) else { return false; };
+        let interactive = SURFACES.with(|surfaces| surfaces.borrow().get(&id).is_some_and(|surface| surface.expanded.is_some() && !surface.closing));
+        if !interactive { return false; }
+        unsafe {
+            let script = NSString::from_str(&format!("window.fennecComputerShortcut?.('{key}')"));
+            let _: () = msg_send![web, evaluateJavaScript: &*script, completionHandler: std::ptr::null::<AnyObject>()];
+        }
+        true
+    }
+
+    /// FEN-1199: text the remote browser copied, written to the Mac
+    /// pasteboard as plain text only. The text is never logged.
+    fn copy_to_pasteboard(body: &AnyObject) {
+        unsafe {
+            let is_dictionary: Bool = msg_send![body, isKindOfClass: class!(NSDictionary)];
+            if !is_dictionary.as_bool() { return; }
+            let key = NSString::from_str("clipboard");
+            let text: Option<Retained<AnyObject>> = msg_send![body, objectForKey: &*key];
+            let Some(text) = text else { return; };
+            let is_string: Bool = msg_send![&*text, isKindOfClass: class!(NSString)];
+            let length: usize = if is_string.as_bool() { msg_send![&*text, length] } else { 0 };
+            if length == 0 { return; }
+            let board: Retained<AnyObject> = msg_send![class!(NSPasteboard), generalPasteboard];
+            let _: isize = msg_send![&*board, clearContents];
+            let kind = NSString::from_str("public.utf8-plain-text");
+            let _: Bool = msg_send![&*board, setString: &*text, forType: &*kind];
+        }
+    }
+
     unsafe extern "C-unwind" fn key_equivalent(web: &AnyObject, _: Sel, event: &AnyObject) -> Bool {
         if escape(web, event) { return Bool::YES; }
         if paste(web, event) { return Bool::YES; }
+        if shortcut(web, event) { return Bool::YES; }
         unsafe { msg_send![super(web, class!(WKWebView)), performKeyEquivalent: event] }
     }
 
     unsafe extern "C-unwind" fn local_key_equivalent(web: &AnyObject, _: Sel, event: &AnyObject) -> Bool {
-        Bool::new(escape(web, event) || paste(web, event))
+        Bool::new(escape(web, event) || paste(web, event) || shortcut(web, event))
     }
 
     unsafe extern "C-unwind" fn key_down(web: &AnyObject, _: Sel, event: &AnyObject) {
         if escape(web, event) { return; }
-        if !paste(web, event) {
+        if !paste(web, event) && !shortcut(web, event) {
             unsafe { let _: () = msg_send![super(web, class!(WKWebView)), keyDown: event]; }
         }
     }
@@ -700,6 +739,8 @@ mod native {
             let web: Option<Retained<AnyObject>> = msg_send![message, webView];
             let Some(web) = web else { return; };
             let body: Retained<AnyObject> = msg_send![message, body];
+            let is_dictionary: Bool = msg_send![&*body, isKindOfClass: class!(NSDictionary)];
+            if is_dictionary.as_bool() { copy_to_pasteboard(&body); return; }
             let body: Retained<NSString> = msg_send![&*body, description];
             match body.to_string().as_str() {
                 "ready" => {
