@@ -36,7 +36,7 @@ const plans: Plan[] = [
     features: ['Fennec’s cloud computer on your own server, with Docker', 'Your Mac connects straight to it over SSH', 'You pay your server provider, not Runta'],
   },
   {
-    name: 'Starter', tagline: 'Your agents’ own cloud computer', badge: 'Most popular', featured: true,
+    name: 'Starter', tagline: 'Your agents’ own cloud home', badge: 'Most popular', featured: true,
     price: '$30', per: '/month',
     action: { label: 'Start with Starter', href: runtaPlans, primary: true },
     features: ['Best for web development and light workloads', 'Up to 4 vCPU / 8 GiB', 'Disk up to 50 GiB', 'Max 4 dev boxes', 'Always on, even with your laptop closed', 'Your files and sessions are kept'],
