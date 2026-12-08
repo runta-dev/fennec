@@ -3,6 +3,7 @@ package fenbase
 import (
 	"bufio"
 	"bytes"
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"os"
@@ -85,7 +86,10 @@ type AdminCounts struct {
 }
 
 type AdminSession struct {
-	ID            string     `json:"id"`
+	ID string `json:"id"`
+	// Title is the session's first prompt, cut to one line of at most
+	// adminTitleRunes; empty until the session has been sent one.
+	Title         string     `json:"title,omitempty"`
 	Harness       string     `json:"harness"`
 	State         string     `json:"state"`
 	Ready         bool       `json:"ready"`
@@ -126,6 +130,9 @@ type adminMetrics struct {
 	percent   map[int]float64
 	hostPct   *float64
 
+	titleMu sync.Mutex
+	titles  map[string]string
+
 	diskMu    sync.Mutex
 	diskAt    time.Time
 	diskUsage dataUsage
@@ -147,7 +154,7 @@ type procEntry struct {
 }
 
 func newAdminMetrics() *adminMetrics {
-	return &adminMetrics{started: time.Now().UTC(), ticks: map[int]uint64{}, percent: map[int]float64{}}
+	return &adminMetrics{started: time.Now().UTC(), ticks: map[int]uint64{}, percent: map[int]float64{}, titles: map[string]string{}}
 }
 
 func (server *Server) adminState() *adminMetrics {
@@ -277,7 +284,7 @@ func (server *Server) AdminStatus() AdminStatus {
 	}
 	for _, host := range hosts {
 		session := host.session
-		item := AdminSession{ID: session.ID, Harness: session.Harness, State: session.State, Ready: host.ready, WorkspaceID: session.Workspace, Workspace: state.Workspaces[session.Workspace].Name, OwnerID: session.Owner, Owner: userName(session.Owner), Created: session.Created, PID: host.pid, StorageBytes: usage.sessions[session.ID], ControlledNow: controlled[session.ID]}
+		item := AdminSession{ID: session.ID, Title: metrics.title(server.Store, session), Harness: session.Harness, State: session.State, Ready: host.ready, WorkspaceID: session.Workspace, Workspace: state.Workspaces[session.Workspace].Name, OwnerID: session.Owner, Owner: userName(session.Owner), Created: session.Created, PID: host.pid, StorageBytes: usage.sessions[session.ID], ControlledNow: controlled[session.ID]}
 		if !host.started.IsZero() {
 			started := host.started
 			item.StartedAt = &started
@@ -529,6 +536,70 @@ func (metrics *adminMetrics) dataUsage(directory string, now time.Time) (dataUsa
 	metrics.diskUsage = usage
 	metrics.diskAt = now
 	return usage, now
+}
+
+const (
+	adminTitleRunes  = 80
+	adminTitleEvents = 256
+)
+
+// title finds the session's first user prompt in its trajectory. A found
+// title never changes, so it is cached; a session without a prompt yet is
+// looked up again on the next read, within its first adminTitleEvents events.
+func (metrics *adminMetrics) title(store *Store, session Session) string {
+	metrics.titleMu.Lock()
+	cached, found := metrics.titles[session.ID]
+	metrics.titleMu.Unlock()
+	if found {
+		return cached
+	}
+	after := uint64(0)
+	for after < adminTitleEvents {
+		events, err := store.Events(session, after, 128)
+		if err != nil || len(events) == 0 {
+			return ""
+		}
+		for _, event := range events {
+			after = event.Sequence
+			if event.Kind != "turn.started" {
+				continue
+			}
+			var turn struct {
+				Item *struct {
+					Kind string `json:"kind"`
+					Text string `json:"text"`
+				} `json:"item"`
+			}
+			if json.Unmarshal(event.Data, &turn) != nil || turn.Item == nil || turn.Item.Kind != "user" {
+				continue
+			}
+			title := oneLineTitle(turn.Item.Text)
+			if title == "" {
+				continue
+			}
+			metrics.titleMu.Lock()
+			metrics.titles[session.ID] = title
+			metrics.titleMu.Unlock()
+			return title
+		}
+	}
+	return ""
+}
+
+// oneLineTitle keeps the first non-empty line, collapses its whitespace and
+// cuts it to adminTitleRunes with an ellipsis.
+func oneLineTitle(text string) string {
+	for _, line := range strings.Split(text, "\n") {
+		line = strings.Join(strings.Fields(line), " ")
+		if line == "" {
+			continue
+		}
+		if runes := []rune(line); len(runes) > adminTitleRunes {
+			line = strings.TrimSpace(string(runes[:adminTitleRunes-1])) + "…"
+		}
+		return line
+	}
+	return ""
 }
 
 var errAdminRequired = errors.New("server administrator required")

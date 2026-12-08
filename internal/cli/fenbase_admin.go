@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -14,6 +15,8 @@ import (
 	"strings"
 	"text/tabwriter"
 	"time"
+
+	"golang.org/x/text/width"
 )
 
 // fen admin is the command-line twin of the Fenbase dashboard at /admin/.
@@ -201,8 +204,12 @@ func writeAdminSessions(output io.Writer, sessions []fenbase.AdminSession) error
 		_, err := fmt.Fprintln(output, "No running sessions.")
 		return err
 	}
-	table := tabwriter.NewWriter(output, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(table, "SESSION\tHARNESS\tWORKSPACE\tOWNER\tSTATE\tSTARTED\tCPU\tMEMORY\tSTORAGE")
+	// tabwriter counts runes, so the title column (often CJK) is padded by
+	// display width here and the remaining columns go through tabwriter.
+	titles := []string{"TITLE"}
+	var rest bytes.Buffer
+	table := tabwriter.NewWriter(&rest, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(table, "HARNESS\tWORKSPACE\tOWNER\tSTATE\tSTARTED\tCPU\tMEMORY\tSTORAGE\tSESSION")
 	for _, session := range sessions {
 		started := "-"
 		if session.StartedAt != nil {
@@ -212,9 +219,60 @@ func writeAdminSessions(output io.Writer, sessions []fenbase.AdminSession) error
 		if state == "running" && !session.Ready {
 			state = "starting"
 		}
-		fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", session.ID, session.Harness, session.Workspace, session.Owner, state, started, adminPercent(session.CPUPercent), adminOptionalBytes(session.RSS), adminBytes(session.StorageBytes))
+		titles = append(titles, adminTitle(session.Title))
+		fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", session.Harness, session.Workspace, session.Owner, state, started, adminPercent(session.CPUPercent), adminOptionalBytes(session.RSS), adminBytes(session.StorageBytes), session.ID)
 	}
-	return table.Flush()
+	if err := table.Flush(); err != nil {
+		return err
+	}
+	column := 0
+	for _, title := range titles {
+		column = max(column, displayWidth(title))
+	}
+	lines := strings.Split(strings.TrimSuffix(rest.String(), "\n"), "\n")
+	for index, line := range lines {
+		if _, err := fmt.Fprintf(output, "%s%s  %s\n", titles[index], strings.Repeat(" ", column-displayWidth(titles[index])), line); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// adminTitle fits a session title into the table (40 display columns); the
+// full title is in --json.
+func adminTitle(title string) string {
+	if title == "" {
+		return "(untitled)"
+	}
+	if displayWidth(title) <= 40 {
+		return title
+	}
+	var cut []rune
+	used := 0
+	for _, r := range title {
+		if used+runeWidth(r) > 39 {
+			break
+		}
+		cut = append(cut, r)
+		used += runeWidth(r)
+	}
+	return strings.TrimSpace(string(cut)) + "…"
+}
+
+func runeWidth(r rune) int {
+	switch width.LookupRune(r).Kind() {
+	case width.EastAsianWide, width.EastAsianFullwidth:
+		return 2
+	}
+	return 1
+}
+
+func displayWidth(text string) int {
+	total := 0
+	for _, r := range text {
+		total += runeWidth(r)
+	}
+	return total
 }
 
 func writeAdminWorkspaces(output io.Writer, workspaces []fenbase.AdminWorkspaceUse) error {

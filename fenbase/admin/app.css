@@ -37,6 +37,10 @@ td{padding:10px 12px;border-bottom:1px solid var(--f-sep);white-space:nowrap}
 td:first-child,th:first-child{padding-left:0}
 td.num,th.num{text-align:right}
 td.empty{color:var(--f-muted);text-align:left;padding:20px 0}
+td.session{white-space:normal;max-width:420px}
+td.session .title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+td.session .untitled{color:var(--f-muted)}
+td.session .id{color:var(--f-muted);font-size:10.5px;margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mono{font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:11px}
 .state-running{color:var(--ok)}
 .state-failed{color:#f29c96}

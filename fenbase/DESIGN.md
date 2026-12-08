@@ -122,12 +122,14 @@ Envelopes carry request ID, workspace UUID and session ID; output embeds a durab
 
 | Field | Source |
 | --- | --- |
-| Running sessions | Loaded session hosts (`server.hosts`), with id, harness, workspace, owner, state, ready, start time, last activity, PID, and CPU/RSS summed over the host's process tree. |
+| Running sessions | Loaded session hosts (`server.hosts`), with title, id, harness, workspace, owner, state, ready, start time, last activity, PID, and CPU/RSS summed over the host's process tree. |
 | Totals | Users (and administrators), workspaces, stored sessions, deleted sessions (`deleted_sessions`, incremented by `session.delete`) and their sum as the cumulative total; open protocol connections and attached workers. |
 | Host | CPU busy percentage between two samples of `/proc/stat`, load average, `MemTotal - MemAvailable`. |
 | Service | Supervisor plus all descendants (session hosts, network helpers, sidecars): process count, CPU percentage of one core, RSS. |
 | Disk | `statfs` of the data directory; allocated size of the data directory, workspace files and session state (trajectories plus private harness state), walked at most every 15 s. |
 | Workspaces | Per workspace: owner, session count, running count, file and session-state bytes. |
+
+A session's **title** is its first user prompt (the first `turn.started` user item in its trajectory), cut to its first non-empty line, whitespace collapsed, at most 80 characters with an ellipsis. Harness hosts run without a terminal, so there is no terminal title to reuse. Found titles are cached; a session that has not been prompted yet has no `title` field, and the dashboard shows "Untitled session" (`fen admin`: "(untitled)") with the id beneath it.
 
 Linux figures come from `/proc`; on platforms without it those fields are omitted, not zero. The first read samples CPU twice 250 ms apart; later reads use the delta since the previous read.
 

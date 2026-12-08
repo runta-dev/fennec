@@ -153,8 +153,18 @@ function render(status) {
     active.replaceChildren(...status.active_sessions.map((session) => {
       const row = document.createElement("tr");
       const state = session.state === "running" && !session.ready ? "starting" : session.state;
+      const name = document.createElement("td");
+      name.className = "session";
+      const title = document.createElement("div");
+      title.className = session.title ? "title" : "title untitled";
+      title.textContent = session.title || "Untitled session";
+      const id = document.createElement("div");
+      id.className = "id mono";
+      id.textContent = session.id;
+      name.title = session.title ? `${session.title}\n${session.id}` : session.id;
+      name.append(title, id);
       row.append(
-        cell(session.id, "mono"),
+        name,
         cell(session.harness),
         cell(session.workspace || session.workspace_id),
         cell(session.owner || session.owner_id),
@@ -164,7 +174,6 @@ function render(status) {
         cell(bytes(session.rss_bytes), "num"),
         cell(bytes(session.storage_bytes), "num"),
       );
-      row.title = session.pid ? `PID ${session.pid} · ${session.processes} processes` : "";
       return row;
     }));
   }

@@ -49,7 +49,7 @@ func TestAdminStatusOperationRequiresAdministrator(t *testing.T) {
 	endpoint := "ws" + strings.TrimPrefix(httpServer.URL, "http") + "/v1"
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	bob, err := Dial(ctx, ConnectionURI{endpoint, "bob", "test-password-bob", "foo"})
+	bob, err := Dial(ctx, ConnectionURI{Endpoint: endpoint, Username: "bob", Password: "test-password-bob", Workspace: "foo"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +57,7 @@ func TestAdminStatusOperationRequiresAdministrator(t *testing.T) {
 	if err = bob.Call(ctx, "admin.status", "", map[string]any{}, nil); err == nil || !strings.Contains(err.Error(), "administrator required") {
 		t.Fatalf("non-administrator read admin.status: %v", err)
 	}
-	root, err := Dial(ctx, ConnectionURI{endpoint, "root", "test-password-root", ""})
+	root, err := Dial(ctx, ConnectionURI{Endpoint: endpoint, Username: "root", Password: "test-password-root", Workspace: ""})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,5 +204,28 @@ func TestDeletedSessionStaysDeletedAfterRestart(t *testing.T) {
 	state := store.Snapshot()
 	if _, exists := state.Sessions["gone"]; exists || len(state.Sessions) != 1 || state.DeletedSessions != 1 {
 		t.Fatalf("replayed sessions: %v deleted %d", state.Sessions, state.DeletedSessions)
+	}
+}
+
+func TestAdminSessionTitleIsFirstPrompt(t *testing.T) {
+	store, err := OpenStore(filepath.Join(t.TempDir(), "data"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	session := Session{ID: "titled", Workspace: "w"}
+	metrics := newAdminMetrics()
+	if title := metrics.title(store, session); title != "" {
+		t.Fatalf("title before any prompt: %q", title)
+	}
+	store.AppendEvent(session, "session.ready", map[string]string{"native_id": "n"})
+	store.AppendEvent(session, "turn.started", map[string]any{"turn": "t1", "item": map[string]any{"kind": "user", "text": "\n  Fix the\tlogin   bug\nwith details"}})
+	store.AppendEvent(session, "turn.started", map[string]any{"turn": "t2", "item": map[string]any{"kind": "user", "text": "second prompt"}})
+	if title := metrics.title(store, session); title != "Fix the login bug" {
+		t.Fatalf("title: %q", title)
+	}
+	long := oneLineTitle(strings.Repeat("界", 200))
+	if runes := []rune(long); len(runes) != adminTitleRunes || !strings.HasSuffix(long, "…") {
+		t.Fatalf("long title: %d runes", len(runes))
 	}
 }
