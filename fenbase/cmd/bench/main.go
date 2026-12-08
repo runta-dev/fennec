@@ -94,7 +94,7 @@ func start(ctx context.Context, def definition, directory, work, endpoint string
 			args = []string{executable, "_opencode"}
 			command.Env = append(command.Env, "OPENCODE_PASSWORD=fenbase-mock-fixture", "OPENCODE_SERVER_PASSWORD=fenbase-mock-fixture")
 		}
-		command, cleanup, err = fenbase.ConfinedCommand(args, work, directory, paths, command.Env, []string{address.Host}, sidecar)
+		command, cleanup, err = fenbase.ConfinedCommand(args, work, directory, paths, command.Env, []string{address.Host}, sidecar, "")
 		if err != nil {
 			return nil, err
 		}
@@ -455,7 +455,7 @@ func run(def definition, max, budget int, settle time.Duration, turns bool) (rep
 }
 
 func main() {
-	if fenbase.NetworkProxyMain() || fenbase.SandboxMain() || fenbase.OpenCodeBridgeMain() {
+	if fenbase.NetworkProxyMain() || fenbase.SandboxMain() || fenbase.OpenCodeBridgeMain() || fenbase.MachineCLIMain() {
 		return
 	}
 	flag.BoolVar(&confined, "sandbox", false, "use the Fenbase Linux central execution sandbox")

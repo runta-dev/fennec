@@ -2,37 +2,38 @@ package fenbase
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"fennec/internal/localssh"
+	"fennec/internal/sshtransport"
 
-	shlex "github.com/anmitsu/go-shlex"
 	"github.com/google/uuid"
 	"golang.org/x/crypto/ssh"
+	"golang.org/x/crypto/ssh/agent"
 )
 
-// Agents acquire machines themselves and SSH to them (FEN-1235). Fenbase never
-// reroutes a harness's own tools: the central machine runs only the agent loop
-// and the workspace's files, and every command the agent wants to run goes to a
-// machine it explicitly acquired, through an SSH session it explicitly asked for.
-
-// MachineGuidance is the text each harness receives (system prompt where the
-// harness accepts one, MCP server instructions and tool descriptions otherwise).
-const MachineGuidance = `Fenbase machines: this central machine runs only your agent loop. Use your own file tools to read and write files in the workspace directory; you cannot run local commands here. To run commands, acquire a machine yourself and SSH to it:
-1. machine_acquire {"machine":"build"} gets a machine named "build" (provider "runta" for a new Runta cloud computer, "connected" for a machine connected to this workspace; the default is the connected machine when there is one). A cloud computer takes about a minute: while the state is "provisioning", call machine_acquire again with the same name to keep waiting.
-2. ssh {"machine":"build","command":"uname -a"} runs the command on that machine over SSH and returns its output and exit status. ACP terminals accept the same as "ssh build uname -a". The machine has its own filesystem: fetch what you need there yourself (for example git clone), and nothing is copied back to the workspace unless you write it with your file tools.
-3. machine_renew {"machine":"build","seconds":900} extends the lease (at most 3600 seconds at a time); machine_release {"machine":"build"} returns it when you are done. machine_list shows your machines. Machines are released when the session stops.`
+// Agents use their own shell and plain ssh to work on machines (FEN-1235).
+// Fenbase never reroutes a harness's tools and offers no machine tool of its
+// own: each session's ~/.ssh/config lists the machines it may use (the
+// workspace's connected machines and the Runta cloud computers it got with
+// `fenbase machine new`), the private keys stay in Fenbase behind a
+// per-session ssh-agent socket, and each Host's ProxyCommand asks Fenbase to
+// open the TCP stream, so ssh reaches those machines and nothing else.
 
 // SSHHost is an operator-registered machine reachable over SSH. It is offered
-// to the listed workspaces as a "connected" machine.
+// to the listed workspaces as a connected machine.
 type SSHHost struct {
 	Name         string   `json:"name"`
 	Address      string   `json:"address"`
@@ -42,50 +43,21 @@ type SSHHost struct {
 	Workspaces   []string `json:"workspaces"`
 }
 
-type machineRequest struct {
-	Machine  string `json:"machine"`
-	Provider string `json:"provider"`
-	Target   string `json:"target"`
-	Seconds  int    `json:"seconds"`
-	Wait     int    `json:"wait_seconds"`
-	Command  string `json:"command"`
-	Timeout  int    `json:"timeout_seconds"`
+// agentMachine is one machine a session can SSH to.
+type agentMachine struct {
+	Name    string    `json:"machine"`
+	Kind    string    `json:"kind"`
+	State   string    `json:"state"`
+	Expires time.Time `json:"expires,omitzero"`
+	Error   string    `json:"error,omitempty"`
+	user    string
+	hostKey ssh.PublicKey
+	signer  ssh.Signer
+	address string
+	lease   Lease
 }
 
-// SSHEndpoint describes how the machine is reached. The private key never
-// leaves Fenbase; the agent uses the ssh tool, which can only reach machines
-// this session acquired.
-type SSHEndpoint struct {
-	Host       string `json:"host"`
-	Port       int    `json:"port,omitempty"`
-	User       string `json:"user,omitempty"`
-	Via        string `json:"via"`
-	HostKey    string `json:"host_key,omitempty"`
-	ClientKey  string `json:"client_key_fingerprint,omitempty"`
-	Credential string `json:"credential"`
-}
-
-type MachineView struct {
-	Machine  string       `json:"machine"`
-	Lease    string       `json:"lease"`
-	Provider string       `json:"provider"`
-	Target   string       `json:"target,omitempty"`
-	Runtime  string       `json:"runtime,omitempty"`
-	State    string       `json:"state"`
-	Expires  time.Time    `json:"expires"`
-	Error    string       `json:"error,omitempty"`
-	SSH      *SSHEndpoint `json:"ssh,omitempty"`
-	Next     string       `json:"next"`
-}
-
-type SSHResult struct {
-	Machine   string `json:"machine"`
-	Exit      int    `json:"exit"`
-	Output    string `json:"output"`
-	Truncated bool   `json:"truncated,omitempty"`
-}
-
-func (server *Server) sessionMachine(session, name string) (Lease, bool) {
+func (server *Server) sessionLease(session, name string) (Lease, bool) {
 	for _, lease := range server.Store.Snapshot().Leases {
 		if lease.Session == session && lease.Name == name && lease.State != "released" {
 			return lease, true
@@ -94,79 +66,315 @@ func (server *Server) sessionMachine(session, name string) (Lease, bool) {
 	return Lease{}, false
 }
 
-func (server *Server) connectedTarget(workspace Workspace, want string) (string, error) {
-	if machine, ok := server.Store.Snapshot().Machines[workspace.ID]; ok && (want == "" || want == machine.Alias) {
-		return "paired:" + machine.Alias, nil
+// connectedMachines are the workspace's own machines: the paired machine and
+// the operator's SSH hosts. Every session of the workspace may use them.
+func (server *Server) connectedMachines(ctx context.Context, workspace Workspace, resolve bool) []agentMachine {
+	state := server.Store.Snapshot()
+	machines := []agentMachine{}
+	if machine, ok := state.Machines[workspace.ID]; ok && validName(machine.Alias) {
+		item := agentMachine{Name: machine.Alias, Kind: "connected", State: "ready", user: "fennec"}
+		if resolve {
+			item.State = "unavailable"
+			if state.Users[machine.User].Epoch == machine.Epoch && canAccess(state.Users[machine.User], workspace) {
+				if service, err := server.service(machine.User, workspace.ID); err == nil {
+					address, signer, key, err := localssh.PairedRelayEndpoint(ctx, service.Scope.Home, machine.Device)
+					if err == nil {
+						item.State, item.address, item.signer, item.hostKey = "ready", address, signer, key
+					} else {
+						item.Error = err.Error()
+					}
+				}
+			}
+		}
+		machines = append(machines, item)
 	}
 	for _, host := range server.Config.SSHHosts {
-		if (want == "" || want == host.Name) && (slices.Contains(host.Workspaces, workspace.Name) || slices.Contains(host.Workspaces, workspace.ID)) {
-			return "host:" + host.Name, nil
+		if !validName(host.Name) || !(slices.Contains(host.Workspaces, workspace.Name) || slices.Contains(host.Workspaces, workspace.ID)) {
+			continue
 		}
+		item := agentMachine{Name: host.Name, Kind: "connected", State: "ready", user: host.User, address: host.Address}
+		if resolve {
+			key, _, _, _, err := ssh.ParseAuthorizedKey([]byte(host.HostKey))
+			if err == nil {
+				item.hostKey = key
+				var data []byte
+				if data, err = os.ReadFile(host.IdentityFile); err == nil {
+					item.signer, err = ssh.ParsePrivateKey(data)
+				}
+			}
+			if err != nil {
+				item.State, item.Error = "unavailable", err.Error()
+			}
+		}
+		machines = append(machines, item)
 	}
-	if want != "" {
-		return "", fmt.Errorf("no connected machine named %q for this workspace", want)
-	}
-	return "", errors.New("this workspace has no connected machine; use provider \"runta\" for a cloud computer")
+	return machines
 }
 
-func (server *Server) acquireMachine(ctx context.Context, session Session, request machineRequest) (MachineView, error) {
-	name := request.Machine
-	if name == "" {
-		name = "machine"
+// sessionMachines lists what the session can SSH to. With resolve, ready
+// machines carry their address, host key and signer (this may call Runta).
+func (server *Server) sessionMachines(ctx context.Context, session Session, resolve bool) []agentMachine {
+	workspace := server.Store.Snapshot().Workspaces[session.Workspace]
+	machines := server.connectedMachines(ctx, workspace, resolve)
+	for _, lease := range server.Store.Snapshot().Leases {
+		if lease.Session != session.ID || lease.State == "released" || lease.Provider != "runta" {
+			continue
+		}
+		item := agentMachine{Name: lease.Name, Kind: "runta", State: lease.State, Expires: lease.Expires, Error: lease.Error, user: lease.Runtime, lease: lease}
+		if item.State == "ready" && time.Now().After(lease.Expires) {
+			item.State = "expired"
+		}
+		if resolve && item.State == "ready" {
+			if err := server.resolveRunta(ctx, &item); err != nil {
+				item.State, item.Error = "unavailable", err.Error()
+			}
+		}
+		machines = append(machines, item)
 	}
-	if !validName(name) {
-		return MachineView{}, errors.New("machine names use letters, digits, '.', '_' and '-'")
+	slices.SortFunc(machines, func(a, b agentMachine) int { return strings.Compare(a.Name, b.Name) })
+	return machines
+}
+
+func (server *Server) resolveRunta(ctx context.Context, item *agentMachine) error {
+	client, err := server.cloudClient()
+	if err != nil {
+		return err
 	}
-	seconds := request.Seconds
-	if seconds <= 0 {
-		seconds = 900
+	directory := filepath.Join(server.Store.Directory, "machines", item.lease.ID)
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	prepared, err := client.PrepareOwnedSSH(ctx, item.lease.Runtime, directory)
+	if err != nil {
+		return err
 	}
-	if seconds > 3600 {
-		return MachineView{}, errors.New("maximum lease is 3600 seconds; renew while in use")
+	data, err := os.ReadFile(filepath.Join(directory, "runtime_key"))
+	if err != nil {
+		return err
 	}
-	wait := time.Duration(request.Wait) * time.Second
-	if request.Wait <= 0 || request.Wait > 50 {
-		wait = 25 * time.Second
+	if item.signer, err = ssh.ParsePrivateKey(data); err != nil {
+		return err
+	}
+	item.address, item.hostKey, item.user = prepared.Address, prepared.HostKey, prepared.Config.User
+	return nil
+}
+
+func (server *Server) findMachine(ctx context.Context, session Session, name string, resolve bool) (agentMachine, bool) {
+	for _, machine := range server.sessionMachines(ctx, session, resolve) {
+		if machine.Name == name {
+			return machine, true
+		}
+	}
+	return agentMachine{}, false
+}
+
+// writeSSHConfig rewrites the session's ~/.ssh/config and known_hosts with
+// one Host per usable machine. Called at session start and whenever the
+// session gets or returns a machine.
+func (server *Server) writeSSHConfig(ctx context.Context, session Session) error {
+	home := filepath.Join(server.Store.SessionPath(session.Workspace, session.ID), "home")
+	config := "# Written by Fenbase: the machines this session can use. `fenbase machine ls` shows them;\n# `fenbase machine new <name>` adds a Runta cloud computer. Run commands with: ssh <machine> '<command>'\n"
+	known := ""
+	for _, machine := range server.sessionMachines(ctx, session, true) {
+		if machine.State != "ready" {
+			continue
+		}
+		config += fmt.Sprintf("\nHost %s\n  HostName %s\n  User %s\n  ProxyCommand %s machine connect %s\n  HostKeyAlias %s\n  IdentityAgent %s\n  IdentitiesOnly no\n  StrictHostKeyChecking yes\n  UserKnownHostsFile ~/.ssh/known_hosts\n  ServerAliveInterval 30\n", machine.Name, machine.Name, machine.user, sandboxFenbase, machine.Name, machine.Name, sandboxAgentSock)
+		known += machine.Name + " " + string(ssh.MarshalAuthorizedKey(machine.hostKey))
+	}
+	if err := privateConfig(home, ".ssh/config", []byte(config)); err != nil {
+		return err
+	}
+	return privateConfig(home, ".ssh/known_hosts", []byte(known))
+}
+
+// sessionAgent is the ssh-agent behind each session's SSH_AUTH_SOCK. It signs
+// with the keys of the session's ready machines and never exports them.
+type sessionAgent struct {
+	server  *Server
+	session string
+}
+
+func (keys sessionAgent) signers() ([]ssh.Signer, error) {
+	session, ok := keys.server.Store.Snapshot().Sessions[keys.session]
+	if !ok {
+		return nil, errors.New("session ended")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	signers := []ssh.Signer{}
+	for _, machine := range keys.server.sessionMachines(ctx, session, true) {
+		if machine.State == "ready" && machine.signer != nil {
+			signers = append(signers, machine.signer)
+		}
+	}
+	return signers, nil
+}
+
+func (keys sessionAgent) List() ([]*agent.Key, error) {
+	signers, err := keys.signers()
+	if err != nil {
+		return nil, err
+	}
+	list := []*agent.Key{}
+	for _, signer := range signers {
+		public := signer.PublicKey()
+		list = append(list, &agent.Key{Format: public.Type(), Blob: public.Marshal(), Comment: "fenbase"})
+	}
+	return list, nil
+}
+
+func (keys sessionAgent) Sign(key ssh.PublicKey, data []byte) (*ssh.Signature, error) {
+	return keys.SignWithFlags(key, data, 0)
+}
+
+func (keys sessionAgent) SignWithFlags(key ssh.PublicKey, data []byte, flags agent.SignatureFlags) (*ssh.Signature, error) {
+	signers, err := keys.signers()
+	if err != nil {
+		return nil, err
+	}
+	for _, signer := range signers {
+		if string(signer.PublicKey().Marshal()) != string(key.Marshal()) {
+			continue
+		}
+		algorithm := ""
+		switch {
+		case flags&agent.SignatureFlagRsaSha256 != 0:
+			algorithm = ssh.KeyAlgoRSASHA256
+		case flags&agent.SignatureFlagRsaSha512 != 0:
+			algorithm = ssh.KeyAlgoRSASHA512
+		}
+		if signer, ok := signer.(ssh.AlgorithmSigner); ok && algorithm != "" {
+			return signer.SignWithAlgorithm(rand.Reader, data, algorithm)
+		}
+		return signer.Sign(rand.Reader, data)
+	}
+	return nil, errors.New("key not held for this session")
+}
+
+func (keys sessionAgent) Signers() ([]ssh.Signer, error) { return nil, errors.New("not supported") }
+func (keys sessionAgent) Add(agent.AddedKey) error       { return errors.New("this agent is read-only") }
+func (keys sessionAgent) Remove(ssh.PublicKey) error     { return errors.New("this agent is read-only") }
+func (keys sessionAgent) RemoveAll() error               { return errors.New("this agent is read-only") }
+func (keys sessionAgent) Lock([]byte) error              { return errors.New("this agent is read-only") }
+func (keys sessionAgent) Unlock([]byte) error            { return errors.New("this agent is read-only") }
+func (keys sessionAgent) Extension(string, []byte) ([]byte, error) {
+	return nil, agent.ErrExtensionUnsupported
+}
+
+// startSessionAgent listens on a short private socket path (unix socket paths
+// are limited to 108 bytes); the sandbox binds it at /run/fenbase/ssh-agent.sock.
+func (server *Server) startSessionAgent(session Session) (string, func(), error) {
+	directory, err := os.MkdirTemp("", "fba-")
+	if err != nil {
+		return "", nil, err
+	}
+	path := filepath.Join(directory, "s")
+	listener, err := net.Listen("unix", path)
+	if err != nil {
+		os.RemoveAll(directory)
+		return "", nil, err
+	}
+	os.Chmod(path, 0600)
+	keys := sessionAgent{server: server, session: session.ID}
+	go func() {
+		for {
+			connection, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer connection.Close()
+				agent.ServeAgent(keys, connection)
+			}()
+		}
+	}()
+	return path, func() { listener.Close(); os.RemoveAll(directory) }, nil
+}
+
+// serveMachines is the fenbase CLI's endpoint inside the sandbox:
+// POST /mcp/machines {"action":"ls|new|renew|rm","machine","seconds"} and
+// GET /mcp/machines/<name>/connect (Upgrade), the ssh ProxyCommand stream.
+func (server *Server) serveMachines(writer http.ResponseWriter, request *http.Request) {
+	if request.Header.Get("Origin") != "" {
+		http.Error(writer, "origin denied", http.StatusForbidden)
+		return
+	}
+	session, err := server.tokenSession(strings.TrimPrefix(request.Header.Get("Authorization"), "Bearer "))
+	if err != nil {
+		http.Error(writer, "unauthorized", http.StatusUnauthorized)
+		return
 	}
 	state := server.Store.Snapshot()
-	workspace, owner := state.Workspaces[session.Workspace], state.Users[session.Owner]
-	if !canAccess(owner, workspace) {
-		return MachineView{}, errors.New("workspace access revoked")
+	if !canAccess(state.Users[session.Owner], state.Workspaces[session.Workspace]) {
+		http.Error(writer, "access revoked", http.StatusForbidden)
+		return
+	}
+	if name, ok := strings.CutSuffix(strings.TrimPrefix(request.URL.Path, "/mcp/machines/"), "/connect"); ok && request.Method == http.MethodGet {
+		server.connectMachine(writer, request, session, name)
+		return
+	}
+	if request.URL.Path != "/mcp/machines" || request.Method != http.MethodPost {
+		http.Error(writer, "not found", http.StatusNotFound)
+		return
+	}
+	var input struct {
+		Action  string `json:"action"`
+		Machine string `json:"machine"`
+		Seconds int    `json:"seconds"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(writer, request.Body, 64<<10)).Decode(&input); err != nil {
+		http.Error(writer, "invalid request", http.StatusBadRequest)
+		return
+	}
+	var value any
+	switch input.Action {
+	case "ls":
+		value = server.sessionMachines(request.Context(), session, false)
+	case "new":
+		value, err = server.acquireMachine(request.Context(), session, input.Machine, input.Seconds)
+	case "renew":
+		value, err = server.renewMachine(session, input.Machine, input.Seconds)
+	case "rm":
+		value, err = server.releaseMachine(request.Context(), session, input.Machine)
+	default:
+		err = errors.New("unknown action")
+	}
+	writer.Header().Set("Content-Type", "application/json")
+	if err != nil {
+		writer.WriteHeader(http.StatusConflict)
+		json.NewEncoder(writer).Encode(map[string]string{"error": err.Error()})
+		return
+	}
+	json.NewEncoder(writer).Encode(value)
+}
+
+// acquireMachine starts (or keeps waiting for) a Runta cloud computer named
+// name for this session. It waits up to 25 seconds; the CLI asks again while
+// the state is still "provisioning".
+func (server *Server) acquireMachine(ctx context.Context, session Session, name string, seconds int) (agentMachine, error) {
+	if !validName(name) {
+		return agentMachine{}, errors.New("machine names use letters, digits, '.', '_' and '-'")
+	}
+	if seconds <= 0 {
+		seconds = 3600
+	}
+	if seconds > 4*3600 {
+		return agentMachine{}, errors.New("a lease lasts at most 4 hours; renew it while in use")
+	}
+	state := server.Store.Snapshot()
+	workspace := state.Workspaces[session.Workspace]
+	for _, machine := range server.connectedMachines(ctx, workspace, false) {
+		if machine.Name == name {
+			return agentMachine{}, fmt.Errorf("%q is already a connected machine of this workspace: ssh %s '<command>'", name, name)
+		}
 	}
 	lock := server.workspaceLock("leases")
 	lock.Lock()
-	if existing, ok := server.sessionMachine(session.ID, name); ok {
-		lock.Unlock()
-		return server.awaitMachine(ctx, existing, wait)
-	}
-	provider := request.Provider
-	if provider == "" {
-		provider = "runta"
-		if _, err := server.connectedTarget(workspace, request.Target); err == nil {
-			provider = "connected"
-		}
-	}
-	now := time.Now().UTC()
-	lease := Lease{ID: uuid.NewString(), Workspace: workspace.ID, Session: session.ID, Name: name, Provider: provider, Principal: session.Owner, Created: now, Expires: now.Add(time.Duration(seconds) * time.Second)}
-	switch provider {
-	case "connected":
-		target, err := server.connectedTarget(workspace, request.Target)
-		if err != nil {
-			lock.Unlock()
-			return MachineView{}, err
-		}
-		lease.Target, lease.State = target, "ready"
-		err = server.saveLease(lease)
-		lock.Unlock()
-		if err != nil {
-			return MachineView{}, err
-		}
-		server.Store.AppendEvent(session, "machine.acquired", map[string]string{"machine": name, "lease": lease.ID, "provider": provider, "target": lease.Target})
-		return server.machineView(ctx, lease), nil
-	case "runta":
+	lease, exists := server.sessionLease(session.ID, name)
+	if !exists {
 		if session.Owner != workspace.Owner {
 			lock.Unlock()
-			return MachineView{}, errors.New("only the workspace owner's sessions can acquire cloud computers")
+			return agentMachine{}, errors.New("only the workspace owner's sessions can create cloud computers")
 		}
 		limit := server.Config.Cloud.MaxRuntimesPerUser
 		if limit <= 0 {
@@ -180,34 +388,13 @@ func (server *Server) acquireMachine(ctx context.Context, session Session, reque
 		}
 		if count >= limit {
 			lock.Unlock()
-			return MachineView{}, errors.New("cloud computer budget for this user reached; release a machine first")
+			return agentMachine{}, fmt.Errorf("cloud computer budget reached (%d per user); release one with fenbase machine rm <name>", limit)
 		}
-		lease.Funding = "service"
-		for _, warm := range state.Leases {
-			if warm.Workspace != "" || warm.State != "ready" || warm.Provider != "runta" || !time.Now().Before(warm.Expires) {
-				continue
-			}
-			warmLock := server.workspaceLock("cloud-job-" + warm.ID)
-			warmLock.Lock()
-			warm = server.Store.Snapshot().Leases[warm.ID]
-			if warm.Workspace == "" && warm.State == "ready" && time.Now().Before(warm.Expires) {
-				warm.Workspace, warm.Session, warm.Name = workspace.ID, session.ID, name
-				warm.Principal, warm.Funding, warm.Expires = session.Owner, "service", lease.Expires
-				err := server.saveLease(warm)
-				warmLock.Unlock()
-				lock.Unlock()
-				if err != nil {
-					return MachineView{}, err
-				}
-				server.Store.AppendEvent(session, "machine.acquired", map[string]string{"machine": name, "lease": warm.ID, "provider": "runta", "runtime": warm.Runtime})
-				return server.machineView(ctx, warm), nil
-			}
-			warmLock.Unlock()
-		}
-		lease.State = "provisioning"
+		now := time.Now().UTC()
+		lease = Lease{ID: uuid.NewString(), Workspace: workspace.ID, Session: session.ID, Name: name, Provider: "runta", Principal: session.Owner, Funding: "service", State: "provisioning", Created: now, Expires: now.Add(time.Duration(seconds) * time.Second)}
 		if err := server.reserveCloud(lease); err != nil {
 			lock.Unlock()
-			return MachineView{}, err
+			return agentMachine{}, err
 		}
 		lock.Unlock()
 		server.Store.AppendEvent(session, "machine.acquired", map[string]string{"machine": name, "lease": lease.ID, "provider": "runta"})
@@ -218,131 +405,77 @@ func (server *Server) acquireMachine(ctx context.Context, session Session, reque
 				server.leaseError(lease.ID, "provisioning: "+err.Error())
 			}
 		}()
-		return server.awaitMachine(ctx, lease, wait)
+	} else {
+		lock.Unlock()
 	}
-	lock.Unlock()
-	return MachineView{}, errors.New("unknown provider; use \"runta\" or \"connected\"")
-}
-
-func (server *Server) awaitMachine(ctx context.Context, lease Lease, wait time.Duration) (MachineView, error) {
-	deadline := time.Now().Add(wait)
+	deadline := time.Now().Add(25 * time.Second)
 	for {
 		current, ok := server.Store.Snapshot().Leases[lease.ID]
 		if !ok {
-			return MachineView{}, errors.New("lease disappeared")
+			return agentMachine{}, errors.New("lease disappeared")
 		}
 		if current.State == "released" {
 			if current.Error != "" {
-				return MachineView{}, errors.New(current.Error)
+				return agentMachine{}, errors.New(current.Error)
 			}
-			return MachineView{}, errors.New("machine was released")
+			return agentMachine{}, errors.New("machine was released")
 		}
-		if current.State == "ready" || time.Now().After(deadline) {
-			return server.machineView(ctx, current), nil
-		}
-		select {
-		case <-ctx.Done():
-			return server.machineView(context.Background(), current), nil
-		case <-time.After(500 * time.Millisecond):
-		}
-	}
-}
-
-func (server *Server) machineView(ctx context.Context, lease Lease) MachineView {
-	view := MachineView{Machine: lease.Name, Lease: lease.ID, Provider: lease.Provider, Target: lease.Target, Runtime: lease.Runtime, State: lease.State, Expires: lease.Expires, Error: lease.Error}
-	switch lease.State {
-	case "ready":
-		view.Next = fmt.Sprintf(`run commands with ssh {"machine":%q,"command":"..."}; machine_release {"machine":%q} when done`, lease.Name, lease.Name)
-		view.SSH = server.machineEndpoint(ctx, lease)
-	case "provisioning", "provisioning-unknown":
-		view.Next = fmt.Sprintf(`still provisioning; call machine_acquire {"machine":%q} again to keep waiting`, lease.Name)
-	default:
-		view.Next = "acquire a new machine"
-	}
-	return view
-}
-
-func (server *Server) machineEndpoint(ctx context.Context, lease Lease) *SSHEndpoint {
-	held := "private key held by Fenbase; use the ssh tool"
-	kind, name, _ := strings.Cut(lease.Target, ":")
-	switch {
-	case lease.Provider == "runta":
-		client, err := server.cloudClient()
-		if err != nil {
-			return nil
-		}
-		ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-		defer cancel()
-		prepared, err := client.PrepareOwnedSSH(ctx, lease.Runtime, filepath.Join(server.Store.Directory, "machines", lease.ID))
-		if err != nil {
-			return &SSHEndpoint{Via: "runta-gateway", User: lease.Runtime, Credential: held}
-		}
-		host, port, _ := net.SplitHostPort(prepared.Address)
-		number, _ := strconv.Atoi(port)
-		return &SSHEndpoint{Host: host, Port: number, User: lease.Runtime, Via: "runta-gateway", HostKey: strings.TrimSpace(string(ssh.MarshalAuthorizedKey(prepared.HostKey))), ClientKey: ssh.FingerprintSHA256(prepared.ClientKey), Credential: held}
-	case kind == "paired":
-		return &SSHEndpoint{Host: name, Via: "fennec-relay", Credential: "paired relay identity held by Fenbase; use the ssh tool"}
-	case kind == "host":
-		for _, host := range server.Config.SSHHosts {
-			if host.Name == name {
-				address, port, _ := net.SplitHostPort(host.Address)
-				number, _ := strconv.Atoi(port)
-				return &SSHEndpoint{Host: address, Port: number, User: host.User, Via: "direct", HostKey: strings.TrimSpace(host.HostKey), Credential: held}
+		if current.State == "ready" {
+			if err := server.writeSSHConfig(ctx, session); err != nil {
+				return agentMachine{}, err
 			}
+			machine, _ := server.findMachine(ctx, session, name, false)
+			return machine, nil
 		}
+		if time.Now().After(deadline) || ctx.Err() != nil {
+			return agentMachine{Name: name, Kind: "runta", State: current.State, Expires: current.Expires}, nil
+		}
+		time.Sleep(500 * time.Millisecond)
 	}
-	return nil
 }
 
-func (server *Server) listMachines(ctx context.Context, session Session) []MachineView {
-	views := []MachineView{}
-	for _, lease := range server.Store.Snapshot().Leases {
-		if lease.Session == session.ID && lease.State != "released" {
-			views = append(views, server.machineView(ctx, lease))
-		}
-	}
-	slices.SortFunc(views, func(a, b MachineView) int { return strings.Compare(a.Machine, b.Machine) })
-	return views
-}
-
-func (server *Server) renewMachine(ctx context.Context, session Session, request machineRequest) (MachineView, error) {
-	lease, ok := server.sessionMachine(session.ID, request.Machine)
+func (server *Server) renewMachine(session Session, name string, seconds int) (agentMachine, error) {
+	lease, ok := server.sessionLease(session.ID, name)
 	if !ok {
-		return MachineView{}, fmt.Errorf("machine %q is not acquired by this session", request.Machine)
+		return agentMachine{}, fmt.Errorf("%q is not a cloud computer of this session", name)
 	}
-	if request.Seconds <= 0 || request.Seconds > 3600 {
-		return MachineView{}, errors.New("renewal must be between 1 and 3600 seconds")
+	if seconds <= 0 {
+		seconds = 3600
+	}
+	if seconds > 4*3600 {
+		return agentMachine{}, errors.New("renew for at most 4 hours at a time")
 	}
 	lock := server.workspaceLock("cloud-job-" + lease.ID)
 	lock.Lock()
 	lease = server.Store.Snapshot().Leases[lease.ID]
 	if lease.State == "released" || lease.State == "releasing" || time.Now().After(lease.Expires) {
 		lock.Unlock()
-		return MachineView{}, errors.New("lease is not renewable; acquire again")
+		return agentMachine{}, errors.New("the lease has ended; fenbase machine new gets another machine")
 	}
-	lease.Expires = time.Now().UTC().Add(time.Duration(request.Seconds) * time.Second)
+	lease.Expires = time.Now().UTC().Add(time.Duration(seconds) * time.Second)
 	err := server.saveLease(lease)
 	lock.Unlock()
 	if err != nil {
-		return MachineView{}, err
+		return agentMachine{}, err
 	}
-	return server.machineView(ctx, lease), nil
+	return agentMachine{Name: name, Kind: "runta", State: lease.State, Expires: lease.Expires}, nil
 }
 
 func (server *Server) releaseMachine(ctx context.Context, session Session, name string) (any, error) {
-	lease, ok := server.sessionMachine(session.ID, name)
+	lease, ok := server.sessionLease(session.ID, name)
 	if !ok {
-		return nil, fmt.Errorf("machine %q is not acquired by this session", name)
+		return nil, fmt.Errorf("%q is not a cloud computer of this session", name)
 	}
 	if err := server.releaseLease(ctx, lease); err != nil {
 		return nil, err
 	}
 	server.Store.AppendEvent(session, "machine.released", map[string]string{"machine": name, "lease": lease.ID})
+	server.writeSSHConfig(ctx, session)
 	return map[string]any{"machine": name, "released": true}, nil
 }
 
-// releaseSessionMachines returns every machine a session still holds. It runs
-// when the session's host exits so a stopped session never keeps paying.
+// releaseSessionMachines returns every cloud computer a session still holds.
+// It runs when the session's host exits so a stopped session never keeps paying.
 func (server *Server) releaseSessionMachines(session Session) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
@@ -358,166 +491,62 @@ func (server *Server) releaseSessionMachines(session Session) {
 	}
 }
 
-func (server *Server) dialMachine(ctx context.Context, lease Lease) (*ssh.Client, error) {
-	kind, name, _ := strings.Cut(lease.Target, ":")
-	switch {
-	case lease.Provider == "runta":
-		client, err := server.cloudClient()
-		if err != nil {
-			return nil, err
-		}
-		return client.ConnectOwned(ctx, lease.Runtime, filepath.Join(server.Store.Directory, "machines", lease.ID))
-	case kind == "paired":
-		state := server.Store.Snapshot()
-		machine, ok := state.Machines[lease.Workspace]
-		if !ok || machine.Alias != name {
-			return nil, errors.New("connected machine is no longer enrolled")
-		}
-		if state.Users[machine.User].Epoch != machine.Epoch || !canAccess(state.Users[machine.User], state.Workspaces[lease.Workspace]) {
-			return nil, errors.New("machine enrollment revoked")
-		}
-		service, err := server.service(machine.User, lease.Workspace)
-		if err != nil {
-			return nil, err
-		}
-		return localssh.DialPairedRelay(ctx, service.Scope.Home, machine.Device)
-	case kind == "host":
-		for _, host := range server.Config.SSHHosts {
-			if host.Name == name {
-				return dialSSHHost(ctx, host)
-			}
-		}
-		return nil, errors.New("connected SSH host is no longer configured")
-	}
-	return nil, errors.New("unknown machine provider")
-}
-
-func dialSSHHost(ctx context.Context, host SSHHost) (*ssh.Client, error) {
-	key, err := os.ReadFile(host.IdentityFile)
-	if err != nil {
-		return nil, err
-	}
-	signer, err := ssh.ParsePrivateKey(key)
-	if err != nil {
-		return nil, err
-	}
-	hostKey, _, _, _, err := ssh.ParseAuthorizedKey([]byte(host.HostKey))
-	if err != nil {
-		return nil, fmt.Errorf("invalid host key for %s", host.Name)
-	}
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-	defer cancel()
-	connection, err := (&net.Dialer{}).DialContext(ctx, "tcp", host.Address)
-	if err != nil {
-		return nil, err
-	}
-	if deadline, ok := ctx.Deadline(); ok {
-		connection.SetDeadline(deadline)
-	}
-	client, channels, requests, err := ssh.NewClientConn(connection, host.Address, &ssh.ClientConfig{User: host.User, Auth: []ssh.AuthMethod{ssh.PublicKeys(signer)}, HostKeyCallback: ssh.FixedHostKey(hostKey)})
-	if err != nil {
-		connection.Close()
-		return nil, err
-	}
-	connection.SetDeadline(time.Time{})
-	return ssh.NewClient(client, channels, requests), nil
-}
-
-// sshMachine runs one command on a machine the session acquired. It is the
-// only way a harness reaches a shell, and it only reaches leased machines.
-func (server *Server) sshMachine(ctx context.Context, session Session, request machineRequest) (SSHResult, error) {
-	lease, ok := server.sessionMachine(session.ID, request.Machine)
+// connectMachine opens the TCP stream behind one ssh ProxyCommand. The agent's
+// own ssh runs end to end over it; Fenbase only checks that the session may
+// use the machine and records the connection.
+func (server *Server) connectMachine(writer http.ResponseWriter, request *http.Request, session Session, name string) {
+	machine, ok := server.findMachine(request.Context(), session, name, true)
 	if !ok {
-		return SSHResult{}, fmt.Errorf("machine %q is not acquired by this session; call machine_acquire first", request.Machine)
+		http.Error(writer, fmt.Sprintf("%q is not one of this session's machines (fenbase machine ls)", name), http.StatusNotFound)
+		return
 	}
-	if lease.State != "ready" {
-		return SSHResult{}, fmt.Errorf("machine %q is %s; call machine_acquire again to wait for it", request.Machine, lease.State)
+	if machine.State != "ready" {
+		http.Error(writer, fmt.Sprintf("machine %q is %s %s", name, machine.State, machine.Error), http.StatusConflict)
+		return
 	}
-	if time.Now().After(lease.Expires) {
-		return SSHResult{}, fmt.Errorf("lease for machine %q expired; acquire it again", request.Machine)
+	var upstream net.Conn
+	var err error
+	if machine.Kind == "runta" {
+		// Direct TCP, or Runta's HTTPS tunnel where port 22 is filtered.
+		upstream, err = sshtransport.DialStream(request.Context(), machine.address)
+	} else {
+		upstream, err = (&net.Dialer{Timeout: 20 * time.Second}).DialContext(request.Context(), "tcp", machine.address)
 	}
-	command := strings.TrimSpace(request.Command)
-	if command == "" {
-		return SSHResult{}, errors.New("command required; interactive shells are not supported")
-	}
-	if len(command) > 64<<10 {
-		return SSHResult{}, errors.New("command exceeds 64 KiB")
-	}
-	timeout := time.Duration(request.Timeout) * time.Second
-	if request.Timeout <= 0 || request.Timeout > 3600 {
-		timeout = 10 * time.Minute
-	}
-	if remaining := time.Until(lease.Expires); remaining < timeout {
-		timeout = remaining
-	}
-	ctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-	if _, err := server.Store.AppendEvent(session, "machine.ssh", map[string]string{"machine": lease.Name, "lease": lease.ID, "command": command}); err != nil {
-		return SSHResult{}, err
-	}
-	client, err := server.dialMachine(ctx, lease)
 	if err != nil {
-		return SSHResult{}, fmt.Errorf("ssh to machine %q: %w", lease.Name, err)
+		http.Error(writer, "machine unreachable: "+err.Error(), http.StatusBadGateway)
+		return
+	}
+	defer upstream.Close()
+	client, buffer, err := http.NewResponseController(writer).Hijack()
+	if err != nil {
+		return
 	}
 	defer client.Close()
-	stop := context.AfterFunc(ctx, func() { client.Close() })
-	defer stop()
-	channel, err := client.NewSession()
-	if err != nil {
-		return SSHResult{}, err
+	client.SetDeadline(time.Time{})
+	if _, err = buffer.WriteString("HTTP/1.1 101 Switching Protocols\r\nUpgrade: fenbase-ssh\r\nConnection: Upgrade\r\n\r\n"); err != nil {
+		return
 	}
-	defer channel.Close()
-	result := SSHResult{Machine: lease.Name}
-	output := &limitedOutput{onOverflow: func() { result.Truncated = true }}
-	channel.Stdout, channel.Stderr = output, output
-	err = channel.Run(command)
-	result.Output = output.data.String()
-	var exit *ssh.ExitError
-	switch {
-	case err == nil:
-	case errors.As(err, &exit):
-		result.Exit = exit.ExitStatus()
-	case ctx.Err() != nil:
-		return result, fmt.Errorf("ssh command on %q timed out or was cancelled; its outcome is unknown", lease.Name)
-	default:
-		return result, err
+	if err = buffer.Flush(); err != nil {
+		return
 	}
-	server.Store.AppendEvent(session, "machine.ssh.result", map[string]any{"machine": lease.Name, "lease": lease.ID, "exit": result.Exit, "bytes": len(result.Output), "truncated": result.Truncated})
-	return result, nil
-}
-
-// terminalSSH maps an ACP terminal request onto the ssh tool. The only
-// accepted form is "ssh <machine> <command...>", either as argv or as one
-// command line (also wrapped in "sh -c"/"bash -lc"). Remaining words are
-// joined with spaces exactly as OpenSSH joins them for the remote shell.
-func terminalSSH(command string, args []string) (string, string, error) {
-	words := append([]string{command}, args...)
-	if len(args) == 0 {
-		parsed, err := shlex.Split(command, true)
-		if err != nil {
-			return "", "", errors.New("could not parse the command line")
+	server.Store.AppendEvent(session, "machine.ssh", map[string]string{"machine": name, "kind": machine.Kind})
+	var sent, received atomic.Int64
+	done := make(chan struct{})
+	go func() {
+		count, _ := io.Copy(upstream, buffer)
+		sent.Store(count)
+		if half, ok := upstream.(interface{ CloseWrite() error }); ok {
+			half.CloseWrite()
+		} else {
+			upstream.Close()
 		}
-		words = parsed
-	}
-	if len(words) == 3 && slices.Contains([]string{"sh", "bash", "zsh", "/bin/sh", "/bin/bash", "/usr/bin/bash", "/bin/zsh"}, words[0]) && (words[1] == "-c" || words[1] == "-lc") {
-		return terminalSSH(words[2], nil)
-	}
-	usage := "the central machine cannot run local commands; acquire a machine with machine_acquire and run: ssh <machine> <command>"
-	if len(words) == 0 || filepath.Base(words[0]) != "ssh" {
-		return "", "", errors.New(usage)
-	}
-	if len(words) < 2 || strings.HasPrefix(words[1], "-") {
-		return "", "", errors.New("ssh options are not supported; use: ssh <machine> <command>")
-	}
-	if len(words) < 3 {
-		return "", "", errors.New("interactive shells are not supported; use: ssh <machine> <command>")
-	}
-	for _, word := range words[2:] {
-		if slices.Contains([]string{"|", "||", "&&", ";", "&", ">", ">>", "<"}, word) {
-			return "", "", errors.New("pipes and redirections would run on the central machine; quote the remote command: ssh <machine> 'a | b'")
-		}
-	}
-	return words[1], strings.Join(words[2:], " "), nil
+		close(done)
+	}()
+	count, _ := io.Copy(client, upstream)
+	received.Store(count)
+	client.Close()
+	<-done
+	server.Store.AppendEvent(session, "machine.ssh.closed", map[string]any{"machine": name, "sent": sent.Load(), "received": received.Load()})
 }
 
 // ensureWorker uploads the execute-job helper to a cloud computer only when an

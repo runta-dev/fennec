@@ -24,22 +24,34 @@ type mockProvider struct {
 }
 
 // The scripted agent turn (FEN-1235): write a workspace file with the
-// harness's own write tool, acquire a machine, run a command on it over SSH,
-// release it, then answer. Each model request that offers tools advances one
-// step; steps whose tool the harness does not offer are skipped and counted.
-const sshProofCommand = "printf FENBASE_SSH_OK > ssh-proof.txt; printf FENBASE_SSH_OUTPUT; echo; uname -srm; hostname"
+// harness's own write tool, then use its own shell tool: a blocked command
+// (python3) must come back with Fenbase's guidance, and plain ssh to a machine
+// must run there. With FENBASE_BENCH_MACHINE_PROVIDER=runta the shell creates
+// a Runta cloud computer with `fenbase machine new`, SSHes to it and releases
+// it. Each model request that offers tools advances one step.
+// The output marker is assembled on the machine so the command text itself
+// never matches it.
+const sshProofCommand = "printf FENBASE_SSH_OK > ssh-proof.txt; printf FENBASE_%s_OUTPUT SSH; echo; uname -srm; hostname"
+
+func shellScript() string {
+	if os.Getenv("FENBASE_BENCH_MACHINE_PROVIDER") == "runta" {
+		return "fenbase machine new m1 && ssh m1 '" + sshProofCommand + "'; fenbase machine rm m1"
+	}
+	return "fenbase machine ls && ssh bench-machine '" + sshProofCommand + "'"
+}
+
+var shellToolNames = []string{"Bash", "bash", "Shell", "shell", "shell_command", "exec_command", "run_command", "run_terminal_cmd", "run_terminal_command", "run_shell_command", "execute_command", "run_in_terminal", "terminal", "Terminal"}
 
 func (provider *mockProvider) nextStep(tools []any, body string) (string, string, string) {
 	if strings.Contains(body, "FENBASE_SSH_OUTPUT") {
 		provider.requests["step:ssh_output_seen"]++
 	}
-	machineProvider := os.Getenv("FENBASE_BENCH_MACHINE_PROVIDER")
-	if machineProvider == "" {
-		machineProvider = "connected"
+	if strings.Contains(body, "not available on this central machine") {
+		provider.requests["step:blocked_guidance_seen"]++
 	}
 	type offered struct {
-		name, namespace string
-		schema          map[string]any
+		name   string
+		schema map[string]any
 	}
 	var list []offered
 	for _, entry := range tools {
@@ -55,57 +67,64 @@ func (provider *mockProvider) nextStep(tools []any, body string) (string, string
 		if schema == nil {
 			schema, _ = tool["inputSchema"].(map[string]any)
 		}
-		list = append(list, offered{name, "", schema})
-		if nested, ok := tool["tools"].([]any); ok {
-			for _, item := range nested {
-				function, _ := item.(map[string]any)
-				inner, _ := function["name"].(string)
-				innerSchema, _ := function["parameters"].(map[string]any)
-				list = append(list, offered{inner, name, innerSchema})
-			}
-		}
+		list = append(list, offered{name, schema})
 	}
-	mcp := func(base string, arguments map[string]any) (string, string, string, bool) {
-		for _, tool := range list {
-			if tool.namespace != "" && tool.name == base {
-				data, _ := json.Marshal(arguments)
-				return base, tool.namespace, string(data), true
-			}
-			for _, candidate := range []string{base, "mcp__fenbase__" + base, "fenbase_" + base, "mcp_fenbase_" + base, "fenbase__" + base} {
-				if tool.name == candidate && tool.namespace == "" {
-					data, _ := json.Marshal(arguments)
-					return candidate, "", string(data), true
+	shell := func(command string) (string, string, string, bool) {
+		for _, candidate := range shellToolNames {
+			for _, tool := range list {
+				if tool.name != candidate {
+					continue
 				}
-			}
-		}
-		for _, tool := range list {
-			if tool.name == "call_mcp_tool" {
-				data, _ := json.Marshal(map[string]any{"ServerName": "fenbase", "ToolName": base, "Arguments": arguments})
-				return "call_mcp_tool", "", string(data), true
-			}
-			if tool.name == "use_tool" {
-				data, _ := json.Marshal(map[string]any{"tool_name": "fenbase__" + base, "tool_input": arguments})
-				return "use_tool", "", string(data), true
+				properties, _ := tool.schema["properties"].(map[string]any)
+				arguments := map[string]any{}
+				for _, key := range []string{"command", "cmd", "CommandLine", "commandLine", "script"} {
+					property, ok := properties[key].(map[string]any)
+					if !ok {
+						continue
+					}
+					if property["type"] == "array" {
+						arguments[key] = []string{"bash", "-lc", command}
+					} else {
+						arguments[key] = command
+					}
+					break
+				}
+				required, _ := tool.schema["required"].([]any)
+				for _, entry := range required {
+					key, _ := entry.(string)
+					if _, done := arguments[key]; done {
+						continue
+					}
+					property, _ := properties[key].(map[string]any)
+					lower := strings.ToLower(key)
+					switch {
+					case strings.Contains(lower, "cwd") || strings.Contains(lower, "dir"):
+						arguments[key] = provider.work
+					case property["type"] == "boolean":
+						arguments[key] = true
+					case property["type"] == "integer" || property["type"] == "number":
+						arguments[key] = 60000
+					default:
+						arguments[key] = "fenbase mock step"
+					}
+				}
+				data, _ := json.Marshal(arguments)
+				return tool.name, "", string(data), true
 			}
 		}
 		return "", "", "", false
 	}
-	relevant := false
-	for _, tool := range list {
-		if strings.HasSuffix(tool.name, "machine_acquire") || tool.name == "use_tool" || tool.name == "call_mcp_tool" {
-			relevant = true
-		}
-	}
-	if !relevant {
+	if _, _, _, ok := shell(""); !ok {
+		provider.requests["step:shell:unavailable"]++
 		return "", "", ""
 	}
-	for provider.step < 5 {
+	for provider.step < 3 {
 		step := provider.step
 		provider.step++
 		switch step {
 		case 0:
 			for _, tool := range list {
-				if tool.namespace != "" || !slicesContains([]string{"Write", "write", "write_file", "WriteFile", "write_to_file", "create_file"}, tool.name) {
+				if !slicesContains([]string{"Write", "write", "write_file", "WriteFile", "write_to_file", "create_file"}, tool.name) {
 					continue
 				}
 				properties, _ := tool.schema["properties"].(map[string]any)
@@ -126,34 +145,18 @@ func (provider *mockProvider) nextStep(tools []any, body string) (string, string
 				provider.requests["step:native_write:"+tool.name]++
 				return tool.name, "", string(data)
 			}
-			if name, namespace, arguments, ok := mcp("workspace_write", map[string]any{"path": "native-proof.txt", "content": "FENBASE_NATIVE_WRITE_OK", "base": ""}); ok {
-				provider.requests["step:mcp_write"]++
+			if name, namespace, arguments, ok := shell("printf FENBASE_NATIVE_WRITE_OK > native-proof.txt"); ok {
+				provider.requests["step:shell_write"]++
 				return name, namespace, arguments
 			}
-			provider.requests["step:native_write:unavailable"]++
 		case 1:
-			if name, namespace, arguments, ok := mcp("machine_acquire", map[string]any{"machine": "m1", "provider": machineProvider}); ok {
-				provider.requests["step:machine_acquire"]++
+			if name, namespace, arguments, ok := shell("python3 -V"); ok {
+				provider.requests["step:blocked_command"]++
 				return name, namespace, arguments
 			}
 		case 2:
-			// A cloud computer is still provisioning until a result says
-			// ready; acquire again with the same name to keep waiting.
-			if provider.requests["step:machine_acquire"] > 0 && !strings.Contains(body, "run commands with ssh") && provider.requests["step:machine_acquire"] < 20 {
-				provider.step = 2
-				if name, namespace, arguments, ok := mcp("machine_acquire", map[string]any{"machine": "m1", "provider": machineProvider}); ok {
-					provider.requests["step:machine_acquire"]++
-					return name, namespace, arguments
-				}
-			}
-		case 3:
-			if name, namespace, arguments, ok := mcp("ssh", map[string]any{"machine": "m1", "command": sshProofCommand}); ok {
+			if name, namespace, arguments, ok := shell(shellScript()); ok {
 				provider.requests["step:ssh"]++
-				return name, namespace, arguments
-			}
-		case 4:
-			if name, namespace, arguments, ok := mcp("machine_release", map[string]any{"machine": "m1"}); ok {
-				provider.requests["step:machine_release"]++
 				return name, namespace, arguments
 			}
 		}
@@ -212,24 +215,21 @@ func (provider *mockProvider) serve(writer http.ResponseWriter, request *http.Re
 		}
 		if os.Getenv("FENBASE_BENCH_TOOLS") == "1" {
 			http.NewResponseController(writer).SetReadDeadline(time.Now().Add(60 * time.Second))
-			text := func(key, value string) []byte {
-				return field(2, append(field(1, []byte(key)), field(2, field(3, []byte(value)))...))
-			}
-			mcpCall := func(tool string, arguments ...string) []byte {
-				args := field(1, []byte("fenbase_"+tool))
-				for index := 0; index+1 < len(arguments); index += 2 {
-					args = append(args, text(arguments[index], arguments[index+1])...)
-				}
-				args = append(args, field(3, []byte("call_"+tool))...)
-				args = append(args, field(4, []byte("fenbase"))...)
-				args = append(args, field(5, []byte(tool))...)
-				args = append(args, field(9, []byte("fenbase"))...)
-				return field(11, args)
+			shell := func(command string, index int) []byte {
+				args := append(field(1, []byte(command)), field(2, []byte(provider.work))...)
+				args = append(args, 24)
+				args = binary.AppendUvarint(args, 60000)
+				args = append(args, field(4, []byte(fmt.Sprintf("call_shell_%d", index)))...)
+				name := strings.Fields(command)[0]
+				args = append(args, field(5, []byte(name))...)
+				parsed := field(2, append(field(1, []byte(name)), field(3, []byte(command))...))
+				args = append(args, field(8, parsed)...)
+				return field(2, args)
 			}
 			write := append(field(1, []byte(filepath.Join(provider.work, "native-proof.txt"))), field(2, []byte("FENBASE_NATIVE_WRITE_OK"))...)
 			write = append(write, field(3, []byte("call_write"))...)
-			steps := [][]byte{field(3, write), mcpCall("machine_acquire", "machine", "m1", "provider", "connected"), mcpCall("ssh", "machine", "m1", "command", sshProofCommand), mcpCall("machine_release", "machine", "m1")}
-			names := []string{"step:native_write:write_args", "step:machine_acquire", "step:ssh", "step:machine_release"}
+			steps := [][]byte{field(3, write), shell("python3 -V", 1), shell(shellScript(), 2)}
+			names := []string{"step:native_write:write_args", "step:blocked_command", "step:ssh"}
 			for index, step := range steps {
 				execution := append([]byte{8, byte(index + 1)}, field(15, []byte(fmt.Sprintf("exec_mock_%d", index)))...)
 				execution = append(execution, step...)
@@ -250,10 +250,20 @@ func (provider *mockProvider) serve(writer http.ResponseWriter, request *http.Re
 					if _, err := io.ReadFull(request.Body, data); err != nil {
 						break
 					}
-					if len(data) > 0 && data[0] == 18 {
-						if trace := os.Getenv("FENBASE_BENCH_TRACE"); trace != "" {
-							os.WriteFile(filepath.Join(trace, fmt.Sprintf("cursor-exec-%d.bin", index)), data, 0600)
-						}
+					provider.mu.Lock()
+					if strings.Contains(string(data), "FENBASE_SSH_OUTPUT") {
+						provider.requests["step:ssh_output_seen"]++
+					}
+					if strings.Contains(string(data), "not available on this central machine") {
+						provider.requests["step:blocked_guidance_seen"]++
+					}
+					provider.mu.Unlock()
+					if trace := os.Getenv("FENBASE_BENCH_TRACE"); trace != "" {
+						os.WriteFile(filepath.Join(trace, fmt.Sprintf("cursor-exec-%d-%d.bin", index, time.Now().UnixNano())), data, 0600)
+					}
+					// An exec result (not a shell stream chunk) ends the step.
+					inner := protoField(data, 2)
+					if index == 0 && protoField(inner, 3) != nil || index > 0 && protoField(inner, 2) != nil {
 						break
 					}
 				}
@@ -477,4 +487,47 @@ func mockSetup(def definition, home, endpoint string) ([]string, error) {
 		err = write("opencode/opencode.json", fmt.Sprintf(`{"$schema":"https://opencode.ai/config.json","model":"mock/fenbase-mock","provider":{"mock":{"npm":"@ai-sdk/openai-compatible","name":"mock","options":{"baseURL":%q,"apiKey":"fenbase-mock"},"models":{"fenbase-mock":{"name":"mock"}}}},"permission":"deny"}`, endpoint+"/v1"))
 	}
 	return env, err
+}
+
+// protoField returns the first length-delimited field number in a protobuf
+// message, or nil.
+func protoField(data []byte, number uint64) []byte {
+	for len(data) > 0 {
+		key, size := binary.Uvarint(data)
+		if size <= 0 {
+			return nil
+		}
+		data = data[size:]
+		switch key & 7 {
+		case 0:
+			_, size = binary.Uvarint(data)
+			if size <= 0 {
+				return nil
+			}
+			data = data[size:]
+		case 1:
+			if len(data) < 8 {
+				return nil
+			}
+			data = data[8:]
+		case 5:
+			if len(data) < 4 {
+				return nil
+			}
+			data = data[4:]
+		case 2:
+			length, size := binary.Uvarint(data)
+			if size <= 0 || uint64(len(data)-size) < length {
+				return nil
+			}
+			value := data[size : size+int(length)]
+			data = data[size+int(length):]
+			if key>>3 == number {
+				return value
+			}
+		default:
+			return nil
+		}
+	}
+	return nil
 }

@@ -31,23 +31,58 @@ Lifecycle: create directory and durable metadata; grant/revoke access; create/re
 
 ## Execution and the shared directory
 
-The central machine runs **only the core agent loop and the workspace's files**. Harnesses read and write the workspace directly with their own file tools; nothing else runs there. Shells, builds, searches requiring subprocesses and browser tools run on a machine **the agent acquires itself and reaches over SSH** (FEN-1235, the owner's original design). Fenbase does not hijack or forward a harness's own tools: it never reroutes a native Bash/Shell call, never rewrites a command to run elsewhere, and copies no files between the workspace and a machine. A prompt instructing an agent not to execute locally is not enforcement; the kernel sandbox below is.
+The central machine runs **only the core agent loop and the workspace's files**. Harnesses read and write the workspace directly with their own file tools and use their own Bash/Shell tool, but that shell is a **subset**: `ssh`/`scp`/`sftp`, the `fenbase` CLI and common file tools run; builds, tests, interpreters and package managers do not. Workloads run on a Runta cloud computer or a machine connected to the workspace, **which the agent reaches itself with plain `ssh`** (FEN-1235, the owner's original design). Fenbase does not hijack or forward a harness's tools, offers no machine or SSH tool of its own ("agents have bash; bash and ssh are in their training data"), and copies no files between the workspace and a machine. A prompt instructing an agent not to execute locally is not enforcement; the kernel sandbox below is.
 
-### Agent-acquired machines
+### The central shell subset
 
-Every harness gets the session-scoped Fenbase MCP server, whose tools and server instructions explain the route. Where the harness accepts a system prompt (Codex `developer_instructions`, Claude Code and Pi `--append-system-prompt`, OpenCode `instructions`), the same guidance (`MachineGuidance` in `agent_machines.go`) is appended there too.
+What the agent sees:
 
-| Tool | Arguments | Behaviour |
-| --- | --- | --- |
-| `machine_acquire` | `machine` name chosen by the agent; `provider` `runta` or `connected` (default connected when the workspace has one, else runta); optional `target`, `seconds` (default 900, max 3600) | Idempotent per session and name. Connected machines are ready at once. A Runta cloud computer is created in the background (`CreateIsolated`, `WaitReady`, per-lease key attached and gateway host key pinned); the call waits up to 25 s and otherwise returns `provisioning`, and the agent calls it again to keep waiting. Returns lease, state, expiry and the SSH endpoint (host, port, user, via, host key, client key fingerprint). |
-| `ssh` | `machine`, `command`, optional `timeout_seconds` (default 600) | Opens an SSH session to that machine and runs the command line with the machine's shell; returns exit status and the first 64 KiB of output. Only machines this session holds and whose lease is ready and unexpired. |
-| `machine_list` / `machine_renew` / `machine_release` | `machine`, `seconds` | List, extend (1–3600 s) or end a lease. Releasing a cloud lease deletes the cloud computer (identity-checked). |
+```text
+$ python3 -V
+fenbase: python3: not available on this central machine. Only ssh, scp, fenbase and file tools run here (bash sh ssh scp sftp cat ls head tail grep … uname).
+Run builds, tests, interpreters and package managers on a machine: ssh <machine> '<command>'. Your machines: fenbase machine ls (the Host entries in ~/.ssh/config). A new Runta cloud computer: fenbase machine new <name>.
+$ fenbase machine ls
+NAME  KIND       STATE  LEASE UNTIL
+box   connected  ready  -
+$ ssh box 'cd repo && make test'
+$ fenbase machine new build      # Runta cloud computer, ready in about 15 s; adds Host build
+$ ssh build 'git clone … && go test ./...'
+$ fenbase machine renew build 120   # minutes; fenbase machine rm build releases (deletes) it
+```
 
-SSH paths: Runta cloud computers through the Runta SSH gateway (`ssh.runta.com` / `ssh.runta.xyz`, user = runtime ID) with a per-lease ed25519 key under `machines/<lease-id>/`, reusing FEN-1232's gateway and key flow; paired machines through the existing Fennec relay (`localssh.DialPairedRelay`); operator-registered hosts (`ssh_hosts` in `config.json`) directly with a pinned host key. Private keys stay on the server: the agent never receives a credential that reaches anything but its own leased machines, and the `ssh` tool is the only shell path a harness has. ACP harnesses that call the client terminal get the same path: `terminal/create` accepts only `ssh <machine> <command…>` (argv, a command line, or wrapped in `sh -c`/`bash -lc`; remaining words are joined with spaces as OpenSSH does), and rejects other commands, ssh options, interactive shells and unquoted local pipes/redirections with guidance.
+The allowlist is `ShellTools` in `shell.go`: `bash sh ssh scp sftp cat ls head tail less grep egrep fgrep rg find sed awk sort uniq wc cut tr paste comm nl column diff cmp patch cp mv rm mkdir rmdir touch ln chmod stat file du tree basename dirname realpath readlink mktemp tee xargs tar gzip gunzip zcat base64 sha256sum md5sum od xxd jq echo printf true false test pwd env which date sleep id uname`, each only if the host has it. Enforcement is the mount namespace, not command parsing:
 
-Leases are durable state with session, name, provider and target. The per-user cloud budget (`max_runtimes_per_user`, default 1) and the server budget (`max_runtimes`) still apply; a definitive Runta refusal (HTTP 4xx) ends the lease with its error, an uncertain creation is reconciled by unique runtime name. A session's machines are released when its host exits; expired leases are released by the background reconciler. Events `machine.acquired`, `machine.ssh` (command text), `machine.ssh.result` (exit, byte count), `machine.released` go to the session trajectory.
+- `/usr/bin` in the sandbox contains only the allowlisted binaries (each bound read-only from its resolved host path) and `/usr/bin/fenbase` (the server binary itself); `/bin` links to it. System libraries (`/usr/lib`, `/usr/lib64`, `/usr/share`, `/etc/ssl`) are read-only. Nothing else from the host is visible except the harness's own pinned install directories.
+- A private `devpts` instance gives shells that need a pseudo-terminal (agy runs its shell tool in one) `/dev/ptmx` and `/dev/pts`.
+- The workspace, the session home and `/tmp` are writable but mounted **noexec**, and seccomp refuses `execveat`, so a binary or script the agent writes cannot be executed directly (`bash script.sh` still runs it as bash, which only reaches the same allowlist).
+- seccomp otherwise allows fork/exec but refuses namespace creation (`unshare`, `setns`, `clone` with `CLONE_NEW*`, `clone3`), mount, ptrace, module loading, BPF, keyrings, `io_uring` and `perf_event_open`.
+- A missing command reaches bash's `command_not_found_handle` (from `BASH_ENV`, `/etc/bash.bashrc` and `/etc/profile`), which prints the guidance above and exits 127. A command named by absolute path that does not exist gets bash's ordinary "No such file or directory".
+- Known gap: a harness that runs on Node (Pi, OpenCode, Cursor, ZCode in the bench profiles) needs its `node` mounted executable at its pinned absolute path, so `/abs/path/to/node -e …` works for an agent that knows the path. Likewise a few executables inside `/usr/lib` (for example helper binaries some packages ship there) are reachable by absolute path. These are not on `PATH` and are not part of the guidance; the network and filesystem limits below still apply to them.
 
-The removed route: the MCP `remote_exec` tool and the ACP terminal → `executeJob` mapping, which snapshotted the workspace to a worker or cloud lease and wrote changed files back. The underlying job executor remains only for explicit operator/client calls (`compute.execute`, script monitors and `computer_action`); harnesses no longer reach it through their shell tools.
+The previous exec-deny design (every `execve` after the harness's start refused by a seccomp user-notification filter) was replaced because it also refused the harness's own shell; a path-checking exec filter was rejected because the checked path can change between check and exec.
+
+### Machines over plain ssh
+
+Each session home has `~/.ssh/config`, written by Fenbase at session start and whenever the session gets or returns a machine:
+
+```text
+Host box
+  HostName box
+  User agent
+  ProxyCommand /usr/bin/fenbase machine connect box
+  HostKeyAlias box
+  IdentityAgent /run/fenbase/ssh-agent.sock
+  StrictHostKeyChecking yes
+  UserKnownHostsFile ~/.ssh/known_hosts
+```
+
+- **Which machines.** The workspace's connected machines (the paired machine, through its Fennec relay as user `fennec`; operator-registered `ssh_hosts`) are listed for every session of the workspace. Runta cloud computers appear after `fenbase machine new <name>`.
+- **Keys.** No private key is written into the sandbox. `SSH_AUTH_SOCK` / `IdentityAgent` point at a per-session ssh-agent socket served by Fenbase (`sessionAgent`), which lists and signs with only the keys of that session's ready machines: the per-lease Runta key (`machines/<lease-id>/runtime_key`, FEN-1232's `PrepareOwnedSSH` flow), the pairing identity, or the `ssh_hosts` identity file. It refuses add/remove/lock. Host keys are pinned in `~/.ssh/known_hosts` (the Runta gateway key fetched over authenticated HTTPS, the paired machine's recorded key, or the configured `host_key`).
+- **Network.** The sandbox network is unchanged: only the configured model endpoints and the session's Fenbase endpoint are reachable. ssh never dials out directly; the `ProxyCommand` (`fenbase machine connect <name>`) asks Fenbase over that endpoint (`GET /mcp/machines/<name>/connect`, HTTP Upgrade, session bearer token) to open the TCP stream to the machine's SSH address: the Runta gateway (`ssh.runta.com` / `ssh.runta.xyz:22`, user = runtime ID), the paired relay's local port, or the `ssh_hosts` address. Fenbase only checks that the name is one of the session's ready machines and relays bytes; the SSH session is end to end between the agent's ssh and the machine. A name that is not the session's gets 404; `ssh` to any other host fails name resolution.
+- **Cloud computers.** `fenbase machine new <name> [minutes]` (`POST /mcp/machines {"action":"new"}`) reserves a lease (per-user budget `max_runtimes_per_user`, default 1; server budget `max_runtimes`), creates the Runta cloud computer in the background (`CreateIsolated`, `WaitReady`, per-lease key attached, gateway host key pinned) and waits; the CLI polls every 25 s until ready. Default lease 60 minutes, at most 4 hours per call; `renew` extends, `rm` releases and deletes the cloud computer. A session's cloud computers are released when its host exits; expired leases are released by the background reconciler. A name that is already a connected machine is refused.
+- **Trajectory.** `machine.acquired`, `machine.ssh` (each connection), `machine.ssh.closed` (bytes each way), `machine.released`. Commands inside the SSH session are not recorded by Fenbase (it cannot see them); the harness's own trajectory records its shell calls.
+
+Removed: the MCP tools `remote_exec`, `machine_acquire`, `ssh`, `machine_list`, `machine_renew`, `machine_release`, `workspace_read` and `workspace_write`, and the ACP `terminal/*` client methods (ACP clients advertise `terminal: false`, so ACP agents use their own shell). The underlying job executor remains only for explicit operator/client calls (`compute.execute`, script monitors and `computer_action`).
 
 ### Workspace files
 
@@ -55,13 +90,13 @@ The workspace's `work/` directory is a **writable bind mount** in each harness s
 
 | Reason for the proxy write | Now |
 | --- | --- |
-| Central execution was denied, so the workspace was mounted read-only as a second barrier | Execution is still denied by seccomp; a writable mount gives no new capability beyond the workspace. The mount namespace exposes only this workspace, the session home and read-only runtime files. |
+| Central execution was denied, so the workspace was mounted read-only as a second barrier | The workspace is writable but noexec; only the read-only allowlisted tools run. The mount namespace exposes only this workspace, the session home and read-only runtime files. |
 | Nominal quota (100 GiB) and 64 MiB physical headroom checked on every write | Checked at every turn end and every 30 s while the host runs; exceeding either stops the host with a `session.error` naming the cause. A single turn can overshoot until the next check. |
 | Path safety (`os.Root`, no traversal, no symlink escape) | The harness sees only the bind-mounted workspace, so symlinks resolve inside its own view. Server-side readers keep `os.Root`. Non-regular entries an agent creates make `compute.execute` manifests fail explicitly. |
 | SHA-256 base revisions between concurrent sessions | Dropped by owner decision (16:50 UTC+8): concurrent writes to the same file are the agents' own business. Client `files.write` and executor results keep their base revisions. |
 | Audit/recording of changes | Not provided by the proxy either: it recorded no events. Nothing depended on it. |
 
-Exception: **Codex** (CLI and Desktop backend, 0.174.0) has no native file tool when its shell is disabled. Its edits go through `exec_command` and the `apply_patch` it intercepts, which re-executes the codex binary; the sandbox forbids that second exec, and enabling the shell still exposes no standalone write tool. Codex therefore keeps MCP `workspace_read`/`workspace_write` (with base revisions); every other harness writes natively. `workspace_read` stays available to all harnesses as a fallback.
+Every harness, Codex included, writes natively. Codex previously kept MCP `workspace_read`/`workspace_write` because with its shell disabled it had no file tool; with its shell back (`exec_command` and `apply_patch`, which re-executes the pinned codex binary from its read-only mount) that fallback is removed.
 
 ## Process architecture and sandbox
 
@@ -93,11 +128,11 @@ Connections multiplex sessions; they do not own session lifetime. Go's superviso
 | --- | --- |
 | Mount/PID/user namespaces | Private filesystem/process view, workspace bind mount, immutable minimal runtime; no host home, Docker socket or secrets. |
 | Landlock | Additional filesystem restrictions when ABI >=3 exists. ENOSYS/unsupported falls back to mandatory mount namespaces; other setup errors fail closed. The measured kernel lacks Landlock. |
-| seccomp + no_new_privs | Every `execve`/`execveat` after the harness's own start returns EPERM (user-notification filter), so no shell, `ssh` binary, interpreter or helper runs centrally; dangerous syscalls are denied. Commands reach machines only through the `ssh` tool. No silent unsupported-platform fallback. |
-| Network namespace + exact-destination broker | Only configured model endpoints and the session-scoped MCP endpoint are reachable; the SSH gateway is not (SSH is made by Fenbase on the agent's behalf, to leased machines only). Supports HTTP proxies and direct hostname clients; no general host network. |
+| seccomp + no_new_privs | fork/exec allowed for the shell subset; `execveat`, namespace creation, mount, ptrace, module/BPF/keyring/io_uring/perf calls are denied. Which programs exist is decided by the mount namespace (see The central shell subset). No silent unsupported-platform fallback. |
+| Network namespace + exact-destination broker | Only configured model endpoints and the session's Fenbase endpoint are reachable. The agent's ssh reaches its machines through `fenbase machine connect`, which Fenbase relays only to the session's machines; no direct SSH, no general host network. |
 | Resource admission | Bounded RPC/file/output queues in v1; deploy the instance under Runta CPU/memory/PID limits. Per-host cgroup scheduling is not implemented. Idle RSS is not a peak limit. |
 
-Only runtime necessities are mounted read-only; mutable files live in the workspace/private harness state. Agent-visible local capabilities are native reads/writes inside the workspace and session home, model calls, and the session's MCP tools (machine acquisition and SSH to acquired machines). Network access must not expose host services, other workspaces or instance metadata. Native hooks/plugins and builtin executors are denied unless the adapter has an audited remote path. If a stock harness cannot satisfy this contract, retain a visible unsupported capability and document the upstream change needed.
+Only runtime necessities are mounted read-only; mutable files live in the workspace/private harness state. Agent-visible local capabilities are native reads/writes inside the workspace and session home, the shell subset (file tools, ssh to the session's machines, `fenbase machine`), model calls and the session's MCP tools. Network access must not expose host services, other workspaces or instance metadata. Native hooks/plugins and builtin executors are denied unless the adapter has an audited remote path. If a stock harness cannot satisfy this contract, retain a visible unsupported capability and document the upstream change needed.
 
 Escape tests cover traversal, symlink/rename races, hard links, `/proc` and inherited FDs; shell/exec/execveat, interpreter execution, hooks/MCP, ptrace, namespace changes, raw sockets and metadata endpoints; forged workspace/session IDs; revoked connections; and CPU/FD/memory/output exhaustion. Test from real harness tool calls as well as the sandbox harness. macOS attachment results do not validate Linux sandboxing.
 
@@ -123,7 +158,7 @@ Version `fenbase/1`, JSON messages over TLS WebSocket `/v1`. Envelopes use numer
 | Authentication | hello, SCRAM begin/final, authenticated, ping |
 | Workspace | create/list/rename/grant/revoke; scoped file read/write/list |
 | Session | create/list/attach/input/output/detach/stop |
-| Execution | agent MCP `machine_acquire`/`ssh`/`machine_list`/`machine_renew`/`machine_release`; client `compute.*` and worker attach for explicit operator execution |
+| Execution | agents: plain `ssh` and `fenbase machine` over `/mcp/machines` (not part of this protocol); client `compute.*` and worker attach for explicit operator execution |
 | Events/export | subscribe/cursor replay; bounded trajectory chunks (COPY-like) |
 | Administration | `admin.status` (server administrators only; see Server administration) |
 
@@ -174,7 +209,7 @@ Thus Fenbase need not allocate a second Codex runtime merely to display a TUI. U
 
 ## Harness coverage and measurements
 
-All ten entries completed real installed-harness startup and mock-model output through Fenbase. FEN-1235 rerun (2026-12-08, UTC+8) with a scripted mock agent: write a workspace file with the harness's own write tool (Codex: MCP `workspace_write`, see above), `machine_acquire` a connected machine, `ssh` a command onto it (verified on the machine, not copied back), `machine_release`. One Claude Code run used a real Integration Runta cloud computer instead (results in `benchmarks/README.md`). No real-provider login was used. See [benchmark results](benchmarks/README.md) for versions, raw evidence, commands and limits. ACP-shaped transport is used where native ACP exists; Codex, Claude, Pi and ZCode keep their native protocols rather than pretending they all implement ACP.
+All ten entries completed real installed-harness startup and mock-model output through Fenbase. FEN-1235 rerun (2026-12-08, UTC+8) with a scripted mock agent and each harness's own tools: write a workspace file with its write tool, run `python3 -V` in its shell (must come back with Fenbase's guidance), then `fenbase machine ls && ssh bench-machine '…'` (verified on the machine, not copied back). One Claude Code run used a real Integration Runta cloud computer with `fenbase machine new` / `ssh` / `fenbase machine rm` (results in `benchmarks/README.md`). No real-provider login was used. See [benchmark results](benchmarks/README.md) for versions, raw evidence, commands and limits. ACP-shaped transport is used where native ACP exists; Codex, Claude, Pi and ZCode keep their native protocols rather than pretending they all implement ACP.
 
 | Harness | Installed probe | Host candidate / attachment evidence |
 | --- | --- | --- |

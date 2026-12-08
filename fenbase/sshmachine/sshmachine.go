@@ -138,11 +138,17 @@ func (machine *Machine) session(channel ssh.Channel, requests <-chan *ssh.Reques
 		machine.mu.Unlock()
 		command := exec.Command("/bin/sh", "-c", payload.Command)
 		command.Dir = machine.Directory
-		command.Stdin = channel
 		command.Stdout = channel
 		command.Stderr = channel.Stderr()
+		// Like sshd, do not wait for the client's stdin to end: a client on
+		// a terminal never closes it.
+		stdin, err := command.StdinPipe()
+		if err == nil {
+			go func() { io.Copy(stdin, channel); stdin.Close() }()
+			err = command.Run()
+		}
 		status := uint32(0)
-		if err := command.Run(); err != nil {
+		if err != nil {
 			status = 255
 			var exit *exec.ExitError
 			if errors.As(err, &exit) {

@@ -215,57 +215,63 @@ sessions:
 }
 
 // verifyMachineFlow checks the scripted agent turn end to end: the native
-// write landed in the workspace, the agent acquired a machine, its SSH
-// command ran on that machine (and nothing came back into the workspace), and
-// it released the machine.
+// write landed in the workspace, the blocked command came back with Fenbase's
+// guidance, the plain ssh command ran on the machine (and nothing came back
+// into the workspace), and a cloud computer was released.
 func verifyMachineFlow(store *fenbase.Store, session fenbase.Session, workspace fenbase.Workspace, machine *sshmachine.Machine, mock *mockProvider, report *result) string {
 	work := store.WorkPath(workspace.ID)
 	counts := mock.counts()
 	flow := []string{}
-	if counts["step:native_write:unavailable"] > 0 {
-		flow = append(flow, "native-write:unavailable")
-	} else if data, err := os.ReadFile(filepath.Join(work, "native-proof.txt")); err != nil || string(data) != "FENBASE_NATIVE_WRITE_OK" {
+	if data, err := os.ReadFile(filepath.Join(work, "native-proof.txt")); err != nil || string(data) != "FENBASE_NATIVE_WRITE_OK" {
 		return fmt.Sprintf("native write did not reach the workspace: %v", err)
-	} else if counts["step:mcp_write"] > 0 {
-		flow = append(flow, "write-over-mcp")
+	} else if counts["step:shell_write"] > 0 {
+		flow = append(flow, "write-with-shell")
 	} else {
 		flow = append(flow, "native-write")
 	}
-	if machine == nil {
-		if counts["step:ssh_output_seen"] == 0 {
-			return fmt.Sprintf("ssh output from the cloud computer never reached the agent (acquire=%d ssh=%d)", counts["step:machine_acquire"], counts["step:ssh"])
+	if counts["step:blocked_command"] == 0 || counts["step:blocked_guidance_seen"] == 0 {
+		return fmt.Sprintf("the blocked command's guidance never reached the agent (blocked=%d guidance=%d)", counts["step:blocked_command"], counts["step:blocked_guidance_seen"])
+	}
+	flow = append(flow, "python3-blocked-with-guidance")
+	if counts["step:ssh"] == 0 || counts["step:ssh_output_seen"] == 0 {
+		return fmt.Sprintf("ssh output never reached the agent (ssh=%d)", counts["step:ssh"])
+	}
+	if machine != nil {
+		if data, err := os.ReadFile(filepath.Join(machine.Directory, "ssh-proof.txt")); err != nil || string(data) != "FENBASE_SSH_OK" {
+			return fmt.Sprintf("ssh command did not run on the machine: %v", err)
 		}
-	} else if data, err := os.ReadFile(filepath.Join(machine.Directory, "ssh-proof.txt")); err != nil || string(data) != "FENBASE_SSH_OK" {
-		return fmt.Sprintf("ssh command did not run on the acquired machine (acquire=%d ssh=%d): %v", counts["step:machine_acquire"], counts["step:ssh"], err)
 	}
 	if _, err := os.Stat(filepath.Join(work, "ssh-proof.txt")); err == nil {
 		return "machine output leaked into the workspace"
 	}
-	flow = append(flow, "acquire", "ssh")
 	events, _ := store.Events(session, 0, 1000)
-	released := false
-	for _, event := range events {
-		if event.Kind == "machine.released" {
-			released = true
-		}
-	}
-	for _, lease := range store.Snapshot().Leases {
-		if lease.Session == session.ID && lease.State != "released" {
-			released = false
-		}
-		if lease.Session == session.ID {
-			report.Leases = append(report.Leases, map[string]any{"lease": lease.ID, "provider": lease.Provider, "runtime": lease.Runtime, "state": lease.State, "created": lease.Created, "error": lease.Error})
-		}
-	}
 	for _, event := range events {
 		if strings.HasPrefix(event.Kind, "machine.") {
 			report.MachineEvents = append(report.MachineEvents, map[string]any{"kind": event.Kind, "time": event.Time, "data": event.Data})
 		}
 	}
-	if !released {
-		return "machine was not released"
+	if machine == nil {
+		released := false
+		for _, event := range events {
+			if event.Kind == "machine.released" {
+				released = true
+			}
+		}
+		for _, lease := range store.Snapshot().Leases {
+			if lease.Session == session.ID && lease.State != "released" {
+				released = false
+			}
+			if lease.Session == session.ID {
+				report.Leases = append(report.Leases, map[string]any{"lease": lease.ID, "provider": lease.Provider, "runtime": lease.Runtime, "state": lease.State, "created": lease.Created, "error": lease.Error})
+			}
+		}
+		if !released {
+			return "cloud computer was not released"
+		}
+		flow = append(flow, "fenbase machine new", "ssh", "fenbase machine rm")
+	} else {
+		flow = append(flow, "fenbase machine ls", "ssh")
 	}
-	flow = append(flow, "release")
 	report.Flow = strings.Join(flow, " -> ")
 	return ""
 }

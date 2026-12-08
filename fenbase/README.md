@@ -154,10 +154,10 @@ work are documented in [reuse-gap.md](docs/reuse-gap.md#fen-1146-implementation-
 | `session_model`, `thought_level` | ZCode native model selection when needed. |
 | `version` | Pinned installation/version identity, included in the runtime compatibility key. |
 
-Fenbase supplies session-scoped HTTP MCP configuration and disables native
-executors where supported. Native file tools stay on: the workspace is a
-writable bind mount. ACP terminal callbacks accept only `ssh <machine>
-<command>` to a machine the session acquired (see Agent machines).
+Fenbase supplies session-scoped HTTP MCP configuration. Native file and shell
+tools stay on: the workspace is a writable (noexec) bind mount and the shell
+is the central subset (see Agent machines). ACP clients advertise no terminal
+or file callbacks, so ACP agents use their own tools.
 The verified provider setup for every installed harness is in
 `cmd/bench/mock.go` and `cmd/bench/setup.go`. For a complete local configuration
 with **dummy authentication only**, keep this fixture running:
@@ -250,34 +250,49 @@ resume does not replace them with a history snapshot.
 
 ## Agent machines (FEN-1235)
 
-Agents acquire machines themselves and SSH to them; Fenbase does not reroute a
-harness's own tools. The central machine runs the agent loop and the
-workspace's files only. Every session's harness gets these MCP tools (and the
-same text as a system prompt where the harness accepts one):
+Agents use their own shell and plain `ssh`; Fenbase offers no machine or SSH
+tool and never reroutes a harness's tools. On the central machine the shell is
+a subset: `ssh`/`scp`/`sftp`, `fenbase` and common file tools (`ShellTools` in
+`shell.go`) are the only programs in the sandbox; anything else prints
 
-| Tool | Arguments | Result |
-| --- | --- | --- |
-| `machine_acquire` | `machine` (name the agent chooses), `provider` `runta`/`connected` (default: connected when there is one), `target`, `seconds` (default 900, at most 3600) | lease, state (`ready`/`provisioning`), expiry, SSH endpoint. Call again with the same name to keep waiting. |
-| `ssh` | `machine`, `command`, `timeout_seconds` | `{machine, exit, output, truncated}`; first 64 KiB of output |
-| `machine_list` | none | this session's machines |
-| `machine_renew` | `machine`, `seconds` | new expiry |
-| `machine_release` | `machine` | the lease ends; a cloud computer is deleted |
+```text
+fenbase: python3: not available on this central machine. Only ssh, scp, fenbase and file tools run here (…).
+Run builds, tests, interpreters and package managers on a machine: ssh <machine> '<command>'. Your machines: fenbase machine ls (the Host entries in ~/.ssh/config). A new Runta cloud computer: fenbase machine new <name>.
+```
 
-`ssh` reaches only machines this session acquired, through the machine's own
-SSH path: a Runta cloud computer through the Runta SSH gateway with a
-per-lease key (FEN-1232's `PrepareOwnedSSH`/`ConnectOwned`), a paired
-machine through the Fennec relay, or an operator-registered SSH host. The
-private key never leaves Fenbase; the endpoint returned to the agent names
-host, user, gateway host key and key fingerprint. Nothing is copied between
-the workspace and the machine. Machines are released when the session stops;
-expired leases are released by the background reconciler.
+What an agent runs:
 
-Operator-registered machines appear as `connected` machines for the listed
+```sh
+fenbase machine ls                 # machines this session can use
+ssh box 'make test'                # a connected machine of the workspace
+fenbase machine new build          # a Runta cloud computer, about 15 s; default lease 60 min
+ssh build 'git clone … && go test ./...'
+scp report.txt build:              # copy files either way yourself
+fenbase machine renew build 120    # minutes, at most 240 per call
+fenbase machine rm build           # release; the cloud computer is deleted
+```
+
+Each session home has `~/.ssh/config` (one `Host` per ready machine, with
+`ProxyCommand /usr/bin/fenbase machine connect <name>`) and `known_hosts`
+(pinned host keys). Private keys stay in Fenbase behind a per-session
+ssh-agent socket (`SSH_AUTH_SOCK=/run/fenbase/ssh-agent.sock`) that signs only
+with the keys of that session's machines. The sandbox network is unchanged
+(model endpoints and the session's Fenbase endpoint only); Fenbase opens the
+machine's SSH stream for the ProxyCommand and relays bytes: the Runta SSH
+gateway (direct, or Runta's HTTPS tunnel when port 22 is filtered), the
+paired machine's relay, or an `ssh_hosts` address. Cloud computers are
+released when the session stops; expired leases by the background reconciler.
+
+Operator-registered machines appear as connected machines for the listed
 workspaces:
 
 ```json
 {"ssh_hosts":[{"name":"linux-box","address":"10.0.0.5:22","user":"agent","host_key":"ssh-ed25519 AAAA...","identity_file":"/srv/fenbase/keys/linux-box","workspaces":["demo"]}]}
 ```
+
+Keep harness installs in their own directories: every `read_only` path in a
+harness profile is mounted executable, so pointing one at `/usr/bin` would
+expose the whole directory to the agent's shell.
 
 ## Runta leases
 
@@ -288,7 +303,7 @@ explicit budget and an existing operator-authorized service credential:
 {"cloud":{"endpoint":"https://RUNTA_API_HOST","token_env":"FENBASE_RUNTA_TOKEN","max_runtimes":2,"warm_runtimes":1}}
 ```
 
-Agents use `machine_acquire` above. The client API below remains for
+Agents use `fenbase machine new` above. The client API below remains for
 operators: `compute.acquire {provider:"runta",seconds:900}` reserves durable
 allocation intent, creates an isolated runtime and pins SSH identity; the
 executor helper is uploaded only when `compute.execute` first needs it.
@@ -297,8 +312,8 @@ It returns the lease when usable; `compute.renew` / `compute.release` take its
 a ready cloud lease. SSH credentials stay on the server, not in RPC responses.
 The caller receives a managed execution capability rather than unrestricted SSH
 credentials. Warm capacity is budgeted and replenished by a background worker.
-FEN-1235 measured one Integration cloud computer acquired by an agent: ready
-about 14 s after `machine_acquire`; the 100 ms warm-pool target is not measured. An unknown creation consumes budget until reconciliation finds
+FEN-1235 measured Integration cloud computers acquired by an agent: ready
+in 14–16 s; the 100 ms warm-pool target is not measured. An unknown creation consumes budget until reconciliation finds
 its unique runtime name; inspect `compute.list` rather than retrying creation.
 
 V1 limits: Linux amd64 central hosting, per-session host processes, bounded

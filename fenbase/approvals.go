@@ -23,10 +23,9 @@ func approvalMethod(method string) bool {
 	return false
 }
 
-// fenbaseTools are this server's MCP tools. Native harnesses title them in
-// several ways; each of these is approved automatically, as are native file
-// operations, which the sandbox already confines to the workspace.
-var fenbaseTools = []string{"workspace_read", "workspace_write", "machine_acquire", "ssh", "machine_list", "machine_renew", "machine_release", "thread_report", "thread_ask"}
+// fenbaseTools are this server's MCP tools that need a person's decision.
+// Native harnesses title them in several ways.
+var fenbaseTools = []string{"thread_report", "thread_ask"}
 
 func fenbaseToolTitle(title string, names ...string) bool {
 	if len(names) == 0 {
@@ -42,30 +41,25 @@ func fenbaseToolTitle(title string, names ...string) bool {
 }
 
 func remotePermission(params map[string]any) string {
-	tool, _ := params["toolCall"].(map[string]any)
-	title, _ := tool["title"].(string)
-	kind, _ := tool["kind"].(string)
-	fileTool := title == "Read" || title == "Write" || title == "Edit" || title == "MultiEdit"
-	if fenbaseToolTitle(title) || fileTool || kind == "read" || kind == "edit" || kind == "delete" || kind == "move" || kind == "search" {
-		options, _ := params["options"].([]any)
-		for _, entry := range options {
-			option, _ := entry.(map[string]any)
-			if option["kind"] == "allow_once" {
-				id, _ := option["optionId"].(string)
-				return id
-			}
+	options, _ := params["options"].([]any)
+	for _, entry := range options {
+		option, _ := entry.(map[string]any)
+		if option["kind"] == "allow_once" {
+			id, _ := option["optionId"].(string)
+			return id
 		}
 	}
 	return ""
 }
 
 // automaticPermission is true for requests that are the agent's own business
-// (FEN-1235): Fenbase machine and workspace tools and native file operations.
-// Thread reports and questions still go to the person.
+// (FEN-1235): its file and shell tools, which the sandbox confines to the
+// workspace and the allowlisted commands, and its other MCP tools. Thread
+// reports and questions still go to the person.
 func automaticPermission(params map[string]any) bool {
 	tool, _ := params["toolCall"].(map[string]any)
 	title, _ := tool["title"].(string)
-	return remotePermission(params) != "" && !fenbaseToolTitle(title, "thread_report", "thread_ask")
+	return remotePermission(params) != "" && !fenbaseToolTitle(title)
 }
 
 func (host *Host) queueApproval(id any, method string, raw any) error {
@@ -113,10 +107,9 @@ func (host *Host) queueApproval(id any, method string, raw any) error {
 	host.approvals[request.ID] = nativeApproval{request, id, option}
 	host.lastActive = time.Now().UTC()
 	if option != "" && automaticPermission(params) {
-		// Fenbase's own tools (machine acquisition, SSH to the session's
-		// machines) and native file operations, which the sandbox confines to
-		// the workspace, are the agent's own business (FEN-1235): approve
-		// them at once instead of waiting for a person.
+		// The agent's own file and shell tools, which the sandbox confines
+		// to the workspace and the allowlisted commands, are its own business
+		// (FEN-1235): approve them at once instead of waiting for a person.
 		request.Decision = "allow_once"
 		request, claimed, err := host.server.Store.claimApproval(host.session, request)
 		if err != nil || !claimed {

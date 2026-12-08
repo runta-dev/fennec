@@ -153,6 +153,8 @@ func (server *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/v1", server.serveConnection)
 	mux.HandleFunc("/mcp/", server.serveMCP)
+	mux.HandleFunc("/mcp/machines", server.serveMachines)
+	mux.HandleFunc("/mcp/machines/", server.serveMachines)
 	mux.HandleFunc("/admin", server.serveAdmin)
 	mux.HandleFunc("/admin/", server.serveAdmin)
 	return mux

@@ -16,7 +16,7 @@ import (
 )
 
 func TestMain(main *testing.M) {
-	if NetworkProxyMain() || SandboxMain() || OpenCodeBridgeMain() {
+	if NetworkProxyMain() || SandboxMain() || OpenCodeBridgeMain() || MachineCLIMain() {
 		return
 	}
 	if os.Getenv("FENBASE_NETWORK_PROBE") == "1" {
@@ -219,14 +219,14 @@ func TestProtocolAuthorizationAndSharedWorker(t *testing.T) {
 	}
 }
 
-func TestSandboxDeniesFilesAndSecondExec(t *testing.T) {
+func TestSandboxDeniesFilesAndWorkspaceExec(t *testing.T) {
 	if os.Getenv("FENBASE_SANDBOX_TEST") != "1" {
 		t.Skip("requires an admitted Linux sandbox experiment")
 	}
 	work := t.TempDir()
 	private := filepath.Join(t.TempDir(), "secret")
 	os.WriteFile(private, []byte("secret"), 0600)
-	profile := sandboxProfile{Command: []string{"/bin/sh", "-c", "printf allowed > allowed; if read line < \"$1\"; then exit 90; fi; exec /bin/true; exit 91", "probe", private}, Directory: work, ReadOnly: []string{"/usr", "/lib", "/lib64", "/dev/null"}, Writable: []string{work}, Environment: []string{"PATH=/usr/bin:/bin"}}
+	profile := sandboxProfile{Command: []string{"/bin/sh", "-c", "printf allowed > allowed; if read line < \"$1\"; then exit 90; fi; /usr/bin/cp /usr/bin/true ./t && exec ./t; exit 91", "probe", private}, Directory: work, ReadOnly: []string{"/usr", "/lib", "/lib64", "/dev/null"}, Writable: []string{work}, Environment: []string{"PATH=/usr/bin:/bin"}}
 	command, cleanup, err := sandboxCommand(profile)
 	if err != nil {
 		t.Fatal(err)
@@ -234,7 +234,7 @@ func TestSandboxDeniesFilesAndSecondExec(t *testing.T) {
 	defer cleanup()
 	output, err := command.CombinedOutput()
 	if err == nil {
-		t.Fatalf("second exec was allowed: %s", output)
+		t.Fatalf("a program in the workspace ran: %s", output)
 	}
 	if data, readErr := os.ReadFile(filepath.Join(work, "allowed")); readErr != nil || string(data) != "allowed" {
 		t.Fatalf("sandbox failed to bootstrap: %s %v", output, err)

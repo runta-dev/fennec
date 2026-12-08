@@ -64,7 +64,6 @@ type Host struct {
 	ready          bool
 	cleanup        func()
 	server         *Server
-	terminals      map[string]*remoteTerminal
 	token          string
 	mcpURL         string
 	done           chan struct{}
@@ -83,12 +82,6 @@ type Host struct {
 	approvals      map[string]nativeApproval
 	lastActive     time.Time
 	started        time.Time
-}
-
-type remoteTerminal struct {
-	done   chan struct{}
-	cancel context.CancelFunc
-	result ToolResult
 }
 
 func (server *Server) startHost(connection *peer, session Session) (any, error) {
@@ -170,12 +163,7 @@ func (server *Server) startHost(connection *peer, session Session) (any, error) 
 		return nil, errors.New("harness executable must be an absolute pinned path")
 	}
 	readOnly := append([]string{}, config.ReadOnly...)
-	for _, directory := range []string{"/usr", "/lib", "/lib64", "/etc/ssl", "/etc/ld.so.cache", "/dev/null", "/dev/urandom"} {
-		if _, err := os.Stat(directory); err == nil {
-			readOnly = append(readOnly, directory)
-		}
-	}
-	environment := []string{"PATH=/usr/bin:/bin", "HOME=" + home, "TMPDIR=/tmp", "CODEX_HOME=" + home, "XDG_CONFIG_HOME=" + home, "XDG_CACHE_HOME=" + home, "FENBASE_SESSION_TOKEN=" + token, "FENBASE_WORKSPACE=" + work, "FENNEC_PURPOSE=isolated-v1"}
+	environment := []string{"HOME=" + home, "TMPDIR=/tmp", "CODEX_HOME=" + home, "XDG_CONFIG_HOME=" + home, "XDG_CACHE_HOME=" + home, "FENBASE_SESSION_TOKEN=" + token, "FENBASE_URL=" + mcpURL, "FENBASE_WORKSPACE=" + work, "FENNEC_PURPOSE=isolated-v1"}
 	for key, value := range config.Environment {
 		if strings.HasPrefix(value, "env:") {
 			return nil, errors.New("host environment credentials are not available to tenant harnesses")
@@ -183,7 +171,7 @@ func (server *Server) startHost(connection *peer, session Session) (any, error) 
 		if !server.Config.InsecureLoopback && providerEnvironment(key) {
 			return nil, errors.New("provider credentials must be configured per user and workspace")
 		}
-		if key == "HOME" || key == "FENBASE_SESSION_TOKEN" || key == "FENBASE_WORKSPACE" {
+		if key == "HOME" || key == "FENBASE_SESSION_TOKEN" || key == "FENBASE_URL" || key == "FENBASE_WORKSPACE" || key == "SSH_AUTH_SOCK" {
 			return nil, errors.New("reserved harness environment")
 		}
 		environment = append(environment, key+"="+render.Replace(value))
@@ -252,12 +240,25 @@ func (server *Server) startHost(connection *peer, session Session) (any, error) 
 		command = []string{executable, "_opencode"}
 		environment = append(environment, "OPENCODE_PASSWORD="+token, "OPENCODE_SERVER_PASSWORD="+token)
 	}
-	// The workspace is a writable bind mount: harnesses read and write it with
-	// their own file tools. Execution stays denied by seccomp (FEN-1235).
-	process, cleanup, err := sandboxCommand(sandboxProfile{Command: command, Directory: work, ReadOnly: readOnly, Writable: []string{home, work}, Environment: environment, NetworkAllow: network, Sidecar: sidecar, SidecarReady: "127.0.0.1:29999"})
+	// The workspace is a writable (noexec) bind mount: harnesses read and
+	// write it with their own file tools, and their shell runs only the
+	// allowlisted commands, ssh among them (FEN-1235).
+	agentSocket, stopAgent, err := server.startSessionAgent(session)
 	if err != nil {
 		return nil, err
 	}
+	if err = server.writeSSHConfig(context.Background(), session); err != nil {
+		stopAgent()
+		return nil, err
+	}
+	sandbox := sandboxProfile{Command: command, Directory: work, ReadOnly: readOnly, Writable: []string{home, work}, Environment: environment, NetworkAllow: network, Sidecar: sidecar, SidecarReady: "127.0.0.1:29999"}
+	centralShell(&sandbox, home, agentSocket)
+	process, cleanupSandbox, err := sandboxCommand(sandbox)
+	if err != nil {
+		stopAgent()
+		return nil, err
+	}
+	cleanup := func() { cleanupSandbox(); stopAgent() }
 	input, err := process.StdinPipe()
 	if err != nil {
 		cleanup()
@@ -273,7 +274,7 @@ func (server *Server) startHost(connection *peer, session Session) (any, error) 
 		cleanup()
 		return nil, err
 	}
-	host := &Host{command: process, input: input, session: session, protocol: harnessProtocol(session.Harness), cleanup: cleanup, server: server, terminals: map[string]*remoteTerminal{}, token: token, mcpURL: mcpURL, done: make(chan struct{}), lastActive: time.Now().UTC(), started: time.Now().UTC()}
+	host := &Host{command: process, input: input, session: session, protocol: harnessProtocol(session.Harness), cleanup: cleanup, server: server, token: token, mcpURL: mcpURL, done: make(chan struct{}), lastActive: time.Now().UTC(), started: time.Now().UTC()}
 	host.generation = randomToken()
 	host.profile = config
 	host.key = provenance.Key
@@ -415,7 +416,7 @@ func (host *Host) initialize() error {
 	case "codex":
 		return host.write(map[string]any{"id": "init", "method": "initialize", "params": map[string]any{"clientInfo": map[string]string{"name": "fenbase", "version": "1"}, "capabilities": map[string]bool{"experimentalApi": true}}})
 	case "acp":
-		return host.write(map[string]any{"jsonrpc": "2.0", "id": "init", "method": "initialize", "params": map[string]any{"protocolVersion": 1, "clientCapabilities": map[string]any{"fs": map[string]bool{"readTextFile": false, "writeTextFile": false}, "terminal": true}}})
+		return host.write(map[string]any{"jsonrpc": "2.0", "id": "init", "method": "initialize", "params": map[string]any{"protocolVersion": 1, "clientCapabilities": map[string]any{"fs": map[string]bool{"readTextFile": false, "writeTextFile": false}, "terminal": false}}})
 	case "claude":
 		return host.write(map[string]any{"type": "control_request", "request_id": "init", "request": map[string]any{"subtype": "initialize", "hooks": map[string]any{}}})
 	case "pi":
@@ -601,105 +602,23 @@ func (host *Host) Stop() {
 	if host.server != nil {
 		host.server.cancelExecutions(host.session.ID, "")
 	}
-	host.mu.Lock()
-	for _, terminal := range host.terminals {
-		terminal.cancel()
-	}
-	host.mu.Unlock()
 	if host.command.Process != nil {
 		syscall.Kill(-host.command.Process.Pid, syscall.SIGKILL)
 	}
 }
 
-func (host *Host) clientRequest(id any, method string, raw any) {
+func (host *Host) clientRequest(id any, method string, _ any) {
 	if err := host.authorized(); err != nil {
 		host.write(map[string]any{"jsonrpc": "2.0", "id": id, "error": map[string]any{"code": -32000, "message": "session authority revoked"}})
 		return
 	}
-	params, _ := raw.(map[string]any)
 	var result any
 	var err error
 	switch method {
 	case "session/requestRuntimePreferences":
 		result = map[string]any{"nativeSearchEnhancementsEnabled": false, "toolSearchMode": "off", "memoryEnabled": false, "agentAlwaysBackgroundEnabled": false}
-	case "terminal/create":
-		// ACP terminals only reach machines this session acquired, as
-		// "ssh <machine> <command>". Nothing else runs (FEN-1235).
-		command, _ := params["command"].(string)
-		arguments := []string{}
-		if values, ok := params["args"].([]any); ok {
-			for _, value := range values {
-				if text, ok := value.(string); ok {
-					arguments = append(arguments, text)
-				} else {
-					err = errors.New("invalid terminal argv")
-				}
-			}
-		}
-		if values, ok := params["env"].([]any); ok && len(values) > 0 {
-			err = errors.New("environment overrides are not supported; set them in the remote command")
-		}
-		var machine, remote string
-		if err == nil {
-			machine, remote, err = terminalSSH(command, arguments)
-		}
-		if err == nil {
-			id := randomToken()
-			ctx, cancel := context.WithCancel(context.Background())
-			terminal := &remoteTerminal{done: make(chan struct{}), cancel: cancel}
-			host.mu.Lock()
-			host.terminals[id] = terminal
-			host.mu.Unlock()
-			go func() {
-				defer close(terminal.done)
-				defer cancel()
-				output, failure := host.server.sshMachine(ctx, host.session, machineRequest{Machine: machine, Command: remote})
-				terminal.result = ToolResult{Exit: output.Exit, Output: output.Output}
-				if failure != nil {
-					terminal.result.Error = failure.Error()
-				}
-			}()
-			result = map[string]string{"terminalId": id}
-		}
-	case "terminal/output", "terminal/wait_for_exit", "terminal/release", "terminal/kill":
-		id, _ := params["terminalId"].(string)
-		host.mu.Lock()
-		terminal := host.terminals[id]
-		host.mu.Unlock()
-		if terminal == nil {
-			err = errors.New("unknown terminal")
-			break
-		}
-		switch method {
-		case "terminal/kill", "terminal/release":
-			terminal.cancel()
-			if method == "terminal/release" {
-				host.mu.Lock()
-				delete(host.terminals, id)
-				host.mu.Unlock()
-			}
-			result = map[string]any{}
-		case "terminal/wait_for_exit":
-			<-terminal.done
-			if terminal.result.Error != "" {
-				err = errors.New(terminal.result.Error)
-			} else {
-				result = map[string]int{"exitCode": terminal.result.Exit}
-			}
-		case "terminal/output":
-			result = map[string]any{"output": "", "truncated": false}
-			select {
-			case <-terminal.done:
-				if terminal.result.Error != "" {
-					err = errors.New(terminal.result.Error)
-				} else {
-					result = map[string]any{"output": terminal.result.Output, "truncated": false, "exitStatus": map[string]int{"exitCode": terminal.result.Exit}}
-				}
-			default:
-			}
-		}
 	default:
-		err = errors.New("not available on the central machine: use your own file tools for workspace files, and machine_acquire plus ssh for commands")
+		err = errors.New("not provided by Fenbase: use your own file and shell tools; run workloads on a machine with ssh <machine> '<command>'")
 	}
 	response := map[string]any{"jsonrpc": "2.0", "id": id, "result": result}
 	if host.protocol == "zcode" {
@@ -713,8 +632,8 @@ func (host *Host) clientRequest(id any, method string, raw any) {
 }
 
 var zcodeTools = func() []string {
-	tools := []string{"Read", "Write", "Edit"}
-	for _, name := range fenbaseTools {
+	tools := []string{"Bash", "Read", "Write", "Edit", "Glob", "Grep"}
+	for _, name := range []string{"preview_register", "thread_report", "thread_ask", "computer_action", "build_dispatch"} {
 		tools = append(tools, "mcp__fenbase__"+name)
 	}
 	return tools

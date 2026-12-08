@@ -27,23 +27,13 @@ type sandboxProfile struct {
 	ProxyExecutable string
 	Sidecar         []string
 	SidecarReady    string
-}
-type notification struct {
-	ID    uint64
-	PID   uint32
-	Flags uint32
-	Data  struct {
-		Number int32
-		Arch   uint32
-		IP     uint64
-		Args   [6]uint64
-	}
-}
-type notificationResponse struct {
-	ID    uint64
-	Value int64
-	Error int32
-	Flags uint32
+	// Shell (FEN-1235): Binds mounts host paths read-only at other sandbox
+	// paths (the allowlisted tools at /usr/bin/<name>, the session's
+	// ssh-agent socket), Files writes small files into the sandbox root and
+	// Links creates symlinks there (/bin -> usr/bin).
+	Binds map[string]string
+	Files map[string]string
+	Links map[string]string
 }
 
 func landlock(profile sandboxProfile) error {
@@ -133,20 +123,56 @@ func mountSandbox(profile sandboxProfile) error {
 	if err := os.WriteFile(filepath.Join(profile.Root, "etc", "hosts"), []byte(networkHosts(profile.NetworkAllow)), 0644); err != nil {
 		return err
 	}
+	// A private devpts instance: some harnesses run their shell tool in a
+	// pseudo-terminal (agy).
+	if err := os.MkdirAll(filepath.Join(profile.Root, "dev", "pts"), 0755); err != nil {
+		return err
+	}
+	if err := unix.Mount("devpts", filepath.Join(profile.Root, "dev", "pts"), "devpts", unix.MS_NOSUID|unix.MS_NOEXEC, "newinstance,ptmxmode=0666,mode=0620"); err != nil {
+		return err
+	}
+	if err := os.Symlink("pts/ptmx", filepath.Join(profile.Root, "dev", "ptmx")); err != nil {
+		return err
+	}
+	for name, content := range profile.Files {
+		target := filepath.Join(profile.Root, name)
+		if err := os.MkdirAll(filepath.Dir(target), 0755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(target, []byte(content), 0644); err != nil {
+			return err
+		}
+	}
+	for name, destination := range profile.Links {
+		target := filepath.Join(profile.Root, name)
+		if err := os.MkdirAll(filepath.Dir(target), 0755); err != nil {
+			return err
+		}
+		if err := os.Symlink(destination, target); err != nil {
+			return err
+		}
+	}
 	type binding struct {
 		source   string
+		target   string
 		writable bool
 	}
 	bindings := []binding{}
 	seen := map[string]bool{}
 	for _, source := range append(append([]string{}, profile.ReadOnly...), profile.Command[0]) {
 		if !seen[source] {
-			bindings = append(bindings, binding{source, false})
+			bindings = append(bindings, binding{source, source, false})
 			seen[source] = true
 		}
 	}
 	for _, source := range profile.Writable {
-		bindings = append(bindings, binding{source, true})
+		bindings = append(bindings, binding{source, source, true})
+	}
+	for target, source := range profile.Binds {
+		if !filepath.IsAbs(target) || filepath.Clean(target) != target || target == "/" {
+			return errors.New("invalid sandbox mount")
+		}
+		bindings = append(bindings, binding{source, target, false})
 	}
 	for _, item := range bindings {
 		if !filepath.IsAbs(item.source) || filepath.Clean(item.source) != item.source || item.source == "/" {
@@ -156,7 +182,7 @@ func mountSandbox(profile sandboxProfile) error {
 		if err != nil {
 			return err
 		}
-		target := filepath.Join(profile.Root, item.source)
+		target := filepath.Join(profile.Root, item.target)
 		if info.IsDir() {
 			err = os.MkdirAll(target, 0700)
 		} else {
@@ -174,12 +200,16 @@ func mountSandbox(profile sandboxProfile) error {
 		}
 	}
 	for _, item := range bindings {
-		target := filepath.Join(profile.Root, item.source)
+		target := filepath.Join(profile.Root, item.target)
 		if err := unix.Mount(item.source, target, "", unix.MS_BIND, ""); err != nil {
 			return err
 		}
+		// Writable mounts (workspace, session home) are never executable:
+		// the only programs that run are the read-only, allowlisted ones.
 		flags := uintptr(unix.MS_BIND | unix.MS_REMOUNT | unix.MS_NOSUID)
-		if !item.writable {
+		if item.writable {
+			flags |= unix.MS_NOEXEC | unix.MS_NODEV
+		} else {
 			flags |= unix.MS_RDONLY
 		}
 		if err := unix.Mount("", target, "", flags, ""); err != nil {
@@ -200,10 +230,16 @@ func mountSandbox(profile sandboxProfile) error {
 	return unix.Capset(&header, &data[0])
 }
 
-func executionFilter() (int, error) {
+// executionFilter keeps the kernel attack surface small. Processes may fork
+// and exec (FEN-1235: the harness's own shell runs the allowlisted tools), but
+// not create namespaces, load modules, trace other processes, or exec through
+// a file descriptor (execveat), so only files reachable on the read-only
+// mounts can run.
+func executionFilter() error {
 	if runtime.GOARCH != "amd64" {
-		return -1, errors.New("strict sandbox currently requires Linux amd64")
+		return errors.New("strict sandbox currently requires Linux amd64")
 	}
+	const namespaces = unix.CLONE_NEWNS | unix.CLONE_NEWCGROUP | unix.CLONE_NEWUTS | unix.CLONE_NEWIPC | unix.CLONE_NEWUSER | unix.CLONE_NEWPID | unix.CLONE_NEWNET
 	filter := []unix.SockFilter{
 		{Code: unix.BPF_LD | unix.BPF_W | unix.BPF_ABS, K: 4},
 		{Code: unix.BPF_JMP | unix.BPF_JEQ | unix.BPF_K, Jt: 1, K: unix.AUDIT_ARCH_X86_64},
@@ -212,21 +248,18 @@ func executionFilter() (int, error) {
 		{Code: unix.BPF_JMP | unix.BPF_JSET | unix.BPF_K, Jf: 1, K: 0x40000000},
 		{Code: unix.BPF_RET | unix.BPF_K, K: unix.SECCOMP_RET_KILL_PROCESS},
 	}
-	for _, number := range []uint32{59, 322} {
-		filter = append(filter, unix.SockFilter{Code: unix.BPF_JMP | unix.BPF_JEQ | unix.BPF_K, Jf: 1, K: number}, unix.SockFilter{Code: unix.BPF_RET | unix.BPF_K, K: unix.SECCOMP_RET_USER_NOTIF})
-	}
 	filter = append(filter, unix.SockFilter{Code: unix.BPF_JMP | unix.BPF_JEQ | unix.BPF_K, Jf: 1, K: 435}, unix.SockFilter{Code: unix.BPF_RET | unix.BPF_K, K: unix.SECCOMP_RET_ERRNO | uint32(unix.ENOSYS)})
-	filter = append(filter, unix.SockFilter{Code: unix.BPF_JMP | unix.BPF_JEQ | unix.BPF_K, Jf: 4, K: 56}, unix.SockFilter{Code: unix.BPF_LD | unix.BPF_W | unix.BPF_ABS, K: 16}, unix.SockFilter{Code: unix.BPF_JMP | unix.BPF_JSET | unix.BPF_K, Jt: 1, K: unix.CLONE_THREAD}, unix.SockFilter{Code: unix.BPF_RET | unix.BPF_K, K: unix.SECCOMP_RET_ERRNO | uint32(unix.EPERM)}, unix.SockFilter{Code: unix.BPF_RET | unix.BPF_K, K: unix.SECCOMP_RET_ALLOW})
-	for _, number := range []uint32{57, 58, 62, 101, 155, 161, 165, 166, 169, 175, 176, 200, 246, 248, 249, 250, 272, 298, 303, 304, 308, 310, 311, 313, 321, 323, 424, 425, 426, 427, 434} {
+	filter = append(filter, unix.SockFilter{Code: unix.BPF_JMP | unix.BPF_JEQ | unix.BPF_K, Jf: 4, K: 56}, unix.SockFilter{Code: unix.BPF_LD | unix.BPF_W | unix.BPF_ABS, K: 16}, unix.SockFilter{Code: unix.BPF_JMP | unix.BPF_JSET | unix.BPF_K, Jf: 1, K: namespaces}, unix.SockFilter{Code: unix.BPF_RET | unix.BPF_K, K: unix.SECCOMP_RET_ERRNO | uint32(unix.EPERM)}, unix.SockFilter{Code: unix.BPF_RET | unix.BPF_K, K: unix.SECCOMP_RET_ALLOW})
+	for _, number := range []uint32{101, 155, 161, 165, 166, 169, 175, 176, 246, 248, 249, 250, 272, 298, 303, 304, 308, 310, 311, 313, 321, 322, 323, 425, 426, 427} {
 		filter = append(filter, unix.SockFilter{Code: unix.BPF_JMP | unix.BPF_JEQ | unix.BPF_K, Jf: 1, K: number}, unix.SockFilter{Code: unix.BPF_RET | unix.BPF_K, K: unix.SECCOMP_RET_ERRNO | uint32(unix.EPERM)})
 	}
 	filter = append(filter, unix.SockFilter{Code: unix.BPF_RET | unix.BPF_K, K: unix.SECCOMP_RET_ALLOW})
 	program := unix.SockFprog{Len: uint16(len(filter)), Filter: &filter[0]}
-	fd, _, errno := unix.Syscall(unix.SYS_SECCOMP, unix.SECCOMP_SET_MODE_FILTER, unix.SECCOMP_FILTER_FLAG_NEW_LISTENER, uintptr(unsafe.Pointer(&program)))
+	_, _, errno := unix.Syscall(unix.SYS_SECCOMP, unix.SECCOMP_SET_MODE_FILTER, 0, uintptr(unsafe.Pointer(&program)))
 	if errno != 0 {
-		return -1, errno
+		return errno
 	}
-	return int(fd), nil
+	return nil
 }
 
 func SandboxMain() bool {
@@ -259,15 +292,9 @@ func SandboxMain() bool {
 	if err == nil {
 		err = unix.Prctl(unix.PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0)
 	}
-	var listener int
 	if err == nil {
-		listener, err = executionFilter()
+		err = executionFilter()
 	}
-	if err == nil {
-		err = unix.Sendmsg(4, []byte{1}, unix.UnixRights(listener), nil, 0)
-		unix.Close(listener)
-	}
-	unix.Close(4)
 	if err == nil {
 		err = syscall.Exec(profile.Command[0], profile.Command, profile.Environment)
 	}
@@ -295,81 +322,27 @@ func sandboxCommand(profile sandboxProfile) (*exec.Cmd, func(), error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	pair, err := unix.Socketpair(unix.AF_UNIX, unix.SOCK_SEQPACKET|unix.SOCK_CLOEXEC, 0)
-	if err != nil {
-		reader.Close()
-		writer.Close()
-		return nil, nil, err
-	}
-	child := os.NewFile(uintptr(pair[1]), "sandbox-control")
 	networkPair, err := unix.Socketpair(unix.AF_UNIX, unix.SOCK_SEQPACKET|unix.SOCK_CLOEXEC, 0)
 	if err != nil {
 		reader.Close()
 		writer.Close()
-		child.Close()
-		unix.Close(pair[0])
 		os.RemoveAll(root)
 		return nil, nil, err
 	}
 	networkChild := os.NewFile(uintptr(networkPair[1]), "network-control")
 	command := exec.Command(executable, "_sandbox")
-	command.ExtraFiles = []*os.File{reader, child, networkChild}
+	command.ExtraFiles = []*os.File{reader, networkChild}
 	command.Env = []string{"GODEBUG=asyncpreemptoff=1"}
 	command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Pdeathsig: syscall.SIGKILL, Cloneflags: syscall.CLONE_NEWUSER | syscall.CLONE_NEWPID | syscall.CLONE_NEWIPC | syscall.CLONE_NEWUTS | syscall.CLONE_NEWNS | syscall.CLONE_NEWNET, UidMappings: []syscall.SysProcIDMap{{ContainerID: 0, HostID: os.Getuid(), Size: 1}}, GidMappings: []syscall.SysProcIDMap{{ContainerID: 0, HostID: os.Getgid(), Size: 1}}, GidMappingsEnableSetgroups: false}
 	cleanup := func() {
 		reader.Close()
 		writer.Close()
-		child.Close()
 		networkChild.Close()
 		unix.Shutdown(networkPair[0], unix.SHUT_RDWR)
-		unix.Close(pair[0])
 		os.RemoveAll(root)
 	}
 	go networkBroker(networkPair[0], profile.NetworkAllow)
 	go func() { json.NewEncoder(writer).Encode(profile); writer.Close() }()
-	go func() {
-		for {
-			control := make([]byte, 128)
-			buffer := make([]byte, 1)
-			read, count, _, _, err := unix.Recvmsg(pair[0], buffer, control, 0)
-			if err != nil || read == 0 {
-				return
-			}
-			messages, err := unix.ParseSocketControlMessage(control[:count])
-			if err != nil {
-				return
-			}
-			for _, message := range messages {
-				rights, err := unix.ParseUnixRights(&message)
-				if err != nil || len(rights) != 1 {
-					continue
-				}
-				listener := rights[0]
-				unix.CloseOnExec(listener)
-				go func(listener int) {
-					defer unix.Close(listener)
-					first := true
-					for {
-						var request notification
-						_, _, errno := unix.Syscall(unix.SYS_IOCTL, uintptr(listener), 0xc0502100, uintptr(unsafe.Pointer(&request)))
-						if errno == unix.EINTR {
-							continue
-						}
-						if errno != 0 {
-							return
-						}
-						response := notificationResponse{ID: request.ID, Error: -int32(unix.EPERM)}
-						if first {
-							response.Error = 0
-							response.Flags = 1
-							first = false
-						}
-						unix.Syscall(unix.SYS_IOCTL, uintptr(listener), 0xc0182101, uintptr(unsafe.Pointer(&response)))
-					}
-				}(listener)
-			}
-		}
-	}()
 	return command, cleanup, nil
 }
 
@@ -380,9 +353,8 @@ func launchSidecar(profile sandboxProfile) error {
 	}
 	defer reader.Close()
 	defer writer.Close()
-	control := os.NewFile(4, "execution-monitor")
 	command := exec.Command(profile.ProxyExecutable, "_sidecar")
-	command.ExtraFiles = []*os.File{reader, control}
+	command.ExtraFiles = []*os.File{reader}
 	command.Env = []string{"GODEBUG=asyncpreemptoff=1"}
 	command.Stderr = os.Stderr
 	profile.Command = profile.Sidecar
