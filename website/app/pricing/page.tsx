@@ -14,25 +14,29 @@ const download = '/download/fennec/latest';
 // Plans, sizes and monthly hours are the Runta saving plans the app sells
 // (internal/runta/shape.go; ui.plans_* in native/macos/UI/translations.json).
 // Prices are from Runta's docs/fennec-plans.md. Keep all three in step.
-// Enterprise has no fixed terms: "Talk to us" opens the plans view of the
-// Runta dashboard.
+// Each card's button sits under its price: the paid plans and Enterprise open
+// the plans view of the Runta dashboard, Self-hosted its setup steps.
+const runtaPlans = 'https://dashboard.runta.com/usage?view=plans';
 type Plan = {
   name: string; tagline: string; badge?: string;
   price: string; per?: string; note: string;
+  action: { label: string; href: string; primary?: boolean };
   lead?: string; features: string[];
-  includes?: string; link?: { label: string; href: string };
+  includes?: string;
 };
 
 const plans: Plan[] = [
   {
     name: 'Starter', tagline: 'Your agents’ own cloud computer',
     price: '$30', per: '/month', note: 'About $1 a day',
+    action: { label: 'Upgrade to Starter', href: runtaPlans },
     features: ['4 vCPU, 8 GiB memory, 50 GiB disk', '4 concurrent dev boxes', 'Always on, even with your laptop closed', 'Your files and sessions are kept'],
     includes: 'Includes 3,000 vCPU-hours, 6,000 GiB-hours of memory and 37,500 GiB-hours of disk a month, enough to run this computer all month.',
   },
   {
     name: 'Pro', tagline: 'Double the resources', badge: 'Best value',
     price: '$50', per: '/month', note: 'About $1.70 a day',
+    action: { label: 'Upgrade to Pro', href: runtaPlans, primary: true },
     lead: 'Everything in Starter, plus:',
     features: ['8 vCPU, 16 GiB memory, 100 GiB disk', '8 concurrent dev boxes', 'Faster builds and more agents at once'],
     includes: 'Includes 6,000 vCPU-hours, 12,000 GiB-hours of memory and 75,000 GiB-hours of disk a month, enough to run this computer all month.',
@@ -40,14 +44,14 @@ const plans: Plan[] = [
   {
     name: 'Enterprise', tagline: 'Built around your team',
     price: 'Custom', note: 'Run it your way',
+    action: { label: 'Talk to us', href: runtaPlans },
     features: ['Bring your own cloud: AWS, GCP, Azure, or on-prem', 'Custom specs and fleets of cloud computers', 'Co-designed with our team for your workflow', 'Invoice billing'],
-    link: { label: 'Talk to us', href: 'https://dashboard.runta.com/usage?view=plans' },
   },
   {
     name: 'Self-hosted', tagline: 'On a Linux server you run',
     price: 'Free', note: 'No Runta account',
+    action: { label: 'Get started', href: '/self-hosted/#deploy' },
     features: ['Fennec’s cloud computer on your own server, with Docker', 'Your Mac connects straight to it over SSH', 'You pay your server provider, not Runta'],
-    link: { label: 'Explore Self-hosted', href: '/self-hosted/' },
   },
 ];
 
@@ -69,11 +73,11 @@ export default function Pricing() {
               <div><strong>{p.price}</strong>{p.per && <span>{p.per}</span>}</div>
               <p>{p.note}</p>
             </div>
+            <a className={'button plan-action ' + (p.action.primary ? 'primary' : 'secondary')} href={p.action.href}>{p.action.label}</a>
           </header>
           {p.lead && <p className="plan-lead">{p.lead}</p>}
           <ul>{p.features.map(f => <li key={f}><Check size={16} strokeWidth={2}/>{f}</li>)}</ul>
           {p.includes && <p className="plan-includes">{p.includes}</p>}
-          {p.link && <a className="text-link" href={p.link.href}>{p.link.label} <ArrowUpRight size={15}/></a>}
         </article>
       )}</div>
 
