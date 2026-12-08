@@ -34,6 +34,41 @@ func TestResolverFailsClosedWithoutOriginal(t *testing.T) {
 	}
 }
 
+func TestResolveOriginalSkipsClaudeDesktopBinaries(t *testing.T) {
+	root := t.TempDir()
+	shim := filepath.Join(root, "shim")
+	self := filepath.Join(root, "fennec")
+	appBin := filepath.Join(root, "Applications", "Claude.app", "Contents", "Resources", "claude")
+	supportBin := filepath.Join(root, "Library", "Application Support", "Claude", "claude-code", "2.1.0", "claude")
+	linkDir := filepath.Join(root, "links")
+	realDir := filepath.Join(root, "real")
+	for _, dir := range []string{shim, filepath.Dir(appBin), filepath.Dir(supportBin), linkDir, realDir} {
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, file := range []string{self, appBin, supportBin} {
+		if err := os.WriteFile(file, []byte("#!/bin/sh\n"), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(supportBin, filepath.Join(linkDir, "claude")); err != nil {
+		t.Fatal(err)
+	}
+	desktopOnlyPath := strings.Join([]string{filepath.Dir(appBin), filepath.Dir(supportBin), linkDir}, string(os.PathListSeparator))
+	if got, err := ResolveOriginal("claude", desktopOnlyPath, shim, self); err == nil {
+		t.Fatalf("Claude Desktop binary accepted as Claude CLI: %s", got)
+	}
+	realCLI := filepath.Join(realDir, "claude")
+	if err := os.WriteFile(realCLI, []byte("#!/bin/sh\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	got, err := ResolveOriginal("claude", desktopOnlyPath+string(os.PathListSeparator)+realDir, shim, self)
+	if err != nil || got != realCLI {
+		t.Fatalf("got (%q, %v), want (%q, nil)", got, err, realCLI)
+	}
+}
+
 func TestDesktopAgentColorEnvironment(t *testing.T) {
 	cases := []struct {
 		name, session            string

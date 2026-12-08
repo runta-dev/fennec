@@ -62,6 +62,12 @@ func resolveCommand(name, path, shimDir, self string) (string, error) {
 		if selfInfo != nil && os.SameFile(selfInfo, info) {
 			continue
 		}
+		if name == "claude" {
+			resolvedCandidate, evalErr := filepath.EvalSymlinks(candidate)
+			if agents.IsClaudeDesktopPath(candidate) || (evalErr == nil && agents.IsClaudeDesktopPath(resolvedCandidate)) {
+				continue
+			}
+		}
 		original, err := OriginalEntry(candidate)
 		if errors.Is(err, errManagedLauncher) {
 			continue

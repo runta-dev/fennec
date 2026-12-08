@@ -161,6 +161,72 @@ func TestCodexConfigFromDesktopIsNotTheCLI(t *testing.T) {
 	}
 }
 
+// FEN-1226: Claude Desktop writes ~/.claude/settings.json and bundles its own
+// binaries under Claude.app and ~/Library/Application Support/Claude. None of
+// those may count as an installed Claude Code CLI; only a real CLI executable
+// (e.g. on PATH or in ~/.claude/local/claude) counts.
+func TestClaudeDesktopIsNotClaudeCLI(t *testing.T) {
+	home, apps := t.TempDir(), t.TempDir()
+	write := func(path, data string, mode os.FileMode) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(data), mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Claude Desktop app bundle, Application Support data/binary, and ~/.claude/settings.json.
+	write(filepath.Join(apps, "Claude.app/Contents/Info.plist"), "plist", 0600)
+	write(filepath.Join(apps, "Claude.app/Contents/MacOS/Claude"), "#!/bin/sh\n", 0755)
+	appBundleBin := filepath.Join(apps, "Claude.app/Contents/Resources/claude")
+	write(appBundleBin, "#!/bin/sh\n", 0755)
+	appSupportBin := filepath.Join(home, "Library/Application Support/Claude/claude-code/2.1.0/claude")
+	write(appSupportBin, "#!/bin/sh\n", 0755)
+	write(filepath.Join(home, ".claude/settings.json"), "{}", 0600)
+
+	// Even if Claude Desktop directories are on PATH or symlinked from ~/.local/bin/claude,
+	// none of them count as Claude Code CLI.
+	localBin := filepath.Join(home, ".local/bin")
+	if err := os.MkdirAll(localBin, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(appSupportBin, filepath.Join(localBin, "claude")); err != nil {
+		t.Fatal(err)
+	}
+	paths := []string{
+		localBin,
+		filepath.Dir(appBundleBin),
+		filepath.Dir(appSupportBin),
+	}
+	if found := discoverAt(home, paths, []string{apps}); len(found) != 0 {
+		t.Fatalf("Claude Desktop artifacts misdetected as Claude CLI: %+v", found)
+	}
+	for _, entry := range panelList(discoverAt(home, paths, []string{apps}), []string{apps}) {
+		if entry.ID == "claude" && (entry.Installed || entry.Evidence != "") {
+			t.Fatalf("Claude Desktop made panel claim Claude Code is installed: %+v", entry)
+		}
+	}
+
+	// Installing the real Claude Code CLI under ~/.claude/local/claude must be detected.
+	localClaudeDir := filepath.Join(home, ".claude/local")
+	write(filepath.Join(localClaudeDir, "claude"), "#!/bin/sh\n", 0755)
+	hasLocalDir := false
+	for _, dir := range searchPaths(home) {
+		if dir == localClaudeDir {
+			hasLocalDir = true
+			break
+		}
+	}
+	if !hasLocalDir {
+		t.Fatalf("searchPaths(%q) missing %q", home, localClaudeDir)
+	}
+	found := discoverAt(home, []string{localClaudeDir}, []string{apps})
+	if len(found) != 1 || found[0].ID != "claude" || !found[0].Installed || found[0].Evidence != "executable" {
+		t.Fatalf("real ~/.claude/local/claude not detected: %+v", found)
+	}
+}
+
 // The menu-bar panel inverts agent icons in the dark theme unless the file
 // name carries "-color" (panel.css), so a full-color brand mark under any
 // other name renders in its inverse colors (FEN-766: Antigravity).

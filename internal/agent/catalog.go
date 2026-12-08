@@ -24,7 +24,10 @@ type definition struct {
 // Discovery evidence follows Magpie's executable/config/application approach.
 // Config files are stat'ed only; credentials and file contents are never read.
 var catalog = []definition{
-	{"claude", "Claude Code", "claudecode-color.svg", []string{"claude"}, []string{".claude/settings.json"}, nil, true},
+	// Claude Desktop also writes ~/.claude/settings.json and bundles its own
+	// binary under Claude.app / Library/Application Support/Claude, so only a
+	// real Claude Code CLI executable counts as installed (FEN-1226).
+	{"claude", "Claude Code", "claudecode-color.svg", []string{"claude"}, nil, nil, true},
 	// Antigravity CLI keeps its files in ~/.gemini/antigravity-cli; ~/.gemini alone is also Gemini CLI's.
 	{"agy", "Antigravity CLI", "antigravity-color.svg", []string{"agy"}, []string{".gemini/antigravity-cli/settings.json"}, nil, true},
 	{"codex", "Codex CLI", "codex-color.svg", []string{"codex"}, []string{".codex/config.toml"}, nil, true},
@@ -39,7 +42,7 @@ var catalog = []definition{
 
 func searchPaths(home string) []string {
 	paths := filepath.SplitList(os.Getenv("PATH"))
-	for _, p := range []string{".local/bin", ".bun/bin", ".npm-global/bin", ".volta/bin", ".cargo/bin", "Library/pnpm", ".opencode/bin", ".kimi-code/bin", ".grok/bin"} {
+	for _, p := range []string{".local/bin", ".claude/local", ".bun/bin", ".npm-global/bin", ".volta/bin", ".cargo/bin", "Library/pnpm", ".opencode/bin", ".kimi-code/bin", ".grok/bin"} {
 		paths = append(paths, filepath.Join(home, p))
 	}
 	paths = append(paths, "/opt/homebrew/bin", "/usr/local/bin")
