@@ -1182,6 +1182,13 @@ if (loginItemSwitch) loginItemSwitch.onclick = () => {
 };
 if (loginItemApproval) loginItemApproval.onclick = () => send('login-item:settings');
 window.addEventListener('focus', () => send('login-item:status'));
+// Accounts and keys also change outside this panel, in Magpie's own page or on
+// the cloud computer, so read them again each time the panel comes back.
+window.addEventListener('focus', () => {
+  if (!authorized || document.querySelector('#providers').hidden) return;
+  send('load-providers');
+  loadProviderManagement();
+});
 
 document.querySelectorAll(".license-link").forEach(button => { button.onclick = () => send("open-license:" + button.dataset.license); });
 
