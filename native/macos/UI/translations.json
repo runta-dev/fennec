@@ -2975,11 +2975,25 @@
       "zh-TW": "尚未設定模型服務"
     },
     "ui.remove_agent": {
-      "en-US": "Remove from Agents",
-      "ja": "エージェントから削除",
-      "ko": "에이전트에서 제거",
-      "zh-CN": "从智能体中移除",
-      "zh-TW": "從代理中移除"
+      "en-US": "Remove from Fennec",
+      "ja": "Fennecから削除",
+      "ko": "Fennec에서 제거",
+      "zh-CN": "从 Fennec 中移除",
+      "zh-TW": "從 Fennec 中移除"
+    },
+    "ui.remove_agent_confirm": {
+      "en-US": "Remove {agent} from Fennec?",
+      "ja": "{agent} を Fennec から削除しますか？",
+      "ko": "{agent}을(를) Fennec에서 제거할까요?",
+      "zh-CN": "要从 Fennec 中移除 {agent} 吗？",
+      "zh-TW": "要從 Fennec 中移除 {agent} 嗎？"
+    },
+    "ui.remove_agent_confirm_button": {
+      "en-US": "Remove",
+      "ja": "削除",
+      "ko": "제거",
+      "zh-CN": "移除",
+      "zh-TW": "移除"
     },
     "ui.remove_agent_cloud_note": {
       "en-US": "It goes back to running on this Mac",

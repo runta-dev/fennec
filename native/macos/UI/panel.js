@@ -750,22 +750,31 @@ window.renderAgents = agents => {
 };
 // Removing an agent only takes it out of this tab. One that runs on the cloud
 // computer goes back to this Mac first, so nothing keeps running out of sight.
+// The agent whose removal waits for its second click, kept across renders.
+let confirmingRemoveAgent = null;
 function appendAgentRemove(detail, agent, onCloud, desktop) {
+  const tr = text => (typeof translate === 'function' ? translate(text) : text);
+  if (confirmingRemoveAgent && confirmingRemoveAgent !== expandedAgent) confirmingRemoveAgent = null;
+  const confirming = confirmingRemoveAgent === agent.id;
   const row = document.createElement('div');
-  row.className = 'agent-remove-row';
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.className = 'agent-remove';
-  button.textContent = "[[i18n:ui.remove_agent]]";
-  button.disabled = takeoverChanging;
-  row.append(button);
-  if (onCloud) {
-    const note = document.createElement('span');
-    note.className = 'agent-remove-note';
-    note.textContent = "[[i18n:ui.remove_agent_cloud_note]]";
-    row.append(note);
-  }
+  row.className = 'agent-remove-row' + (confirming ? ' confirming' : '');
+  const note = document.createElement('span');
+  note.className = 'agent-remove-note';
+  const cloudNote = onCloud ? tr("[[i18n:ui.remove_agent_cloud_note]]") : '';
+  note.textContent = confirming ? [tr("[[i18n:ui.remove_agent_confirm]]").replace('{agent}', agent.name.split(' / ')[0]), cloudNote].filter(Boolean).join(' ') : cloudNote;
+  if (note.textContent) row.append(note);
+  const button = (label, className, action) => {
+    const element = document.createElement('button');
+    element.type = 'button';
+    element.className = className;
+    element.textContent = label;
+    element.disabled = takeoverChanging;
+    element.onclick = action;
+    row.append(element);
+    return element;
+  };
   const hide = () => {
+    confirmingRemoveAgent = null;
     hiddenAgents.add(agent.id);
     hiddenAgentsSaving.set(agent.id, true);
     takeoverAgents.delete(agent.id);
@@ -773,11 +782,24 @@ function appendAgentRemove(detail, agent, onCloud, desktop) {
     send('settings:' + JSON.stringify({hidden_agent: {agent: agent.id, hidden: true}}));
     window.renderAgents(detectedAgents);
   };
-  button.onclick = () => {
-    if (!onCloud) { hide(); return; }
-    const back = () => { send('toggle-takeover:' + agent.id); hide(); };
-    if (desktop) confirmCodexDesktopRestart(false, back); else back();
-  };
+  if (!confirming) {
+    // The first click only asks; the agent stays until the second.
+    button("[[i18n:ui.remove_agent]]", 'agent-remove', () => {
+      confirmingRemoveAgent = agent.id;
+      window.renderAgents(detectedAgents);
+      document.querySelector(`#detail-${agent.id} .agent-remove.danger`)?.focus();
+    });
+  } else {
+    button("[[i18n:ui.cancel]]", 'agent-remove', () => {
+      confirmingRemoveAgent = null;
+      window.renderAgents(detectedAgents);
+    });
+    button("[[i18n:ui.remove_agent_confirm_button]]", 'agent-remove danger', () => {
+      if (!onCloud) { hide(); return; }
+      const back = () => { send('toggle-takeover:' + agent.id); hide(); };
+      if (desktop) confirmCodexDesktopRestart(false, back); else back();
+    });
+  }
   detail.append(row);
 }
 function agentsRemovedRow(removed) {
