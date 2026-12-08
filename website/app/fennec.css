@@ -40,7 +40,7 @@
 @media(max-width:1180px){.cu-bench{margin:0 32px}}
 @media(max-width:760px){.cu-bench{margin:0 24px;padding-bottom:60px}.cu-bench h2{font-size:30px;letter-spacing:-1px}.cu-table-card{padding:18px 14px;overflow-x:auto}.cu-table-head{flex-direction:column;gap:4px}.cu-score{min-width:180px}.cu-bar{max-width:90px}}
 /* Sub-brand lockup (Fennec Computer Use) and its hero. */
-.wordmark{white-space:nowrap}.brand-lockup{display:flex;align-items:center;gap:10px;min-width:0}.brand-by{font-size:13px;color:color-mix(in srgb,var(--text) 80%,transparent);white-space:nowrap;padding-top:3px}.brand-by:hover{color:var(--text);opacity:1}.header-link{font-size:14px;color:color-mix(in srgb,var(--text) 88%,transparent);padding:7px 8px;white-space:nowrap}.header-link:hover{color:var(--text);opacity:1}.cta-short{display:none}@media(max-width:480px){.cta-long{display:none}.cta-short{display:inline}.brand-lockup{flex-direction:column;align-items:flex-start;gap:0}.brand-by{font-size:11px;padding:0;margin:-4px 0 0 41px}}
+.wordmark{white-space:nowrap}.brand-lockup{display:flex;align-items:center;gap:10px;min-width:0}.brand-by{font-size:13px;color:color-mix(in srgb,var(--text) 80%,transparent);white-space:nowrap;padding-top:3px}.brand-by:hover{color:var(--text);opacity:1}.cta-short{display:none}@media(max-width:480px){.cta-long{display:none}.cta-short{display:inline}}
 /* Hero background (components/HeroGlow.tsx): a soft orange glow filling the
    first screen, from the very top of the page (behind the see-through header)
    down, fading out at its foot and scrolling away with the page. Three
@@ -83,7 +83,6 @@
   .fennec-header { padding-inline:12px; gap:8px; }
   .fennec-header .wordmark { font-size:20px; gap:5px; }
   .fennec-header .wordmark img { width:27px; height:27px; }
-  .fennec-header .brand-by { margin-left:32px; }
   .fennec-header .header-actions { margin-left:0; }
   .fennec-header .nav-download { gap:4px; padding-inline:9px; }
 }
