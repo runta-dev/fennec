@@ -4,6 +4,8 @@ import type { CSSProperties } from 'react';
 import { AppWindow, Bell, Download, FolderDown, Lock, Settings, Share } from 'lucide-react';
 import { SiteHeader, SiteFooter } from '../../components/SiteChrome';
 import YearPersonas from '../../components/YearPersonas';
+import TextGenerate from '../../components/TextGenerate';
+import HeroGlow from '../../components/HeroGlow';
 import { YEAR_LIVE } from '../../components/yearLive';
 import './year.css';
 
@@ -72,7 +74,8 @@ export default function Page() {
   if (YEAR_LIVE) return <YearWithAgents/>;
   return <>
     <SiteHeader/>
-    <main>
+    <main className="year-page">
+      <HeroGlow/>
       <section className="hero year-hero year-closed">
         <h1>Nothing here yet.</h1>
         <p><a href="/">Back to Fennec</a></p>
@@ -85,9 +88,10 @@ export default function Page() {
 function YearWithAgents() {
   return <>
     <SiteHeader cta={null}/>
-    <main>
+    <main className="year-page">
+      <HeroGlow/>
       <section className="hero year-hero">
-        <h1>Your Year with Agents.</h1>
+        <h1><TextGenerate text="Your Year with Agents." step={90}/></h1>
         <p>{description}</p>
       </section>
 
