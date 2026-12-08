@@ -180,6 +180,10 @@ func (s *sender) record(client, event string, fields Fields) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.recordLocked(client, event, fields)
+}
+
+func (s *sender) recordLocked(client, event string, fields Fields) {
 	if s.url == "" || s.opts.Client == "" {
 		return
 	}

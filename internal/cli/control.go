@@ -153,6 +153,7 @@ func serveControl(arguments []string) error {
 		}
 		startTrashWatcher(ctx, cancel, home, os.Args[0])
 		go services.chatgpt.run(ctx)
+		go services.runDailySnapshots(ctx)
 		go func() {
 			defer launchprofile.Begin("account.restore")()
 			restore, cancel := context.WithTimeout(ctx, 120*time.Second)

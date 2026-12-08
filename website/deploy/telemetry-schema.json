@@ -49,6 +49,14 @@
     "surface": ["panel", "channel", "thread", "terminal", "settings", "onboarding", "other"]
   },
   "events": {
+    "signed_in_snapshot": {
+      "description": "Daily signed-in state, including restored sessions, distinct from an interactive login. Stable Mac/CLI only, once per installation per Singapore calendar day, with account ID.",
+      "fields": {}
+    },
+    "agent_location_snapshot": {
+      "description": "Daily configured agent location: cloud if any supported agent or Codex Desktop selects cloud, otherwise local. Distinct from an explicit switch; stable signed-in Mac/CLI only, once per installation per Singapore calendar day.",
+      "fields": { "step": "enum:step" }
+    },
     "update_state": {
       "description": "Updater stage or reason automatic checking or installation cannot proceed. waiting_for_install means a verified update needs a user click. No paths, URLs or error messages.",
       "fields": { "step": "enum:step" }

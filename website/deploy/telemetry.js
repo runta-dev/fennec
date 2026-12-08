@@ -106,6 +106,10 @@ export function sanitizeEvent(raw) {
     for (const field of ['install_id', 'session_id', 'user_id', 'project_id', 'message_id', 'run_id']) delete event[field];
   }
   if (!event.client || (!spec.anonymous && !event.install_id)) return undefined;
+  if (event.event === 'signed_in_snapshot' || event.event === 'agent_location_snapshot') {
+    if (event.channel !== 'stable' || !event.user_id || !['menubar', 'cli'].includes(event.client)) return undefined;
+    if (event.event === 'agent_location_snapshot' && !['local', 'cloud'].includes(raw.step)) return undefined;
+  }
   for (const [field, kind] of Object.entries(spec.fields)) {
     let value;
     if (kind === 'number') value = number(raw[field]);

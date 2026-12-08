@@ -3,10 +3,13 @@ package cli
 import (
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"fennec/internal/cloudtarget"
 	"fennec/internal/control"
 	"fennec/internal/telemetry/telemetrytest"
 )
@@ -32,5 +35,44 @@ func TestAgentLocationTelemetry(t *testing.T) {
 		if raw, _ := json.Marshal(e); strings.Contains(string(raw), "claude") || strings.Contains(string(raw), "codex") {
 			t.Fatalf("agent name sent: %s", raw)
 		}
+	}
+}
+
+func TestAgentLocationSnapshotUsesSavedSelection(t *testing.T) {
+	t.Setenv("FENNEC_RUNTA_ENV", "prod")
+	for _, scenario := range []struct {
+		name, takeover, desktop, want string
+		known                         bool
+	}{
+		{name: "new installation", want: "local", known: true},
+		{name: "restored cloud", takeover: `{"runtime_id":"saved","agents":["claude"]}`, want: "cloud", known: true},
+		{name: "local", takeover: `{"agents":[]}`, want: "local", known: true},
+		{name: "unknown agent", takeover: `{"agents":["unknown"]}`, want: "local", known: true},
+		{name: "desktop cloud", desktop: `{"enabled":true,"token":"never sent"}`, want: "cloud", known: true},
+		{name: "desktop local", desktop: `{"enabled":false}`, want: "local", known: true},
+		{name: "damaged preferences", takeover: `broken`},
+		{name: "damaged desktop", desktop: `broken`},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			home := t.TempDir()
+			for path, data := range map[string]string{
+				cloudtarget.TakeoverPreferencesPath(home):          scenario.takeover,
+				filepath.Join(home, ".config/fennec/chatgpt.json"): scenario.desktop,
+			} {
+				if data == "" {
+					continue
+				}
+				if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			location, known := agentLocationSnapshot(home)
+			if location != scenario.want || known != scenario.known {
+				t.Fatalf("snapshot = %q, %v; want %q, %v", location, known, scenario.want, scenario.known)
+			}
+		})
 	}
 }

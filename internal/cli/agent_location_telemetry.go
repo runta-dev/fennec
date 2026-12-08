@@ -1,9 +1,16 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
 	"time"
 
+	"fennec/internal/account"
+	"fennec/internal/cloudtarget"
+	"fennec/internal/launcher"
 	"fennec/internal/telemetry"
 )
 
@@ -25,4 +32,50 @@ func recordAgentLocation(raw json.RawMessage, started time.Time, err error) {
 		step = "cloud"
 	}
 	telemetry.Operation("agent_location", started, err, telemetry.Fields{"step": step})
+}
+
+func (s *daemonServices) runDailySnapshots(ctx context.Context) {
+	ticker := time.NewTicker(15 * time.Second)
+	defer ticker.Stop()
+	for {
+		if s.account.Snapshot().Status == account.StatusAuthorized {
+			telemetry.RecordDailySnapshot("signed_in_snapshot", nil)
+			if location, known := agentLocationSnapshot(s.home); known {
+				telemetry.RecordDailySnapshot("agent_location_snapshot", telemetry.Fields{"step": location})
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+func agentLocationSnapshot(home string) (string, bool) {
+	var takeover cloudtarget.TakeoverPreferences
+	var desktop struct {
+		Enabled bool `json:"enabled"`
+	}
+	for path, target := range map[string]any{
+		cloudtarget.TakeoverPreferencesPath(home):          &takeover,
+		filepath.Join(home, ".config/fennec/chatgpt.json"): &desktop,
+	} {
+		data, err := os.ReadFile(path)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil || len(data) > 64<<10 || json.Unmarshal(data, target) != nil {
+			return "", false
+		}
+	}
+	if desktop.Enabled {
+		return "cloud", true
+	}
+	for _, agent := range takeover.Agents {
+		if launcher.Supported[agent] {
+			return "cloud", true
+		}
+	}
+	return "local", true
 }

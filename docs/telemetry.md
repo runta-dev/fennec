@@ -220,6 +220,71 @@ FROM (
 )
 ```
 
+### Daily signed-in and run-location snapshots (FEN-1220)
+
+`signed_in_snapshot` observes an already signed-in account, including a
+session restored at startup. It is a state observation, not an interactive
+login attempt or a new conversion. `agent_location_snapshot` records `step`
+as `cloud` when any supported agent or Codex Desktop is configured to run
+there, and `local` otherwise. It reads saved choices so startup does not
+temporarily report local while the cloud connection is still being restored.
+Cloud selection does not imply a ready connection or a running session.
+Malformed or unreadable preferences defer the location snapshot.
+
+The Mac/CLI daemon checks at startup and every 15 seconds while running.
+It waits for restored authorization and the validated account ID; signed-out
+observations do not consume the day's allowance. Both events are restricted
+to stable clients with telemetry enabled. The existing opt-out, account UUID,
+installation identity and environment routing rules apply. No account name,
+agent name, credential, path or project data is included. Desktop delegates
+to this daemon; this change does not add an iOS snapshot.
+
+Each event is allowed once per installation per Singapore calendar day
+(UTC+8), including across process restarts, account changes and upgrades.
+The daemon persists dates only in `~/.config/fennec/telemetry-daily.json`,
+using a file lock and atomic replacement before enqueueing. Turning telemetry
+off does not remove these non-identifying dates or reset the day's allowance.
+Clock rollback does not reopen a previous day. Write errors or a damaged
+watermark suppress reporting instead of risking duplicate counts. As with
+other best-effort telemetry, a crash after persisting the date but before
+delivery can lose that day's observation; this is not a delivery guarantee.
+No historical events are backfilled. FEN-1159's cloud launch watermark is
+unchanged.
+
+These are additive schema-2 events using existing columns (`blob1` for the
+event, `blob12` for location, `blob16` for account); the schema version stays
+2. At implementation time the newest release tag is 0.5.47. The intended
+first stable version is 0.5.48, provided it includes this commit. Deploy the
+updated receiver and schema before that release: the production Worker does
+not automatically deploy with main, and an old receiver drops unknown events.
+
+Recommended dashboard definition (the dashboard is not changed here):
+
+1. Build a cohort of distinct nonempty account IDs active on each Singapore
+   day. Include `signed_in_snapshot`, successful interactive login and other
+   authenticated product activity, including cloud session events. A running
+   signed-in daemon counts as active here; this is not a foreground-use metric.
+2. Within that cohort, count accounts with a cloud location snapshot or a
+   successful explicit `agent_location` switch to cloud that day. For a
+   cloud-use funnel, actual cloud session activity also proves cloud use,
+   even when the Mac was asleep. Keep the raw configuration-only count
+   available separately so missing Mac observations remain visible.
+3. Count accounts with `cloud_session_started` that day, intersected with the
+   same cohort. Optionally include `cloud_sessions_active` to measure use of
+   sessions started on earlier days; label that as cloud activity rather
+   than new sessions. Keep interactive/background/thread breakdowns explicit.
+
+Join across Mac and cloud by account, never installation. Use event time
+(`occurred_at_ms`, with collector time only for older senders) in UTC+8, and
+filter stable production data and known internal/test accounts consistently.
+Do not require login-before-location-before-session ordering for these daily
+state observations: long-running sessions and asynchronous delivery violate
+that ordering without implying drop-off. Retain the earlier strict ordered
+query only for a separately labelled new-user conversion cohort. Compare
+pre-snapshot clients separately; missing observations are not confirmed
+abandonment. Multiple installations must not multiply an account's daily
+count, and raw event totals are not a funnel denominator.
+
 ### `preparation_failed`
 
 One pass of preparing the cloud computer failed. Fennec usually retries by
