@@ -41,7 +41,7 @@ const plans: Plan[] = [
   {
     name: 'Pro', tagline: 'Double the resources', badge: 'Best value', featured: true,
     price: '$50', per: '/month', note: 'About $1.70 a day',
-    action: { label: 'Upgrade to Pro', href: runtaPlans, primary: true },
+    action: { label: 'Start with Pro', href: runtaPlans, primary: true },
     features: ['Best for heavy jobs like compiling backends', '8 vCPU, 16 GiB memory, 100 GiB disk', '8 concurrent dev boxes', 'Always on, even with your laptop closed', 'Your files and sessions are kept', 'Faster builds and more agents at once'],
   },
   {
