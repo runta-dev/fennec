@@ -35,13 +35,13 @@ const plans: Plan[] = [
     name: 'Starter', tagline: 'Your agents’ own cloud computer',
     price: '$30', per: '/month', note: 'About $1 a day',
     action: { label: 'Upgrade to Starter', href: runtaPlans },
-    features: ['4 vCPU, 8 GiB memory, 50 GiB disk', '4 concurrent dev boxes', 'Always on, even with your laptop closed', 'Your files and sessions are kept'],
+    features: ['Suitable for website development and light workloads', '4 vCPU, 8 GiB memory, 50 GiB disk', '4 concurrent dev boxes', 'Always on, even with your laptop closed', 'Your files and sessions are kept'],
   },
   {
     name: 'Pro', tagline: 'Double the resources', badge: 'Best value', featured: true,
     price: '$50', per: '/month', note: 'About $1.70 a day',
     action: { label: 'Upgrade to Pro', href: runtaPlans, primary: true },
-    features: ['8 vCPU, 16 GiB memory, 100 GiB disk', '8 concurrent dev boxes', 'Always on, even with your laptop closed', 'Your files and sessions are kept', 'Faster builds and more agents at once'],
+    features: ['Suitable for heavy jobs like backend compilation', '8 vCPU, 16 GiB memory, 100 GiB disk', '8 concurrent dev boxes', 'Always on, even with your laptop closed', 'Your files and sessions are kept', 'Faster builds and more agents at once'],
   },
   {
     name: 'Enterprise', tagline: 'Built around your team',
