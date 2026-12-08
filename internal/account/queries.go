@@ -352,7 +352,7 @@ func (m *Manager) billing(parent context.Context, apiOrigin string) (map[string]
 
 // addPlan copies the Fennec plan into the billing result: plan ("starter",
 // "pro" or "" without a plan), plan_next, plan_cancel_at_period_end,
-// plan_period_end (RFC 3339) and plan_allowances.
+// plan_period_end (RFC 3339), plan_allowances and optional plan_upgrade_preview.
 func addPlan(result, plan map[string]any) {
 	if plan == nil {
 		return
@@ -376,6 +376,27 @@ func addPlan(result, plan map[string]any) {
 	}
 	if end, _ := plan["period_end"].(string); end != "" {
 		result["plan_period_end"] = end
+	}
+	if preview, ok := plan["upgrade_preview"].(map[string]any); ok {
+		target, _ := preview["plan"].(string)
+		effectiveAt, _ := preview["effective_at"].(string)
+		newPeriodEnd, _ := preview["new_period_end"].(string)
+		fullPriceCents, okFull := parseMinorUnits(preview["full_price_cents"])
+		creditCents, okCredit := parseMinorUnits(preview["credit_cents"])
+		amountDueCents, okDue := parseMinorUnits(preview["amount_due_cents"])
+		if target != "" && effectiveAt != "" && okFull && okCredit && okDue {
+			public := map[string]any{
+				"plan":             target,
+				"effective_at":     effectiveAt,
+				"full_price_cents": fullPriceCents,
+				"credit_cents":     creditCents,
+				"amount_due_cents": amountDueCents,
+			}
+			if newPeriodEnd != "" {
+				public["new_period_end"] = newPeriodEnd
+			}
+			result["plan_upgrade_preview"] = public
+		}
 	}
 	allowances := []map[string]any{}
 	rows, _ := plan["allowances"].([]any)

@@ -6,6 +6,9 @@
  let continueAfterLoad = false;
  let paymentAvailable = false;
  let recovering = false;
+ let quoteExpired = false;
+ let refreshingQuote = false;
+ let quoteTimer = null;
  const text = (token, values = {}) => {
   let value = typeof translate === 'function' ? translate(token) : token;
   for (const [key, replacement] of Object.entries(values)) value = value.replaceAll(`{${key}}`, replacement);
@@ -29,6 +32,29 @@
  const price = () => selected === 'starter' ? '30' : '50';
  const name = () => selected === 'starter' ? 'Starter' : 'Pro';
  const card = () => payload.default_card?.brand && /^\d{4}$/.test(payload.default_card?.last4 || '') ? payload.default_card : null;
+ const formatUsdCents = cents => {
+  const value = Number(cents);
+  return value % 100 === 0 ? `$${(value / 100).toFixed(0)}` : `$${(value / 100).toFixed(2)}`;
+ };
+ const upgradePreview = () => {
+  if (selected !== 'pro' || payload.billing?.plan !== 'starter') return null;
+  const preview = payload.billing?.plan_upgrade_preview;
+  if (!preview || preview.plan !== 'pro' || typeof preview.effective_at !== 'string' || !preview.effective_at) return null;
+  if (!Number.isFinite(Number(preview.full_price_cents)) || !Number.isFinite(Number(preview.credit_cents)) || !Number.isFinite(Number(preview.amount_due_cents))) return null;
+  return preview;
+ };
+ const scheduleQuoteRefresh = () => {
+  if (quoteTimer) { clearTimeout(quoteTimer); quoteTimer = null; }
+  const effectiveAt = payload.billing?.plan_upgrade_preview?.effective_at;
+  if (!effectiveAt) return;
+  const at = Date.parse(effectiveAt);
+  if (!Number.isFinite(at)) return;
+  const delay = Math.max(1000, at - Date.now() + 1000);
+  quoteTimer = setTimeout(() => {
+   quoteTimer = null;
+   if (!busy && !section.hidden) send('load-plan');
+  }, delay);
+ };
  const storageWarning = () => {
   const used = Number(lastMetricsPayload?.disk_used_bytes) / 1024 ** 3;
   if (!Number.isFinite(used) || used <= 40) return null;
@@ -37,19 +63,30 @@
  const canSelect = plan => payload.billing?.plan !== plan || payload.billing?.plan_cancel_at_period_end || !!payload.billing?.plan_next;
  window.resetPlans = () => {
   selected = 'pro'; state = 'plans'; payload = {}; busy = false; continueAfterLoad = false; paymentAvailable = false;
+  quoteExpired = false; refreshingQuote = false;
+  if (quoteTimer) { clearTimeout(quoteTimer); quoteTimer = null; }
   notice.replaceChildren(); notice.hidden = true; draw();
   accountNotice.hidden = true;
   recovering = false;
  };
  const start = (replaceCard = false) => {
-  if (busy) return;
+  if (busy || refreshingQuote) return;
   if (!canSelect(selected)) { state = 'plans'; draw(); return; }
+  const checkout = replaceCard || !card();
+  const preview = checkout ? null : upgradePreview();
+  const request = {plan: selected, checkout};
+  if (preview) {
+   request.expected_upgrade_effective_at = preview.effective_at;
+   request.expected_upgrade_amount_due_cents = Number(preview.amount_due_cents);
+  }
+  quoteExpired = false; refreshingQuote = false;
   busy = true; paymentAvailable = false; state = 'waiting'; draw();
-  send(`plan-purchase:${JSON.stringify({plan: selected, checkout: replaceCard || !card()})}`);
+  send(`plan-purchase:${JSON.stringify(request)}`);
  };
  window.openPlans = (plan, proceed = false) => {
   if (busy) { tab('plans'); draw(); send('load-plan'); return; }
   state = 'plans';
+  quoteExpired = false; refreshingQuote = false;
   continueAfterLoad = proceed;
   if (plan === 'starter' || plan === 'pro') selected = plan;
   tab('plans'); draw(); send('load-plan');
@@ -75,9 +112,12 @@
  };
  window.renderPlan = value => {
   payload = value || {};
+  refreshingQuote = false;
   if (payload.reauth_required) busy = false;
   if (payload.billing) window.renderBilling(payload.billing);
+  scheduleQuoteRefresh();
   if (state === 'scheduled' && payload.billing?.plan === selected && !payload.billing?.plan_next) state = 'success';
+  if (state === 'confirm' && payload.billing && !canSelect(selected)) { state = 'plans'; quoteExpired = false; }
   if (continueAfterLoad) {
    continueAfterLoad = false;
    if (!busy && payload.billing && !payload.error && !payload.reauth_required && !payload.web_only) {
@@ -88,6 +128,18 @@
   draw();
  };
  window.renderPlanPurchase = value => {
+  if (value.state === 'quote_expired') {
+   paymentAvailable = false;
+   busy = false;
+   quoteExpired = true;
+   refreshingQuote = true;
+   if (value.plan === 'starter' || value.plan === 'pro') selected = value.plan;
+   state = 'confirm';
+   draw();
+   return;
+  }
+  quoteExpired = false;
+  refreshingQuote = false;
   if (value.checkout_url) paymentAvailable = true;
   if (['success', 'cancelled', 'card_updated', 'failed', 'payment_method_required', 'declined', 'scheduled'].includes(value.state)) paymentAvailable = false;
   busy = !paymentAvailable && (value.pending === true || ['waiting', 'slow'].includes(value.state));
@@ -118,7 +170,7 @@
  const draw = () => {
   section.replaceChildren();
   section.classList.remove('plan-picker');
-  const back = button(text(state === 'plans' || busy ? '[[i18n:ui.account]]' : '[[i18n:ui.plans_back]]'), () => { if (state === 'plans' || busy) tab('account'); else { state = 'plans'; draw(); } });
+  const back = button(text(state === 'plans' || busy ? '[[i18n:ui.account]]' : '[[i18n:ui.plans_back]]'), () => { if (state === 'plans' || busy) tab('account'); else { state = 'plans'; quoteExpired = false; refreshingQuote = false; draw(); } });
   back.disabled = false;
   section.append(back);
   const messages = {
@@ -155,12 +207,27 @@
    return;
   }
   if (state === 'confirm') {
-   section.append(element('h3', text('[[i18n:ui.plans_confirm]]', {plan: name()})));
-   if (!payload.billing?.plan) section.append(element('p', `${text('[[i18n:ui.plans_today]]')} $${price()}.00`));
-   else section.append(element('p', text('[[i18n:ui.plans_upgrade_terms]]'), 'plan-detail'));
+   const preview = upgradePreview();
+   if (quoteExpired) section.append(element('div', text('[[i18n:ui.plans_quote_expired]]'), 'plan-message'));
+   section.append(element('h3', text(preview ? '[[i18n:ui.plans_upgrade_confirm]]' : '[[i18n:ui.plans_confirm]]', {plan: name()})));
+   if (!payload.billing?.plan) {
+    section.append(element('p', `${text('[[i18n:ui.plans_today]]')} $${price()}.00`));
+   } else if (preview) {
+    const due = formatUsdCents(preview.amount_due_cents);
+    const full = formatUsdCents(preview.full_price_cents);
+    const credit = formatUsdCents(preview.credit_cents);
+    const detailKey = Number(preview.credit_cents) > 0 ? '[[i18n:ui.plans_upgrade_prorated]]' : '[[i18n:ui.plans_upgrade_full]]';
+    section.append(element('p', text(detailKey, {plan: name(), due, full, credit}), 'plan-detail'));
+   } else {
+    section.append(element('p', text('[[i18n:ui.plans_upgrade_terms]]'), 'plan-detail'));
+   }
+   const confirmButton = preview
+    ? button(text('[[i18n:ui.plans_upgrade_confirm_action]]', {due: formatUsdCents(preview.amount_due_cents)}), () => start(), true)
+    : button(text('[[i18n:ui.plans_subscribe]]', {price: price()}), () => start(), true);
+   if (refreshingQuote) confirmButton.disabled = true;
    section.append(element('p', text('[[i18n:ui.plans_card]]', card() || {})),
     button(text('[[i18n:ui.plans_other_card]]'), () => start(true)),
-    button(text('[[i18n:ui.plans_subscribe]]', {price: price()}), () => start(), true)); return;
+    confirmButton); return;
   }
   section.append(element('h3', text('[[i18n:ui.plans_title]]')));
   const options = element('div', '', 'plan-options');

@@ -115,3 +115,91 @@ func TestPaymentMethodUpdateDoesNotChangePlan(t *testing.T) {
 		t.Fatalf("conflicting card update accepted: error=%v writes=%d", err, writes)
 	}
 }
+
+func TestUpgradePreviewProjectionAndQuoteConfirmation(t *testing.T) {
+	status := http.StatusOK
+	var receivedBody map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		switch request.URL.Path {
+		case "/v2/me":
+			json.NewEncoder(writer).Encode(map[string]any{"data": map[string]any{"organization_id": "org", "role": "owner", "scopes": []string{"billing:read", "billing:plan"}}})
+		case "/v2/organizations/org/billing/account":
+			json.NewEncoder(writer).Encode(map[string]any{"data": map[string]any{"currency": "USD", "access_state": "active", "credit_balance": map[string]any{"amount_minor": 0, "freshness": "fresh"}}})
+		case "/v2/organizations/org/billing/usage":
+			json.NewEncoder(writer).Encode(map[string]any{"data": map[string]any{"freshness": "fresh", "breakdown": []any{}, "quantities": []any{}}})
+		case "/v2/organizations/org/billing/plan":
+			if request.Method == http.MethodGet {
+				json.NewEncoder(writer).Encode(map[string]any{"data": map[string]any{
+					"plan":                 "starter",
+					"period_end":           "2026-12-28T12:00:00Z",
+					"cancel_at_period_end": false,
+					"allowances":           []any{},
+					"upgrade_preview": map[string]any{
+						"plan":             "pro",
+						"effective_at":     "2026-11-28T13:00:00Z",
+						"new_period_end":   "2026-12-28T13:00:00Z",
+						"full_price_cents": 5000,
+						"credit_cents":     2290,
+						"amount_due_cents": 2710,
+					},
+				}})
+				return
+			}
+			receivedBody = nil
+			if err := json.NewDecoder(request.Body).Decode(&receivedBody); err != nil {
+				t.Error(err)
+			}
+			writer.WriteHeader(status)
+			if status == http.StatusConflict {
+				writer.Write([]byte(`{"error":{"code":"failed_precondition","message":"Upgrade price changed at the hour boundary."}}`))
+				return
+			}
+			json.NewEncoder(writer).Encode(map[string]any{"data": map[string]any{"plan": "pro"}})
+		default:
+			writer.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	manager := New(ctx, &memoryCredentials{token: "private"}, server.URL)
+	if err := manager.Restore(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	billing, err := manager.Billing(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	preview, ok := billing["plan_upgrade_preview"].(map[string]any)
+	if !ok || preview["plan"] != "pro" || preview["effective_at"] != "2026-11-28T13:00:00Z" ||
+		preview["full_price_cents"] != int64(5000) || preview["credit_cents"] != int64(2290) || preview["amount_due_cents"] != int64(2710) {
+		t.Fatalf("unexpected upgrade preview: %+v", billing["plan_upgrade_preview"])
+	}
+
+	due := int64(2710)
+	result, err := manager.PurchasePlan(ctx, PlanPurchase{
+		Plan:                          "pro",
+		RequestID:                     "fen1245-upgrade-confirm",
+		ExpectedUpgradeEffectiveAt:    "2026-11-28T13:00:00Z",
+		ExpectedUpgradeAmountDueCents: &due,
+	})
+	if err != nil || result["state"] != "waiting" {
+		t.Fatalf("unexpected upgrade result: result=%+v err=%v", result, err)
+	}
+	if receivedBody["expected_upgrade_effective_at"] != "2026-11-28T13:00:00Z" || receivedBody["expected_upgrade_amount_due_cents"] != float64(2710) {
+		t.Fatalf("unexpected upgrade request body: %+v", receivedBody)
+	}
+
+	status = http.StatusConflict
+	result, err = manager.PurchasePlan(ctx, PlanPurchase{
+		Plan:                          "pro",
+		RequestID:                     "fen1245-upgrade-expired",
+		ExpectedUpgradeEffectiveAt:    "2026-11-28T13:00:00Z",
+		ExpectedUpgradeAmountDueCents: &due,
+	})
+	if err != nil || result["state"] != "quote_expired" || result["plan"] != "pro" {
+		t.Fatalf("expected quote_expired on 409: result=%+v err=%v", result, err)
+	}
+}

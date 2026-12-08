@@ -1429,9 +1429,15 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
                 self.resetPlanPurchase(); self.render("renderPlan", [response]); return
             }
             var presentation = response
-            presentation["pending"] = !["declined", "failed", "verification"].contains(response["state"] as? String ?? "")
+            let responseState = response["state"] as? String ?? ""
+            let terminal = ["declined", "failed", "verification", "quote_expired"].contains(responseState)
+            presentation["pending"] = !terminal
             self.render("renderPlanPurchase", [presentation])
-            if ["declined", "failed", "verification"].contains(response["state"] as? String ?? "") { self.resetPlanPurchase(); return }
+            if terminal {
+                self.resetPlanPurchase()
+                if responseState == "quote_expired" { self.loadPlan() }
+                return
+            }
             if let address = response["checkout_url"] as? String, let url = URL(string: address),
                url.scheme == "https", url.host == "checkout.stripe.com", url.user == nil {
                 self.planCheckoutURL = url
