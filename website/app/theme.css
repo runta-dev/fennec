@@ -66,10 +66,6 @@ body {
   border-color: var(--surface);
 }
 
-:root[data-theme="dark"] .fennec-landing .button:hover {
-  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.42);
-}
-
 :root[data-theme="dark"] .hero h1 span,
 :root[data-theme="dark"] .landing-section-heading h2 > span,
 :root[data-theme="dark"] .intro-section h2 span,
