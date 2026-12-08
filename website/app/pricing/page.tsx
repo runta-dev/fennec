@@ -21,7 +21,7 @@ type Plan = {
   name: string; tagline: string; badge?: string;
   price: string; per?: string; note: string;
   action: { label: string; href: string; primary?: boolean };
-  lead?: string; features: string[];
+  features: string[];
 };
 
 const plans: Plan[] = [
@@ -35,8 +35,7 @@ const plans: Plan[] = [
     name: 'Pro', tagline: 'Double the resources', badge: 'Best value',
     price: '$50', per: '/month', note: 'About $1.70 a day',
     action: { label: 'Upgrade to Pro', href: runtaPlans, primary: true },
-    lead: 'Everything in Starter, plus:',
-    features: ['8 vCPU, 16 GiB memory, 100 GiB disk', '8 concurrent dev boxes', 'Faster builds and more agents at once'],
+    features: ['8 vCPU, 16 GiB memory, 100 GiB disk', '8 concurrent dev boxes', 'Always on, even with your laptop closed', 'Your files and sessions are kept', 'Faster builds and more agents at once'],
   },
   {
     name: 'Enterprise', tagline: 'Built around your team',
@@ -72,7 +71,6 @@ export default function Pricing() {
             </div>
             <a className={'button plan-action ' + (p.action.primary ? 'primary' : 'secondary')} href={p.action.href}>{p.action.label}</a>
           </header>
-          {p.lead && <p className="plan-lead">{p.lead}</p>}
           <ul>{p.features.map(f => <li key={f}><Check size={16} strokeWidth={2}/>{f}</li>)}</ul>
         </article>
       )}</div>
