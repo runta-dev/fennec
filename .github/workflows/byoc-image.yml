@@ -33,6 +33,18 @@ jobs:
           cache: false
       - if: inputs.run_tests
         run: fennec-terminal build-exec --platform linux --wait 30m -- go test -race ./internal/cloudimage ./cmd/fennec-cloud ./internal/byoc/...
+      # A job that dies (the runner ran out of disk) never runs the buildx
+      # post step, so its builder and BuildKit state volume (GBs) stay and
+      # make the next run run out of disk too (FEN-1251). This host has one
+      # runner, which runs one job at a time: any setup-buildx builder left
+      # now belongs to a job that is gone.
+      - name: Remove builders left by crashed jobs
+        run: |
+          for c in $(docker ps -a --format '{{.Names}}' | grep -E '^buildx_buildkit_builder-[0-9a-f-]{36}0$' || true); do
+            docker rm -f "$c" >/dev/null
+            docker volume rm -f "${c}_state" >/dev/null 2>&1 || true
+            echo "removed $c"
+          done
       - id: buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
@@ -114,6 +126,18 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      # A job that dies (the runner ran out of disk) never runs the buildx
+      # post step, so its builder and BuildKit state volume (GBs) stay and
+      # make the next run run out of disk too (FEN-1251). This host has one
+      # runner, which runs one job at a time: any setup-buildx builder left
+      # now belongs to a job that is gone.
+      - name: Remove builders left by crashed jobs
+        run: |
+          for c in $(docker ps -a --format '{{.Names}}' | grep -E '^buildx_buildkit_builder-[0-9a-f-]{36}0$' || true); do
+            docker rm -f "$c" >/dev/null
+            docker volume rm -f "${c}_state" >/dev/null 2>&1 || true
+            echo "removed $c"
+          done
       - id: buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:

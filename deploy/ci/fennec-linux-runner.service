@@ -12,8 +12,10 @@ Group=fennecci
 SupplementaryGroups=docker
 WorkingDirectory=/var/lib/fennec-ci/actions-runner
 ExecStart=/bin/bash /var/lib/fennec-ci/actions-runner/run.sh
-Restart=on-failure
-RestartSec=10
+# Always: when the disk fills, Runner.Listener aborts but run.sh still exits
+# 0, and on-failure left the runner down (FEN-1251).
+Restart=always
+RestartSec=30
 Environment=HOME=/var/lib/fennec-ci
 Environment=PATH=/var/lib/fennec-ci/.local/fennec/bin:/usr/local/go/bin:/usr/local/bin:/usr/bin:/bin
 Environment=FENNEC_TEST_MODE=1
