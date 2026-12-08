@@ -1,4 +1,4 @@
-import { Check } from 'lucide-react';
+import { ArrowUpRight, Check } from 'lucide-react';
 import { SiteHeader, SiteFooter } from '../../components/SiteChrome';
 import TextGenerate from '../../components/TextGenerate';
 import HeroGlow from '../../components/HeroGlow';
@@ -19,8 +19,10 @@ const download = '/download/fennec/latest';
 // Prices are from Runta's docs/fennec-plans.md. Keep all three in step.
 // Each card's button sits under its price: the paid plans open the plans view
 // of the Runta dashboard, Enterprise emails Runta support, and Self-hosted
-// opens the Self-hosted page.
+// opens the Self-hosted page. The three plans Runta hosts sit together under
+// a "Hosted in Runta" heading that links to Runta's own pricing.
 const runtaPlans = 'https://dashboard.runta.com/usage?view=plans';
+const runtaPricing = 'https://runta.com/pricing/';
 type Plan = {
   name: string; tagline: string; badge?: string; featured?: boolean;
   price: string; per?: string;
@@ -55,7 +57,22 @@ const plans: Plan[] = [
   },
 ];
 
+function PlanCard({ p }: { p: Plan }) {
+  return <article className={'plan' + (p.featured ? ' is-featured' : '')} aria-labelledby={'plan-' + p.name}>
+    <header className="plan-head">
+      <h2 id={'plan-' + p.name}>{p.name}{p.badge && <span className="plan-badge">{p.badge}</span>}</h2>
+      <p>{p.tagline}</p>
+      <div className="plan-price">
+        <div><strong>{p.price}</strong>{p.per && <span>{p.per}</span>}</div>
+      </div>
+      <a className={'button plan-action ' + (p.action.primary ? 'primary' : 'secondary')} href={p.action.href}>{p.action.label}</a>
+    </header>
+    <ul>{p.features.map(f => <li key={f}><Check size={16} strokeWidth={2}/>{f}</li>)}</ul>
+  </article>;
+}
+
 export default function Pricing() {
+  const [selfHosted, ...hosted] = plans;
   return <>
     <SiteHeader cta={{ label: 'Download for Mac', short: 'Download', href: download }}/>
     <main className="pricing-page">
@@ -65,19 +82,13 @@ export default function Pricing() {
         <h1><TextGenerate text="Pricing"/></h1>
       </section>
 
-      <div className="plans">{plans.map(p =>
-        <article key={p.name} className={'plan' + (p.featured ? ' is-featured' : '')} aria-labelledby={'plan-' + p.name}>
-          <header className="plan-head">
-            <h2 id={'plan-' + p.name}>{p.name}{p.badge && <span className="plan-badge">{p.badge}</span>}</h2>
-            <p>{p.tagline}</p>
-            <div className="plan-price">
-              <div><strong>{p.price}</strong>{p.per && <span>{p.per}</span>}</div>
-            </div>
-            <a className={'button plan-action ' + (p.action.primary ? 'primary' : 'secondary')} href={p.action.href}>{p.action.label}</a>
-          </header>
-          <ul>{p.features.map(f => <li key={f}><Check size={16} strokeWidth={2}/>{f}</li>)}</ul>
-        </article>
-      )}</div>
+      <div className="plans">
+        <PlanCard p={selfHosted}/>
+        <div className="plan-group" role="group" aria-label="Hosted in Runta">
+          <div className="plan-group-head"><a href={runtaPricing}>Hosted in Runta<ArrowUpRight size={15} strokeWidth={2}/></a></div>
+          {hosted.map(p => <PlanCard key={p.name} p={p}/>)}
+        </div>
+      </div>
 
       <section className="pricing-notes" aria-label="Billing details">
         <dl>
