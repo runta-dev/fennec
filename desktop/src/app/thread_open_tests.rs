@@ -1156,7 +1156,11 @@ fn escape_closes_the_overview_but_not_the_session_tab(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("escape");
     cx.run_until_parked();
     assert_eq!(tab_of(&app, cx), None, "Esc closed the Overview");
+    // FEN-1175: every open lands on Overview; pick Session to reach the terminal.
     open(&app, cx, 1);
+    assert_eq!(tab_of(&app, cx), Some(Overview));
+    cx.update(|window, cx| app.update(cx, |app, cx| app.pick_modal_tab(Session, window, cx)));
+    cx.run_until_parked();
     assert_eq!(tab_of(&app, cx), Some(Session));
     cx.simulate_keystrokes("escape");
     cx.run_until_parked();

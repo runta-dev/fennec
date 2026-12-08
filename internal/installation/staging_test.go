@@ -113,11 +113,16 @@ func TestPruneStagingPreservesActivePreparedUpdate(t *testing.T) {
 
 	// After Apply, the backup directory is no longer an active prepared update
 	// and must be pruned once aged and unused.
+	// recentlyWritten looks two levels down (Fennec.app/Contents), so age the
+	// whole backup tree, not only the bundle and its directory.
 	backupDir := filepath.Dir(result.Backup)
-	for _, p := range []string{result.Backup, backupDir} {
-		if err := os.Chtimes(p, aged, aged); err != nil {
-			t.Fatal(err)
+	if err := filepath.WalkDir(backupDir, func(p string, _ os.DirEntry, err error) error {
+		if err != nil {
+			return err
 		}
+		return os.Chtimes(p, aged, aged)
+	}); err != nil {
+		t.Fatal(err)
 	}
 	removed = PruneStaging(parent)
 	if len(removed) != 1 || removed[0] != backupDir {

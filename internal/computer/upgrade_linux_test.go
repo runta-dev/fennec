@@ -425,6 +425,21 @@ func TestWatchSharedAutomaticallyRelaunchesOnUnexpectedExit(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("timed out waiting for automatic browser relaunch")
 	}
+	// The recovery goroutine still saves the session state and logs under
+	// Home after startSession returns; let it finish before TempDir cleanup.
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		service.mu.Lock()
+		busy := service.relaunching
+		service.mu.Unlock()
+		if !busy {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("automatic relaunch did not finish")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
 }
 
 func TestProbeRFBAcceptsValidNoneHandshake(t *testing.T) {

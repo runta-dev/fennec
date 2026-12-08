@@ -4,7 +4,7 @@ import "encoding/binary"
 
 // inputScanner follows the viewer → VNC server byte stream of one RFB
 // connection (protocol 3.8, security type None, as Xtigervnc is started here)
-// and reports whether a chunk carried keyboard or pointer input. View-only
+// and reports whether a chunk carried keyboard, pointer or clipboard input. View-only
 // viewers (the read-only preview in a message) send no input at all.
 //
 // It never changes the stream. On anything it does not understand it stops
@@ -20,8 +20,8 @@ func newInputScanner() *inputScanner {
 	return &inputScanner{handshake: 12 + 1 + 1}
 }
 
-// feed consumes the next chunk and reports whether it contained a key or
-// pointer event.
+// feed consumes the next chunk and reports whether it contained a key,
+// pointer or clipboard event.
 func (s *inputScanner) feed(data []byte) bool {
 	if s.broken {
 		return false

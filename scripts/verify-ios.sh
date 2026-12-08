@@ -17,9 +17,11 @@ for argument in "$@"; do
   esac
 done
 # Keep only the 2 most recent validation runs when xcodebuild is idle so
-# DerivedData (~900 MiB per run) cannot fill the internal disk.
+# DerivedData (~900 MiB per run) cannot fill the internal disk. With no run
+# left (the build pool's disk reclaim removes them) ls fails, and under
+# pipefail that ended the script with a bare exit 1 (FEN-1251).
 if ! pgrep -u "$(id -u)" -x xcodebuild >/dev/null 2>&1; then
-  ls -dt "$ios_validation_root"/run.* 2>/dev/null | tail -n +3 | while IFS= read -r stale_run; do
+  { ls -dt "$ios_validation_root"/run.* 2>/dev/null || true; } | tail -n +3 | while IFS= read -r stale_run; do
     [ -d "$stale_run" ] && [ ! -L "$stale_run" ] && rm -rf "$stale_run" || true
   done
 fi

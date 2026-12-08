@@ -18,6 +18,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode/utf8"
 
 	"fennec/internal/sessionid"
 )
@@ -264,6 +265,12 @@ func (s Store) snapshot(session, name, title string, source io.Reader) (Metadata
 		return Metadata{}, readErr
 	}
 	mime := http.DetectContentType(header[:count])
+	// The sniffer takes "LP" at offset 34 alone for an EOT font, so plain text
+	// with those two letters there was offered as a download. A real EOT
+	// header is binary (zero bytes); text has none.
+	if mime == "application/vnd.ms-fontobject" && looksLikeText(header[:count]) {
+		mime = "text/plain; charset=utf-8"
+	}
 	// A .html file is a page even when it doesn't start like one.
 	if isPage(name) && strings.HasPrefix(mime, "text/") {
 		mime = "text/html; charset=utf-8"
@@ -291,6 +298,20 @@ func (s Store) snapshot(session, name, title string, source io.Reader) (Metadata
 		return existing, nil
 	}
 	return metadata, nil
+}
+
+// looksLikeText reports a header of UTF-8 text without zero bytes; the last
+// character may be cut off by the header's end.
+func looksLikeText(header []byte) bool {
+	if bytes.IndexByte(header, 0) >= 0 {
+		return false
+	}
+	for cut := 0; cut < utf8.UTFMax && cut <= len(header); cut++ {
+		if utf8.Valid(header[:len(header)-cut]) {
+			return true
+		}
+	}
+	return false
 }
 
 func mediaKind(mime, name string) string {

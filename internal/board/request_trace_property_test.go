@@ -39,7 +39,12 @@ func TestPropertyRequestTracesShareProjectTelemetryID(t *testing.T) {
 				note("channel message", message.Trace.ProjectID, message.Trace.MessageID)
 				continue
 			}
-			request, err := store.CreateRequest(project.ID, "me", text, proptest.Printable(r, 40))
+			// A request body must not be blank (validateRequestText).
+			body := proptest.Printable(r, 40)
+			if strings.TrimSpace(body) == "" {
+				body = "Details"
+			}
+			request, err := store.CreateRequest(project.ID, "me", text, body)
 			if err != nil {
 				t.Fatal(err)
 			}

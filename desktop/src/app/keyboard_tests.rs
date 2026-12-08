@@ -131,7 +131,8 @@ fn tab_reveals_sessions_without_scrolling_the_channel(cx: &mut TestAppContext) {
     settle_focus(&app, cx);
     focus_box(&app, cx);
     let channel = app.read_with(cx, |app, _| app.main.scroll.offset());
-    for _ in 0..45 { press(cx, "tab"); }
+    // Event line, the three tabs, then the 40 cards.
+    for _ in 0..44 { press(cx, "tab"); }
     settle_focus(&app, cx);
     let viewport = cx.debug_bounds("side-scroll").unwrap();
     let last = cx.debug_bounds("session-card-40").unwrap();
@@ -147,7 +148,7 @@ fn tab_reveals_sessions_without_scrolling_the_channel(cx: &mut TestAppContext) {
 }
 
 /// From the message box, Tab goes through the channel's buttons, the
-/// project pane (its four tabs, then the Sessions cards), the sidebar's
+/// project pane (its three tabs, then the Activities cards), the sidebar's
 /// projects and its Sessions +, its top row, Settings, and back to the box. The box keeps
 /// its text (Tab doesn't indent it).
 #[gpui::test]
@@ -168,8 +169,9 @@ fn tab_walks_the_window_from_the_message_box_and_back(cx: &mut TestAppContext) {
     assert!(tiers.windows(2).all(|w| w[0] <= w[1]), "in tier order: {tiers:?}");
     let count = |tier| tiers.iter().filter(|t| **t == tier).count();
     assert!(count(tab_tier::CHANNEL) >= 1, "the channel's event line: {tiers:?}");
-    // Four tabs, two cards, request 2's Mark done.
-    assert_eq!(count(tab_tier::PANE), 7, "{tiers:?}");
+    // Three tabs (Activities, Agenda, Usage; FEN-1123 removed Threads), two
+    // cards, request 2's Mark done.
+    assert_eq!(count(tab_tier::PANE), 6, "{tiers:?}");
     // The Projects label's + (New project), one stop per project, then the
     // Sessions group's + (FEN-749).
     assert_eq!(count(tab_tier::RAIL), 5, "the two +, and the projects: {tiers:?}");
@@ -238,8 +240,8 @@ fn a_thread_opens_from_the_channel_and_keeps_tab_inside(cx: &mut TestAppContext)
 fn closing_new_project_returns_focus_to_opener_or_fallback(cx: &mut TestAppContext) {
     let (app, cx) = window(cx);
     focus_box(&app, cx);
-    // 1 channel event + 7 pane stops -> next Tab lands on the rail `+` button.
-    for _ in 0..9 {
+    // 1 channel event + 6 pane stops -> next Tab lands on the rail `+` button.
+    for _ in 0..8 {
         cx.simulate_keystrokes("tab");
     }
     assert_eq!(focused_tier(cx), tab_tier::RAIL);
@@ -283,13 +285,13 @@ fn closing_thread_modal_falls_back_when_opener_is_gone(cx: &mut TestAppContext) 
     assert!(box_focused(&app, cx), "fallback to message box when opener disappeared");
 }
 
-/// From the message box: the event line, the four tabs, request 2's card
+/// From the message box: the event line, the three tabs, request 2's card
 /// (In review comes first), then its Mark done; Enter marks it done.
 #[gpui::test]
 fn mark_done_from_the_keyboard(cx: &mut TestAppContext) {
     let (app, cx) = window(cx);
     focus_box(&app, cx);
-    for _ in 0..7 {
+    for _ in 0..6 {
         cx.simulate_keystrokes("tab");
     }
     assert_eq!(focused_tier(cx), tab_tier::PANE);
@@ -306,9 +308,9 @@ fn mark_done_from_the_keyboard(cx: &mut TestAppContext) {
 fn a_running_thread_opened_from_sessions_has_no_mark_done(cx: &mut TestAppContext) {
     let (app, cx) = window(cx);
     focus_box(&app, cx);
-    // Event line, the four tabs, request 2's card and its Mark done; then
+    // Event line, the three tabs, request 2's card and its Mark done; then
     // request 1's card (running).
-    for _ in 0..8 {
+    for _ in 0..7 {
         cx.simulate_keystrokes("tab");
     }
     assert_eq!(focused_tier(cx), tab_tier::PANE);

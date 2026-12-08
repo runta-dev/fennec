@@ -117,6 +117,9 @@ fn wakeups_tab_empty_state_matches_threads_and_roadmap(cx: &mut TestAppContext) 
         app.main.polling = Some(PROJECT.into());
         app.side_tab = SideTab::Wakeups;
         app.wakeups_feeds.insert(PROJECT.into(), feed);
+        // FEN-1121: active threads sit above the timeline, so the empty state
+        // needs the thread list read (and empty) too.
+        app.requests.insert(PROJECT.into(), Vec::new());
         app
     });
     cx.simulate_resize(size(px(1200.0), px(800.0)));
