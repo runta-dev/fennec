@@ -8,8 +8,8 @@ import './pricing.css';
 export const metadata = {
   alternates: { canonical: '/pricing/' },
   title: 'Fennec Pricing — One always-on cloud home for your agents',
-  description: 'Starter is $30 a month and Pro is $50 a month, each enough to keep one cloud computer on all month. Model usage stays on your own provider plan. Self-hosting is free.',
-  openGraph: { url: 'https://runfennec.com/pricing/', title: 'Fennec Pricing', description: 'Starter $30 / month, Pro $50 / month, Self-hosted free.', type: 'website', siteName: 'Fennec', images: [{ url: '/og-wide.png', width: 1200, height: 630, alt: 'Fennec: always-on home for your agents' }] },
+  description: 'Start free with $50 of credit and pay as you go, or pick Starter at $30 a month or Pro at $50 a month, each enough to keep one cloud computer on all month. Model usage stays on your own provider plan. Self-hosting is free.',
+  openGraph: { url: 'https://runfennec.com/pricing/', title: 'Fennec Pricing', description: '$50 free credit, Starter $30 / month, Pro $50 / month, Self-hosted free.', type: 'website', siteName: 'Fennec', images: [{ url: '/og-wide.png', width: 1200, height: 630, alt: 'Fennec: always-on home for your agents' }] },
 };
 
 const download = '/download/fennec/latest';
@@ -17,8 +17,8 @@ const download = '/download/fennec/latest';
 // Plans and sizes are the Runta saving plans the app sells
 // (internal/runta/shape.go; ui.plans_* in native/macos/UI/translations.json).
 // Prices are from Runta's docs/fennec-plans.md. Keep all three in step.
-// Each card's button sits under its price: the paid plans open the plans view
-// of the Runta dashboard, Enterprise emails Runta support, and Self-hosted
+// Each card's button sits under its price: Pay as you go opens Runta's sign-in,
+// the monthly plans open the plans view of the Runta dashboard, Enterprise emails Runta support, and Self-hosted
 // opens the Self-hosted page. The three plans Runta hosts sit together under
 // a "Fennec Cloud, hosted by Runta" heading, each name after its logo (the
 // Fennec fox for Fennec Cloud); "hosted by Runta", with Runta's
@@ -39,6 +39,12 @@ const plans: Plan[] = [
     price: 'Free',
     action: { label: 'Get started', href: '/self-hosted/' },
     features: ['Fennec’s cloud computer on your own server, with Docker', 'Your Mac connects straight to it over SSH', 'You pay your server provider, not Runta'],
+  },
+  {
+    name: 'Pay as you go', tagline: 'Pay only for what you use',
+    price: '$50', per: '\u00a0free credit',
+    action: { label: 'Start free with $50 credit', href: 'https://dashboard.runta.com/login' },
+    features: ['vCPU $0.0504 / vCPU-hour', 'Memory $0.0162 / GiB-hour', 'Disk $0.000108 / GiB-hour', 'Always on, even with your laptop closed', 'Your files and sessions are kept'],
   },
   {
     name: 'Starter', tagline: 'Your agents’ own cloud home', badge: 'Most popular', featured: true,
