@@ -688,6 +688,9 @@ first session. A new confirmed cloud creation also supports completion.
 Toggle confirm/cancel alone never advances the funnel. These are reached
 milestones, not current enabled/disabled settings. Events count supporting
 observations and can support more than one step; Users deduplicate by account.
+Signed-in Events count only explicit milestones, successful logins and signed-in
+snapshots; inferred accounts can have zero sign-in events. Background activity
+proves account presence but is not counted as a login.
 
 `#agent-sessions` shows UTC+8 receipt-day session totals by harness/location and
 by account/harness/location/kind. These are daily, not cumulative. Legacy cloud
