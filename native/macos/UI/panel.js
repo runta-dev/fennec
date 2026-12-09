@@ -49,12 +49,16 @@ window.cloudAgentCanSignIn = agent => cloudLoginAgents.has(agent);
 // The cloud computer has no model to offer: picking one is impossible until an
 // agent is signed in or a provider added. Undecided while the list is loading.
 window.cloudModelsMissing = () => gatewayModels.length === 0 && (gatewayCatalogState !== 'pending' || ['failed','offline'].includes(window.fennecPreparationStage));
-function cloudModelNotice(configAgent, name) {
+function cloudModelNotice(configAgent, name, agent) {
   const failed = gatewayCatalogState === 'error' || (gatewayCatalogState === 'pending' && ['failed','offline'].includes(window.fennecPreparationStage));
   const canSignIn = cloudLoginAgents.has(configAgent) && typeof window.startAgentLogin === 'function';
+  // Run in cloud is on but this cloud computer has none of the Mac's sign-in:
+  // the consent belongs to one cloud computer, so a replacement computer
+  // (or an import that failed) needs the same Confirm again (FEN-1264).
+  const canImport = !failed && !!agent && takeoverAgents.has(agent.id);
   const box = document.createElement('div'); box.className = 'agent-model-empty'; box.setAttribute('role', 'status');
   const text = document.createElement('p'); text.className = 'agent-model-empty-text';
-  const message = failed ? "[[i18n:ui.cloud_models_failed]]" : canSignIn ? "[[i18n:ui.cloud_models_empty_sign_in]]" : "[[i18n:ui.cloud_models_empty]]";
+  const message = failed ? "[[i18n:ui.cloud_models_failed]]" : canImport ? "[[i18n:ui.cloud_models_empty_import]]" : canSignIn ? "[[i18n:ui.cloud_models_empty_sign_in]]" : "[[i18n:ui.cloud_models_empty]]";
   text.textContent = (typeof translate === 'function' ? translate(message) : message).replace('{agent}', name);
   if (failed && gatewayCatalogError) text.title = gatewayCatalogError;
   const actions = document.createElement('div'); actions.className = 'agent-model-empty-actions';
@@ -62,12 +66,13 @@ function cloudModelNotice(configAgent, name) {
   if (failed) {
     button("[[i18n:ui.retry]]", b => { b.disabled = true; send('retry-runtime'); }, true);
   } else {
+    if (canImport) button("[[i18n:ui.import_from_this_mac]]", () => window.toggleAgentRunInCloud(agent, {confirm: true}), true);
     if (canSignIn) {
-      const signIn = button("[[i18n:ui.sign_in_on_cloud]]", () => window.startAgentLogin(configAgent), true);
+      const signIn = button("[[i18n:ui.sign_in_on_cloud]]", () => window.startAgentLogin(configAgent), !canImport);
       signIn.classList.add('native-account-login'); signIn.dataset.agent = configAgent;
       window.configureAgentLoginControl?.(signIn, true);
     }
-    button("[[i18n:ui.provider_add]]", () => window.openProviderAdd?.(), !canSignIn);
+    button("[[i18n:ui.provider_add]]", () => window.openProviderAdd?.(), !canSignIn && !canImport);
   }
   box.append(text, actions);
   return box;
@@ -815,7 +820,7 @@ window.renderAgents = agents => {
         // Opening an agent asks for the model list again, so the picker is not left on the list from the last account change.
         if(agentMagpie&&expandedAgent===agent.id)refreshModelListOnExpand();
         let modelControlShown=false;
-        if(agentMagpie&&!local&&window.cloudModelsMissing())detail.append(cloudModelNotice(configAgent,agent.name.split(' / ')[0]));
+        if(agentMagpie&&!local&&window.cloudModelsMissing())detail.append(cloudModelNotice(configAgent,agent.name.split(' / ')[0],agent));
         // Without Magpie the picker lists the agent's own models; ZCode has only its default.
         else if(agentMagpie||configAgent!=='zcode'){detail.append(row);modelControlShown=true;}
         const selected=models.find(m=>m.id===current);

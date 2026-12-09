@@ -171,6 +171,12 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 	inputsReady := make(chan struct{})
 	connectDone := launchprofile.Begin("prepare.connect")
 	connection, runtime, err := computer.Resolve(ctx, emit, func(resolved resolvedComputer) error {
+		if previous := setup.LoadCloudCredentialConsent(credentialConsentDir(home), resolved.Owner); previous.RuntimeID != resolved.ID && len(previous.Grants) > 0 {
+			// The Mac's sign-ins stop syncing until the owner confirms again
+			// for this computer; say so, or an empty model list has no cause
+			// in the log (FEN-1264).
+			log.Printf("session preparation: cloud computer %s replaced %s; %d provider grant(s) need a new confirmation", resolved.ID, previous.RuntimeID, len(previous.Grants))
+		}
 		if err := setup.BindCloudCredentialConsent(credentialConsentDir(home), resolved.Owner, resolved.ID); err != nil {
 			return err
 		}
