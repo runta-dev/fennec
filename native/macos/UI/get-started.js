@@ -29,7 +29,6 @@
   const lastTrue = {};
   let holdTimer = null;
   let lastActive = [];
-  let preparedBefore = false;
   let sessionServiceReady = false;
   let discovery = 'loading';
   let waitingFor = '';
@@ -141,9 +140,8 @@
     return messages[window.fennecPreparationStage] || '[[i18n:ui.gs_preparing]]';
   }
 
-  function stepAgents(ready, waiting, failed) {
+  function waitingBody(waiting, failed) {
     const body = el('div', 'gs-body');
-    const found = candidates();
     if (waiting) {
       const problem = failed || waitExpired;
       const message = waitExpired && !failed ? '[[i18n:ui.gs_wait_timed_out]]'
@@ -165,8 +163,14 @@
         };
         body.append(retry);
       }
-      if (!found.length || waiting === 'agents') return body;
     }
+    return body;
+  }
+
+  function stepAgents(waiting, failed) {
+    const body = waitingBody(waiting, failed);
+    const found = candidates();
+    if (waiting && (!found.length || waiting === 'agents')) return body;
     if (!found.length) {
       body.append(el('p', 'gs-note', "[[i18n:ui.gs_install_an_agent]]"));
       const links = el('div', 'gs-links');
@@ -189,8 +193,7 @@
       chip.append(icon, name);
       const route = routeResults.get(agent.id);
       const selected = takeoverAgents.has(agent.id);
-      if (!ready || waiting === 'cloud') { chip.disabled = true; chip.title = "[[i18n:ui.gs_wait_for_cloud]]"; }
-      else if (route && ['credentials_required', 'credentials_unavailable'].includes(route.status) && typeof window.startAgentLogin === 'function') {
+      if (route && ['credentials_required', 'credentials_unavailable'].includes(route.status) && typeof window.startAgentLogin === 'function') {
         chip.append(el('span', 'gs-chip-note', "[[i18n:ui.gs_sign_in]]"));
         chip.title = "[[i18n:ui.gs_no_sign_in_to_copy]]";
         chip.onclick = () => window.startAgentLogin(agent.id);
@@ -262,7 +265,6 @@
     const selectionKnown = typeof takeoverSelectionKnown !== 'undefined' && takeoverSelectionKnown;
     if (!signedIn) {
       sessionServiceReady = false;
-      preparedBefore = false;
       autoExpandedStep2 = false;
       reportedSteps.clear();
       for (const name of Object.keys(lastTrue)) delete lastTrue[name];
@@ -272,22 +274,17 @@
     if (!signedIn || !prefs.known || prefs.hidden || (prefs.done && !finishing)) { trackWait(''); card.hidden = true; shown = ''; return; }
     // Keep the confirmed completion view stable until its short display ends.
     if (prefs.done && finishing) return;
-    // A cloud computer prepared before counts as ready while Fennec checks it
-    // again after launch, so the agents show at once instead of seconds later.
-    // Not while Runta reports it is not running yet (stage "starting": being
-    // created, started or resumed): the dashboard would say Creating while
-    // the card said ready (FEN-25). That stage is definite, so it does not
-    // wait out the hold either.
+    // Both steps use current runtime evidence. A saved preparation checkpoint
+    // cannot establish that this cloud computer can accept an agent now.
     const stage = window.fennecPreparationStage || '';
-    const ready = held('ready', stage === 'agents_installed'
-      || (sessionServiceReady && !['starting', 'failed', 'offline', 'disabled', 'credentials_required', 'unreachable'].includes(stage))
-      || (preparedBefore && !['starting', 'failed', 'offline', 'disabled', 'credentials_required'].includes(stage)),
-      stage !== 'starting');
+    const preparationFailed = ['failed', 'offline', 'disabled', 'credentials_required', 'unreachable'].includes(stage);
+    const ready = !preparationFailed && !['allocating', 'starting'].includes(stage)
+      && sessionServiceReady;
     const activeNow = activeAgents();
     // Only an agent that is still selected keeps step 2: removing it is the
     // user's choice, not a refresh.
     const stillSelected = lastActive.filter(a => takeoverAgents.has(a.id) && candidates().some(c => c.id === a.id));
-    const running = held('running', activeNow.length > 0, stillSelected.length > 0);
+    const running = held('running', ready && activeNow.length > 0, ready && stillSelected.length > 0);
     if (activeNow.length) lastActive = activeNow;
     const active = activeNow.length ? activeNow : (running ? stillSelected : []);
     const sessionAgent = running ? liveSessionAgent(active.map(a => a.id)) : '';
@@ -298,10 +295,9 @@
     if (running && active[0]) reportOnboardingStep('agent_enabled', active[0].id);
     if (started) reportOnboardingStep('first_cloud_session', sessionAgent || active[0]?.id || '');
     const doneCount = [ready, running, started].filter(Boolean).length;
-    const preparationFailed = ['failed', 'offline', 'disabled', 'credentials_required', 'unreachable'].includes(stage);
     const pendingAgent = candidates().find(agent => takeoverAgents.has(agent.id)
       && !['credentials_required', 'credentials_unavailable', 'model_selection_required', 'model_unavailable'].includes(routeResults.get(agent.id)?.status));
-    const waiting = running ? '' : !ready || preparationFailed ? 'cloud'
+    const waiting = !ready ? 'cloud' : running ? ''
       : !candidates().length && discovery !== 'loaded' ? 'agents'
       : !selectionKnown ? 'selection' : pendingAgent ? 'connection' : '';
     const failed = waiting === 'agents' ? discovery === 'failed'
@@ -341,10 +337,9 @@
     progress.setAttribute('aria-hidden', 'true');
     for (let i = 0; i < 3; i++) progress.append(el('span', i < doneCount ? 'on' : ''));
     const steps = el('ol', 'gs-steps');
-    const prep = el('div', 'gs-body');
-    prep.append(el('p', 'gs-note', "[[i18n:ui.gs_preparing]]"));
-    const step2Row = step(2, "[[i18n:ui.gs_run_on_cloud]]", running, ready && !running, stepAgents(ready, waiting, failed), !running);
-    if (!running) {
+    const prep = !ready ? waitingBody('cloud', failed) : null;
+    const step2Row = step(2, "[[i18n:ui.gs_run_on_cloud]]", running, ready && !running, ready && !running ? stepAgents(waiting, failed) : null);
+    if (ready && !running) {
       const step2Title = step2Row.querySelector('.gs-title');
       if (step2Title) {
         step2Title.style.cursor = 'pointer';
@@ -357,13 +352,6 @@
       step(3, "[[i18n:ui.gs_start_from_terminal]]", started, running && !started, stepTerminal(active)),
     );
     card.append(head, progress, steps);
-    // A fresh cloud computer (no agent has run on it yet) can start from a
-    // backup of the old one instead (THI-188).
-    if (!running && typeof window.openArchiveImport === 'function') {
-      const restore = el('button', 'gs-secondary', "[[i18n:ui.gs_import_backup]]"); restore.type = 'button';
-      restore.onclick = () => window.openArchiveImport();
-      card.append(restore);
-    }
     if (doneCount === 3) card.append(el('p', 'gs-finished', "[[i18n:ui.gs_detach_hint]]"));
     card.hidden = false;
   }
@@ -378,7 +366,6 @@
   if (typeof preparation === 'function') {
     window.renderPreparation = state => {
       const out = preparation(state);
-      preparedBefore = state?.prepared_before === 'true' || state?.prepared_before === true;
       sessionServiceReady = state?.session_service_ready === 'true' || state?.session_service_ready === true;
       render();
       return out;

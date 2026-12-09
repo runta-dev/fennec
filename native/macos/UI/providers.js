@@ -1036,7 +1036,7 @@ const CLOUD_PROVIDER_NAMES = {anthropic:'Anthropic',openai:'OpenAI',google:'Goog
 const cloudProviderId = id => { const value = String(id || '').toLowerCase().replace(/^(plugin|managed):/, ''); return CLOUD_PROVIDER_ALIASES[value] || value; };
 const cloudProviderName = id => CLOUD_PROVIDER_NAMES[id] || id;
 function cloudAgentName(id) {
-  if (id === 'magpie') return 'Magpie';
+  if (id === 'magpie') return providerText('providers');
   const agent = (typeof detectedAgents !== 'undefined' ? detectedAgents : []).find(item => item.id === id);
   return agent ? agent.name.split(' / ')[0] : id;
 }

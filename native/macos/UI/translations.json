@@ -109,7 +109,7 @@
     "ui.provider_remove_key_confirmation": {"en-US":"Remove this API key?","zh-CN":"移除此 API 密钥？","zh-TW":"移除此 API 金鑰？","ja":"この API キーを削除しますか？","ko":"이 API 키를 삭제할까요?"},
     "ui.provider_remove_provider": {"en-US":"Remove provider","zh-CN":"移除服务商","zh-TW":"移除服務商","ja":"プロバイダを削除","ko":"공급자 삭제"},
     "ui.provider_remove_provider_confirmation": {"en-US":"Remove this provider and its saved settings?","zh-CN":"移除此服务商及其保存的设置？","zh-TW":"移除此服務商及其儲存的設定？","ja":"このプロバイダと保存した設定を削除しますか？","ko":"이 공급자와 저장된 설정을 삭제할까요?"},
-    "ui.provider_remove_account_provider_confirmation": {"en-US":"Remove it from Magpie? Its accounts stay signed in.","zh-CN":"从 Magpie 移除？账号仍保持登录。","zh-TW":"從 Magpie 移除？帳號仍保持登入。","ja":"Magpie から削除しますか？アカウントはサインインしたままです。","ko":"Magpie에서 삭제할까요? 계정은 로그인 상태로 유지됩니다."},
+    "ui.provider_remove_account_provider_confirmation": {"en-US":"Remove this provider? Its accounts stay signed in.","zh-CN":"移除此服务商？账号仍保持登录。","zh-TW":"移除此服務商？帳號仍保持登入。","ja":"このプロバイダーを削除しますか？アカウントはサインインしたままです。","ko":"이 공급자를 삭제할까요? 계정은 로그인 상태로 유지됩니다."},
     "ui.provider_models_toggle": {"en-US":"Models · {count}","zh-CN":"模型 · {count}","zh-TW":"模型 · {count}","ja":"モデル · {count}","ko":"모델 · {count}"},
     "ui.provider_choose_site": {"en-US":"Which site is your account on?","zh-CN":"你的账号在哪个站点？","zh-TW":"你的帳號在哪個站點？","ja":"アカウントはどのサイトですか？","ko":"계정이 어느 사이트에 있나요?"},
     "ui.provider_risk_note": {"en-US":"{name} may suspend accounts it sees used outside its own apps. Use an account you can afford to lose.","zh-CN":"{name} 可能会封禁在其官方应用之外使用的账号。请使用可以承受损失的账号。","zh-TW":"{name} 可能會停用在其官方應用程式之外使用的帳號。請使用可以承受損失的帳號。","ja":"{name} は公式アプリ以外での利用を検知するとアカウントを停止することがあります。失っても困らないアカウントを使ってください。","ko":"{name}은(는) 공식 앱 밖에서 사용된 계정을 정지할 수 있습니다. 잃어도 괜찮은 계정을 사용하세요."},
@@ -124,7 +124,7 @@
     "ui.provider_kind_subscriptions_hint": {"en-US":"sign in, no key","zh-CN":"登录即可，无需密钥","zh-TW":"登入即可，無需金鑰","ja":"サインインのみ、キー不要","ko":"로그인만, 키 불필요"},
     "ui.provider_kind_plugins": {"en-US":"From plugins","zh-CN":"来自插件","zh-TW":"來自外掛","ja":"プラグインから","ko":"플러그인에서"},
     "ui.provider_kind_plugins_hint": {"en-US":"signed in by a plugin","zh-CN":"由插件登录","zh-TW":"由外掛登入","ja":"プラグインでサインイン","ko":"플러그인으로 로그인"},
-    "ui.provider_kind_removed": {"en-US":"Removed from Magpie","zh-CN":"已从 Magpie 移除","zh-TW":"已從 Magpie 移除","ja":"Magpie から削除済み","ko":"Magpie에서 삭제됨"},
+    "ui.provider_kind_removed": {"en-US":"Removed","zh-CN":"已移除","zh-TW":"已移除","ja":"削除済み","ko":"삭제됨"},
     "ui.provider_kind_removed_hint": {"en-US":"still signed in","zh-CN":"仍保持登录","zh-TW":"仍保持登入","ja":"サインインしたまま","ko":"로그인 유지 중"},
     "ui.provider_add_back": {"en-US":"Add it back","zh-CN":"重新添加","zh-TW":"重新新增","ja":"元に戻す","ko":"다시 추가"},
     "ui.provider_add_back_title": {"en-US":"Its accounts and model picks as they were","zh-CN":"恢复原来的账号和模型选择","zh-TW":"恢復原本的帳號和模型選擇","ja":"アカウントとモデルの選択を元どおりに","ko":"계정과 모델 선택을 그대로 복원"},
@@ -133,13 +133,13 @@
     "ui.provider_kind_relays": {"en-US":"Relays","zh-CN":"中转","zh-TW":"中轉","ja":"リレー","ko":"릴레이"},
     "ui.provider_kind_relays_hint": {"en-US":"one key, many vendors","zh-CN":"一个密钥，多家厂商","zh-TW":"一個金鑰，多家廠商","ja":"1 つのキーで複数ベンダー","ko":"키 하나로 여러 공급업체"},
     "ui.provider_already_added": {"en-US":"{name} is already added — open it","zh-CN":"{name} 已添加，点击打开","zh-TW":"{name} 已新增，點擊開啟","ja":"{name} は追加済みです。開く","ko":"{name}은(는) 이미 추가됨 — 열기"},
-    "ui.provider_add_none": {"en-US":"Nothing called “{query}”. More providers are in Magpie.","zh-CN":"没有找到“{query}”。更多服务商请在 Magpie 中添加。","zh-TW":"沒有找到「{query}」。更多服務商請在 Magpie 中新增。","ja":"「{query}」は見つかりません。その他のプロバイダは Magpie で追加できます。","ko":"“{query}”을(를) 찾을 수 없습니다. 더 많은 공급자는 Magpie에서 추가하세요."},
+    "ui.provider_add_none": {"en-US":"Nothing called “{query}”.","zh-CN":"没有找到“{query}”。","zh-TW":"沒有找到「{query}」。","ja":"「{query}」は見つかりません。","ko":"“{query}”을(를) 찾을 수 없습니다."},
     "ui.provider_add": {"en-US":"Add model providers","zh-CN":"添加模型服务商","zh-TW":"新增模型服務商","ja":"モデルプロバイダーを追加","ko":"모델 공급자 추가"},
     "ui.provider_add_first": {"en-US":"Add model providers","zh-CN":"添加模型服务商","zh-TW":"新增模型服務商","ja":"モデルプロバイダーを追加","ko":"모델 공급자 추가"},
     "ui.provider_kind_local_import": {"en-US":"Import from this Mac","zh-CN":"从本机导入","zh-TW":"從本機匯入","ja":"この Mac からインポート","ko":"이 Mac에서 가져오기"},
     "ui.provider_kind_local_import_hint": {"en-US":"already signed in locally","zh-CN":"本机已登录的凭据","zh-TW":"本機已登入的憑證","ja":"ローカルでサインイン済み","ko":"로컬에 로그인됨"},
-    "ui.provider_import_magpie": {"en-US":"Import from Magpie","zh-CN":"直接从 Magpie 导入","zh-TW":"直接從 Magpie 匯入","ja":"Magpie から直接インポート","ko":"Magpie에서 직접 가져오기"},
-    "ui.provider_import_magpie_hint": {"en-US":"Import saved providers and accounts from Magpie on this Mac","zh-CN":"直接导入本机 Magpie 中已保存的服务商和账号","zh-TW":"直接匯入本機 Magpie 中已儲存的服務商與帳號","ja":"この Mac の Magpie に保存されたプロバイダーとアカウントをインポート","ko":"이 Mac의 Magpie에 저장된 공급자와 계정을 가져오기"},
+    "ui.provider_import_magpie": {"en-US":"Import saved model providers","zh-CN":"导入已保存的模型服务商","zh-TW":"匯入已儲存的模型服務商","ja":"保存済みモデルプロバイダーをインポート","ko":"저장된 모델 공급자 가져오기"},
+    "ui.provider_import_magpie_hint": {"en-US":"Import saved providers and accounts from this Mac","zh-CN":"导入本机已保存的服务商和账号","zh-TW":"匯入本機已儲存的服務商與帳號","ja":"この Mac に保存されたプロバイダーとアカウントをインポート","ko":"이 Mac에 저장된 공급자와 계정을 가져오기"},
     "ui.provider_importing": {"en-US":"Importing…","zh-CN":"导入中…","zh-TW":"匯入中…","ja":"インポート中…","ko":"가져오는 중…"},
     "ui.provider_imported": {"en-US":"Imported","zh-CN":"已导入","zh-TW":"已匯入","ja":"インポート済み","ko":"가져옴"},
     "ui.provider_find": {"en-US":"Find a provider","zh-CN":"查找服务商","zh-TW":"搜尋服務商","ja":"プロバイダを検索","ko":"공급자 찾기"},
@@ -1739,11 +1739,11 @@
       "zh-TW": "本機存取請求"
     },
     "ui.about_magpie": {
-      "en-US": "About Magpie",
-      "ja": "Magpie について",
-      "ko": "Magpie 소개",
-      "zh-CN": "关于 Magpie",
-      "zh-TW": "關於 Magpie"
+      "en-US": "About model providers",
+      "ja": "モデルプロバイダーについて",
+      "ko": "모델 공급자 정보",
+      "zh-CN": "关于模型服务商",
+      "zh-TW": "關於模型服務商"
     },
     "ui.account": {
       "en-US": "Account",
@@ -1802,11 +1802,11 @@
       "zh-TW": "智慧代理"
     },
     "ui.agents_installed_magpie_setup_pending": {
-      "en-US": "Agents installed; Magpie setup pending",
-      "ja": "インストール完了・Magpie 設定待ち",
-      "ko": "에이전트 설치됨 · Magpie 설정 대기 중",
-      "zh-CN": "智能体已安装，等待配置 Magpie",
-      "zh-TW": "智慧代理已安裝，等待設定 Magpie"
+      "en-US": "Waiting for model gateway configuration",
+      "ja": "モデルゲートウェイの設定待ち",
+      "ko": "모델 게이트웨이 설정 대기 중",
+      "zh-CN": "等待配置大模型网关",
+      "zh-TW": "等待設定大模型閘道"
     },
     "ui.all_sessions_files_and_data_on_this_cloud_computer_will_be_permanently_deleted": {
       "en-US": "All sessions, files, and data on this cloud computer will be permanently deleted.",
@@ -2218,20 +2218,20 @@
       "zh-TW": "重新連線 ChatGPT？"
     },
     "ui.chatgpt_reconnect_with_magpie": {
-      "en-GB": "ChatGPT will reconnect to the cloud computer through Magpie, interrupting every conversation in progress",
-      "en-US": "ChatGPT will reconnect to the cloud computer through Magpie, interrupting every conversation in progress",
-      "ja": "ChatGPT は Magpie 経由でクラウドコンピューターに再接続し、進行中の会話はすべて中断されます",
-      "ko": "ChatGPT가 Magpie를 통해 클라우드 컴퓨터에 다시 연결되며, 진행 중인 모든 대화가 중단됩니다",
-      "zh-CN": "ChatGPT 将通过 Magpie 重新连接云电脑，所有正在进行的会话都会中断，是否继续？",
-      "zh-TW": "ChatGPT 將透過 Magpie 重新連線雲端電腦，所有進行中的對話都會中斷，是否繼續？"
+      "en-GB": "ChatGPT will reconnect to the cloud computer, interrupting every conversation in progress",
+      "en-US": "ChatGPT will reconnect to the cloud computer, interrupting every conversation in progress",
+      "ja": "ChatGPT は クラウドコンピューターに再接続し、進行中の会話はすべて中断されます",
+      "ko": "ChatGPT가 클라우드 컴퓨터에 다시 연결되며, 진행 중인 모든 대화가 중단됩니다",
+      "zh-CN": "ChatGPT 将重新连接云电脑，所有正在进行的会话都会中断，是否继续？",
+      "zh-TW": "ChatGPT 將重新連線雲端電腦，所有進行中的對話都會中斷，是否繼續？"
     },
     "ui.chatgpt_reconnect_without_magpie": {
-      "en-GB": "ChatGPT will reconnect to the cloud computer without Magpie, interrupting every conversation in progress",
-      "en-US": "ChatGPT will reconnect to the cloud computer without Magpie, interrupting every conversation in progress",
-      "ja": "ChatGPT は Magpie を使わずにクラウドコンピューターに再接続し、進行中の会話はすべて中断されます",
-      "ko": "ChatGPT가 Magpie 없이 클라우드 컴퓨터에 다시 연결되며, 진행 중인 모든 대화가 중단됩니다",
-      "zh-CN": "ChatGPT 将不经过 Magpie 重新连接云电脑，所有正在进行的会话都会中断，是否继续？",
-      "zh-TW": "ChatGPT 將不經過 Magpie 重新連線雲端電腦，所有進行中的對話都會中斷，是否繼續？"
+      "en-GB": "ChatGPT will reconnect to the cloud computer, interrupting every conversation in progress",
+      "en-US": "ChatGPT will reconnect to the cloud computer, interrupting every conversation in progress",
+      "ja": "ChatGPT は クラウドコンピューターに再接続し、進行中の会話はすべて中断されます",
+      "ko": "ChatGPT가 클라우드 컴퓨터에 다시 연결되며, 진행 중인 모든 대화가 중단됩니다",
+      "zh-CN": "ChatGPT 将重新连接云电脑，所有正在进行的会话都会中断，是否继续？",
+      "zh-TW": "ChatGPT 將重新連線雲端電腦，所有進行中的對話都會中斷，是否繼續？"
     },
     "ui.codex_desktop_restart_title": {
       "en-GB": "Restart ChatGPT?",
@@ -2685,11 +2685,11 @@
       "zh-TW": "正在安裝 Codex"
     },
     "ui.installing_magpie": {
-      "en-US": "Installing Magpie",
-      "ja": "Magpie をインストール中",
-      "ko": "Magpie 설치 중",
-      "zh-CN": "正在安装 Magpie",
-      "zh-TW": "正在安裝 Magpie"
+      "en-US": "Installing model gateway",
+      "ja": "モデルゲートウェイをインストール中",
+      "ko": "모델 게이트웨이 설치 중",
+      "zh-CN": "正在安装大模型网关",
+      "zh-TW": "正在安裝大模型閘道"
     },
     "ui.installing_model_gateway": {
       "en-US": "Installing model gateway",
@@ -2818,11 +2818,11 @@
       "zh-TW": "未找到本機模型閘道"
     },
     "ui.magpie_is_a_local_ai_gateway_for_connecting_agents_to_different_model_providers_and_switch": {
-      "en-US": "Magpie is a local AI gateway for connecting agents to different model providers and switching models for your cloud agents",
-      "ja": "Magpie はエージェントをさまざまなモデルプロバイダーに接続するローカル AI ゲートウェイです。クラウドエージェントで使うモデルを選択・切り替えできます。",
-      "ko": "Magpie는 에이전트를 여러 모델 제공업체에 연결하는 로컬 AI 게이트웨이입니다. 클라우드 에이전트에서 사용할 모델을 선택하고 전환할 수 있습니다.",
-      "zh-CN": "Magpie 是一个本地 AI 网关，可将智能体连接到不同的模型服务，并为云端智能体选择和切换模型",
-      "zh-TW": "Magpie 是一個本地 AI 閘道，可將智慧代理連接到不同的模型服務，並為雲端智慧代理選擇和切換模型"
+      "en-US": "Connect agents to different model providers and switch models for your cloud agents",
+      "ja": "エージェントをさまざまなモデルプロバイダーに接続し、クラウドエージェントのモデルを切り替えます",
+      "ko": "에이전트를 여러 모델 공급자에 연결하고 클라우드 에이전트의 모델을 전환합니다",
+      "zh-CN": "连接不同的模型服务商，为云端智能体切换模型",
+      "zh-TW": "連接不同的模型服務商，為雲端智慧代理切換模型"
     },
     "ui.memory": {
       "en-US": "Memory",
@@ -3014,11 +3014,11 @@
       "zh-TW": "確認"
     },
     "ui.enable_agent_effect_sync": {
-      "en-US": "Sync {agent} model provider credentials to your cloud computer (imported from local sign-in or Magpie)",
-      "ja": "{agent} のモデルプロバイダー認証情報をクラウドに同期します（ローカルのサインインまたは Magpie からインポート）",
-      "ko": "{agent} 모델 공급자 자격 증명을 클라우드에 동기화합니다 (로컬 로그인 또는 Magpie에서 가져오기)",
-      "zh-CN": "将 {agent} 对应的模型服务商凭据同步到云端（从本机已登录凭据或 Magpie 导入，同步到云端 Magpie）",
-      "zh-TW": "將 {agent} 對應的模型服務商憑證同步到雲端（從本機已登入憑證或 Magpie 匯入，同步到雲端 Magpie）"
+      "en-US": "Sync {agent} model provider credentials to your cloud computer",
+      "ja": "{agent} のモデルプロバイダー認証情報をクラウドに同期します",
+      "ko": "{agent} 모델 공급자 자격 증명을 클라우드에 동기화합니다",
+      "zh-CN": "将 {agent} 对应的模型服务商凭据同步到云端",
+      "zh-TW": "將 {agent} 對應的模型服務商憑證同步到雲端"
     },
     "ui.enable_agent_effect_sessions": {
       "en-US": "Future {command} commands will start new agent sessions on your cloud computer",
@@ -3733,11 +3733,11 @@
       "zh-TW": "正在啟動雲端電腦"
     },
     "ui.starting_magpie": {
-      "en-US": "Starting Magpie",
-      "ja": "Magpie を起動中",
-      "ko": "Magpie 시작 중",
-      "zh-CN": "正在启动 Magpie",
-      "zh-TW": "正在啟動 Magpie"
+      "en-US": "Starting model gateway",
+      "ja": "モデルゲートウェイを起動中",
+      "ko": "모델 게이트웨이 시작 중",
+      "zh-CN": "正在启动大模型网关",
+      "zh-TW": "正在啟動大模型閘道"
     },
     "ui.starting_model_gateway": {
       "en-US": "Starting model gateway",
@@ -3831,11 +3831,11 @@
       "zh-TW": "本機"
     },
     "ui.this_model_address_is_local_to_your_mac_use_a_cloud_accessible_address_or_enable_magpie": {
-      "en-US": "This model address is local to your Mac. Use a cloud-accessible address or enable Magpie.",
-      "ja": "モデルのアドレスはこの Mac 専用です。クラウドから接続できるアドレスを使うか、Magpie を有効にしてください。",
-      "ko": "이 모델 주소는 Mac 전용입니다. 클라우드에서 접근 가능한 주소를 사용하거나 Magpie를 켜세요.",
-      "zh-CN": "本机模型地址无法在云端使用，请配置云端可访问的地址，或启用 Magpie",
-      "zh-TW": "本機模型位址無法在雲端使用，請設定雲端可存取的位址，或啟用 Magpie"
+      "en-US": "This model address is local to your Mac. Use a cloud-accessible address.",
+      "ja": "モデルのアドレスはこの Mac 専用です。クラウドから接続できるアドレスを使ってください。",
+      "ko": "이 모델 주소는 Mac 전용입니다. 클라우드에서 접근 가능한 주소를 사용하세요.",
+      "zh-CN": "本机模型地址无法在云端使用，请配置云端可访问的地址",
+      "zh-TW": "本機模型位址無法在雲端使用，請設定雲端可存取的位址"
     },
     "ui.type_the_cloud_computer_id_to_confirm": {
       "en-US": "Type the cloud computer ID to confirm",
