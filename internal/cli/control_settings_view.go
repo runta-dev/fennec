@@ -33,7 +33,8 @@ func desktopSettingsResponse(home string, prefs desktopPreferences, summary audi
 		"sandbox_roots": roots, "effective_sandbox_roots": policy.WritableRoots, "audit_summary": summary,
 		"theme": prefs.Theme, "theme_set": prefs.ThemeSet, "language": prefs.Language, "initialized": prefs.Initialized,
 		"get_started_done": prefs.GetStartedDone, "get_started_hidden": prefs.GetStartedHidden,
-		"fennec_desktop": prefs.FennecDesktop, "agents_wrapped": wrappedGOOS == "darwin" && !prefs.NoAgentsWrapped, "wrapped_read_consent": prefs.WrappedReadConsent,
+		"onboarding_runtime_id": prefs.OnboardingRuntimes[env.Name],
+		"fennec_desktop":        prefs.FennecDesktop, "agents_wrapped": wrappedGOOS == "darwin" && !prefs.NoAgentsWrapped, "wrapped_read_consent": prefs.WrappedReadConsent,
 		"wrapped_seen": prefs.WrappedSeen || prefs.WrappedReadConsent,
 		// askable_agents is live: hide the optional ask item when no CLI is here.
 		// wrapped_ready is the last generated page, only while its file exists.

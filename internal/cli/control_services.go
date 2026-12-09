@@ -364,6 +364,20 @@ func (s *daemonServices) runtimeEvent(epoch uint64, event map[string]json.RawMes
 				}
 			}
 			s.config.Roots = saved.Roots
+		} else {
+			// A cloud computer this Mac never chose agents for starts with
+			// none: a replacement does not inherit the old one's Run in cloud
+			// (its provider consent is gone too), so Get started asks again.
+			s.selected = map[string]bool{}
+			s.config.Roots = nil
+		}
+		// Outside s.mu: settings.update takes s.mu while holding its own lock.
+		if settings, home := s.settings, s.home; settings != nil {
+			go func() {
+				if settings.bindOnboardingRuntime(runta.ActiveEnvironment(home).Name, runtimeID) {
+					log.Printf("onboarding: cloud computer %s is new to this Mac; Get started and agent confirmations start over", runtimeID)
+				}
+			}()
 		}
 	}
 	switch kind {

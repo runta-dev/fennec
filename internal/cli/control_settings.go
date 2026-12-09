@@ -63,6 +63,10 @@ type desktopPreferences struct {
 	// The Agents view's Get started card: hidden by the user, or finished.
 	GetStartedHidden bool `json:"get_started_hidden,omitempty"`
 	GetStartedDone   bool `json:"get_started_done,omitempty"`
+	// OnboardingRuntimes is the cloud computer, per Runta environment, that
+	// Get started and the per-agent cloud confirmations belong to. A different
+	// computer is a new installation: onboarding starts over (FEN-1264).
+	OnboardingRuntimes map[string]string `json:"onboarding_runtimes,omitempty"`
 	// FennecDesktop starts the Fennec Desktop window (Contents/MacOS/fennec-desktop)
 	// when the bundle carries it. Off by default for new installs (FEN-320);
 	// upgrades from pre-FEN-171 configs that explicitly set fennec_terminal=true
@@ -382,6 +386,45 @@ func (s *desktopSettings) markAgentCloudConfirmed(id string) {
 		close(s.changed)
 		s.changed = make(chan struct{})
 	}
+}
+
+// bindOnboardingRuntime records the cloud computer onboarding belongs to.
+// It reports true when it replaced another computer and reset onboarding:
+// Get started shows again and every agent needs its confirmation again. The
+// first computer an upgraded install records is not a replacement.
+func (s *desktopSettings) bindOnboardingRuntime(environment, runtimeID string) bool {
+	if s == nil || runtimeID == "" {
+		return false
+	}
+	s.changes.Lock()
+	defer s.changes.Unlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	next := s.value
+	previous := next.OnboardingRuntimes[environment]
+	if previous == runtimeID {
+		return false
+	}
+	runtimes := make(map[string]string, len(next.OnboardingRuntimes)+1)
+	for name, id := range next.OnboardingRuntimes {
+		runtimes[name] = id
+	}
+	runtimes[environment] = runtimeID
+	next.OnboardingRuntimes = runtimes
+	replaced := previous != ""
+	if replaced {
+		next.GetStartedDone = false
+		next.GetStartedHidden = false
+		next.CloudEnableConfirmedAgents = nil
+	}
+	next.Revision++
+	if writePrivateJSON(s.path, next) != nil {
+		return false
+	}
+	s.value = next
+	close(s.changed)
+	s.changed = make(chan struct{})
+	return replaced
 }
 func (s *desktopSettings) snapshot() any { s.mu.Lock(); defer s.mu.Unlock(); return s.value }
 

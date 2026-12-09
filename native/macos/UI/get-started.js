@@ -448,8 +448,21 @@
   };
   window.renderAgentDiscovery = state => { discovery = state; render(); };
   const preferences = window.renderPreferences;
+  let onboardingRuntime = null;
   window.renderPreferences = value => {
     preferences(value);
+    // A different cloud computer is a new installation (FEN-1264): forget
+    // this card's progress and take done/hidden as the daemon reset them.
+    const runtime = value?.onboarding_runtime_id || '';
+    if (runtime && onboardingRuntime !== null && runtime !== onboardingRuntime) {
+      prefs.done = false; prefs.hidden = false;
+      delete saving.get_started_done; delete saving.get_started_hidden;
+      for (const name of Object.keys(lastTrue)) delete lastTrue[name];
+      lastActive = []; enableResult = null; autoExpandedStep2 = false; reportedSteps.clear();
+      if (finishing) { clearTimeout(finishing); finishing = null; }
+      shown = '';
+    }
+    if (runtime) onboardingRuntime = runtime;
     prefs.known = true;
     // A value this card saved wins until the preferences echo it back.
     for (const [name, field] of [['hidden', 'get_started_hidden'], ['done', 'get_started_done']]) {
