@@ -80,7 +80,14 @@
       .filter(a => a.installed && a.cloudSupported && a.id !== 'codex-desktop')
       .sort((a, b) => ((order.indexOf(a.id) + 1) || 9) - ((order.indexOf(b.id) + 1) || 9));
   };
-  const preferredAgent = () => candidates()[0] || null;
+  // Keep the checklist focused on the preferred CLIs without hiding other
+  // enabled agents from completion evidence or changing the Agents tab.
+  const agentChoices = () => {
+    const installed = candidates();
+    const preferred = installed.filter(a => ['codex', 'claude', 'agy'].includes(a.id));
+    return preferred.length ? preferred : installed;
+  };
+  const preferredAgent = () => agentChoices()[0] || null;
   const openPreferredAgent = () => {
     const target = preferredAgent();
     if (target && typeof window.openAgentDetail === 'function') window.openAgentDetail(target.id);
@@ -169,7 +176,7 @@
 
   function stepAgents(waiting, failed) {
     const body = waitingBody(waiting, failed);
-    const found = candidates();
+    const found = agentChoices();
     if (waiting && (!found.length || waiting === 'agents')) return body;
     if (!found.length) {
       body.append(el('p', 'gs-note', "[[i18n:ui.gs_install_an_agent]]"));
