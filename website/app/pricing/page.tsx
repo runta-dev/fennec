@@ -1,5 +1,5 @@
 import { ArrowUpRight, Check } from 'lucide-react';
-import { SiteHeader, SiteFooter } from '../../components/SiteChrome';
+import { SiteHeader, SiteFooter, repo } from '../../components/SiteChrome';
 import TextGenerate from '../../components/TextGenerate';
 import HeroGlow from '../../components/HeroGlow';
 import GlowingCards from '../../components/GlowingCards';
@@ -99,11 +99,11 @@ export default function Pricing() {
         </div>
       </div>
 
-      <section className="pricing-notes" aria-label="Billing details">
+      <section className="pricing-notes" aria-label="What you pay for">
         <dl>
-          <div><dt>Model usage</dt><dd>Not included. Your agents use your existing model provider plan or API key.</dd></div>
-          <div><dt>Beyond your plan</dt><dd>Usage past what your plan includes is charged from your Runta balance at list price.</dd></div>
-          <div><dt>Changing plans</dt><dd>Choose or change a plan in Fennec after you sign in with Runta. Plans renew monthly; cancel anytime.</dd></div>
+          <div><dt>Fennec</dt><dd>Free and <a href={repo}>open source</a>.</dd></div>
+          <div><dt>Cloud</dt><dd>Runta pricing, or <a href="/self-hosted/">self-hosted</a>.</dd></div>
+          <div><dt>Model</dt><dd>Bring your own.</dd></div>
         </dl>
       </section>
     </main>
