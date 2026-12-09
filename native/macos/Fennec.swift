@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 import CoreImage
 import Foundation
 import WebKit
@@ -242,6 +243,38 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
 	        self.importPreferences()
             self.refreshAgents()
             self.pollState()
+        }
+    }
+
+    private func openGetStartedTerminal(agent: String, command: String) {
+        // Launch Services honors the user's .command terminal association.
+        // Opening a document never types into an existing terminal window.
+        let script = FileManager.default.temporaryDirectory.appendingPathComponent("Fennec-" + UUID().uuidString + ".command")
+        let quote: (String) -> String = { "'" + $0.replacingOccurrences(of: "'", with: "'\"'\"'") + "'" }
+        let shell = getpwuid(getuid()).map { String(cString: $0.pointee.pw_shell) } ?? "/bin/zsh"
+        let contents = "#!/bin/sh\nrm -f -- \"$0\"\ncd \"$HOME\" || exit 1\nexec " + quote(shell) + " -lic " + quote(command) + "\n"
+        let finish: (String) -> Void = { [weak self] status in
+            DispatchQueue.main.async { self?.render("renderGetStartedTerminal", [["agent": agent, "status": status]]) }
+        }
+        do {
+            try Data(contents.utf8).write(to: script, options: .atomic)
+            try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: script.path)
+            guard let app = NSWorkspace.shared.urlForApplication(toOpen: script) ?? NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Terminal") else {
+                try? FileManager.default.removeItem(at: script)
+                finish("failed")
+                return
+            }
+            let configuration = NSWorkspace.OpenConfiguration()
+            configuration.activates = true
+            NSWorkspace.shared.open([script], withApplicationAt: app, configuration: configuration) { _, error in
+                if let error = error as NSError? {
+                    try? FileManager.default.removeItem(at: script)
+                    finish(error.code == -1743 || (error.domain == NSCocoaErrorDomain && error.code == NSFileReadNoPermissionError) ? "denied" : "failed")
+                } else { finish("opened") }
+            }
+        } catch {
+            try? FileManager.default.removeItem(at: script)
+            finish("failed")
         }
     }
 
@@ -1939,6 +1972,13 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
                 if case .success(let value) = result { self.render("renderTerminalCoverage", [value]) }
                 else { self.render("renderTerminalCoverage", [["error": true] as [String:Any]]) }
             }
+            return
+        }
+        if action.hasPrefix("get-started-terminal:") {
+            let agent = String(action.dropFirst("get-started-terminal:".count))
+            let commands = ["codex":"codex", "claude":"claude", "agy":"agy", "pi":"pi", "kimi":"kimi", "cursor":"cursor-agent", "opencode":"opencode", "grok":"grok", "zcode":"zcode"]
+            guard let command = commands[agent] else { return }
+            openGetStartedTerminal(agent: agent, command: command)
             return
         }
         if action.hasPrefix("copy-text:") {

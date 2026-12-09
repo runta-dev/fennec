@@ -983,3 +983,5 @@ nav button{padding:3px 7px}
 .agent.is-disabled .agent-head{opacity:.68}
 .agent.is-disabled .agent-head:hover{opacity:1}
 @media(prefers-reduced-motion:reduce){.agents-more-toggle,.agents-more-chevron{transition:none}}
+
+.gs-launch{display:flex;align-items:center;gap:8px;min-height:30px}.gs-open-terminal{padding:6px 12px;border-radius:7px;background:var(--orange);color:var(--bg);font-size:12px;font-weight:400;transition:opacity .18s ease-out}.gs-open-terminal:disabled{opacity:.65}.gs-launch-preview{min-width:8ch;transition:opacity .18s ease-out}.gs-launch-status{min-height:1.5em}@media(prefers-reduced-motion:reduce){.gs-open-terminal,.gs-launch-preview{transition:none}}

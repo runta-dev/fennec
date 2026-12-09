@@ -234,12 +234,73 @@
     return body;
   }
 
+  let terminalLaunch = {agent: '', state: '', text: ''};
+  let terminalAnimation = null;
+  const terminalEvent = (agent, action, extra = {}) => window.emitTelemetryEvent?.('onboarding_action', {
+    step: 'first_cloud_session', action, agent: window.telemetryAgentId?.(agent) || agent, ...extra,
+  });
+  function openTerminal(agent) {
+    if (['typing', 'opening', 'opened'].includes(terminalLaunch.state)) return;
+    terminalEvent(agent.id, 'submit');
+    terminalLaunch = {agent: agent.id, state: 'typing', text: ''};
+    render();
+    const command = commandOf(agent.id);
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let index = 0;
+    const advance = () => {
+      if (!authorized || !activeTakeoverAgents.has(agent.id)) {
+        clearTimeout(terminalAnimation); terminalLaunch = {agent:'', state:'', text:''}; render(); return;
+      }
+      if (index < command.length && !reduced) {
+        terminalLaunch.text = command.slice(0, ++index);
+        const preview = card.querySelector('.gs-launch-preview');
+        if (preview) preview.textContent = terminalLaunch.text;
+        terminalAnimation = setTimeout(advance, 65);
+        return;
+      }
+      terminalLaunch.text = command + ' ↵';
+      terminalLaunch.state = 'opening';
+      render();
+      terminalAnimation = setTimeout(() => send('get-started-terminal:' + agent.id), reduced ? 0 : 180);
+    };
+    advance();
+  }
+  window.renderGetStartedTerminal = value => {
+    if (!value || value.agent !== terminalLaunch.agent) return;
+    terminalLaunch.state = ['opened', 'denied'].includes(value.status) ? value.status : 'failed';
+    if (terminalLaunch.state !== 'opened') terminalEvent(value.agent, 'failed', {error: value.status === 'denied' ? 'refused' : 'unavailable'});
+    render();
+  };
+
   function stepTerminal(active) {
     const body = el('div', 'gs-body');
-    body.append(el('p', 'gs-note', "[[i18n:ui.gs_open_new_terminal]]"));
+    const preferred = active[0];
+    if (preferred) {
+      const launch = el('button', 'gs-open-terminal', "[[i18n:ui.gs_open_terminal]]");
+      launch.type = 'button';
+      launch.disabled = ['typing', 'opening', 'opened'].includes(terminalLaunch.state);
+      launch.onclick = () => openTerminal(preferred);
+      const preview = code(terminalLaunch.text || commandOf(preferred.id));
+      preview.classList.add('gs-launch-preview');
+      preview.setAttribute('aria-hidden', 'true');
+      const controls = el('div', 'gs-launch'); controls.append(launch, preview); body.append(controls);
+      if (terminalLaunch.state) {
+        const message = terminalLaunch.state === 'denied' ? "[[i18n:ui.gs_terminal_denied]]"
+          : terminalLaunch.state === 'failed' ? "[[i18n:ui.gs_terminal_failed]]"
+          : terminalLaunch.state === 'opened' ? "[[i18n:ui.gs_terminal_opened]]" : "[[i18n:ui.gs_terminal_opening]]";
+        const status = el('p', 'gs-note gs-launch-status', message);
+        status.setAttribute('role', ['denied','failed'].includes(terminalLaunch.state) ? 'alert' : 'status');
+        body.append(status);
+      }
+    }
+    body.append(el('p', 'gs-note', "[[i18n:ui.gs_terminal_manual]]"));
     for (const agent of active) {
       const line = el('div', 'gs-command');
-      line.append(code(commandOf(agent.id)), copyButton(commandOf(agent.id)));
+      const copy = copyButton(commandOf(agent.id));
+      copy.dataset.terminalCopy = agent.id;
+      const copyCommand = copy.onclick;
+      copy.onclick = () => { terminalEvent(agent.id, 'click'); copyCommand(); };
+      line.append(code(commandOf(agent.id)), copy);
       body.append(line);
     }
     if (checking && !coverage) { body.append(el('p', 'gs-note gs-checking', "[[i18n:ui.gs_checking_terminal]]")); return body; }
@@ -277,6 +338,8 @@
     const selectionKnown = typeof takeoverSelectionKnown !== 'undefined' && takeoverSelectionKnown;
     if (!signedIn) {
       sessionServiceReady = false;
+      clearTimeout(terminalAnimation);
+      terminalLaunch = {agent:'', state:'', text:''};
       autoExpandedStep2 = false;
       reportedSteps.clear();
       for (const name of Object.keys(lastTrue)) delete lastTrue[name];
@@ -329,7 +392,7 @@
     const coverageShown = !coverage ? null : coverage.error ? 'error'
       : [active.map(a => coverage.agents?.[a.id]?.coverage || ''), coverage.snippet || ''];
     const key = JSON.stringify({
-      ready, doneCount, waiting, failed, waitExpired, stage: waiting === 'cloud' ? stage : '', finishing: !!finishing, checking: checking && !coverage, fixing, coverage: coverageShown,
+      terminalLaunch: [terminalLaunch.agent, terminalLaunch.state], ready, doneCount, waiting, failed, waitExpired, stage: waiting === 'cloud' ? stage : '', finishing: !!finishing, checking: checking && !coverage, fixing, coverage: coverageShown,
       active: active.map(a => a.id),
       changing: takeoverChanging, known: selectionKnown, noModels: !!window.cloudModelsMissing?.(),
       agents: candidates().map(a => [a.id, a.name, a.icon, takeoverAgents.has(a.id), routeResults.get(a.id)?.status || '']),

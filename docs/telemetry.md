@@ -789,3 +789,10 @@ follow-up, on top of FEN-1258 `333a1012`. No released version is claimed until i
 actually contains the change. iOS has no new UI call sites in this task; its cloud
 launches use the shared backend after cloud upgrade. Daily session counts remain
 `agent_session_created`, never counts of onboarding attempts or launch requests.
+
+FEN-1262: Get started terminal actions use `onboarding_action` with
+`step=first_cloud_session`, the selected `agent`, and `action=submit` for
+Open in Terminal or `action=click` for Copy. Opening failures use `action=failed`
+and `error=refused/unavailable`. Opening a terminal is not success: the existing
+real cloud-session observation emits completion. These controls are excluded
+from the generic checklist click observer to avoid counting both paths alike.

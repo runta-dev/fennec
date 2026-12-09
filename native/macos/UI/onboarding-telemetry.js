@@ -59,7 +59,7 @@
     if (target.matches('[data-tab="agents"]')) emit('agents_page', 'click');
     if (target.matches('.agent-head')) emit('agent_detail', 'click', target.getAttribute('aria-controls')?.replace('detail-', ''));
     if (target.matches('.gs-close')) emit('checklist', 'skip');
-    if (target.closest('#get-started') && !target.matches('.gs-close')) {
+    if (target.closest('#get-started') && !target.matches('.gs-close,.gs-open-terminal,[data-terminal-copy]')) {
       const row = target.closest('.gs-step');
       const index = [...document.querySelectorAll('#get-started .gs-step')].indexOf(row);
       emit(['cloud_request','agent_enabled','first_cloud_session'][index] || 'checklist', 'click');
