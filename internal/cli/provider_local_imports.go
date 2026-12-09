@@ -381,7 +381,12 @@ func (s *daemonServices) importAgentProviderOnDemand(ctx context.Context, epoch 
 			addProvider(providerOfModel(routes[0].Model))
 		}
 	} else {
-		addProvider(configAgent)
+		nativeProviders := setup.NativeAgentCredentialProviders(nativeSource, configAgent)
+		if len(nativeProviders) == 1 {
+			addProvider(nativeProviders[0])
+		} else {
+			addProvider(configAgent)
+		}
 	}
 	providers := make([]string, 0, len(seen))
 	for p := range seen {
@@ -396,6 +401,7 @@ func (s *daemonServices) importAgentProviderOnDemand(ctx context.Context, epoch 
 	// The confirmed agent's own sign-in is the primary source. A local
 	// gateway with empty stores must not suppress that import.
 	files := nativeAgentToMagpieFiles(configAgent, nativeSource)
+	files, _ = setup.ScopeMagpieStores(files, providers, setup.LoadCloudCredentialConsent(configDir, user))
 	if len(files) == 0 && installedMagpie(s.home, "/Applications", agent.ExecutableSearchPath(s.home)) {
 		if local, err := setup.GatherMagpieCredentials(s.home); err == nil {
 			consent := setup.LoadCloudCredentialConsent(configDir, user)
