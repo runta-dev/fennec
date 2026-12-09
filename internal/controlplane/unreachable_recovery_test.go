@@ -178,7 +178,7 @@ func TestLaunchAutoStartsStoppedAndPausedNeverBackground(t *testing.T) {
 	}{{"billing_restricted", false}, {"stopped", true}} {
 		conn, cause, failBilling = "unreachable", tc.cause, tc.fail
 		var fault *control.Fault
-		if _, err := h["sessions.launch"](ctx, raw); !errors.As(err, &fault) || fault.Code != "billing_restricted" || !strings.Contains(fault.Message, "Starter") || !strings.Contains(fault.Message, "/billing") {
+		if _, err := h["sessions.launch"](ctx, raw); !errors.As(err, &fault) || fault.Code != "billing_restricted" || !strings.Contains(fault.Message, "Fennec > Account > Choose a Runta saving plan") || !strings.Contains(fault.Message, "Starter") || !strings.Contains(fault.Message, "without the app") || !strings.Contains(fault.Message, "/usage?view=plans") || !strings.Contains(fault.Message, "/billing") {
 			t.Fatalf("case %+v: expected billing_restricted fault, got %v", tc, err)
 		}
 	}

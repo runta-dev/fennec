@@ -103,3 +103,24 @@ for (const stage of ['installing_session_service', 'installing_magpie', 'configu
 context.window.renderPreparation({stage:'connecting',session_service_ready:'false'});
 assert.equal(panel.hidden,false,'a lost connection must restore preparation');
 assert.equal(context.sessionListConnecting,true);
+
+let plansOpened=0;
+context.window.openPlans=()=>{plansOpened++;};
+context.lastBillingPayload={};
+context.window.renderPreparation({stage:'unreachable',status:'billing_restricted'});
+assert.equal(panel.hidden,false);
+assert.equal(panel.children[0].children[0].textContent,'[[i18n:ui.choose_plan_or_add_credits_to_create_cloud_computer]]');
+assert.equal(panel.children.filter(x=>x.tag==='p').length,0,'billing-restricted unreachable does not say reconnects automatically');
+const billingButtons=panel.children.filter(x=>x.tag==='button');
+assert.equal(billingButtons.length,2,'billing-restricted unreachable exposes plan picker and retry');
+assert.equal(billingButtons[0].textContent,'[[i18n:ui.choose_a_plan]]');
+billingButtons[0].onclick();
+assert.equal(plansOpened,1,'Choose a plan opens the embedded in-app plan view');
+assert.equal(messages.length,0,'choosing a plan does not link out to the browser');
+context.lastBillingPayload={plan:'starter'};
+context.window.renderPreparation({stage:'unreachable',status:'billing_restricted'});
+const topUpButtons=panel.children.filter(x=>x.tag==='button');
+assert.equal(topUpButtons[0].textContent,'[[i18n:ui.add_credits]]');
+topUpButtons[0].onclick();
+assert.equal(messages.pop(),'open-billing','active-plan user falls back to open-billing for credit top-up');
+console.log('PASS billing-restricted unreachable opens in-app plan picker');

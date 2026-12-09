@@ -404,7 +404,7 @@ func BillingRestrictedMessage(dashboardURL string) string {
 	if base == "" {
 		base = "https://dashboard.runta.com"
 	}
-	return fmt.Sprintf("Your cloud computer cannot run due to billing; choose a Starter or Pro plan (%s/usage?view=plans) or add credits (%s/billing), then run fen runtime start", base, base)
+	return fmt.Sprintf("Your cloud computer cannot run due to billing; open Fennec > Account > Choose a Runta saving plan to pick Starter or Pro (or without the app, use %s/usage?view=plans or add credits at %s/billing), then run fen runtime start", base, base)
 }
 
 func (c *Controller) dashboardURL() string {

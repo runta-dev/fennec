@@ -265,3 +265,34 @@ console.log('PASS full-screen sign-in splash, peeking mascot setup stage, and fa
   assert.equal(localStage.hidden, true, 'an already prepared Mac never shows onboarding on update');
   console.log('PASS onboarding stays hidden for signed-in users outside first-time setup');
 }
+
+// 7. Billing-restricted onboarding opens the embedded plan view, falling back
+// to open-billing only when openPlans is unavailable.
+{
+  const sent = [];
+  let plansOpened = 0;
+  const localNodes = {};
+  for (const key of Object.keys(nodes)) localNodes[key] = makeNode('div');
+  let localStage = null;
+  const localBody = makeNode('body');
+  localBody.append = el => { localStage = el; };
+  const ctx = vm.createContext({
+    lastBillingPayload: {},
+    window: { openPlans() { plansOpened++; }, renderSignedOut() {}, renderAuthorized() {}, renderLogin() {}, renderPreparation() {}, renderPreferences() {}, renderDeveloperPreferences() {} },
+    Date, setTimeout: fn => { fn(); return 1; }, clearTimeout() {}, setInterval: () => 2, clearInterval() {},
+    localStorage: { getItem: () => null, setItem() {} },
+    document: { body: localBody, createElement: tag => { const n = makeNode(tag); n.querySelector = s => localNodes[s] || null; n.querySelectorAll = () => []; return n; } },
+    translate: s => s, send: m => sent.push(m)
+  });
+  vm.runInContext(source, ctx);
+  ctx.window.showOnboardingPreview('billing');
+  localNodes['#onboarding-action-btn'].onclick();
+  assert.equal(plansOpened, 1, 'onboarding billing action opens embedded plan view');
+  assert.equal(localStage.hidden, true, 'onboarding overlay hides when opening plan view');
+  assert.equal(sent.length, 0, 'in-app plan view avoids external browser link');
+  delete ctx.window.openPlans;
+  ctx.window.showOnboardingPreview('billing');
+  localNodes['#onboarding-action-btn'].onclick();
+  assert.equal(sent.pop(), 'open-billing', 'falls back to open-billing when openPlans is unavailable');
+  console.log('PASS onboarding billing action opens in-app plan picker with browser fallback');
+}

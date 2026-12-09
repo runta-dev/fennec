@@ -1181,7 +1181,9 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         }
         if online, preparationState["stage"] == "unreachable" || runtime["stage"] as? String == "unreachable" {
             preparationState["stage"] = "unreachable"
-            preparationState["status"] = selfHosted ? "server_unreachable" : "cloud_unreachable"
+            if preparationState["status"] != "billing_restricted" {
+                preparationState["status"] = selfHosted ? "server_unreachable" : "cloud_unreachable"
+            }
         }
 	    if runtime["stage"] as? String == "disabled" { preparationState=["stage":"disabled"] }
         if let text = events["model_catalog"]?["models"], let data = text.data(using: .utf8), let models = try? JSONSerialization.jsonObject(with: data) {

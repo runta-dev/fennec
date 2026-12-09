@@ -53,9 +53,9 @@ func TestClassifyAndMessageEveryUnreachableState(t *testing.T) {
 		{"deleted", runta.Runtime{Status: "deleted"}, nil, nil, "deleted", []string{"deleted", "recreated"}},
 		{"deleted_404", runta.Runtime{}, &runta.APIError{Status: http.StatusNotFound, Code: "not_found"}, nil, "deleted", []string{"deleted", "recreated"}},
 		{"failed", runta.Runtime{Status: "failed"}, nil, nil, "failed", []string{"failed", "fen runtime retry"}},
-		{"billing_402", runta.Runtime{}, &runta.APIError{Status: http.StatusPaymentRequired, Code: "balance_exhausted"}, nil, "billing_restricted", []string{"Starter", "Pro", "/usage?view=plans", "/billing", "fen runtime start"}},
-		{"billing_code", runta.Runtime{Status: "stopped", ErrorCode: "billing_restricted"}, nil, nil, "billing_restricted", []string{"Starter", "Pro", "/billing"}},
-		{"billing_snapshot", runta.Runtime{Status: "stopped"}, nil, map[string]any{"access_state": "restricted", "billing_notice": "exhausted"}, "billing_restricted", []string{"Starter", "Pro", "/billing"}},
+		{"billing_402", runta.Runtime{}, &runta.APIError{Status: http.StatusPaymentRequired, Code: "balance_exhausted"}, nil, "billing_restricted", []string{"Fennec > Account > Choose a Runta saving plan", "Starter", "Pro", "without the app", "/usage?view=plans", "/billing", "fen runtime start"}},
+		{"billing_code", runta.Runtime{Status: "stopped", ErrorCode: "billing_restricted"}, nil, nil, "billing_restricted", []string{"Fennec > Account > Choose a Runta saving plan", "Starter", "Pro", "/billing"}},
+		{"billing_snapshot", runta.Runtime{Status: "stopped"}, nil, map[string]any{"access_state": "restricted", "billing_notice": "exhausted"}, "billing_restricted", []string{"Fennec > Account > Choose a Runta saving plan", "Starter", "Pro", "/billing"}},
 		{"network_503", runta.Runtime{}, &runta.APIError{Status: http.StatusServiceUnavailable}, nil, "", []string{"Fennec can't reach your cloud computer right now; it reconnects automatically, so try again shortly"}},
 		{"network_running", runta.Runtime{Status: "running"}, nil, nil, "", []string{"Fennec can't reach your cloud computer right now; it reconnects automatically, so try again shortly"}},
 	}
