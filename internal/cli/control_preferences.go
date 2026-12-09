@@ -110,10 +110,18 @@ func (s *daemonServices) handlers(controller *controlplane.Controller) map[strin
 					return nil, err
 				}
 			}
+			// A failed credential removal still turns the agent off; the
+			// result then says the credentials stayed (FEN-1264).
+			var removeErr error
 			if !request.Enabled && request.Cleanup {
 				removeProvider := request.RemoveProvider == nil || *request.RemoveProvider
-				s.disableAgentCleanup(ctx, epoch, request.Agent, removeProvider, controller)
+				removeErr = s.disableAgentCleanup(ctx, epoch, request.Agent, removeProvider, controller)
 			}
+			defer func() {
+				if resultErr == nil && removeErr != nil {
+					resultErr = &control.Fault{Code: "provider_remove_failed", Message: "The agent is off, but its credentials could not be removed from the cloud computer: " + removeErr.Error()}
+				}
+			}()
 			if desktop, handled, err := s.setCodexDesktop(raw); handled {
 				if err == nil {
 					if request.Enabled {

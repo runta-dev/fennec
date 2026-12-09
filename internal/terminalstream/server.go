@@ -167,7 +167,7 @@ func serveWithIdleTimeout(ctx context.Context, input io.Reader, output io.Writer
 		capabilities = append(capabilities, CapabilityTCPOutputGuard)
 	}
 	if operate != nil {
-		capabilities = append(capabilities, "enable_agent", "reconcile_routes", "reconcile_routes_sync", "model_accounts", "native_accounts", "deferred_catalog", "model_catalog", "native_models", "native_model_set", "native_login", "native_account", "native_account_logout", "reconfigure_runtime", "configuration_gzip", "model_accounts_gzip", "system_metrics", CapabilityListWait, "native_credential_set", "native_credential_watch", "connector_prepare", "connector_health", "mac_online", "magpie_credentials_sync", "preparation_health", "tailnet", "cloud_credential_prune", "cloud_provider_remove")
+		capabilities = append(capabilities, "enable_agent", "reconcile_routes", "reconcile_routes_sync", "model_accounts", "native_accounts", "deferred_catalog", "model_catalog", "native_models", "native_model_set", "native_login", "native_account", "native_account_logout", "reconfigure_runtime", "configuration_gzip", "model_accounts_gzip", "system_metrics", CapabilityListWait, "native_credential_set", "native_credential_watch", "connector_prepare", "connector_health", "mac_online", "magpie_credentials_sync", "preparation_health", "tailnet", "cloud_credential_prune", "cloud_credential_prune_scoped", "cloud_provider_remove")
 	}
 	if dial != nil {
 		capabilities = append(capabilities, CapabilityComputer)

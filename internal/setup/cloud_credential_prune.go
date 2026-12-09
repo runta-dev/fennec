@@ -19,6 +19,11 @@ import (
 type CloudCredentialScope struct {
 	Keep   []string `json:"keep"`
 	Agents []string `json:"agents,omitempty"`
+	// Scoped prunes only the providers in Remove, the ones the owner revoked
+	// (FEN-1264). Without it everything outside Keep went, which removed
+	// providers the cloud had that were never allowed or not in use.
+	Scoped bool     `json:"scoped,omitempty"`
+	Remove []string `json:"remove,omitempty"`
 }
 
 // CloudCredentialPruneReport carries counts and readiness, never material.
@@ -31,7 +36,10 @@ func ValidateCloudCredentialScope(scope CloudCredentialScope) error {
 	if len(scope.Keep) > 256 || validateAgentInventory(scope.Agents) != nil {
 		return fmt.Errorf("invalid credential scope")
 	}
-	for _, provider := range scope.Keep {
+	if len(scope.Remove) > 256 {
+		return fmt.Errorf("invalid credential scope")
+	}
+	for _, provider := range append(slices.Clone(scope.Keep), scope.Remove...) {
 		if provider == "" || CanonicalCredentialProvider(provider) != provider {
 			return fmt.Errorf("invalid credential scope")
 		}
@@ -51,6 +59,11 @@ func PruneCloudCredentials(ctx context.Context, home string, scope CloudCredenti
 		return report, err
 	}
 	keep := func(provider string) bool { return slices.Contains(scope.Keep, CanonicalCredentialProvider(provider)) }
+	if scope.Scoped {
+		keep = func(provider string) bool {
+			return !slices.Contains(scope.Remove, CanonicalCredentialProvider(provider))
+		}
+	}
 	removed, err := pruneMagpieCredentials(home, keep)
 	report.Removed += removed
 	if err != nil {

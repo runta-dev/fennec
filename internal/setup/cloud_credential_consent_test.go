@@ -110,8 +110,12 @@ func TestScopeMagpieStoresPausedAndScoped(t *testing.T) {
 	scoped, needs := ScopeMagpieStores(files, gateway, CloudCredentialConsent{Reviewed: true, Grants: map[string]CloudCredentialGrant{"anthropic": {}}})
 	var logins []map[string]any
 	raw, _ := base64.StdEncoding.DecodeString(scoped["logins.json"])
-	if json.Unmarshal(raw, &logins) != nil || len(logins) != 1 || logins[0]["agent"] != "claude" {
+	if json.Unmarshal(raw, &logins) != nil || len(logins) != 2 || logins[0]["agent"] != "claude" || logins[0]["auth"] == nil {
 		t.Fatalf("logins %s", raw)
+	}
+	// A withheld account goes as who it is only (FEN-1264), never its sign-in.
+	if logins[1]["withheld"] != true || len(logins[1]) != 3 {
+		t.Fatalf("withheld login %v", logins[1])
 	}
 	if providers := decodedFile(t, scoped, "providers.json")["providers"].([]any); len(providers) != 0 {
 		t.Fatalf("providers %v", providers)

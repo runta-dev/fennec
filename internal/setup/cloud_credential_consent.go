@@ -151,6 +151,20 @@ func (c CloudCredentialConsent) Keep() []string {
 	return keep
 }
 
+// Revoked are providers the cloud last confirmed keeping that the owner no
+// longer allows: the only ones a prune removes (FEN-1264). A provider merely
+// not in use, or never allowed, is left where it is.
+func (c CloudCredentialConsent) Revoked() []string {
+	revoked := []string{}
+	for _, provider := range c.Confirmed {
+		if _, allowed := c.Grants[provider]; !allowed {
+			revoked = append(revoked, provider)
+		}
+	}
+	sort.Strings(revoked)
+	return revoked
+}
+
 // PruneDue reports whether the cloud should be told the keep list again.
 func (c CloudCredentialConsent) PruneDue() bool {
 	return c.Reviewed && (!c.PruneConfirmed || !slices.Equal(c.Keep(), c.Confirmed))

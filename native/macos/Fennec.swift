@@ -2064,10 +2064,12 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
                     self.configureDefaultLoginItem()
                     self.render("resetNativeAccountViews")
                     self.render("renderAgentEnableResult", [["agent":agent,"status":"configured"]])
+                    self.render("renderAgentToggleResult", [["agent":agent,"action":"enable","ok":true]])
                 case .failure(let error):
                     let code = (error as NSError).userInfo["FennecCode"] as? String ?? "configuration_failed"
                     NSLog("Fennec enable agent %@ failed: %@", agent, error.localizedDescription)
                     self.render("renderAgentEnableResult", [["agent":agent,"status":code]])
+                    self.render("renderAgentToggleResult", [["agent":agent,"action":"enable","ok":false,"code":code,"error":error.localizedDescription]])
                 }
                 self.lastState = nil
                 self.pollState()
@@ -2082,12 +2084,29 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
                 agent = id
                 if let remove = payload["remove_provider"] as? Bool { removeProvider = remove }
             }
-            mutate("takeover.set",["agent":agent,"enabled":false,"cleanup":true,"remove_provider":removeProvider]) { [weak self] success, _ in
-                if success {
-                    self?.loadRuntimes()
-                    self?.render("resetNativeAccountViews")
-                    self?.render("loadProvidersAfterChange")
+            // FEN-1264: the row stays busy until this returns, so the result
+            // is reported either way, with the reason on failure.
+            let epoch = accountEpoch
+            viewRevision += 1
+            guard controlReady else {
+                render("renderAgentToggleResult", [["agent":agent,"action":"disable","ok":false,"code":"not_ready"]])
+                return
+            }
+            control.call("takeover.set",["agent":agent,"enabled":false,"cleanup":true,"remove_provider":removeProvider], timeout: 60) { [weak self] result in
+                guard let self, self.accountEpoch == epoch else { return }
+                switch result {
+                case .success:
+                    self.loadRuntimes()
+                    self.render("resetNativeAccountViews")
+                    self.render("loadProvidersAfterChange")
+                    self.render("renderAgentToggleResult", [["agent":agent,"action":"disable","ok":true]])
+                case .failure(let error):
+                    let code = (error as NSError).userInfo["FennecCode"] as? String ?? "configuration_failed"
+                    NSLog("Fennec disable agent %@ failed: %@", agent, error.localizedDescription)
+                    self.render("renderAgentToggleResult", [["agent":agent,"action":"disable","ok":false,"code":code,"error":error.localizedDescription]])
                 }
+                self.lastState = nil
+                self.pollState()
             }
             return
         }

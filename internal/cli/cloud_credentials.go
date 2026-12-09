@@ -122,7 +122,8 @@ func pruneCloudCredentials(ctx context.Context, home, user string, agents []stri
 		return nil, fmt.Errorf("cloud computer is updating")
 	}
 	keep := consent.Keep()
-	raw, err := operate(ctx, cloudops.Operation{Kind: "cloud_credential_prune", CredentialScope: &setup.CloudCredentialScope{Keep: keep, Agents: agents}})
+	// Only what the owner revoked leaves the cloud (FEN-1264).
+	raw, err := operate(ctx, cloudops.Operation{Kind: "cloud_credential_prune", CredentialScope: &setup.CloudCredentialScope{Keep: keep, Agents: agents, Scoped: true, Remove: consent.Revoked()}})
 	if err != nil {
 		return nil, err
 	}
@@ -249,7 +250,7 @@ func (s *daemonServices) pruneCloudCredentialsNow(ctx context.Context, epoch uin
 	}
 	step, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	if _, err := pruneCloudCredentials(step, s.home, user, agent.CloudAgentIDs(), transport.Supports("cloud_credential_prune"), transport.Operate); err != nil {
+	if _, err := pruneCloudCredentials(step, s.home, user, agent.CloudAgentIDs(), transport.Supports("cloud_credential_prune_scoped"), transport.Operate); err != nil {
 		log.Printf("cloud credentials: removal pending: %v", err)
 	}
 }

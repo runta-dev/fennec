@@ -479,7 +479,7 @@ func (s *daemonServices) importAgentProviderOnDemand(ctx context.Context, epoch 
 // disableAgentCleanup stops all running cloud sessions for agentID and, when
 // removeProvider is true, removes its model provider credentials through cloud
 // Magpie.
-func (s *daemonServices) disableAgentCleanup(ctx context.Context, epoch uint64, agentID string, removeProvider bool, c *controlplane.Controller) {
+func (s *daemonServices) disableAgentCleanup(ctx context.Context, epoch uint64, agentID string, removeProvider bool, c *controlplane.Controller) error {
 	configAgent := agentID
 	if configAgent == agent.CodexDesktopID {
 		configAgent = "codex"
@@ -488,7 +488,7 @@ func (s *daemonServices) disableAgentCleanup(ctx context.Context, epoch uint64, 
 	channel, runtimeID, user, current := s.channel, s.config.RuntimeID, s.user, s.epoch
 	s.mu.Unlock()
 	if current != epoch {
-		return
+		return nil
 	}
 	// 1. Stop all cloud sessions running for this agent.
 	if channel != nil && runtimeID != "" {
@@ -528,11 +528,14 @@ func (s *daemonServices) disableAgentCleanup(ctx context.Context, epoch uint64, 
 	if removeProvider && user != "" {
 		// FEN-1264: removing deletes the agent's sign-ins on the cloud too,
 		// not only the copies the Mac sent.
-		if err := s.removeCloudProvider(ctx, epoch, user, configAgent, configAgent, agentID); err != nil {
+		err := s.removeCloudProvider(ctx, epoch, user, configAgent, configAgent, agentID)
+		if err != nil {
 			log.Printf("provider remove: agent=%s failed: %v", configAgent, err)
 		}
 		go refreshCloudModelCatalog(context.Background(), s, c, nil)
+		return err
 	}
+	return nil
 }
 
 // agentCredentialProviders are the consent providers (canonical) that carry
@@ -580,11 +583,20 @@ func (s *daemonServices) removeCloudProvider(ctx context.Context, epoch uint64, 
 	started := time.Now()
 	consentProviders := s.agentCredentialProviders(ctx, user, append([]string{providerID, agent}, aliases...)...)
 	if len(consentProviders) > 0 {
-		if _, err := setup.RevokeCloudCredentials(credentialConsentDir(s.home), user, consentProviders); err != nil {
+		directory := credentialConsentDir(s.home)
+		consent, err := setup.RevokeCloudCredentials(directory, user, consentProviders)
+		if err != nil {
+			return err
+		}
+		// No consent prune here (FEN-1264): it removed every provider the
+		// Mac had copied outside the allowed set, not only this one. The
+		// removal below is the only deletion, and the revocation counts as
+		// confirmed so no later prune acts on it.
+		confirmed := slices.DeleteFunc(slices.Clone(consent.Confirmed), func(p string) bool { return slices.Contains(consentProviders, p) })
+		if err := setup.ConfirmCloudCredentialPrune(directory, user, confirmed); err != nil {
 			return err
 		}
 	}
-	s.pruneCloudCredentialsNow(ctx, epoch, user)
 	s.mu.Lock()
 	channel, current := s.channel, s.epoch
 	s.mu.Unlock()

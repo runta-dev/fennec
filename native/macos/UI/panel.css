@@ -983,3 +983,13 @@ nav button{padding:3px 7px}
 @media(prefers-reduced-motion:reduce){.agents-more-toggle,.agents-more-chevron{transition:none}}
 
 .gs-launch{display:flex;align-items:center;gap:8px;min-height:30px}.gs-open-terminal{padding:3px 9px;min-width:116px;line-height:18px;border-radius:5px;background:var(--orange);color:var(--bg);font-size:11px;font-weight:400;transition:opacity .18s ease-out}.gs-open-terminal:disabled{opacity:.65}.gs-launch-status{min-height:1.5em}@media(prefers-reduced-motion:reduce){.gs-open-terminal{transition:none}}
+
+/* FEN-1264: an agent switch waiting for the cloud */
+.takeover-busy{display:inline-flex;align-items:center;gap:5px;margin-left:auto;min-width:0;font-size:11.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.takeover-busy.is-error{color:#c94a3a;white-space:normal;line-height:1.35}
+.takeover-busy + .switch{margin-left:0}
+.switch.is-busy{opacity:.55!important;cursor:progress}
+.takeover-spinner{flex:none;width:11px;height:11px;border-radius:50%;border:1.5px solid currentColor;border-right-color:transparent;animation:takeover-spin .8s linear infinite}
+@keyframes takeover-spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.takeover-spinner{animation-duration:2.4s}}
+@media(prefers-color-scheme:dark){.takeover-busy.is-error{color:#f08a7a}}

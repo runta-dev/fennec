@@ -275,6 +275,26 @@ func ReceiveCredentials(home string, input io.Reader) (CredentialMigrationReport
 			return report, err
 		}
 		report.Received++
+		// What the Mac withheld for consent (FEN-1264): still on the Mac,
+		// only not sent, so never taken for a removal there.
+		withheld := map[string]bool{}
+		if doc, ok := parsed.(map[string]any); ok && (name == "providers.json" || name == "plugin-auth.json") {
+			field := withheldProvidersField
+			if name == "plugin-auth.json" {
+				field = withheldPluginKey
+			}
+			if list, ok := doc[field].([]any); ok {
+				for _, item := range list {
+					if id := credentialText(item); id != "" {
+						withheld[id] = true
+					}
+				}
+			}
+			if _, ok := doc[field]; ok {
+				delete(doc, field)
+				data, _ = json.Marshal(doc)
+			}
+		}
 		path := filepath.Join(root, name)
 		previous, err := readCredentialFile(path)
 		exists := err == nil
@@ -493,7 +513,7 @@ func ReceiveCredentials(home string, input io.Reader) (CredentialMigrationReport
 			// FEN-472: a plugin sign-in the Mac sent before and has no more
 			// (the account was removed there) leaves the cloud too.
 			for key := range remote {
-				if _, sent := source[key]; sent {
+				if _, sent := source[key]; sent || withheld[key] {
 					continue
 				}
 				if _, fromMac := baseline["plugin:"+key]; fromMac {
@@ -606,19 +626,22 @@ func ReceiveCredentials(home string, input io.Reader) (CredentialMigrationReport
 				if digest == getLegacy(name) {
 					continue
 				}
+				// providers.json always merges entry by entry (FEN-1264): a
+				// whole-file replace dropped every provider the Mac did not
+				// send, the cloud's own and those withheld for consent.
+				if name == "providers.json" {
+					if merged, ok := mergeProviderStore(parsed, previous, baseline, withheld); ok {
+						data = merged
+						setLegacy(name, digest)
+						break
+					}
+				}
 				if current != getLegacy(name) {
 					// Changed on both computers (the cloud's magpie edits its
 					// own providers.json). providers.json merges entry by
 					// entry (FEN-472 #866: a provider switched on on the Mac
 					// stayed off on the cloud while the whole file was kept);
 					// any other store keeps the cloud's and the sync goes on.
-					if name == "providers.json" {
-						if merged, ok := mergeProviderStore(parsed, previous, baseline); ok {
-							data = merged
-							setLegacy(name, digest)
-							break
-						}
-					}
 					report.Preserved++
 					continue
 				}
@@ -767,7 +790,15 @@ func recordProviderStore(mac any, baseline map[string]json.RawMessage) {
 // changed stays; providers only the cloud has stay; one the Mac sent before
 // and has no more is removed. ok is false when either side isn't the
 // {"providers": [...]} shape, and the cloud's file is kept whole.
-func mergeProviderStore(mac any, previous []byte, baseline map[string]json.RawMessage) ([]byte, bool) {
+// withheldProvidersField and withheldPluginKey name, in providers.json and
+// plugin-auth.json sent to the cloud, the entries the Mac has but withheld
+// for consent (ScopeMagpieStores). The cloud strips them before writing.
+const (
+	withheldProvidersField = "fennecWithheld"
+	withheldPluginKey      = "fennec:withheld"
+)
+
+func mergeProviderStore(mac any, previous []byte, baseline map[string]json.RawMessage, withheld map[string]bool) ([]byte, bool) {
 	macDoc, ok := mac.(map[string]any)
 	if !ok {
 		return nil, false
@@ -810,7 +841,7 @@ func mergeProviderStore(mac any, previous []byte, baseline map[string]json.RawMe
 		key := providerEntryKey("entry", id)
 		m, onMac := macByID[id]
 		switch {
-		case !onMac && sent(key) != "":
+		case !onMac && sent(key) != "" && !withheld[id]:
 			continue // removed on the Mac
 		case !onMac:
 			merged = append(merged, entry) // the cloud's own
@@ -838,6 +869,7 @@ func mergeProviderStore(mac any, previous []byte, baseline map[string]json.RawMe
 		}
 	}
 	out["providers"] = merged
+	delete(out, withheldProvidersField)
 	recordProviderStore(mac, baseline)
 	data, err := json.MarshalIndent(out, "", "  ")
 	return data, err == nil

@@ -686,6 +686,23 @@ window.renderAgents = agents => {
        }
       }
       if (agentMagpie && route?.status === 'model_selection_required') {statusNode.textContent='';statusNode.hidden=true;}
+      const toggling = agentToggles.get(agent.id);
+      if (toggling) {
+        const note = document.createElement('span');
+        note.className = 'takeover-busy' + (toggling.error ? ' is-error' : '');
+        note.setAttribute('role', toggling.error ? 'alert' : 'status');
+        if (toggling.action) {
+          toggle.disabled = true;
+          toggle.setAttribute('aria-busy', 'true');
+          toggle.classList.add('is-busy');
+          note.innerHTML = '<span class="takeover-spinner" aria-hidden="true"></span>';
+          note.append(toggling.action === 'enable' ? "[[i18n:ui.agent_turning_on]]" : "[[i18n:ui.agent_turning_off]]");
+        } else {
+          note.textContent = toggling.error;
+          note.title = toggling.error;
+        }
+        toggle.before(note);
+      }
       if(!agentMagpie){
         const location=enabled?'cloud':'local';const key=configAgent+':'+location;const account=nativeAccountStates.get(key);
         if(expandedAgent===agent.id&&!account&&!nativeAccountPending.has(key))loadNativeAccount(configAgent,location);
@@ -2304,14 +2321,39 @@ function agentCommandLabel(id) {
   return id;
 }
 
+// FEN-1264: turning an agent on or off waits for the cloud (import, model
+// setup, stopping sessions, removing credentials). The row shows it is busy
+// from Confirm until the real result arrives and ignores clicks meanwhile;
+// state polls never clear it. A failure leaves the reason and the switch
+// usable again for a retry.
+const agentToggles = new Map();
+function startAgentToggle(agent, action) {
+  agentToggles.set(agent.id, {action});
+  if (typeof window.renderAgents === 'function') window.renderAgents(detectedAgents);
+}
+window.renderAgentToggleResult = result => {
+  const id = result?.agent;
+  if (!id) return;
+  const key = id;
+  if (result.ok) agentToggles.delete(key);
+  else {
+    const reasons = {credentials_required: "[[i18n:ui.agent_toggle_sign_in_first]]", not_ready: "[[i18n:ui.agent_toggle_not_ready]]", provider_remove_failed: "[[i18n:ui.agent_toggle_remove_failed]]"};
+    agentToggles.set(key, {error: reasons[result.code] || result.error || "[[i18n:ui.agent_toggle_failed]]"});
+  }
+  pendingAgentRender = false;
+  if (typeof window.renderAgents === 'function') window.renderAgents(detectedAgents);
+};
+
 window.toggleAgentRunInCloud = (agent, options = {}) => {
   if (!agent) return;
+  if (agentToggles.get(agent.id)?.action) return;
   closeMenu();
   const enabled = takeoverAgents.has(agent.id);
   const telemetryAgent = window.telemetryAgentId(agent.id);
   if (!enabled || options.confirm || routeResults.get(agent.id)?.status === 'consent_required') {
     confirmEnableAgent(agent, () => {
       window.emitTelemetryEvent('agent_cloud_toggle', {agent: telemetryAgent, action: 'enable', result: 'confirm'});
+      startAgentToggle(agent, 'enable');
       send('enable-agent:' + agent.id);
     }, () => {
       window.emitTelemetryEvent('agent_cloud_toggle', {agent: telemetryAgent, action: 'enable', result: 'cancel'});
@@ -2322,6 +2364,7 @@ window.toggleAgentRunInCloud = (agent, options = {}) => {
     agent,
     removeProvider => {
       window.emitTelemetryEvent('agent_cloud_toggle', {agent: telemetryAgent, action: 'disable', result: 'confirm'});
+      startAgentToggle(agent, 'disable');
       send('disable-agent:' + JSON.stringify({agent: agent.id, remove_provider: removeProvider}));
     },
     () => {

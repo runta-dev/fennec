@@ -521,12 +521,20 @@ func ScopeMagpieStores(files map[string]string, gateway []string, consent CloudC
 				continue // An unknown shape is never sent whole.
 			}
 			kept := []any{}
+			withheld := []string{}
 			for _, value := range list {
-				if entry, ok := value.(map[string]any); ok && keep[CanonicalCredentialProvider(stringValue(entry["id"]))] {
+				entry, ok := value.(map[string]any)
+				if ok && keep[CanonicalCredentialProvider(stringValue(entry["id"]))] {
 					kept = append(kept, entry)
+				} else if ok && stringValue(entry["id"]) != "" {
+					withheld = append(withheld, stringValue(entry["id"]))
 				}
 			}
 			doc["providers"] = kept
+			// Withheld is not removed: the cloud keeps its copy (FEN-1264).
+			if len(withheld) > 0 {
+				doc[withheldProvidersField] = withheld
+			}
 			scopeRoutingGroups(doc, keep)
 			data, _ = json.Marshal(doc)
 		case "logins.json":
@@ -538,18 +546,28 @@ func ScopeMagpieStores(files map[string]string, gateway []string, consent CloudC
 			for _, entry := range list {
 				if keep[CanonicalCredentialProvider(stringValue(entry["agent"]))] {
 					kept = append(kept, entry)
+				} else if stringValue(entry["id"]) != "" {
+					// Only who the account is, no sign-in: the cloud reads it
+					// as still on the Mac, so its copy stays (FEN-1264).
+					kept = append(kept, map[string]any{"agent": entry["agent"], "id": entry["id"], "withheld": true})
 				}
 			}
 			data, _ = json.Marshal(kept)
 		case "plugin-auth.json":
 			object := jsonObject(data)
+			withheld := []string{}
 			for key := range object {
 				if !keep[CanonicalCredentialProvider(strings.SplitN(key, "#", 2)[0])] {
 					delete(object, key)
+					withheld = append(withheld, key)
 				}
 			}
 			if len(object) == 0 {
 				continue
+			}
+			if len(withheld) > 0 {
+				sort.Strings(withheld)
+				object[withheldPluginKey] = withheld
 			}
 			data, _ = json.Marshal(object)
 		}

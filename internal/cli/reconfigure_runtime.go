@@ -173,7 +173,7 @@ func (s *daemonServices) reconfigureExisting(ctx context.Context, epoch uint64, 
 	if !valid {
 		return true, context.Canceled
 	}
-	ready, pruneErr := pruneCloudCredentials(ctx, s.home, user, ids, transport.Supports("cloud_credential_prune"), transport.Operate)
+	ready, pruneErr := pruneCloudCredentials(ctx, s.home, user, ids, transport.Supports("cloud_credential_prune_scoped"), transport.Operate)
 	if pruneErr != nil {
 		log.Printf("cloud configuration: credential removal pending: %v", pruneErr)
 	}

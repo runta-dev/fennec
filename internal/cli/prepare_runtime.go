@@ -592,7 +592,7 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 	// Provider sync consent: the cloud keeps only allowed providers in use.
 	// A cloud computer that cannot prune yet keeps what it has; the next
 	// preparation asks again. Never a reason to fail preparation.
-	if ready, pruneErr := pruneCloudCredentials(ctx, home, inputs.credentials.user, ids, resident != nil && resident.Supports("cloud_credential_prune"), func(ctx context.Context, operation cloudops.Operation) (json.RawMessage, error) {
+	if ready, pruneErr := pruneCloudCredentials(ctx, home, inputs.credentials.user, ids, resident != nil && resident.Supports("cloud_credential_prune_scoped"), func(ctx context.Context, operation cloudops.Operation) (json.RawMessage, error) {
 		return resident.Operate(ctx, operation)
 	}); pruneErr != nil {
 		log.Printf("session preparation: credential removal pending: %v", pruneErr)

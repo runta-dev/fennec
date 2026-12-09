@@ -3038,6 +3038,12 @@
       "zh-CN": "已禁用",
       "zh-TW": "已停用"
     },
+    "ui.agent_turning_on": {"en-US":"Enabling…","zh-CN":"启用中…","zh-TW":"啟用中…","ja":"有効にしています…","ko":"활성화하는 중…"},
+    "ui.agent_turning_off": {"en-US":"Disabling…","zh-CN":"禁用中…","zh-TW":"停用中…","ja":"無効にしています…","ko":"비활성화하는 중…"},
+    "ui.agent_toggle_failed": {"en-US":"Couldn't finish. Try again","zh-CN":"没有完成，请重试","zh-TW":"沒有完成，請重試","ja":"完了できませんでした。もう一度お試しください","ko":"완료하지 못했습니다. 다시 시도하세요"},
+    "ui.agent_toggle_sign_in_first": {"en-US":"Sign in to the agent on this Mac first, then try again","zh-CN":"请先在这台 Mac 上登录该 agent，再重试","zh-TW":"請先在這台 Mac 上登入該 agent，再重試","ja":"先にこの Mac でエージェントにサインインしてから、もう一度お試しください","ko":"먼저 이 Mac에서 에이전트에 로그인한 뒤 다시 시도하세요"},
+    "ui.agent_toggle_not_ready": {"en-US":"Fennec is still starting. Try again in a moment","zh-CN":"Fennec 仍在启动，请稍后重试","zh-TW":"Fennec 仍在啟動，請稍後重試","ja":"Fennec を起動中です。しばらくしてからもう一度お試しください","ko":"Fennec이 아직 시작 중입니다. 잠시 후 다시 시도하세요"},
+    "ui.agent_toggle_remove_failed": {"en-US":"Disabled, but its credentials couldn't be removed from the cloud computer. Remove them in Providers","zh-CN":"已禁用，但没能从云电脑删除它的凭据。请在服务商中移除","zh-TW":"已停用，但沒能從雲端電腦刪除它的憑證。請在服務商中移除","ja":"無効にしましたが、クラウドコンピューターから認証情報を削除できませんでした。プロバイダーで削除してください","ko":"비활성화했지만 클라우드 컴퓨터에서 자격 증명을 삭제하지 못했습니다. 공급자에서 삭제하세요"},
     "ui.disable_agent_title": {
       "en-US": "Disable {agent}?",
       "ja": "{agent} を無効にしますか？",
