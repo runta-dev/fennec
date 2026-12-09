@@ -412,7 +412,9 @@ func (c *Client) EnsureShared(ctx context.Context) (Runtime, error) {
 // createShared POSTs the shared runtime, newest API shape first (see
 // sharedCreateIntents). The Idempotency-Key digests seed and body, so retries
 // of one logical creation reuse it.
-func (c *Client) createShared(ctx context.Context, user, seed string) (Runtime, error) {
+func (c *Client) createShared(ctx context.Context, user, seed string) (_ Runtime, resultErr error) {
+	done := telemetry.BeginOnboarding("allocating", "")
+	defer func() { done(resultErr) }()
 	var response struct {
 		Data Runtime `json:"data"`
 	}
@@ -714,7 +716,9 @@ type ResolveError struct {
 func (e *ResolveError) Error() string { return e.Err.Error() }
 func (e *ResolveError) Unwrap() error { return e.Err }
 
-func (c *Client) WaitReady(ctx context.Context, id string, emit func(Runtime)) error {
+func (c *Client) WaitReady(ctx context.Context, id string, emit func(Runtime)) (resultErr error) {
+	done := telemetry.BeginOnboarding("resolve_wait_ready", "")
+	defer func() { done(resultErr) }()
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
 	started := time.Now()
@@ -767,14 +771,18 @@ func (c *Client) WaitReady(ctx context.Context, id string, emit func(Runtime)) e
 		}
 	}
 }
-func (c *Client) Start(ctx context.Context, id string) error {
+func (c *Client) Start(ctx context.Context, id string) (resultErr error) {
+	done := telemetry.BeginOnboarding("resolve_start", "")
+	defer func() { done(resultErr) }()
 	r, err := c.Get(ctx, id)
 	if err != nil {
 		return err
 	}
 	return c.request(ctx, "POST", fmt.Sprintf("/v2/runtimes/%s/start?expected_revision=%d", url.PathEscape(id), r.Revision), nil, "", nil)
 }
-func (c *Client) Resume(ctx context.Context, id string) error {
+func (c *Client) Resume(ctx context.Context, id string) (resultErr error) {
+	done := telemetry.BeginOnboarding("resolve_start", "")
+	defer func() { done(resultErr) }()
 	r, err := c.Get(ctx, id)
 	if err != nil {
 		return err

@@ -452,6 +452,8 @@ impl FennecWindow {
     /// lists (`/v1/agents`), read again each time; until the first read
     /// answers, every agent Fennec runs.
     pub(super) fn open_new_session_menu(&mut self, position: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        crate::telemetry::record("onboarding_action", serde_json::json!({"step":"session_create","action":"click"}));
+        crate::telemetry::record("onboarding_action", serde_json::json!({"step":"session_harness","action":"shown"}));
         let agents = self.rail_agents.clone().unwrap_or_else(|| {
             ["claude", "agy", "codex", "kimi", "zcode", "opencode", "cursor", "grok", "pi"].map(str::to_owned).to_vec()
         });
@@ -474,6 +476,7 @@ impl FennecWindow {
         if crate::preview::active() {
             return;
         }
+        crate::telemetry::record("onboarding_action", serde_json::json!({"step":"session_harness","action":"submit","agent":agent}));
         let origin = self.route.clone();
         self.starting = Some(String::new());
         cx.notify();
@@ -525,6 +528,9 @@ impl FennecWindow {
             .as_ref()
             .and_then(|menu| menu.items.get(index))
             .map(|item| item.action.clone());
+        if let Some(Action::StartSession(agent)) = &action {
+            crate::telemetry::record("onboarding_action", serde_json::json!({"step":"session_harness","action":"click","agent":agent}));
+        }
         self.dismiss_context_menu(true, cx);
         match action {
             Some(Action::ArchiveProject(id)) => self.set_project_archived(id, true, window, cx),

@@ -12,6 +12,7 @@ import (
 	"fennec/internal/gateway"
 	"fennec/internal/hookbridge"
 	"fennec/internal/setup"
+	"fennec/internal/telemetry"
 	"fennec/internal/toolpath"
 	"fmt"
 	"maps"
@@ -206,7 +207,11 @@ func NewLocalRuntime(home string) *LocalRuntime {
 	}}
 }
 
-func (runtime *LocalRuntime) Launch(ctx context.Context, request LocalLaunch) (LocalTerminal, error) {
+func (runtime *LocalRuntime) Launch(ctx context.Context, request LocalLaunch) (_ LocalTerminal, resultErr error) {
+	if request.Agent != "shell" && request.Agent != "" {
+		done := telemetry.BeginOnboarding("session_launch", request.Agent)
+		defer func() { done(resultErr) }()
+	}
 	phase := time.Now()
 	timings := map[string]float64{}
 	mark := func(stage string) {

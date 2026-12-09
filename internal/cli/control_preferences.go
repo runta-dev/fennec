@@ -10,6 +10,7 @@ import (
 	"fennec/internal/sessionid"
 	"fennec/internal/setup"
 	"fennec/internal/sshcarrier"
+	"fennec/internal/telemetry"
 	"path/filepath"
 	"runtime"
 	"time"
@@ -96,6 +97,10 @@ func (s *daemonServices) handlers(controller *controlplane.Controller) map[strin
 				ConfirmEnable  bool   `json:"confirm_enable"`
 			}
 			json.Unmarshal(raw, &request)
+			if request.Enabled {
+				done := telemetry.BeginOnboarding("agent_enable", request.Agent)
+				defer func() { done(resultErr) }()
+			}
 			_, _, epoch, _ := s.account.Session()
 			if request.Enabled && request.ImportProvider {
 				s.importAgentProviderOnDemand(ctx, epoch, request.Agent, controller)

@@ -9,6 +9,7 @@ import (
 	"fennec/internal/cloudops"
 	"fennec/internal/launchprofile"
 	cloudruntime "fennec/internal/runtime"
+	"fennec/internal/telemetry"
 	"fmt"
 	"time"
 )
@@ -54,7 +55,11 @@ func (t *Transport) OperateMeasured(ctx context.Context, operation cloudops.Oper
 	data, err := t.operate(ctx, operation, metrics)
 	return data, metrics, err
 }
-func (t *Transport) operate(ctx context.Context, operation cloudops.Operation, metrics map[string]float64) (json.RawMessage, error) {
+func (t *Transport) operate(ctx context.Context, operation cloudops.Operation, metrics map[string]float64) (_ json.RawMessage, resultErr error) {
+	if operation.Kind == "magpie_credentials_sync" || operation.Kind == "native_accounts" || operation.Kind == "model_accounts" {
+		done := telemetry.BeginOnboarding("credential_import", "")
+		defer func() { done(resultErr) }()
+	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}

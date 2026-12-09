@@ -80,11 +80,13 @@ type sender struct {
 	enabled         bool
 	client          *http.Client
 	// held are sign-in events waiting for the account ID (RecordWhenSignedIn).
-	held      []heldEvent
-	heldTimer *time.Timer
+	held               []heldEvent
+	heldTimer          *time.Timer
+	onboardingPrevious time.Time
 }
 
 type heldEvent struct {
+	client string
 	event  string
 	fields Fields
 }
@@ -106,6 +108,10 @@ func Record(event string, fields Fields) {
 // device (the menu bar panel or the Desktop window), which hands its events
 // to the local service instead of sending them itself.
 func RecordFrom(client, event string, fields Fields) {
+	if event == "onboarding_action" || event == "onboarding_step" || event == "agent_cloud_toggle" {
+		recordWhenSignedIn(client, event, fields)
+		return
+	}
 	global.record(client, event, fields)
 }
 
@@ -186,6 +192,22 @@ func (s *sender) record(client, event string, fields Fields) {
 func (s *sender) recordLocked(client, event string, fields Fields) {
 	if s.url == "" || s.opts.Client == "" {
 		return
+	}
+	if event == "onboarding_action" {
+		if s.user == "" {
+			return
+		}
+		copy := Fields{}
+		for k, v := range fields {
+			copy[k] = v
+		}
+		now := time.Now()
+		copy["retry_delay_ms"] = int64(-1)
+		if !s.onboardingPrevious.IsZero() {
+			copy["retry_delay_ms"] = now.Sub(s.onboardingPrevious).Milliseconds()
+		}
+		s.onboardingPrevious = now
+		fields = copy
 	}
 	id := installID(s.opts.Home, true)
 	if id == "" {
@@ -491,6 +513,9 @@ func SetUser(id string) {
 		id = ""
 	}
 	global.mu.Lock()
+	if global.user != id {
+		global.onboardingPrevious = time.Time{}
+	}
 	global.user = id
 	global.mu.Unlock()
 	releaseHeld()
@@ -506,13 +531,23 @@ var signInWait = 2 * time.Minute
 // recorded now; if the ID does not come within signInWait, or the account is
 // cleared, it is recorded without one.
 func RecordWhenSignedIn(event string, fields Fields) {
+	recordWhenSignedIn("", event, fields)
+}
+
+func recordWhenSignedIn(client, event string, fields Fields) {
+	if !Enabled() {
+		return
+	}
 	global.mu.Lock()
 	if global.user != "" {
 		global.mu.Unlock()
-		Record(event, fields)
+		global.record(client, event, fields)
 		return
 	}
-	global.held = append(global.held, heldEvent{event, fields})
+	if len(global.held) >= maxQueue {
+		global.held = global.held[1:]
+	}
+	global.held = append(global.held, heldEvent{client: client, event: event, fields: fields})
 	if global.heldTimer == nil {
 		global.heldTimer = time.AfterFunc(signInWait, releaseHeld)
 	}
@@ -521,6 +556,7 @@ func RecordWhenSignedIn(event string, fields Fields) {
 
 func releaseHeld() {
 	global.mu.Lock()
+	user := global.user
 	held := global.held
 	global.held = nil
 	if global.heldTimer != nil {
@@ -529,7 +565,12 @@ func releaseHeld() {
 	}
 	global.mu.Unlock()
 	for _, h := range held {
-		global.record("", h.event, h.fields)
+		// Account-bearing onboarding and successful login events must never
+		// fall back to anonymous rows after timeout or sign-out.
+		if user == "" && (strings.HasPrefix(h.event, "onboarding_") || h.event == "agent_cloud_toggle" || (h.event == "operation_finished" && h.fields["op"] == "login" && h.fields["outcome"] == "ok")) {
+			continue
+		}
+		global.record(h.client, h.event, h.fields)
 	}
 }
 

@@ -119,9 +119,11 @@ func (c *Controller) beginPreparationLocked(epoch uint64) {
 }
 
 func (p *preparationTiming) startPass(at time.Time) {
+	telemetry.Onboarding("cloud_request", "start", "", telemetry.Fields{"attempts": p.attempts})
 	p.passStarted = at
 	p.currentStep = "prepare"
 	p.stepStarted = at
+	telemetry.Onboarding("prepare", "start", "", nil)
 	p.steps = nil
 }
 
@@ -135,7 +137,9 @@ func (p *preparationTiming) progress(stage string, at time.Time) {
 	if next == p.currentStep {
 		return
 	}
+	telemetry.Onboarding(p.currentStep, "success", "", telemetry.Fields{"duration_ms": at.Sub(p.stepStarted).Milliseconds()})
 	p.finishCurrentStep(at)
+	telemetry.Onboarding(next, "start", "", nil)
 	p.currentStep = next
 	p.stepStarted = at
 }
@@ -189,6 +193,8 @@ func (p *preparationTiming) ready() {
 		return
 	}
 	now := time.Now()
+	telemetry.Onboarding(p.currentStep, "success", "", telemetry.Fields{"duration_ms": now.Sub(p.stepStarted).Milliseconds()})
+	telemetry.Onboarding("cloud_ready", "success", "", telemetry.Fields{"duration_ms": now.Sub(p.started).Milliseconds()})
 	p.finishCurrentStep(now)
 	attempts := p.attempts
 	steps := p.steps
@@ -233,6 +239,7 @@ func (p *preparationTiming) failed(err, ctxErr error, retrying bool) {
 		fields["duration_ms"] = resolve.Elapsed.Milliseconds()
 		fields["runtime_state"] = runtimeStateCode(resolve.Last)
 	}
+	telemetry.Onboarding(fields["step"].(string), "failed", "", fields)
 	telemetry.Record("preparation_failed", fields)
 	if retrying {
 		return
