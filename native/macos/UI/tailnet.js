@@ -404,7 +404,7 @@
       title: device.dns_name || device.name,
       tags,
       // Requests whose builds or tests run there now (FEN-771).
-      sub: [device.online ? t('[[i18n:ui.tailnet_online]]') : t('[[i18n:ui.tailnet_offline]]'), ...(connected && computer.in_use?.length ? [t('[[i18n:ui.tailnet_in_use]]').replace('{refs}', computer.in_use.join(', '))] : [os, ip])].filter(Boolean).join(' · '),
+      sub: [device.online ? t('[[i18n:ui.tailnet_online]]') : t('[[i18n:ui.tailnet_offline]]'), ...(connected && computer.in_use?.length && typeof translate === 'function' ? [t('[[i18n:ui.tailnet_in_use]]').replace('{refs}', computer.in_use.join(', '))] : [os, ip])].filter(Boolean).join(' · '),
       online: device.online,
       offline: !device.online,
       action,
@@ -647,4 +647,5 @@
   drawPage();
   drawCard();
   drawHostRow();
+  if (typeof translate !== 'function' && typeof document.addEventListener === 'function') document.addEventListener('DOMContentLoaded', window.rerenderTailnet, { once: true });
 })();

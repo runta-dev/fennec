@@ -3167,11 +3167,11 @@
       "zh-TW": "在雲端電腦登入"
     },
     "ui.use_mac_account_on_cloud": {
-      "en-US": "Use {account} on your cloud computer?",
-      "ja": "クラウドコンピューターで {account} を使いますか？",
-      "ko": "클라우드 컴퓨터에서 {account}을(를) 사용할까요?",
-      "zh-CN": "要在云电脑上使用 {account} 吗？",
-      "zh-TW": "要在雲端電腦使用 {account} 嗎？"
+      "en-US": "Use this account on your cloud computer?",
+      "ja": "クラウドコンピューターでこのアカウントを使いますか？",
+      "ko": "클라우드 컴퓨터에서 이 계정을 사용할까요?",
+      "zh-CN": "要在云电脑上使用此账户吗？",
+      "zh-TW": "要在雲端電腦使用此帳戶嗎？"
     },
     "ui.sign_out_agent_title": {
       "en-US": "Sign out of this agent?",

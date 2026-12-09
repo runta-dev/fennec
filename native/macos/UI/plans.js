@@ -225,8 +225,8 @@
     ? button(text('[[i18n:ui.plans_upgrade_confirm_action]]', {due: formatUsdCents(preview.amount_due_cents)}), () => start(), true)
     : button(text('[[i18n:ui.plans_subscribe]]', {price: price()}), () => start(), true);
    if (refreshingQuote) confirmButton.disabled = true;
-   section.append(element('p', text('[[i18n:ui.plans_card]]', card() || {})),
-    button(text('[[i18n:ui.plans_other_card]]'), () => start(true)),
+   if (card()) section.append(element('p', text('[[i18n:ui.plans_card]]', card())));
+   section.append(button(text('[[i18n:ui.plans_other_card]]'), () => start(true)),
     confirmButton); return;
   }
   section.append(element('h3', text('[[i18n:ui.plans_title]]')));

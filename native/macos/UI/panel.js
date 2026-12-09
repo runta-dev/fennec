@@ -640,10 +640,7 @@ window.renderAgents = agents => {
                 closeNativeAccountMenus();
                 const identity=localAccount?.accounts?.[0];
                 if(localSignedIn&&identity&&configAgent!=='zcode'){
-                  let label=identity.email||identity.provider||configAgent;
-                  if(identity.subscription)label+=' ('+identity.subscription+')';
-                  const body="[[i18n:ui.use_mac_account_on_cloud]]".replace('{account}',label);
-                  confirmChatGPT({title:"[[i18n:ui.sign_in_on_cloud]]",body,action:"[[i18n:ui.sign_in_on_cloud]]"},()=>{
+                  confirmChatGPT({title:"[[i18n:ui.sign_in_on_cloud]]",body:"[[i18n:ui.use_mac_account_on_cloud]]",action:"[[i18n:ui.sign_in_on_cloud]]"},()=>{
                     nativeAccountPending.add(key);
                     send('agent-account-cloud-sign-in:'+JSON.stringify({agent:configAgent}));
                   });
