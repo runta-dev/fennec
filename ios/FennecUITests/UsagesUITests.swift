@@ -16,12 +16,12 @@ final class UsagesUITests: XCTestCase {
         }
     }
 
-    func testChineseDarkUsagesAndProjectMenu() {
+    func testChineseDarkUsagesAndWorkspaceMenu() {
         let app = XCUIApplication()
         app.launchArguments = ["-homeMode", "tasks", "-PreviewSignedIn", "YES", "-appLanguage", "zh-CN", "-appearance", "dark"]
         app.launch()
 
-        let menu = app.buttons["project-menu"]
+        let menu = app.buttons["workspace-menu"]
         XCTAssertTrue(menu.waitForExistence(timeout: 10))
         menu.tap()
 
@@ -29,10 +29,10 @@ final class UsagesUITests: XCTestCase {
         XCTAssertTrue(usages.waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["路线图"].exists)
         XCTAssertFalse(app.buttons["活动"].exists)
-        XCTAssertFalse(app.buttons["项目设置"].exists)
+        XCTAssertFalse(app.buttons["工作区设置"].exists)
         XCTAssertFalse(app.buttons["监控"].exists)
         XCTAssertFalse(app.buttons["例行任务"].exists)
-        saveScreenshot(app, name: "ios-project-menu-dark")
+        saveScreenshot(app, name: "ios-workspace-menu-dark")
 
         usages.tap()
         XCTAssertTrue(app.navigationBars["用量"].waitForExistence(timeout: 5))
@@ -47,7 +47,7 @@ final class UsagesUITests: XCTestCase {
         app.launchArguments = ["-homeMode", "tasks", "-PreviewSignedIn", "YES", "-appLanguage", "en-US", "-appearance", "light"]
         app.launch()
 
-        let menu = app.buttons["project-menu"]
+        let menu = app.buttons["workspace-menu"]
         XCTAssertTrue(menu.waitForExistence(timeout: 10))
         menu.tap()
 
@@ -55,7 +55,7 @@ final class UsagesUITests: XCTestCase {
         XCTAssertTrue(usages.waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Roadmap"].exists)
         XCTAssertFalse(app.buttons["Activities"].exists)
-        XCTAssertFalse(app.buttons["Project settings"].exists)
+        XCTAssertFalse(app.buttons["Workspace settings"].exists)
         XCTAssertFalse(app.buttons["Monitors"].exists)
         XCTAssertFalse(app.buttons["Routines"].exists)
 

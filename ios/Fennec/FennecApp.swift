@@ -15,6 +15,7 @@ struct FennecApp: App {
         PerfBuild.markAppInit()
         #endif
         Task.detached(priority: .userInitiated) { _ = L10n.messages }
+        LegacyProjectState.migrate()
         let app = AppModel()
         #if DEBUG
         UITestIdleProbe.startIfRequested()
@@ -30,7 +31,7 @@ struct FennecApp: App {
             Group {
                 if let form = previewForm {
                     #if DEBUG
-                    MessageFormPreview(form: form).environment(app.projectStore)
+                    MessageFormPreview(form: form).environment(app.workspaceStore)
                     #endif
                 } else if isRestoring {
                     Theme.bg.ignoresSafeArea()
@@ -74,7 +75,7 @@ struct FennecApp: App {
             .environment(app)
             .environment(app.auth)
             .environment(app.store)
-            .environment(app.projectStore)
+            .environment(app.workspaceStore)
             .tint(Theme.fg)
             .environment(\.locale, Locale(identifier: L10n.language))
             .onChange(of: scenePhase) { _, phase in
@@ -94,7 +95,7 @@ struct FennecApp: App {
                     // the cached list now and then while the app is away.
                     BackgroundRefresh.schedule()
                     grace.begin {
-                        app.projectStore.stopWatching()
+                        app.workspaceStore.stopWatching()
                         // FEN-68: the connection may die while the app is
                         // suspended. Say so now, so the first read back in the
                         // foreground checks it (and dials a new one alongside)

@@ -47,7 +47,7 @@ struct MessageForm: Codable {
 }
 
 struct MessageFormView: View {
-    var projectID: String
+    var workspaceID: String
     var messageID: Int
     var form: MessageForm
     var refresh: () async -> Void
@@ -55,7 +55,7 @@ struct MessageFormView: View {
     /// FEN-769: the ended screen's status, after the settled badge.
     var screenEnded: String? = nil
     var sendAnswer: (([String: FormValue], [String: String], String) async throws -> MessageForm)? = nil
-    @Environment(ProjectStore.self) private var projectStore
+    @Environment(WorkspaceStore.self) private var workspaceStore
     @Environment(\.scenePhase) private var scenePhase
     @State private var values: [String: FormValue] = [:]
     @State private var secrets: [String: String] = [:]
@@ -324,7 +324,7 @@ struct MessageFormView: View {
             do {
                 let response: MessageForm
                 if let sendAnswer { response = try await sendAnswer(values, secrets, action) }
-                else { response = try await projectStore.submitForm(projectID, message: messageID, form: form, values: values, secrets: secrets, action: action) }
+                else { response = try await workspaceStore.submitForm(workspaceID, message: messageID, form: form, values: values, secrets: secrets, action: action) }
                 secrets.removeAll()
                 releaseFocus(restore: answeringField != nil)
                 closedResponse = response.state == "closed"
@@ -394,7 +394,7 @@ struct MessageFormPreview: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 Text("Please fill in the details below.")
-                MessageFormView(projectID: "preview", messageID: 1, form: form, refresh: {}, returnFocus: { composerFocused = true }, sendAnswer: { values, _, action in
+                MessageFormView(workspaceID: "preview", messageID: 1, form: form, refresh: {}, returnFocus: { composerFocused = true }, sendAnswer: { values, _, action in
                     if UserDefaults.standard.bool(forKey: "PreviewFormFailure") { throw URLError(.notConnectedToInternet) }
                     form.state = "submitted"
                     form.response = FormResponse(values: values, action: action)

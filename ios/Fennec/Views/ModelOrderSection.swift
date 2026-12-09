@@ -36,10 +36,10 @@ struct ModelOrderList: Decodable, Equatable {
 
 /// Settings → the models Fennec replies on (FEN-650). Fennec takes the first
 /// one that has usage left; dragging a row by its handle changes the order,
-/// which is saved on the cloud computer for every project. The model the
+/// which is saved on the cloud computer for every workspace. The model the
 /// last reply ran on is marked "In use".
 struct ModelOrderSection: View {
-    @Environment(ProjectStore.self) private var projectStore
+    @Environment(WorkspaceStore.self) private var workspaceStore
     @State private var list: ModelOrderList?
     @State private var failed = false
     private let rowHeight: CGFloat = 56
@@ -101,7 +101,7 @@ struct ModelOrderSection: View {
 
     private func load() async {
         do {
-            list = try await projectStore.modelOrder()
+            list = try await workspaceStore.modelOrder()
             failed = false
         } catch {
             failed = list == nil
@@ -116,7 +116,7 @@ struct ModelOrderSection: View {
         let order = shown.models.map(\.provider)
         Task {
             do {
-                let saved = try await projectStore.saveModelOrder(order)
+                let saved = try await workspaceStore.saveModelOrder(order)
                 if list?.models.map(\.provider) == order { list = saved }
             } catch {
                 if list?.models.map(\.provider) == order { list = previous }

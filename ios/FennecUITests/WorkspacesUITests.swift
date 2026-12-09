@@ -1,9 +1,9 @@
 import XCTest
 
-/// Projects (THI-124) in the demo: home is the project (FEN-108), a new request
+/// Workspaces (THI-124) in the demo: home is the workspace (FEN-108), a new request
 /// that starts Running at once (FEN-332) and a reviewed request.
-/// Screenshots go to /tmp/fennec-projects for review.
-final class ProjectsUITests: XCTestCase {
+/// Screenshots go to /tmp/fennec-workspaces for review.
+final class WorkspacesUITests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
     /// The + menu offers only the agents you already have sessions with
@@ -24,33 +24,33 @@ final class ProjectsUITests: XCTestCase {
 
     /// FEN-764: a failing board keeps the skeleton while it is read again,
     /// and says so quietly (no button) only after 30 s.
-    func testProjectFailureKeepsSkeletonThenSaysSo() {
+    func testWorkspaceFailureKeepsSkeletonThenSaysSo() {
         let app = XCUIApplication()
-        app.launchArguments = ["-homeMode", "tasks", "-PreviewSignedIn", "YES", "-PreviewProjectsState", "failed", "-appLanguage", "en-US"]
+        app.launchArguments = ["-homeMode", "tasks", "-PreviewSignedIn", "YES", "-PreviewWorkspacesState", "failed", "-appLanguage", "en-US"]
         app.launch()
         let failed = app.descendants(matching: .any)["load-failed"]
         sleep(5)
         XCTAssertFalse(failed.exists, "a fresh failure keeps the skeleton")
         XCTAssertTrue(failed.waitForExistence(timeout: 40))
-        XCTAssertFalse(app.buttons["projects-retry"].exists)
-        shot(app, "projects-failed")
+        XCTAssertFalse(app.buttons["workspaces-retry"].exists)
+        shot(app, "workspaces-failed")
     }
 
-    func testEmptyProjectsEndsLoading() {
+    func testEmptyWorkspacesEndsLoading() {
         let app = XCUIApplication()
-        app.launchArguments = ["-homeMode", "tasks", "-PreviewSignedIn", "YES", "-PreviewProjectsState", "empty", "-appLanguage", "en-US"]
+        app.launchArguments = ["-homeMode", "tasks", "-PreviewSignedIn", "YES", "-PreviewWorkspacesState", "empty", "-appLanguage", "en-US"]
         app.launch()
-        XCTAssertTrue(app.buttons["projects-retry"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["workspaces-retry"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Couldn’t load the list."].exists)
-        shot(app, "projects-empty")
+        shot(app, "workspaces-empty")
     }
 
-    func testStalledProjectsStopsShowingSkeleton() {
+    func testStalledWorkspacesStopsShowingSkeleton() {
         let app = XCUIApplication()
-        app.launchArguments = ["-homeMode", "tasks", "-PreviewSignedIn", "YES", "-PreviewProjectsState", "loading", "-appLanguage", "en-US"]
+        app.launchArguments = ["-homeMode", "tasks", "-PreviewSignedIn", "YES", "-PreviewWorkspacesState", "loading", "-appLanguage", "en-US"]
         app.launch()
         XCTAssertTrue(app.descendants(matching: .any)["load-failed"].waitForExistence(timeout: 60))
-        shot(app, "projects-timeout")
+        shot(app, "workspaces-timeout")
     }
 
     private func launch() -> XCUIApplication {
@@ -66,19 +66,19 @@ final class ProjectsUITests: XCTestCase {
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
-        let directory = URL(fileURLWithPath: "/tmp/fennec-projects")
+        let directory = URL(fileURLWithPath: "/tmp/fennec-workspaces")
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try? screenshot.pngRepresentation.write(to: directory.appendingPathComponent("\(name).png"))
     }
 
-    /// FEN-108: home is the project, with no tab bar, no session list and no
+    /// FEN-108: home is the workspace, with no tab bar, no session list and no
     /// new-session menu; search finds requests.
-    func testHomeIsTheProject() {
+    func testHomeIsTheWorkspace() {
         let app = launch()
         XCTAssertTrue(app.descendants(matching: .any)["request-117"].firstMatch.waitForExistence(timeout: 10))
         XCTAssertFalse(app.tabBars.firstMatch.exists, "home shows a tab bar")
         XCTAssertFalse(app.buttons["new-session-menu"].exists, "home offers a new session")
-        XCTAssertFalse(app.switches["show-projects"].exists)
+        XCTAssertFalse(app.switches["show-workspaces"].exists)
         shot(app, "18-home")
         app.buttons["search-requests"].tap()
         let field = app.searchFields.firstMatch
@@ -99,7 +99,7 @@ final class ProjectsUITests: XCTestCase {
         let app = launch()
         XCTAssertTrue(app.descendants(matching: .any)["request-117"].firstMatch.waitForExistence(timeout: 10))
         XCTAssertFalse(app.staticTexts["Queued"].exists, "the list shows a Queued group")
-        shot(app, "18-projects-tab")
+        shot(app, "18-workspaces-tab")
 
         app.buttons["new-request"].tap()
         let pick = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'new-request-agent-'")).firstMatch
@@ -123,26 +123,26 @@ final class ProjectsUITests: XCTestCase {
         shot(app, "30-thread-menu")
     }
 
-    /// The project menu has no Pause project or Reorder queued (FEN-332),
+    /// The workspace menu has no Pause workspace or Reorder queued (FEN-332),
     /// and no Knowledge (FEN-916: the knowledge bundle is for agents only).
-    /// Activities, Roadmap and Project settings are hidden on iOS.
-    func testProjectMenuHasNoPauseOrReorder() {
+    /// Activities, Roadmap and Workspace settings are hidden on iOS.
+    func testWorkspaceMenuHasNoPauseOrReorder() {
         let app = launch()
         XCTAssertTrue(app.descendants(matching: .any)["request-117"].firstMatch.waitForExistence(timeout: 10))
-        app.buttons["project-menu"].tap()
+        app.buttons["workspace-menu"].tap()
         XCTAssertTrue(app.buttons["Usages"].waitForExistence(timeout: 3))
         XCTAssertFalse(app.buttons["Activities"].exists)
         XCTAssertFalse(app.buttons["Roadmap"].exists)
-        XCTAssertFalse(app.buttons["Project settings"].exists)
+        XCTAssertFalse(app.buttons["Workspace settings"].exists)
         XCTAssertFalse(app.buttons["Knowledge"].exists)
-        XCTAssertFalse(app.buttons["Pause project"].exists)
-        XCTAssertFalse(app.buttons["Resume project"].exists)
+        XCTAssertFalse(app.buttons["Pause workspace"].exists)
+        XCTAssertFalse(app.buttons["Resume workspace"].exists)
         XCTAssertFalse(app.buttons["Reorder queued"].exists)
-        shot(app, "19-project-menu")
+        shot(app, "19-workspace-menu")
     }
 
-    /// Home opens on every live session, not a project's requests, under a
-    /// plain title with no project menu, and a session opens its chat.
+    /// Home opens on every live session, not a workspace's requests, under a
+    /// plain title with no workspace menu, and a session opens its chat.
     func testHomeShowsLiveSessions() {
         let app = XCUIApplication()
         app.launchArguments = ["-homeMode", "sessions", "-PreviewSignedIn", "YES", "-RuntaEnvironment", "production", "-appLanguage", "en-US"]
@@ -151,7 +151,7 @@ final class ProjectsUITests: XCTestCase {
         XCTAssertTrue(session.waitForExistence(timeout: 10), "home does not list live sessions")
         XCTAssertFalse(app.descendants(matching: .any)["request-117"].firstMatch.exists, "the sessions home lists requests")
         XCTAssertTrue(app.descendants(matching: .any)["home-title"].firstMatch.exists)
-        XCTAssertFalse(app.buttons["project-menu"].exists, "the sessions home offers the project menu")
+        XCTAssertFalse(app.buttons["workspace-menu"].exists, "the sessions home offers the workspace menu")
         shot(app, "18-home-sessions")
         session.tap()
         XCTAssertTrue(app.textViews.firstMatch.waitForExistence(timeout: 5), "a session did not open its chat")
@@ -175,7 +175,7 @@ final class ProjectsUITests: XCTestCase {
         attachment.name = "36-thread-keyboard"
         attachment.lifetime = .keepAlways
         add(attachment)
-        let directory = URL(fileURLWithPath: "/tmp/fennec-projects")
+        let directory = URL(fileURLWithPath: "/tmp/fennec-workspaces")
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try? screenshot.pngRepresentation.write(to: directory.appendingPathComponent("36-thread-keyboard.png"))
     }

@@ -194,16 +194,16 @@ private struct RoadmapQuoteSheet: Identifiable {
 }
 
 struct AgendaView: View {
-    @Environment(ProjectStore.self) private var projectStore
+    @Environment(WorkspaceStore.self) private var workspaceStore
     @State private var failedLong = false
     @State private var quoting: RoadmapQuoteSheet?
     @State private var expanded: Set<String> = []
-    let projectID: String
+    let workspaceID: String
     var openThread: ((Int) -> Void)? = nil
 
     var body: some View {
         ScrollView {
-            if let note = projectStore.knowledgeNote(projectID, "AGENDA") {
+            if let note = workspaceStore.knowledgeNote(workspaceID, "AGENDA") {
                 VStack(alignment: .leading, spacing: 18) {
                     if let sections = note.sections {
                         ForEach(Array(AgendaSection.ordered(sections).enumerated()), id: \.offset) { _, section in
@@ -234,14 +234,14 @@ struct AgendaView: View {
         .pageBackground()
         .navigationTitle(L10n.text("desktop.agenda"))
         // FEN-764: a failed first read is tried again by itself behind the skeleton.
-        .task(id: projectID) {
+        .task(id: workspaceID) {
             await LoadFailure.keepReading({
-                await projectStore.loadKnowledgeNote(projectID, "AGENDA")
-                return projectStore.knowledgeNote(projectID, "AGENDA") != nil
+                await workspaceStore.loadKnowledgeNote(workspaceID, "AGENDA")
+                return workspaceStore.knowledgeNote(workspaceID, "AGENDA") != nil
             }, long: { failedLong = $0 })
         }
         .sheet(item: $quoting) { item in
-            RoutineChannelView(projectID: projectID, draft: "", initialQuote: ChannelReplyQuote(text: item.text))
+            RoutineChannelView(workspaceID: workspaceID, draft: "", initialQuote: ChannelReplyQuote(text: item.text))
         }
     }
 
@@ -268,7 +268,7 @@ struct AgendaView: View {
             let rows = AgendaDisplayRow.build(
                 lines: lines,
                 role: role,
-                requests: projectStore.list(projectID),
+                requests: workspaceStore.list(workspaceID),
                 lineTimes: lineTimes
             )
             VStack(alignment: .leading, spacing: 6) {
@@ -276,7 +276,7 @@ struct AgendaView: View {
                     switch row.line {
                     case let .item(depth, check, text):
                         let thread = depth > 0 ? AgendaThread.parse(text) : nil
-                        let request = thread.flatMap { ref in projectStore.list(projectID).first { $0.number == ref.number } }
+                        let request = thread.flatMap { ref in workspaceStore.list(workspaceID).first { $0.number == ref.number } }
                         HStack(alignment: .center, spacing: 8) {
                             if row.hasChildren {
                                 Button {

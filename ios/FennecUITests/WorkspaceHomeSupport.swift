@@ -1,24 +1,24 @@
 import XCTest
 
-/// Steps shared by the UI tests since home became the project (FEN-108): there
-/// is no Sessions tab or new-session menu, the signed-in home is the project
+/// Steps shared by the UI tests since home became the workspace (FEN-108): there
+/// is no Sessions tab or new-session menu, the signed-in home is the workspace
 /// screen, and a session's chat opens from a thread's live card.
 extension XCUIApplication {
-    /// The signed-in home's title menu (the open project).
-    var projectHome: XCUIElement { buttons["project-menu"] }
+    /// The signed-in home's title menu (the open workspace).
+    var workspaceHome: XCUIElement { buttons["workspace-menu"] }
 
     /// The App Review demo lasts until Sign out, across launches, so a test
     /// that needs the sign-in page signs out of whatever an earlier test left.
     /// Does nothing on the sign-in page.
     func signOutIfSignedIn() {
-        guard projectHome.waitForExistence(timeout: 5) else { return }
+        guard workspaceHome.waitForExistence(timeout: 5) else { return }
         let account = buttons.matching(NSPredicate(format: "label IN %@", ["Account", "账户"])).firstMatch
         account.tap()
         let signOut = buttons.matching(NSPredicate(format: "label IN %@", ["Sign out", "退出登录"])).firstMatch
         XCTAssertTrue(signOut.waitForExistence(timeout: 5), "Account has no Sign out")
         for _ in 0..<6 { if signOut.isHittable { break }; swipeUp() }
         signOut.tap()
-        XCTAssertTrue(projectHome.waitForNonExistence(timeout: 10), "still signed in after Sign out")
+        XCTAssertTrue(workspaceHome.waitForNonExistence(timeout: 10), "still signed in after Sign out")
     }
 
     /// Signs in to the App Review demo from the email page, as App Review
@@ -38,7 +38,7 @@ extension XCUIApplication {
         codeField.tap()
         codeField.typeText(code)
         buttons["login-email-verify"].tap()
-        XCTAssertTrue(projectHome.waitForExistence(timeout: 10), "the demo's home did not open")
+        XCTAssertTrue(workspaceHome.waitForExistence(timeout: 10), "the demo's home did not open")
     }
 
     /// Opens a request's thread from home.

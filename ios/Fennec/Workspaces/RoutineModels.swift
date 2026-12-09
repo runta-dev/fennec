@@ -318,7 +318,7 @@ struct RoutineMessage: Decodable, Identifiable {
 
     /// FEN-698: splits a daily self-accepted reopen summary message into its
     /// optional intro paragraph, compact single-line rows, and trailing text.
-    func reopenSummaryLayout(projectKey: String) -> ReopenSummaryLayout? {
+    func reopenSummaryLayout(workspaceKey: String) -> ReopenSummaryLayout? {
         guard agent == true, let items = reviewItems, !items.isEmpty, items.allSatisfy({ $0.reopen == true }),
               let body, !body.isEmpty else { return nil }
         let utf8 = body.utf8
@@ -336,7 +336,7 @@ struct RoutineMessage: Decodable, Identifiable {
                 lead = String(raw[..<range.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
                 raw = String(raw[range.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
             }
-            let (reference, summary) = Self.compactReopenLine(raw, projectKey: projectKey, number: item.number)
+            let (reference, summary) = Self.compactReopenLine(raw, workspaceKey: workspaceKey, number: item.number)
             rows.append(ReopenSummaryRow(number: item.number, reference: reference, summary: summary))
             from = item.end
         }
@@ -350,8 +350,8 @@ struct RoutineMessage: Decodable, Identifiable {
         return ReopenSummaryLayout(lead: lead, rows: rows, tail: tail)
     }
 
-    static func compactReopenLine(_ raw: String, projectKey: String, number: Int) -> (String, String) {
-        let reference = projectKey.isEmpty ? "#\(number)" : "\(projectKey)-\(number)"
+    static func compactReopenLine(_ raw: String, workspaceKey: String, number: Int) -> (String, String) {
+        let reference = workspaceKey.isEmpty ? "#\(number)" : "\(workspaceKey)-\(number)"
         var single = raw
             .split(whereSeparator: \.isNewline)
             .map { $0.trimmingCharacters(in: .whitespaces) }
@@ -497,10 +497,10 @@ enum RoutineDemo {
         let routine = RoutineStatus(name: "board-patrol", builtin: true, health: "ok", cadence: 300_000_000_000,
             next: formatter.string(from: now.addingTimeInterval(180)),
             runs: [RoutineRun(at: formatter.string(from: now.addingTimeInterval(-120)), ok: true)])
-        let project = RoutineStatus(name: "ci", builtin: false, title: "Keep CI healthy", health: "ok")
+        let workspace = RoutineStatus(name: "ci", builtin: false, title: "Keep CI healthy", health: "ok")
         let bot = RoutineStatus(name: "chat-bot", builtin: false, title: "Server messages", health: "ok")
         let personal = RoutineStatus(name: "chat-personal", builtin: false, title: "Personal messages", health: "ok")
-        return RoutineFeed(ingestions: [project, routine, bot, personal], faces: ["ci": RoutineFace(what: "Check failing builds"), bot.name: RoutineFace(what: "Server messages"), personal.name: RoutineFace(what: "Personal messages")])
+        return RoutineFeed(ingestions: [workspace, routine, bot, personal], faces: ["ci": RoutineFace(what: "Check failing builds"), bot.name: RoutineFace(what: "Server messages"), personal.name: RoutineFace(what: "Personal messages")])
     }
 }
 

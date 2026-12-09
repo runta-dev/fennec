@@ -8,7 +8,7 @@ import (
 	"fennec/internal/board"
 )
 
-// boardLists keeps the request lists board-watch sent, by project, for as
+// boardLists keeps the request lists board-watch sent, by workspace, for as
 // long as the app's process lives (FEN-248). A new stream (back from the
 // background, after a reconnect) says which rows the phone still has, and
 // the cloud sends only what changed since instead of the whole list again,
@@ -33,14 +33,14 @@ type boardList struct {
 // asks for the whole list.
 const maxHaveBytes = 60 << 10
 
-// have returns the rows kept for project, by number, with their digests.
-func (b *boardLists) have(token, project string) map[string]string {
+// have returns the rows kept for workspace, by number, with their digests.
+func (b *boardLists) have(token, workspace string) map[string]string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.token != token {
 		b.token, b.lists = token, nil
 	}
-	list := b.lists[project]
+	list := b.lists[workspace]
 	if list == nil || len(list.order) == 0 {
 		return nil
 	}
@@ -57,13 +57,23 @@ func (b *boardLists) have(token, project string) map[string]string {
 }
 
 // requestsEvent is a board-watch "requests" event (internal/board watch.go).
+// The board names the workspace "project"; "workspace" is read first for a
+// board that names it so.
 type requestsEvent struct {
-	Type     string            `json:"type"`
-	Project  string            `json:"project"`
-	Reset    bool              `json:"reset,omitempty"`
-	Requests []json.RawMessage `json:"requests,omitempty"`
-	Order    []int             `json:"order,omitempty"`
-	Changed  []json.RawMessage `json:"changed,omitempty"`
+	Type      string            `json:"type"`
+	Workspace string            `json:"workspace"`
+	Project   string            `json:"project"`
+	Reset     bool              `json:"reset,omitempty"`
+	Requests  []json.RawMessage `json:"requests,omitempty"`
+	Order     []int             `json:"order,omitempty"`
+	Changed   []json.RawMessage `json:"changed,omitempty"`
+}
+
+func (e requestsEvent) id() string {
+	if e.Workspace != "" {
+		return e.Workspace
+	}
+	return e.Project
 }
 
 // apply records a requests event for token's account and returns what the
@@ -95,10 +105,10 @@ func (b *boardLists) apply(token string, event requestsEvent, whole bool) (out [
 				list.rows[n] = raw
 			}
 		}
-		b.lists[event.Project] = list
+		b.lists[event.id()] = list
 		return nil, true
 	}
-	list := b.lists[event.Project]
+	list := b.lists[event.id()]
 	if list == nil {
 		return nil, !whole
 	}
@@ -113,7 +123,7 @@ func (b *boardLists) apply(token string, event requestsEvent, whole bool) (out [
 		raw, found := rows[n]
 		if !found {
 			if raw, found = list.rows[n]; !found {
-				delete(b.lists, event.Project)
+				delete(b.lists, event.id())
 				return nil, false
 			}
 			rows[n] = raw
@@ -124,6 +134,6 @@ func (b *boardLists) apply(token string, event requestsEvent, whole bool) (out [
 	if !whole {
 		return nil, true
 	}
-	out, err := json.Marshal(map[string]any{"type": "requests", "project": event.Project, "reset": true, "requests": all})
+	out, err := json.Marshal(map[string]any{"type": "requests", "workspace": event.id(), "reset": true, "requests": all})
 	return out, err == nil
 }

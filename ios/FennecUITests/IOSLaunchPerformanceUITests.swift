@@ -172,10 +172,10 @@ final class IOSLaunchPerformanceUITests: XCTestCase {
     func testLongThreadOpensOnContentAndCanScrollHistory() throws {
         let fixture = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: Self.defaultFixturePath))) as? [String: Any])
         let metadata = try XCTUnwrap(fixture["perf_guard"] as? [String: Any])
-        let project = try XCTUnwrap(metadata["project"] as? String)
+        let workspace = try XCTUnwrap(metadata["project"] as? String)
         let numbers = try XCTUnwrap(metadata["threads"] as? [Int])
         let responses = try XCTUnwrap(fixture["responses"] as? [String: Any])
-        let requests = numbers.compactMap { responses["/v1/projects/\(project)/requests/\($0)"] as? [String: Any] }
+        let requests = numbers.compactMap { responses["/v1/projects/\(workspace)/requests/\($0)"] as? [String: Any] }
         let request = try XCTUnwrap(requests.max {
             (($0["messages"] as? [Any])?.count ?? 0) < (($1["messages"] as? [Any])?.count ?? 0)
         })
@@ -362,7 +362,7 @@ final class IOSLaunchPerformanceUITests: XCTestCase {
                 "build": Self.build,
                 "cache_contents": cacheContents,
                 "cached_first": ProcessInfo.processInfo.environment["FENNEC_IOS_CACHED_FIRST"] == "1",
-                "cached_boundary": "Separate untimed launch seeds the production Cached format from the fixture-backed store. Cached launch loads that file synchronously through ProjectStore.loadCache, with no fixture parsing or network refresh. load_cache measures Data(contentsOf:) plus JSONDecoder.decode on main; cold_start_cached ends at the loaded home second display-link tick. Process-cold, OS file cache is not evicted.",
+                "cached_boundary": "Separate untimed launch seeds the production Cached format from the fixture-backed store. Cached launch loads that file synchronously through WorkspaceStore.loadCache, with no fixture parsing or network refresh. load_cache measures Data(contentsOf:) plus JSONDecoder.decode on main; cold_start_cached ends at the loaded home second display-link tick. Process-cold, OS file cache is not evicted.",
                 "measurement_boundary": "Build \(Self.build); Debug metrics carry a _debug suffix and are diagnostics only. Cold: XCUIApplication launch dispatch to two display-link ticks after loaded home search button (kernel process start checked); pre_app_init is kernel process start to FennecApp.init; legacy XCTest wall samples retained. Warm: XCUIApplication activate dispatch to two display-link ticks after active loaded home (stale markers rejected); legacy XCTest wall samples retained. Login: in-app sign-in action to two display-link ticks after loaded home (FEN-1093); tap_to_ready starts before XCTest tap(); legacy tap-to-search-button XCTest wall retained.",
             ],
             "metrics": encodedMetrics,

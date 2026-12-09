@@ -8,15 +8,24 @@ final class PushNotificationsTests: XCTestCase {
     }
 
     func testNotificationNamesItsThread() {
+        let info: [AnyHashable: Any] = ["aps": ["alert": ["title": "Waiting for Mac"]], "fennec": ["workspace": "fennec-c98514", "number": 830]]
+        XCTAssertEqual(PushNotifications.thread(from: info), PushThread(workspace: "fennec-c98514", number: 830))
+    }
+
+    /// The cloud's APNs payload still names the workspace "project" (FEN-1133).
+    func testNotificationFromTheCloudNamesTheWorkspaceAsProject() {
         let info: [AnyHashable: Any] = ["aps": ["alert": ["title": "Waiting for Mac"]], "fennec": ["project": "fennec-c98514", "number": 830]]
-        XCTAssertEqual(PushNotifications.thread(from: info), PushThread(project: "fennec-c98514", number: 830))
+        XCTAssertEqual(PushNotifications.thread(from: info), PushThread(workspace: "fennec-c98514", number: 830))
+        XCTAssertEqual(PushNotifications.thread(from: ["fennec": ["workspace": "new", "project": "old", "number": 1]]), PushThread(workspace: "new", number: 1))
+        XCTAssertEqual(PushNotifications.thread(from: ["fennec": ["workspace": "", "project": "old", "number": 1]]), PushThread(workspace: "old", number: 1))
+        XCTAssertNil(PushNotifications.thread(from: ["fennec": ["project": "", "number": 1]]))
     }
 
     func testNotificationWithoutAThreadOpensNothing() {
         XCTAssertNil(PushNotifications.thread(from: ["aps": [:]]))
-        XCTAssertNil(PushNotifications.thread(from: ["fennec": ["project": "", "number": 1]]))
-        XCTAssertNil(PushNotifications.thread(from: ["fennec": ["project": "p", "number": 0]]))
-        XCTAssertNil(PushNotifications.thread(from: ["fennec": ["project": "p", "number": "830"]]))
+        XCTAssertNil(PushNotifications.thread(from: ["fennec": ["workspace": "", "number": 1]]))
+        XCTAssertNil(PushNotifications.thread(from: ["fennec": ["workspace": "p", "number": 0]]))
+        XCTAssertNil(PushNotifications.thread(from: ["fennec": ["workspace": "p", "number": "830"]]))
     }
 
     func testDebugBuildsUseTheAPNsSandbox() {
@@ -28,7 +37,7 @@ final class PushNotificationsTests: XCTestCase {
 
     @MainActor
     func testSignOutRemovesThisPhoneFromTheBoard() async {
-        let store = ProjectStore(core: nil)
+        let store = WorkspaceStore(core: nil)
         var calls: [String] = []
         store.boardCaller = { method, path, _ in
             // The store syncs telemetry preferences with its first board call
@@ -43,7 +52,7 @@ final class PushNotificationsTests: XCTestCase {
 
     @MainActor
     func testAnOfflineBoardDoesNotHoldUpSigningOut() async {
-        let store = ProjectStore(core: nil)
+        let store = WorkspaceStore(core: nil)
         var asked = false
         store.boardCaller = { _, _, _ in
             asked = true
@@ -58,7 +67,7 @@ final class PushNotificationsTests: XCTestCase {
 
     @MainActor
     func testAFailingBoardStillLetsSignOutFinish() async {
-        let store = ProjectStore(core: nil)
+        let store = WorkspaceStore(core: nil)
         store.boardCaller = { _, _, _ in throw URLError(.notConnectedToInternet) }
         await PushNotifications.unregister(from: store, deadline: .seconds(5))
     }

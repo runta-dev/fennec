@@ -4,11 +4,11 @@ import SwiftUI
 /// 25–32: one request's thread. Messages, then a card saying where it
 /// stands: waiting in line, starting, or the agent's live output.
 struct RequestThreadView: View {
-    @Environment(ProjectStore.self) private var projectStore
+    @Environment(WorkspaceStore.self) private var workspaceStore
     @Environment(SessionStore.self) private var sessions
-    var projectID: String
+    var workspaceID: String
     var number: Int
-    @Binding var path: [ProjectRoute]
+    @Binding var path: [WorkspaceRoute]
     @State private var draft = ""
     @State private var images = ImageDraft()
     @State private var showMenu = false
@@ -20,21 +20,21 @@ struct RequestThreadView: View {
     @State private var scrollPosition = ScrollPosition(edge: .bottom)
 
     var body: some View {
-        let project = projectStore.project(projectID)
-        let request = projectStore.thread(projectID, number)
+        let workspace = workspaceStore.workspace(workspaceID)
+        let request = workspaceStore.thread(workspaceID, number)
         Group {
-            if let project, let request {
+            if let workspace, let request {
                 Group {
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 14) {
                             if let related = request.related, !related.isEmpty {
-                                LinkedRequestsCard(related: related, project: project) { n in path.append(.thread(projectID, n)) }
+                                LinkedRequestsCard(related: related, workspace: workspace) { n in path.append(.thread(workspaceID, n)) }
                             }
                             let messages = request.messages ?? [request.latest].compactMap { $0 }
                             let hasFeedback = messages.contains { $0.fromOutside }
                             ForEach(messages) { message in
-                                ThreadMessage(message: message, project: project, showOwner: hasFeedback,
-                                              openRequest: { n in path.append(.thread(projectID, n)) })
+                                ThreadMessage(message: message, workspace: workspace, showOwner: hasFeedback,
+                                              openRequest: { n in path.append(.thread(workspaceID, n)) })
                                     .id(message.id)
                                     .accessibilityElement(children: .contain)
                                     .accessibilityIdentifier("thread-message-\(message.id)")
@@ -42,7 +42,7 @@ struct RequestThreadView: View {
                             }
                             if request.status_ == .resolved, let closed = request.closed { ClosureCard(closure: closed) }
                             if request.status_ == .failed { FailureCard(request: request) }
-                            statusCard(request, project)
+                            statusCard(request, workspace)
                             actions(request)
                             // Scroll target under everything (FEN-114). It was the
                             // status card, so opening a thread stopped above Mark
@@ -73,9 +73,9 @@ struct RequestThreadView: View {
                         scrollToLatest()
                     }
                 }
-                .safeAreaInset(edge: .bottom, spacing: 0) { bottom(request, project) }
+                .safeAreaInset(edge: .bottom, spacing: 0) { bottom(request, workspace) }
                 .toolbar {
-                    ToolbarItem(placement: .principal) { titlePill(request, project) }
+                    ToolbarItem(placement: .principal) { titlePill(request, workspace) }
                     ToolbarItem(placement: .topBarTrailing) {
                         Button { showMenu = true } label: { Image(systemName: "ellipsis").regularIconWeight() }
                             .accessibilityLabel(L10n.text("ios.request_menu"))
@@ -83,13 +83,13 @@ struct RequestThreadView: View {
                     }
                 }
                 .sheet(isPresented: $showMenu) {
-                    RequestMenuSheet(request: request, project: project, liveSession: liveSession(request),
+                    RequestMenuSheet(request: request, workspace: workspace, liveSession: liveSession(request),
                                      link: { showMenu = false; linking = true },
                                      openSession: { id in showMenu = false; path.append(.chat(id)) })
                         .presentationDetents([.medium])
                 }
-                .sheet(isPresented: $linking) { LinkSheet(project: project, request: request) }
-            } else if projectStore.threadLoadFailed.contains("\(projectID)/\(projectStore.boardNumber(projectID, number))") {
+                .sheet(isPresented: $linking) { LinkSheet(workspace: workspace, request: request) }
+            } else if workspaceStore.threadLoadFailed.contains("\(workspaceID)/\(workspaceStore.boardNumber(workspaceID, number))") {
                 // FEN-398: no skeleton forever; the page keeps reading it
                 // (every 3 s). FEN-764: only after `LoadFailure.after`.
                 LoadFailedView()
@@ -100,13 +100,13 @@ struct RequestThreadView: View {
         .pageBackground()
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
-        .projectActionAlert()
+        .workspaceActionAlert()
         .task {
             // Pushed while it is open (FEN-60); read here only without a stream.
-            projectStore.follow(thread: number, in: projectID)
+            workspaceStore.follow(thread: number, in: workspaceID)
             while !Task.isCancelled {
-                if !projectStore.pushes(thread: number, in: projectID) || projectStore.thread(projectID, number) == nil { await projectStore.loadThread(projectID, number) }
-                if let r = projectStore.thread(projectID, number), r.status_.running {
+                if !workspaceStore.pushes(thread: number, in: workspaceID) || workspaceStore.thread(workspaceID, number) == nil { await workspaceStore.loadThread(workspaceID, number) }
+                if let r = workspaceStore.thread(workspaceID, number), r.status_.running {
                     await sessions.refresh(transcripts: false)
                     // The live card's preview comes from the log, which no
                     // session list reads any more (FEN-108).
@@ -115,14 +115,14 @@ struct RequestThreadView: View {
                 try? await Task.sleep(for: .seconds(3))
             }
         }
-        .onDisappear { projectStore.unfollow(thread: number, in: projectID) }
+        .onDisappear { workspaceStore.unfollow(thread: number, in: workspaceID) }
     }
 
-    private func titlePill(_ request: BoardRequest, _ project: BoardProject) -> some View {
+    private func titlePill(_ request: BoardRequest, _ workspace: BoardWorkspace) -> some View {
         VStack(spacing: 1) {
             Text(request.title).font(.system(size: 14, weight: .semibold)).lineLimit(1)
             HStack(spacing: 4) {
-                Text(request.reference(project.key)).font(.system(size: 10.5, design: .monospaced))
+                Text(request.reference(workspace.key)).font(.system(size: 10.5, design: .monospaced))
                 Text("·")
                 Circle().fill(request.status_.color).frame(width: 6, height: 6)
                 Text(request.status_.label)
@@ -150,7 +150,7 @@ struct RequestThreadView: View {
     }
 
     @ViewBuilder
-    private func statusCard(_ request: BoardRequest, _ project: BoardProject) -> some View {
+    private func statusCard(_ request: BoardRequest, _ workspace: BoardWorkspace) -> some View {
         let live = liveSession(request)
         if request.status_.running, let live {
             LiveCard(session: live) { path.append(.chat(live.id)) }
@@ -158,8 +158,8 @@ struct RequestThreadView: View {
             // Dispatched but no session yet says Starting…; a run the phone
             // can't see (on the Mac) shows the agent and its status.
             let starting = request.runs?.last?.state == "starting"
-            WaitCard(icon: AnyView(AgentIcon(agent: request.agentKind ?? project.firstAgent ?? .claudeCode, size: 20)),
-                     title: (request.agentKind ?? project.firstAgent)?.displayName ?? "",
+            WaitCard(icon: AnyView(AgentIcon(agent: request.agentKind ?? workspace.firstAgent ?? .claudeCode, size: 20)),
+                     title: (request.agentKind ?? workspace.firstAgent)?.displayName ?? "",
                      dot: Theme.working, detail: starting ? L10n.text("desktop.thread_starting") : request.status_.label)
         }
     }
@@ -178,10 +178,10 @@ struct RequestThreadView: View {
                 Spacer(minLength: 0)
                 if request.status_ == .failed {
                     glassButton(L10n.text("desktop.retry_request"), "arrow.clockwise") {
-                        Task { await projectStore.reply(projectID, number, text: "") }
+                        Task { await workspaceStore.reply(workspaceID, number, text: "") }
                     }
                 }
-                glassButton(L10n.text("desktop.resolve"), "checkmark") { Task { await projectStore.markDone(projectID, number) } }
+                glassButton(L10n.text("desktop.resolve"), "checkmark") { Task { await workspaceStore.markDone(workspaceID, number) } }
             }
             .padding(.top, 4)
             .transition(.opacity)
@@ -200,8 +200,8 @@ struct RequestThreadView: View {
             Text(L10n.text("ios.marked_done")).font(.system(size: 15, weight: .medium))
             Spacer(minLength: 0)
             Button(L10n.text("ios.undo")) {
-                projectStore.justResolved = nil
-                Task { await projectStore.reopen(projectID, number) }
+                workspaceStore.justResolved = nil
+                Task { await workspaceStore.reopen(workspaceID, number) }
             }
             .font(.system(size: 15, weight: .semibold))
             .foregroundStyle(Theme.accent)
@@ -220,7 +220,7 @@ struct RequestThreadView: View {
     /// thread fits on screen this still shows the bottom with Mark done
     /// (FEN-114). Without messages it falls back to the bottom sentinel.
     private func scrollToLatest() {
-        let request = projectStore.thread(projectID, number)
+        let request = workspaceStore.thread(workspaceID, number)
         if let request, let last = (request.messages ?? [request.latest].compactMap { $0 }).last {
             scrollPosition.scrollTo(id: last.id, anchor: .top)
         } else {
@@ -228,9 +228,9 @@ struct RequestThreadView: View {
         }
     }
 
-    private func bottom(_ request: BoardRequest, _ project: BoardProject) -> some View {
+    private func bottom(_ request: BoardRequest, _ workspace: BoardWorkspace) -> some View {
         VStack(spacing: 8) {
-            if projectStore.justResolved == "\(projectID)/\(projectStore.boardNumber(projectID, number))" { resolvedBanner }
+            if workspaceStore.justResolved == "\(workspaceID)/\(workspaceStore.boardNumber(workspaceID, number))" { resolvedBanner }
             ImageDraftStrip(draft: $images).padding(.horizontal, 16)
             HStack(alignment: .bottom, spacing: 8) {
                 ImagePickerButton(draft: $images)
@@ -249,7 +249,7 @@ struct RequestThreadView: View {
                     // FEN-220: a done request offers Reopen where Send goes;
                     // typing brings Send back (a message reopens it too).
                     Button(L10n.text("desktop.reopen")) {
-                        Task { await projectStore.reopen(projectID, number) }
+                        Task { await workspaceStore.reopen(workspaceID, number) }
                     }
                     .font(.system(size: 14, weight: .medium))
                     .foregroundStyle(Theme.fg)
@@ -276,7 +276,7 @@ struct RequestThreadView: View {
             .padding(.bottom, 6)
         }
         .keepsKeyboard()
-        .animation(.spring(duration: 0.4, bounce: 0.3), value: projectStore.justResolved)
+        .animation(.spring(duration: 0.4, bounce: 0.3), value: workspaceStore.justResolved)
     }
 
     private func placeholder(_ request: BoardRequest) -> String {
@@ -300,7 +300,7 @@ struct RequestThreadView: View {
         composerResetRevision += 1
         images = ImageDraft()
         Task {
-            if await projectStore.reply(projectID, number, text: text, images: sent.done) { return }
+            if await workspaceStore.reply(workspaceID, number, text: text, images: sent.done) { return }
             if draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 draft = text
                 composerResetRevision += 1
@@ -394,28 +394,28 @@ struct FailureCard: View {
 }
 
 struct SessionFailureNotice: View {
-    @Environment(ProjectStore.self) private var projects
+    @Environment(WorkspaceStore.self) private var workspaces
     var sessionID: String
     @State private var retrying = false
 
     private var failedThread: (String, BoardRequest)? {
-        for (project, requests) in projects.requests {
+        for (workspace, requests) in workspaces.requests {
             for summary in requests {
-                let request = projects.thread(project, summary.number) ?? summary
-                if request.status_ == .failed && request.runSessions.contains(sessionID) { return (project, request) }
+                let request = workspaces.thread(workspace, summary.number) ?? summary
+                if request.status_ == .failed && request.runSessions.contains(sessionID) { return (workspace, request) }
             }
         }
         return nil
     }
 
     var body: some View {
-        if let (project, request) = failedThread {
+        if let (workspace, request) = failedThread {
             VStack(alignment: .leading, spacing: 10) {
                 FailureCard(request: request)
                 Button(L10n.text("desktop.retry_request")) {
                     retrying = true
                     Task {
-                        _ = await projects.reply(project, request.number, text: "")
+                        _ = await workspaces.reply(workspace, request.number, text: "")
                         retrying = false
                     }
                 }
@@ -462,14 +462,14 @@ struct ClosureCard: View {
 /// One message: yours in a bubble, an agent's as a reply with its name.
 struct ThreadMessage: View {
     var message: BoardMessage
-    var project: BoardProject
-    /// The thread has Feedback (FEN-222): the project's people get an Owner badge.
+    var workspace: BoardWorkspace
+    /// The thread has Feedback (FEN-222): the workspace's people get an Owner badge.
     var showOwner = false
     var openRequest: (Int) -> Void
 
     var body: some View {
         if let external = message.external, !message.fromAgent {
-            // Feedback from outside the project: name, channel, then the setup it came from.
+            // Feedback from outside the workspace: name, channel, then the setup it came from.
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 7) {
                     Text(external.name).foregroundStyle(Theme.fg)
@@ -525,7 +525,7 @@ struct ThreadMessage: View {
     /// THI-<n> links open that thread here; others open as usual.
     private func route(_ url: URL) -> OpenURLAction.Result {
         let text = url.absoluteString
-        if let range = text.range(of: "\(project.key)-", options: .backwards),
+        if let range = text.range(of: "\(workspace.key)-", options: .backwards),
            let n = Int(text[range.upperBound...].prefix { $0.isNumber }), !text.hasPrefix("http") {
             openRequest(n)
             return .handled
@@ -550,7 +550,7 @@ struct MessageChip: View {
 
 /// Images in a message: the board's thumbnails; tap for the full image.
 struct AttachmentThumbnails: View {
-    @Environment(ProjectStore.self) private var projectStore
+    @Environment(WorkspaceStore.self) private var workspaceStore
     var attachments: [BoardAttachment]
     var trailing: Bool
     @State private var shown: BoardAttachment?
@@ -619,7 +619,7 @@ struct AttachmentThumbnails: View {
     private func open(_ a: BoardAttachment) {
         full = nil; failed = false; shown = a
         Task {
-            do { full = UIImage(data: try await projectStore.imageData(a)) ; failed = full == nil }
+            do { full = UIImage(data: try await workspaceStore.imageData(a)) ; failed = full == nil }
             catch { failed = true }
         }
     }
@@ -628,7 +628,7 @@ struct AttachmentThumbnails: View {
 /// Linked requests at the top of a thread (31), like the desktop.
 struct LinkedRequestsCard: View {
     var related: [BoardRelated]
-    var project: BoardProject
+    var workspace: BoardWorkspace
     var open: (Int) -> Void
     @State private var expanded = false
 
@@ -641,7 +641,7 @@ struct LinkedRequestsCard: View {
                 Button { open(r.number) } label: {
                     HStack(spacing: 8) {
                         Text(r.label).font(.system(size: 11.5)).foregroundStyle(Theme.fg3).frame(width: 82, alignment: .leading).lineLimit(1)
-                        Text("\(project.key)-\(r.number)").font(.system(size: 11.5, design: .monospaced)).foregroundStyle(Theme.fg3)
+                        Text("\(workspace.key)-\(r.number)").font(.system(size: 11.5, design: .monospaced)).foregroundStyle(Theme.fg3)
                         Text(r.title).font(.system(size: 13.5)).lineLimit(1)
                         Spacer(minLength: 4)
                         let status = RequestStatus(board: r.status)
@@ -671,10 +671,10 @@ struct LinkedRequestsCard: View {
 // MARK: Thread menu (30)
 
 struct RequestMenuSheet: View {
-    @Environment(ProjectStore.self) private var projectStore
+    @Environment(WorkspaceStore.self) private var workspaceStore
     @Environment(\.dismiss) private var dismiss
     var request: BoardRequest
-    var project: BoardProject
+    var workspace: BoardWorkspace
     var liveSession: Session?
     var link: () -> Void
     var openSession: (String) -> Void
@@ -683,18 +683,18 @@ struct RequestMenuSheet: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(spacing: 12) {
-                    RequestIcon(request: request, project: project, size: 36)
+                    RequestIcon(request: request, workspace: workspace, size: 36)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(request.title).font(.system(size: 16, weight: .medium)).lineLimit(2)
-                        Text([request.reference(project.key), project.name, request.status_.label, request.author.map { projectStore.shownAuthor($0) } ?? ""]
+                        Text([request.reference(workspace.key), workspace.name, request.status_.label, request.author.map { workspaceStore.shownAuthor($0) } ?? ""]
                             .filter { !$0.isEmpty }.joined(separator: " · "))
                             .font(.system(size: 13)).foregroundStyle(Theme.fg2)
                     }
                 }
                 ListCard {
                     row("link", L10n.text("ios.link_to_request")) { link() }
-                    row("doc.on.doc", L10n.text("ios.copy_reference", values: ["ref": request.reference(project.key)])) {
-                        UIPasteboard.general.string = request.reference(project.key); dismiss()
+                    row("doc.on.doc", L10n.text("ios.copy_reference", values: ["ref": request.reference(workspace.key)])) {
+                        UIPasteboard.general.string = request.reference(workspace.key); dismiss()
                     }
                     if let liveSession {
                         row("terminal", L10n.text("desktop.view_session"), last: true) { openSession(liveSession.id) }
@@ -704,7 +704,7 @@ struct RequestMenuSheet: View {
                     }
                 }
                 if request.status_.canMarkDone {
-                    ListCard { row("checkmark", L10n.text("desktop.resolve"), last: true) { Task { await projectStore.markDone(project.id, request.number) }; dismiss() } }
+                    ListCard { row("checkmark", L10n.text("desktop.resolve"), last: true) { Task { await workspaceStore.markDone(workspace.id, request.number) }; dismiss() } }
                 }
             }
             .padding(16)
@@ -720,18 +720,18 @@ struct RequestMenuSheet: View {
 // MARK: Link sheet (31b)
 
 struct LinkSheet: View {
-    @Environment(ProjectStore.self) private var projectStore
+    @Environment(WorkspaceStore.self) private var workspaceStore
     @Environment(\.dismiss) private var dismiss
-    var project: BoardProject
+    var workspace: BoardWorkspace
     var request: BoardRequest
     @State private var kind = "related"
     @State private var query = ""
 
     var body: some View {
-        let linked = Set((projectStore.thread(project.id, request.number)?.related ?? []).filter { $0.incoming != true }.map(\.number))
+        let linked = Set((workspaceStore.thread(workspace.id, request.number)?.related ?? []).filter { $0.incoming != true }.map(\.number))
         let q = query.trimmingCharacters(in: .whitespaces)
         let digits = q.uppercased().split(separator: "-").last.map(String.init) ?? q
-        let candidates = projectStore.list(project.id)
+        let candidates = workspaceStore.list(workspace.id)
             .filter { $0.number != request.number && !linked.contains($0.number) }
             .filter { q.isEmpty || $0.title.localizedCaseInsensitiveContains(q) || String($0.number).hasPrefix(digits) }
             .sorted { $0.updatedDate > $1.updatedDate }
@@ -756,8 +756,8 @@ struct LinkSheet: View {
                     LazyVStack(spacing: 0) {
                         ForEach(candidates.prefix(40)) { r in
                             Button {
-                                Task { await projectStore.link(project.id, request.number, to: r.number, kind: kind); dismiss() }
-                            } label: { RequestRow(request: r, project: project, line: r.status_.label) }
+                                Task { await workspaceStore.link(workspace.id, request.number, to: r.number, kind: kind); dismiss() }
+                            } label: { RequestRow(request: r, workspace: workspace, line: r.status_.label) }
                             .buttonStyle(.plain)
                         }
                     }
@@ -765,7 +765,7 @@ struct LinkSheet: View {
             }
             .padding(16)
             .pageBackground()
-            .navigationTitle(L10n.text("ios.link_title", values: ["ref": request.reference(project.key)]))
+            .navigationTitle(L10n.text("ios.link_title", values: ["ref": request.reference(workspace.key)]))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button(L10n.text("desktop.cancel")) { dismiss() } } }
         }
@@ -784,7 +784,7 @@ struct ImageDraft: Equatable {
 }
 
 struct ImagePickerButton<Content: View>: View {
-    @Environment(ProjectStore.self) private var projectStore
+    @Environment(WorkspaceStore.self) private var workspaceStore
     @Binding var draft: ImageDraft
     /// Draws the button; gets whether an upload is running.
     var content: (Bool) -> Content
@@ -821,7 +821,7 @@ struct ImagePickerButton<Content: View>: View {
                 draft.error = L10n.text("desktop.request_image_error"); continue
             }
             do {
-                let attachment = try await projectStore.upload(bytes)
+                let attachment = try await workspaceStore.upload(bytes)
                 if !draft.done.contains(attachment) { draft.done.append(attachment) }
                 draft.previews[attachment.id] = image
             } catch {

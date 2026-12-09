@@ -17,9 +17,9 @@ struct ChannelReplyQuote: Equatable {
 
 struct RoutineChannelView: View {
     @FocusState private var composerFocused: Bool
-    var projectID: String
+    var workspaceID: String
     @State var draft: String
-    @Environment(ProjectStore.self) private var projectStore
+    @Environment(WorkspaceStore.self) private var workspaceStore
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @State private var channel: RoutineChannel?
@@ -30,8 +30,8 @@ struct RoutineChannelView: View {
     @State private var loadingOlder = false
     @State private var expandedReopenMessages: Set<Int> = []
 
-    init(projectID: String, draft: String = "", initialQuote: ChannelReplyQuote? = nil) {
-        self.projectID = projectID
+    init(workspaceID: String, draft: String = "", initialQuote: ChannelReplyQuote? = nil) {
+        self.workspaceID = workspaceID
         _draft = State(initialValue: draft)
         _replying = State(initialValue: initialQuote)
     }
@@ -51,19 +51,19 @@ struct RoutineChannelView: View {
                             if let quote = message.quote {
                                 Text(channelPlainText(quote.body ?? "")).font(.caption).foregroundStyle(.secondary).lineLimit(2)
                             }
-                            Text(message.agent == true ? "Fennec" : projectStore.shownAuthor(message.author))
+                            Text(message.agent == true ? "Fennec" : workspaceStore.shownAuthor(message.author))
                                 .font(.caption).foregroundStyle(.secondary)
                             if let proposal = message.proposal, proposal.isRoutine, let routine = proposal.watcher {
                                 Text(routine.displayTitle).fontWeight(.medium)
                             }
-                            if let summary = message.reopenSummaryLayout(projectKey: projectKey) {
+                            if let summary = message.reopenSummaryLayout(workspaceKey: workspaceKey) {
                                 reopenSummaryView(message.id, summary)
                             } else if message.form?.fields?.count != 1 || message.form?.fields?.first?.label.trimmingCharacters(in: .whitespacesAndNewlines) != message.body?.trimmingCharacters(in: .whitespacesAndNewlines) {
                                 MarkdownText(text: FormResponseText.readable(message.body ?? "")).textSelection(.enabled)
                             }
-                            ChannelMessageImages(projectID: projectID, message: message)
+                            ChannelMessageImages(workspaceID: workspaceID, message: message)
                             if let form = message.form {
-                                MessageFormView(projectID: projectID, messageID: message.id, form: form, refresh: { await load() }, returnFocus: { composerFocused = true }, screenEnded: endedScreen)
+                                MessageFormView(workspaceID: workspaceID, messageID: message.id, form: form, refresh: { await load() }, returnFocus: { composerFocused = true }, screenEnded: endedScreen)
                             }
                             if let proposal = message.proposal, proposal.isRoutine || proposal.isDecision {
                                 if proposal.action != "agenda" { proposalActions(message.id, proposal) }
@@ -95,7 +95,7 @@ struct RoutineChannelView: View {
                                     Button {
                                         Task {
                                             do {
-                                                let data = try await projectStore.imageData(image)
+                                                let data = try await workspaceStore.imageData(image)
                                                 guard let decoded = UIImage(data: data) else { failed = true; return }
                                                 UIPasteboard.general.image = decoded
                                             } catch { failed = true }
@@ -154,8 +154,8 @@ struct RoutineChannelView: View {
         }
     }
 
-    private var projectKey: String {
-        projectStore.projects.first(where: { $0.id == projectID })?.key ?? ""
+    private var workspaceKey: String {
+        workspaceStore.workspaces.first(where: { $0.id == workspaceID })?.key ?? ""
     }
 
     @ViewBuilder private func reopenSummaryView(_ messageID: Int, _ summary: ReopenSummaryLayout) -> some View {
@@ -174,7 +174,7 @@ struct RoutineChannelView: View {
         VStack(alignment: .leading, spacing: 4) {
             if expanded {
                 ForEach(summary.rows) { row in
-                    let status = projectStore.requests[projectID]?.first(where: { $0.number == row.number })?.status
+                    let status = workspaceStore.requests[workspaceID]?.first(where: { $0.number == row.number })?.status
                     HStack(spacing: 8) {
                         HStack(spacing: 6) {
                             Text(row.reference)
@@ -191,7 +191,7 @@ struct RoutineChannelView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         if status == nil || status == "resolved" {
                             Button(L10n.text("desktop.reopen")) {
-                                Task { await projectStore.reopen(projectID, row.number) }
+                                Task { await workspaceStore.reopen(workspaceID, row.number) }
                             }
                             .font(.caption.weight(.medium))
                             .foregroundStyle(.secondary)
@@ -278,7 +278,7 @@ struct RoutineChannelView: View {
     private func load() async {
         let span = channel == nil ? Telemetry.shared.begin(.channelOpen) : nil
         do {
-            let page = try await projectStore.routineChannel(projectID)
+            let page = try await workspaceStore.routineChannel(workspaceID)
             if channel == nil { hasOlder = page.older == true }
             merge(page)
             failed = false
@@ -305,7 +305,7 @@ struct RoutineChannelView: View {
         loadingOlder = true
         defer { loadingOlder = false }
         do {
-            let page = try await projectStore.routineChannel(projectID, before: before)
+            let page = try await workspaceStore.routineChannel(workspaceID, before: before)
             hasOlder = page.older == true
             merge(page, isOlder: true)
         } catch { failed = true }
@@ -317,8 +317,8 @@ struct RoutineChannelView: View {
         busy = true
         defer { busy = false }
         do {
-            try await projectStore.sendRoutineMessage(
-                projectID,
+            try await workspaceStore.sendRoutineMessage(
+                workspaceID,
                 text: text,
                 quote: replying?.messageID,
                 quoteText: replying?.messageID == nil ? replying?.body : nil
@@ -333,7 +333,7 @@ struct RoutineChannelView: View {
     private func decide(_ id: Int, _ decision: String) async {
         busy = true
         defer { busy = false }
-        do { try await projectStore.decideRoutine(projectID, message: id, decision: decision); await load() }
+        do { try await workspaceStore.decideRoutine(workspaceID, message: id, decision: decision); await load() }
         catch { failed = true }
     }
 }
@@ -363,9 +363,9 @@ func channelLinks(_ source: String) -> [URL] {
 }
 
 private struct ChannelMessageImages: View {
-    var projectID: String
+    var workspaceID: String
     var message: RoutineMessage
-    @Environment(ProjectStore.self) private var projectStore
+    @Environment(WorkspaceStore.self) private var workspaceStore
     @State private var thumbnails: [String: String] = [:]
 
     private var images: [BoardAttachment] {
@@ -378,11 +378,11 @@ private struct ChannelMessageImages: View {
 
     var body: some View {
         AttachmentThumbnails(attachments: images, trailing: message.agent != true)
-            .task(id: "\(projectID)/\(message.id)") {
+            .task(id: "\(workspaceID)/\(message.id)") {
                 guard images.contains(where: { $0.thumbnail?.isEmpty != false }) else { return }
                 while !Task.isCancelled {
                     do {
-                        thumbnails = try await projectStore.channelThumbnails(projectID, message: message.id)
+                        thumbnails = try await workspaceStore.channelThumbnails(workspaceID, message: message.id)
                         return
                     } catch {
                         do { try await Task.sleep(for: .seconds(5)) } catch { return }

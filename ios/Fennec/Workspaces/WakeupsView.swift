@@ -76,10 +76,10 @@ private enum TimelineNode: Identifiable {
 }
 
 struct WakeupsView: View {
-    let projectID: String
+    let workspaceID: String
     let openThread: (Int) -> Void
 
-    @Environment(ProjectStore.self) private var projectStore
+    @Environment(WorkspaceStore.self) private var workspaceStore
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -143,18 +143,18 @@ struct WakeupsView: View {
         .background(Theme.bg)
         .navigationTitle(L10n.text("desktop.wakeups"))
         .navigationBarTitleDisplayMode(.inline)
-        .task(id: projectID) { await reload() }
+        .task(id: workspaceID) { await reload() }
         .refreshable { await reload() }
     }
 
     private var activeNeedsYou: [BoardRequest] {
-        projectStore.list(projectID)
+        workspaceStore.list(workspaceID)
             .filter { $0.status_.needsYou }
             .sorted { $0.updatedDate > $1.updatedDate }
     }
 
     private var activeRunning: [BoardRequest] {
-        projectStore.list(projectID)
+        workspaceStore.list(workspaceID)
             .filter { $0.status_.running }
             .sorted { ($0.createdDate, $0.number) > ($1.createdDate, $1.number) }
     }
@@ -182,7 +182,7 @@ struct WakeupsView: View {
 
     @ViewBuilder
     private var activeThreadsSection: some View {
-        if let project = projectStore.projects.first(where: { $0.id == projectID }) {
+        if let workspace = workspaceStore.workspaces.first(where: { $0.id == workspaceID }) {
             let needs = activeNeedsYou
             let running = activeRunning
             if !needs.isEmpty || !running.isEmpty {
@@ -191,7 +191,7 @@ struct WakeupsView: View {
                         activeThreadsGroup(
                             title: L10n.text("desktop.needs_you"),
                             rows: needs,
-                            project: project,
+                            workspace: workspace,
                             topPadding: 0
                         )
                         .transition(activeRowTransition)
@@ -200,7 +200,7 @@ struct WakeupsView: View {
                         activeThreadsGroup(
                             title: L10n.text("desktop.working"),
                             rows: running,
-                            project: project,
+                            workspace: workspace,
                             topPadding: needs.isEmpty ? 0 : 8
                         )
                         .transition(activeRowTransition)
@@ -214,7 +214,7 @@ struct WakeupsView: View {
     private func activeThreadsGroup(
         title: String,
         rows: [BoardRequest],
-        project: BoardProject,
+        workspace: BoardWorkspace,
         topPadding: CGFloat
     ) -> some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -234,7 +234,7 @@ struct WakeupsView: View {
             ForEach(Array(rows.enumerated()), id: \.element.id) { idx, r in
                 VStack(spacing: 0) {
                     Button { openThread(r.number) } label: {
-                        RequestRow(request: r, project: project, line: r.latestLine)
+                        RequestRow(request: r, workspace: workspace, line: r.latestLine)
                     }
                     .buttonStyle(.plain)
                     if idx + 1 < rows.count {
@@ -254,7 +254,7 @@ struct WakeupsView: View {
         loadError = nil
         defer { loading = false }
         do {
-            feed = try await projectStore.wakeups(projectID, limit: 50)
+            feed = try await workspaceStore.wakeups(workspaceID, limit: 50)
         } catch {
             loadError = error.localizedDescription
         }
@@ -265,7 +265,7 @@ struct WakeupsView: View {
               let cursor = current.nextBefore, !cursor.isEmpty else { return }
         loadingMore = true
         defer { loadingMore = false }
-        if let page = try? await projectStore.wakeups(projectID, before: cursor, limit: 50) {
+        if let page = try? await workspaceStore.wakeups(workspaceID, before: cursor, limit: 50) {
             var updated = current
             var existing = Set((updated.events ?? []).map(\.id))
             var merged = updated.events ?? []

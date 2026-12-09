@@ -6,8 +6,8 @@ import SwiftUI
 /// Home reads the list; this view only shows it.
 struct SessionsList: View {
     @Environment(SessionStore.self) private var store
-    @Environment(ProjectStore.self) private var projectStore
-    @Binding var path: [ProjectRoute]
+    @Environment(WorkspaceStore.self) private var workspaceStore
+    @Binding var path: [WorkspaceRoute]
     var onStartRequest: ((AgentKind) -> Void)? = nil
 
     var body: some View {
@@ -41,7 +41,7 @@ struct SessionsList: View {
 
     private var emptyState: some View {
         let agents = store.newSessionAgents
-        let canStart = projectStore.selected != nil && !agents.isEmpty && onStartRequest != nil
+        let canStart = workspaceStore.selected != nil && !agents.isEmpty && onStartRequest != nil
         return VStack(spacing: 6) {
             Text(L10n.text("ios.sessions_empty_title"))
                 .font(.rowTitle)
@@ -94,11 +94,11 @@ struct SessionsList: View {
         }
     }
 
-    /// The request a session works on ("TASK-5"), when its project is known.
+    /// The request a session works on ("TASK-5"), when its workspace is known.
     private func reference(_ session: Session) -> String? {
-        guard let id = session.boardProject, let number = session.boardRequest,
-              let project = projectStore.project(id) else { return nil }
-        return "\(project.key)-\(number)"
+        guard let id = session.boardWorkspace, let number = session.boardRequest,
+              let workspace = workspaceStore.workspace(id) else { return nil }
+        return "\(workspace.key)-\(number)"
     }
 }
 

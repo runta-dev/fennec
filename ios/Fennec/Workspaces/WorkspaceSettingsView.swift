@@ -1,37 +1,37 @@
 import SwiftUI
 
-/// 34 Project settings: the desktop's settings as a grouped list.
-struct ProjectSettingsView: View {
-    @Environment(ProjectStore.self) private var projectStore
+/// 34 Workspace settings: the desktop's settings as a grouped list.
+struct WorkspaceSettingsView: View {
+    @Environment(WorkspaceStore.self) private var workspaceStore
     @Environment(SessionStore.self) private var sessions
     @Environment(\.dismiss) private var dismiss
-    var projectID: String
-    @Binding var path: [ProjectRoute]
+    var workspaceID: String
+    @Binding var path: [WorkspaceRoute]
     @State private var name = ""
     @State private var summary = ""
     @State private var repository = ""
 
     var body: some View {
-        if let project = projectStore.project(projectID) {
+        if let workspace = workspaceStore.workspace(workspaceID) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
                     GroupHeader(title: L10n.text("desktop.general")).padding(.horizontal, -18)
                     ListCard {
-                        field(L10n.text("desktop.name"), $name) { save(project, ["name": name.trimmingCharacters(in: .whitespaces)]) }
+                        field(L10n.text("desktop.name"), $name) { save(workspace, ["name": name.trimmingCharacters(in: .whitespaces)]) }
                         ListRow(title: L10n.text("desktop.key")) {
-                            Text(project.key).font(.system(size: 15, design: .monospaced)).foregroundStyle(Theme.fg3)
+                            Text(workspace.key).font(.system(size: 15, design: .monospaced)).foregroundStyle(Theme.fg3)
                         }
-                        field(L10n.text("desktop.description"), $summary) { save(project, ["description": summary]) }
+                        field(L10n.text("desktop.description"), $summary) { save(workspace, ["description": summary]) }
                         field(L10n.text("desktop.repository"), $repository, last: true, placeholder: "owner/repo") {
-                            save(project, ["repository": repository.trimmingCharacters(in: .whitespaces)])
+                            save(workspace, ["repository": repository.trimmingCharacters(in: .whitespaces)])
                         }
                     }
                     GroupHeader(title: L10n.text("desktop.execution")).padding(.horizontal, -18)
                     ListCard {
-                        Button { path.append(.workers(project.id)) } label: {
-                            ListRow(title: L10n.text("desktop.agents")) { trailing(project.workers.filter(\.on).compactMap { $0.kind?.displayName }.joined(separator: ", ")) }
+                        Button { path.append(.workers(workspace.id)) } label: {
+                            ListRow(title: L10n.text("desktop.agents")) { trailing(workspace.workers.filter(\.on).compactMap { $0.kind?.displayName }.joined(separator: ", ")) }
                         }.buttonStyle(.plain)
-                        dispatchRows(project)
+                        dispatchRows(workspace)
                     }
                 }
                 .padding(16)
@@ -40,23 +40,23 @@ struct ProjectSettingsView: View {
             .navigationTitle(L10n.text("desktop.project_settings"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.hidden, for: .tabBar)
-            .onAppear { name = project.name; summary = project.description ?? ""; repository = project.repository ?? "" }
+            .onAppear { name = workspace.name; summary = workspace.description ?? ""; repository = workspace.repository ?? "" }
             .task { await sessions.loadCloudAgentsIfStale() }
-            .projectActionAlert()
+            .workspaceActionAlert()
         }
     }
 
     /// FEN-491: one agent for every thread, or several picked by what is
     /// left of each plan among the ones turned on here (#896). The choices
     /// are every agent that can start on the cloud computer.
-    @ViewBuilder private func dispatchRows(_ project: BoardProject) -> some View {
-        let single = project.singleAgent
-        let pool = project.pool
+    @ViewBuilder private func dispatchRows(_ workspace: BoardWorkspace) -> some View {
+        let single = workspace.singleAgent
+        let pool = workspace.pool
         let agents = sessions.readyAgents + (pool + [single].compactMap { $0 }).filter { !sessions.readyAgents.contains($0) }
         ListRow(title: L10n.text("desktop.dispatch")) {
             Picker("", selection: Binding(
                 get: { single != nil },
-                set: { one in save(project, ["dispatch": one ? "single" : "multiple"]) }
+                set: { one in save(workspace, ["dispatch": one ? "single" : "multiple"]) }
             )) {
                 Text(L10n.text("desktop.dispatch_single")).tag(true)
                 Text(L10n.text("desktop.dispatch_multiple")).tag(false)
@@ -66,7 +66,7 @@ struct ProjectSettingsView: View {
             ListRow(title: L10n.text("desktop.agent"), showDivider: false) {
                 Picker("", selection: Binding(
                     get: { single },
-                    set: { kind in save(project, ["dispatch": "single", "agent": kind.launcherID]) }
+                    set: { kind in save(workspace, ["dispatch": "single", "agent": kind.launcherID]) }
                 )) {
                     ForEach(agents) { Text($0.displayName).tag($0) }
                 }.labelsHidden().tint(Theme.fg2)
@@ -80,7 +80,7 @@ struct ProjectSettingsView: View {
                         set: { now in
                             let next = now ? pool + [kind] : pool.filter { $0 != kind }
                             guard !next.isEmpty else { return }
-                            save(project, ["dispatch": "multiple", "agents": next.map(\.launcherID)])
+                            save(workspace, ["dispatch": "multiple", "agents": next.map(\.launcherID)])
                         }
                     )).labelsHidden().tint(Theme.accent)
                     // #896: never none; the last one stays on.
@@ -109,25 +109,25 @@ struct ProjectSettingsView: View {
         }
     }
 
-    private func save(_ project: BoardProject, _ change: [String: Any]) {
+    private func save(_ workspace: BoardWorkspace, _ change: [String: Any]) {
         Task {
-            if !(await projectStore.update(project.id, change)) {
-                name = project.name; summary = project.description ?? ""; repository = project.repository ?? ""
+            if !(await workspaceStore.update(workspace.id, change)) {
+                name = workspace.name; summary = workspace.description ?? ""; repository = workspace.repository ?? ""
             }
         }
     }
 }
 
-/// 35 The project's agents, in order; the first enabled one takes new requests.
-struct ProjectWorkersView: View {
-    @Environment(ProjectStore.self) private var projectStore
-    var projectID: String
+/// 35 The workspace's agents, in order; the first enabled one takes new requests.
+struct WorkspaceWorkersView: View {
+    @Environment(WorkspaceStore.self) private var workspaceStore
+    var workspaceID: String
 
     var body: some View {
-        if let project = projectStore.project(projectID) {
+        if let workspace = workspaceStore.workspace(workspaceID) {
             List {
                 Section {
-                    ForEach(Array(project.workers.enumerated()), id: \.offset) { index, worker in
+                    ForEach(Array(workspace.workers.enumerated()), id: \.offset) { index, worker in
                         HStack(spacing: 12) {
                             if let kind = worker.kind { AgentIcon(agent: kind, size: 24) }
                             VStack(alignment: .leading, spacing: 1) {
@@ -137,38 +137,38 @@ struct ProjectWorkersView: View {
                             }
                             Spacer()
                             Toggle("", isOn: Binding(get: { worker.on }, set: { on in
-                                var workers = project.workers
+                                var workers = workspace.workers
                                 workers[index].on = on
                                 guard workers.contains(where: \.on) else { return }
-                                Task { await projectStore.setWorkers(project.id, workers) }
+                                Task { await workspaceStore.setWorkers(workspace.id, workers) }
                             }))
                             .labelsHidden().tint(Theme.accent)
                         }
                         .listRowBackground(Theme.surface)
                     }
                     .onMove { from, to in
-                        var workers = project.workers
+                        var workers = workspace.workers
                         workers.move(fromOffsets: from, toOffset: to)
-                        Task { await projectStore.setWorkers(project.id, workers) }
+                        Task { await workspaceStore.setWorkers(workspace.id, workers) }
                     }
                     .onDelete { offsets in
-                        var workers = project.workers
+                        var workers = workspace.workers
                         workers.remove(atOffsets: offsets)
                         guard workers.contains(where: \.on) else { return }
-                        Task { await projectStore.setWorkers(project.id, workers) }
+                        Task { await workspaceStore.setWorkers(workspace.id, workers) }
                     }
                 } footer: {
                     Text(L10n.text("desktop.agents_hint")).font(.system(size: 12.5)).foregroundStyle(Theme.fg3)
                 }
                 Section {
                     Menu {
-                        ForEach(AgentKind.allCases.filter { kind in !project.workers.contains { $0.agent == kind.launcherID } }) { kind in
-                            Button { Task { await projectStore.setWorkers(project.id, project.workers + [BoardWorker(agent: kind.launcherID)]) } } label: {
+                        ForEach(AgentKind.allCases.filter { kind in !workspace.workers.contains { $0.agent == kind.launcherID } }) { kind in
+                            Button { Task { await workspaceStore.setWorkers(workspace.id, workspace.workers + [BoardWorker(agent: kind.launcherID)]) } } label: {
                                 Label { Text(kind.displayName) } icon: { AgentIcon(agent: kind, size: 20) }
                             }
                         }
                     } label: { Label { Text(L10n.text("desktop.add_worker")) } icon: { Image(systemName: "plus").regularIconWeight() }.foregroundStyle(Theme.accent) }
-                    .disabled(project.workers.count >= 12)
+                    .disabled(workspace.workers.count >= 12)
                     .listRowBackground(Theme.surface)
                 }
             }
@@ -178,14 +178,14 @@ struct ProjectWorkersView: View {
             .navigationTitle(L10n.text("desktop.agents"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.hidden, for: .tabBar)
-            .projectActionAlert()
+            .workspaceActionAlert()
         }
     }
 }
 
-/// 36 New project.
-struct NewProjectSheet: View {
-    @Environment(ProjectStore.self) private var projectStore
+/// 36 New workspace.
+struct NewWorkspaceSheet: View {
+    @Environment(WorkspaceStore.self) private var workspaceStore
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""
     @State private var key = ""
@@ -195,7 +195,7 @@ struct NewProjectSheet: View {
     @State private var creating = false
 
     var body: some View {
-        let orgs = Array(Set(projectStore.projects.compactMap(\.org).filter { !$0.isEmpty })).sorted()
+        let orgs = Array(Set(workspaceStore.workspaces.compactMap(\.org).filter { !$0.isEmpty })).sorted()
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
@@ -203,7 +203,7 @@ struct NewProjectSheet: View {
                         ListRow(title: L10n.text("desktop.name")) {
                             TextField("", text: $name).multilineTextAlignment(.trailing)
                                 .onChange(of: name) { _, v in if !keyEdited { key = Self.suggestKey(v) } }
-                                .accessibilityIdentifier("new-project-name")
+                                .accessibilityIdentifier("new-workspace-name")
                         }
                         ListRow(title: L10n.text("desktop.key")) {
                             TextField("", text: Binding(get: { key }, set: { key = String($0.uppercased().filter { $0.isASCII && ($0.isLetter || $0.isNumber) }.prefix(6)); keyEdited = true }))
@@ -240,19 +240,19 @@ struct NewProjectSheet: View {
                         creating = true
                         Task {
                             defer { creating = false }
-                            if await projectStore.create(name: name.trimmingCharacters(in: .whitespaces), key: key,
+                            if await workspaceStore.create(name: name.trimmingCharacters(in: .whitespaces), key: key,
                                                    repository: repository.trimmingCharacters(in: .whitespaces), org: org) != nil {
                                 dismiss()
                             }
                         }
                     }
                     .disabled(creating || name.trimmingCharacters(in: .whitespaces).isEmpty)
-                    .accessibilityIdentifier("create-project")
+                    .accessibilityIdentifier("create-workspace")
                 }
             }
-            .projectActionAlert()
+            .workspaceActionAlert()
         }
-        .onAppear { org = projectStore.selected?.org ?? "" }
+        .onAppear { org = workspaceStore.selected?.org ?? "" }
     }
 
     /// Initials of the words, or the first letters: "Errand" → "ERR".

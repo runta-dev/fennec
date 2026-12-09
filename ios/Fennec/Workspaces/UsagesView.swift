@@ -266,7 +266,7 @@ struct UsageResetResult: Decodable, Equatable {
 /// Subscription usages for connected agents (Codex, Claude Code, Cursor, …),
 /// matching the Desktop right-sidebar Usages tab.
 struct UsagesView: View {
-    @Environment(ProjectStore.self) private var projectStore
+    @Environment(WorkspaceStore.self) private var workspaceStore
     @State private var usage: SubscriptionUsage?
     @State private var failedLong = false
     @State private var confirmingReset: ResetTarget?
@@ -328,7 +328,7 @@ struct UsagesView: View {
 
     private func reloadOnce() async {
         let gen = resetGeneration
-        if let fetched = try? await projectStore.subscriptionUsage() {
+        if let fetched = try? await workspaceStore.subscriptionUsage() {
             if !resetPending && gen == resetGeneration {
                 usage = fetched
                 failedLong = false
@@ -341,7 +341,7 @@ struct UsagesView: View {
         // First read with skeleton + silent retry until data arrives or LoadFailure.after elapses.
         await LoadFailure.keepReading({
             do {
-                let fetched = try await projectStore.subscriptionUsage()
+                let fetched = try await workspaceStore.subscriptionUsage()
                 if !resetPending {
                     usage = fetched
                     clockTick = .now
@@ -358,7 +358,7 @@ struct UsagesView: View {
             guard let stamp = usage?.accounts, !stamp.isEmpty else { return }
             let gen = resetGeneration
             do {
-                let updated = try await projectStore.subscriptionUsage(waitStamp: stamp)
+                let updated = try await workspaceStore.subscriptionUsage(waitStamp: stamp)
                 tries = 0
                 if !resetPending && gen == resetGeneration && updated != usage {
                     usage = updated
@@ -541,7 +541,7 @@ struct UsagesView: View {
         resetGeneration += 1
         resetNote = (target.account, "desktop.usage_reset_pending")
         Task {
-            let result = try? await projectStore.resetSubscriptionUsage(account: target.account, credit: target.credit)
+            let result = try? await workspaceStore.resetSubscriptionUsage(account: target.account, credit: target.credit)
             resetPending = false
             resetGeneration += 1
             var messageKey = "desktop.usage_reset_unknown"

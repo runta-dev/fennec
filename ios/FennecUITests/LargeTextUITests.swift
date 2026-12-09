@@ -13,7 +13,7 @@ final class LargeTextUITests: XCTestCase {
         app.launch()
         let reviewed = app.descendants(matching: .any)["request-117"].firstMatch
         XCTAssertTrue(reviewed.waitForExistence(timeout: 10))
-        shot(app, "projects")
+        shot(app, "workspaces")
         reviewed.tap()
         let menu = app.buttons["request-menu"]
         XCTAssertTrue(menu.waitForExistence(timeout: 5))

@@ -2,14 +2,14 @@ import SwiftUI
 
 /// A new request, written the way a new chat used to start (FEN-110): + on
 /// home picks the agent, and this page is that chat's blank page and
-/// composer. The request goes to the open project (home's project switcher picks
+/// composer. The request goes to the open workspace (home's workspace switcher picks
 /// it) for the chosen agent. Send opens its thread at once; the board answers
 /// in the background (FEN-58).
 struct NewRequestView: View {
-    @Environment(ProjectStore.self) private var projectStore
-    var projectID: String
+    @Environment(WorkspaceStore.self) private var workspaceStore
+    var workspaceID: String
     var agent: AgentKind
-    @Binding var path: [ProjectRoute]
+    @Binding var path: [WorkspaceRoute]
     @State private var draft = ""
     @State private var images = ImageDraft()
     /// Why the last send didn't reach the board (FEN-58).
@@ -35,12 +35,12 @@ struct NewRequestView: View {
         .toolbar { ToolbarItem(placement: .principal) { title } }
         .safeAreaInset(edge: .bottom, spacing: 0) { composer }
         .onAppear {
-            if let unsent = projectStore.unsent, unsent.project == projectID {
+            if let unsent = workspaceStore.unsent, unsent.workspace == workspaceID {
                 draft = unsent.text
                 images = ImageDraft(done: unsent.images)
                 error = unsent.error
                 composerResetRevision += 1
-                projectStore.unsent = nil
+                workspaceStore.unsent = nil
             }
             composerFocused = true
         }
@@ -52,7 +52,7 @@ struct NewRequestView: View {
             AgentIcon(agent: agent, size: 24)
             VStack(alignment: .leading, spacing: 0) {
                 Text(agent.displayName).font(.system(size: 14, weight: .medium)).lineLimit(1)
-                Text(projectStore.project(projectID)?.name ?? "").font(.system(size: 11)).foregroundStyle(Theme.fg2).lineLimit(1)
+                Text(workspaceStore.workspace(workspaceID)?.name ?? "").font(.system(size: 11)).foregroundStyle(Theme.fg2).lineLimit(1)
             }
         }
         .frame(maxWidth: 220)
@@ -103,13 +103,13 @@ struct NewRequestView: View {
     }
 
     /// Replaces this page with the new thread; a refusal brings it back
-    /// with the text and images (ProjectsView watches `projectStore.unsent`).
+    /// with the text and images (WorkspacesView watches `workspaceStore.unsent`).
     private func send() {
-        guard canSend, projectStore.project(projectID) != nil else { return }
-        let number = projectStore.send(projectID, text: draft, images: images.done, agent: agent)
-        projectStore.selectedID = projectID
+        guard canSend, workspaceStore.workspace(workspaceID) != nil else { return }
+        let number = workspaceStore.send(workspaceID, text: draft, images: images.done, agent: agent)
+        workspaceStore.selectedID = workspaceID
         composerFocused = false
-        if let index = path.lastIndex(of: .newRequest(projectID, agent)) { path.remove(at: index) }
-        path.append(.thread(projectID, number))
+        if let index = path.lastIndex(of: .newRequest(workspaceID, agent)) { path.remove(at: index) }
+        path.append(.thread(workspaceID, number))
     }
 }

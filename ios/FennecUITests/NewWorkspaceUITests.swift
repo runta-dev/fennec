@@ -1,11 +1,11 @@
 import XCTest
 
-final class NewProjectUITests: XCTestCase {
+final class NewWorkspaceUITests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
-    private func verifyNewProject(
+    private func verifyNewWorkspace(
         language: String,
-        newProjectMenuTitle: String,
+        newWorkspaceMenuTitle: String,
         defaultAgentLabel: String,
         screenshotName: String
     ) {
@@ -18,20 +18,20 @@ final class NewProjectUITests: XCTestCase {
         ]
         app.launch()
 
-        XCTAssertTrue(app.buttons["project-menu"].waitForExistence(timeout: 10))
-        app.buttons["project-menu"].tap()
-        let newProject = app.buttons[newProjectMenuTitle]
-        XCTAssertTrue(newProject.waitForExistence(timeout: 5))
-        newProject.tap()
+        XCTAssertTrue(app.buttons["workspace-menu"].waitForExistence(timeout: 10))
+        app.buttons["workspace-menu"].tap()
+        let newWorkspace = app.buttons[newWorkspaceMenuTitle]
+        XCTAssertTrue(newWorkspace.waitForExistence(timeout: 5))
+        newWorkspace.tap()
 
-        let nameField = app.textFields["new-project-name"]
+        let nameField = app.textFields["new-workspace-name"]
         XCTAssertTrue(nameField.waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts[defaultAgentLabel].exists)
 
         nameField.tap()
         nameField.typeText("Mobile")
 
-        let createButton = app.buttons["create-project"]
+        let createButton = app.buttons["create-workspace"]
         XCTAssertTrue(createButton.waitForExistence(timeout: 3))
         XCTAssertTrue(createButton.isEnabled)
 
@@ -48,24 +48,24 @@ final class NewProjectUITests: XCTestCase {
 
         createButton.tap()
         XCTAssertTrue(nameField.waitForNonExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["project-menu"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["workspace-menu"].waitForExistence(timeout: 5))
     }
 
-    func testNewProjectEnglish() {
-        verifyNewProject(
+    func testNewWorkspaceEnglish() {
+        verifyNewWorkspace(
             language: "en-US",
-            newProjectMenuTitle: "New workspace",
+            newWorkspaceMenuTitle: "New workspace",
             defaultAgentLabel: "Default agent",
-            screenshotName: "ios-new-project-en"
+            screenshotName: "ios-new-workspace-en"
         )
     }
 
-    func testNewProjectChinese() {
-        verifyNewProject(
+    func testNewWorkspaceChinese() {
+        verifyNewWorkspace(
             language: "zh-CN",
-            newProjectMenuTitle: "新建工作区",
+            newWorkspaceMenuTitle: "新建工作区",
             defaultAgentLabel: "默认 Agent",
-            screenshotName: "ios-new-project-zh"
+            screenshotName: "ios-new-workspace-zh"
         )
     }
 }

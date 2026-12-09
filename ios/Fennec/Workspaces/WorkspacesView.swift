@@ -1,6 +1,6 @@
 import SwiftUI
 
-enum ProjectRoute: Hashable {
+enum WorkspaceRoute: Hashable {
     case thread(String, Int)
     case settings(String)
     case workers(String)
@@ -15,19 +15,19 @@ enum ProjectRoute: Hashable {
 }
 
 /// Destinations of the home screen's navigation stack.
-struct ProjectDestinations: ViewModifier {
-    @Binding var path: [ProjectRoute]
+struct WorkspaceDestinations: ViewModifier {
+    @Binding var path: [WorkspaceRoute]
     func body(content: Content) -> some View {
-        content.navigationDestination(for: ProjectRoute.self) { route in
+        content.navigationDestination(for: WorkspaceRoute.self) { route in
             switch route {
-            case let .thread(project, number): RequestThreadView(projectID: project, number: number, path: $path)
-            case .settings(let project): ProjectSettingsView(projectID: project, path: $path)
-            case .workers(let project): ProjectWorkersView(projectID: project)
-            case .wakeups(let project): WakeupsView(projectID: project, openThread: { path.append(.thread(project, $0)) })
-            case .agenda(let project): AgendaView(projectID: project, openThread: { path.append(.thread(project, $0)) })
+            case let .thread(workspace, number): RequestThreadView(workspaceID: workspace, number: number, path: $path)
+            case .settings(let workspace): WorkspaceSettingsView(workspaceID: workspace, path: $path)
+            case .workers(let workspace): WorkspaceWorkersView(workspaceID: workspace)
+            case .wakeups(let workspace): WakeupsView(workspaceID: workspace, openThread: { path.append(.thread(workspace, $0)) })
+            case .agenda(let workspace): AgendaView(workspaceID: workspace, openThread: { path.append(.thread(workspace, $0)) })
             case .usages: UsagesView()
             case .chat(let id): ChatView(sessionID: id)
-            case let .newRequest(project, agent): NewRequestView(projectID: project, agent: agent, path: $path)
+            case let .newRequest(workspace, agent): NewRequestView(workspaceID: workspace, agent: agent, path: $path)
             case .account: AccountView(openAgents: { path.append(.agents) })
             case .agents: AgentsView()
             }
@@ -36,25 +36,25 @@ struct ProjectDestinations: ViewModifier {
 }
 
 /// 18 Home: the cloud computer's live sessions, or (homeMode "tasks") a
-/// project's Activities.
-struct ProjectsView: View {
+/// workspace's Activities.
+struct WorkspacesView: View {
     @Environment(AppModel.self) private var app
     @State private var creditUsage = AccountUsage()
-    @Environment(ProjectStore.self) private var projectStore
+    @Environment(WorkspaceStore.self) private var workspaceStore
     @Environment(SessionStore.self) private var store
     @Environment(RuntaAuth.self) private var auth
-    @State private var path: [ProjectRoute] = []
+    @State private var path: [WorkspaceRoute] = []
     @State private var searching = false
     /// The agent home's + started a request with before FEN-285, one for
-    /// every project. Now only the fallback for a project with no pick of its own.
+    /// every workspace. Now only the fallback for a workspace with no pick of its own.
     @AppStorage("newRequestAgent") private var newRequestAgent = ""
-    /// FEN-285: the agent picked for each project, as JSON `{project id: agent}`.
-    /// Picking one in a project leaves the other projects' picks alone.
-    @AppStorage("newRequestAgentByProject") private var newRequestAgentByProject = ""
-    @State private var creatingProject = false
+    /// FEN-285: the agent picked for each workspace, as JSON `{workspace id: agent}`.
+    /// Picking one in a workspace leaves the other workspaces' picks alone.
+    @AppStorage("newRequestAgentByWorkspace") private var newRequestAgentByWorkspace = ""
+    @State private var creatingWorkspace = false
     /// What home shows: "sessions" (every live session, the default, with a
-    /// plain title) or "tasks" (the selected project's requests, with the
-    /// project menu). Only a launch argument picks tasks: UI tests pass
+    /// plain title) or "tasks" (the selected workspace's requests, with the
+    /// workspace menu). Only a launch argument picks tasks: UI tests pass
     /// -homeMode tasks.
     @AppStorage("homeMode") private var homeMode = "sessions"
     private var showingSessions: Bool { homeMode != "tasks" }
@@ -65,7 +65,7 @@ struct ProjectsView: View {
 
     #if DEBUG || PERF_BENCHMARK
     private var homeReadyForPerformance: Bool {
-        projectStore.loaded && projectStore.selected.flatMap { projectStore.requests[$0.id] } != nil
+        workspaceStore.loaded && workspaceStore.selected.flatMap { workspaceStore.requests[$0.id] } != nil
     }
     #endif
 
@@ -78,17 +78,17 @@ struct ProjectsView: View {
                     // FEN-764: reads that fail keep the skeleton while they are
                     // tried again; only after `LoadFailure.after` does the page
                     // say so.
-                    switch projectStore.homeState {
+                    switch workspaceStore.homeState {
                     case .empty: loadFailure
                     case .failed: if unavailableLong { LoadFailedView() } else { ListSkeleton() }
                     case .loading: ListSkeleton()
                     case .ready:
-                        if let project = projectStore.selected {
-                            if projectStore.requests[project.id] != nil {
-                                WakeupsView(projectID: project.id, openThread: { path.append(.thread(project.id, $0)) })
-                                    .id(project.id)
+                        if let workspace = workspaceStore.selected {
+                            if workspaceStore.requests[workspace.id] != nil {
+                                WakeupsView(workspaceID: workspace.id, openThread: { path.append(.thread(workspace.id, $0)) })
+                                    .id(workspace.id)
                             }
-                            else if projectStore.unavailable && unavailableLong { LoadFailedView() }
+                            else if workspaceStore.unavailable && unavailableLong { LoadFailedView() }
                             else { ListSkeleton() }
                         }
                     }
@@ -110,7 +110,7 @@ struct ProjectsView: View {
                     do { try await Task.sleep(for: .seconds(30)) } catch { return }
                 }
             }
-            .refreshable { if showingSessions { await store.refresh() } else { await projectStore.refresh() } }
+            .refreshable { if showingSessions { await store.refresh() } else { await workspaceStore.refresh() } }
             .task(id: "\(showingSessions)/\(path.isEmpty)/\(scenePhase == .active)") {
                 // The sessions home reads the list, and each changed session's
                 // latest line, every 4 seconds while it is on screen.
@@ -120,29 +120,29 @@ struct ProjectsView: View {
                     try? await Task.sleep(for: .seconds(4))
                 }
             }
-            .task(id: "\(refreshTick)/\(projectStore.selected?.id ?? "")") {
+            .task(id: "\(refreshTick)/\(workspaceStore.selected?.id ?? "")") {
                 do { try await Task.sleep(for: .seconds(10)) } catch { return }
-                if projectStore.homeState == .loading || projectStore.selected.map({ projectStore.requests[$0.id] == nil }) == true {
-                    projectStore.unavailable = true
+                if workspaceStore.homeState == .loading || workspaceStore.selected.map({ workspaceStore.requests[$0.id] == nil }) == true {
+                    workspaceStore.unavailable = true
                 }
             }
-            .task(id: projectStore.unavailable) {
+            .task(id: workspaceStore.unavailable) {
                 // FEN-764: how long the board has been unreachable; the list
                 // keeps reading meanwhile (the loop below).
-                guard projectStore.unavailable else { unavailableLong = false; return }
+                guard workspaceStore.unavailable else { unavailableLong = false; return }
                 guard !unavailableLong else { return }
                 try? await Task.sleep(for: .seconds(LoadFailure.after))
-                if !Task.isCancelled { unavailableLong = projectStore.unavailable }
+                if !Task.isCancelled { unavailableLong = workspaceStore.unavailable }
             }
             .task(id: refreshTick) {
                 // FEN-60: the board pushes changes over one stream while the
-                // app is in front (ProjectStore.startWatching). Polling is only
+                // app is in front (WorkspaceStore.startWatching). Polling is only
                 // the fallback: rarely while pushes arrive, otherwise every
                 // 2 s on the list and 5 s under a thread. Back from the
                 // background, or back on the list, restarts this, so nothing
                 // waits for the next tick.
                 guard scenePhase == .active else { return }
-                projectStore.startWatching()
+                workspaceStore.startWatching()
                 while !Task.isCancelled {
                     // FEN-248: an opening stream sends the whole list first.
                     // Reading it as well downloaded it twice at the moment the
@@ -150,26 +150,26 @@ struct ProjectsView: View {
                     // stream and read only if it doesn't answer. While it is
                     // live, it keeps the list current: no reads.
                     let deadline = Date.now.addingTimeInterval(6)
-                    while projectStore.watchPending, Date.now < deadline, !Task.isCancelled {
+                    while workspaceStore.watchPending, Date.now < deadline, !Task.isCancelled {
                         try? await Task.sleep(for: .milliseconds(100))
                     }
-                    if !projectStore.live || projectStore.selected.map({ projectStore.requests[$0.id] == nil }) == true { await projectStore.refresh() }
+                    if !workspaceStore.live || workspaceStore.selected.map({ workspaceStore.requests[$0.id] == nil }) == true { await workspaceStore.refresh() }
                     // The board can't be read: ask the cloud client why
                     // (signed out, computer stopped, no network), for the banner.
-                    if projectStore.unavailable { await store.refresh(transcripts: false) }
+                    if workspaceStore.unavailable { await store.refresh(transcripts: false) }
                     // Which agents the + menu offers (FEN-110, as FEN-73 did
                     // for new sessions): at most once a minute.
                     Task { await store.loadCloudAgentsIfStale() }
-                    try? await Task.sleep(for: .seconds(projectStore.live ? 30 : path.isEmpty ? 2 : 5))
-                    projectStore.startWatching() // reopens a stream that went quiet
+                    try? await Task.sleep(for: .seconds(workspaceStore.live ? 30 : path.isEmpty ? 2 : 5))
+                    workspaceStore.startWatching() // reopens a stream that went quiet
                 }
             }
             // FEN-830: a tapped notification opens its thread.
             .onChange(of: PushNotifications.shared.openThread, initial: true) { _, thread in
                 guard let thread else { return }
                 PushNotifications.shared.openThread = nil
-                projectStore.selectedID = thread.project
-                path = [.thread(thread.project, thread.number)]
+                workspaceStore.selectedID = thread.workspace
+                path = [.thread(thread.workspace, thread.number)]
             }
             .onChange(of: scenePhase) { _, phase in
                 // The stream closes a little after the app leaves the screen
@@ -185,10 +185,10 @@ struct ProjectsView: View {
             }
             .onChange(of: path.isEmpty) { _, onList in if onList { refreshTick += 1 } }
             // FEN-631: sign new writes and show the person's messages with the account's name.
-            .onChange(of: auth.profile, initial: true) { _, profile in projectStore.accountName = profile?.name }
+            .onChange(of: auth.profile, initial: true) { _, profile in workspaceStore.accountName = profile?.name }
             .navigationBarTitleDisplayMode(.inline)
             .safeAreaInset(edge: .top, spacing: 0) { banners }
-            .safeAreaInset(edge: .bottom, spacing: 0) { if !projectStore.projects.isEmpty { bottomBar } }
+            .safeAreaInset(edge: .bottom, spacing: 0) { if !workspaceStore.workspaces.isEmpty { bottomBar } }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { path.append(.account) } label: {
@@ -199,11 +199,11 @@ struct ProjectsView: View {
                     }
                     .accessibilityLabel(L10n.text("ui.account"))
                 }
-                ToolbarItem(placement: .principal) { if showingSessions { sessionsTitle } else { projectMenu } }
+                ToolbarItem(placement: .principal) { if showingSessions { sessionsTitle } else { workspaceMenu } }
                 ToolbarItem(placement: .topBarTrailing) {
                     HStack(spacing: 16) {
                         Button { searching = true } label: { Image(systemName: "magnifyingglass").regularIconWeight() }
-                            .disabled(projectStore.projects.isEmpty)
+                            .disabled(workspaceStore.workspaces.isEmpty)
                             .accessibilityLabel(L10n.text("ios.search_requests"))
                             .accessibilityIdentifier("search-requests")
                             #if DEBUG || PERF_BENCHMARK
@@ -220,55 +220,55 @@ struct ProjectsView: View {
                     }
                 }
             }
-            .modifier(ProjectDestinations(path: $path))
-            .onChange(of: projectStore.unsent) { _, unsent in
+            .modifier(WorkspaceDestinations(path: $path))
+            .onChange(of: workspaceStore.unsent) { _, unsent in
                 // A new request the board refused (FEN-58): leave its thread
                 // and open its blank page again with it.
                 guard let unsent else { return }
-                path.removeAll { $0 == .thread(unsent.project, unsent.number) }
-                let agent = unsent.agent ?? projectStore.project(unsent.project)?.firstAgent ?? .codex
-                path.append(.newRequest(unsent.project, agent))
+                path.removeAll { $0 == .thread(unsent.workspace, unsent.number) }
+                let agent = unsent.agent ?? workspaceStore.workspace(unsent.workspace)?.firstAgent ?? .codex
+                path.append(.newRequest(unsent.workspace, agent))
             }
-            .sheet(isPresented: $creatingProject) { NewProjectSheet() }
+            .sheet(isPresented: $creatingWorkspace) { NewWorkspaceSheet() }
             .sheet(isPresented: $searching) {
                 RequestSearchSheet { route in
                     searching = false
                     path.append(route)
                 }
             }
-            .projectActionAlert()
+            .workspaceActionAlert()
         }
         .tint(Theme.fg)
     }
 
     // MARK: New request (33)
 
-    /// The agent a new request in the open project runs with: the one last
-    /// picked in this project at the bottom left (FEN-285), while it's still
+    /// The agent a new request in the open workspace runs with: the one last
+    /// picked in this workspace at the bottom left (FEN-285), while it's still
     /// offered, else the first offered (FEN-184).
     private var currentAgent: AgentKind? {
         let agents = store.newSessionAgents
-        let picked = projectStore.selected.flatMap { agentPicks[$0.id] } ?? newRequestAgent
+        let picked = workspaceStore.selected.flatMap { agentPicks[$0.id] } ?? newRequestAgent
         return agents.first { $0.rawValue == picked } ?? agents.first
     }
 
     private var agentPicks: [String: String] {
-        (try? JSONDecoder().decode([String: String].self, from: Data(newRequestAgentByProject.utf8))) ?? [:]
+        (try? JSONDecoder().decode([String: String].self, from: Data(newRequestAgentByWorkspace.utf8))) ?? [:]
     }
 
-    /// Remember `agent` for the open project only (FEN-285).
+    /// Remember `agent` for the open workspace only (FEN-285).
     private func pickAgent(_ agent: AgentKind) {
-        guard let project = projectStore.selected?.id else { return }
+        guard let workspace = workspaceStore.selected?.id else { return }
         var picks = agentPicks
-        picks[project] = agent.rawValue
+        picks[workspace] = agent.rawValue
         if let data = try? JSONEncoder().encode(picks) {
-            newRequestAgentByProject = String(decoding: data, as: UTF8.self)
+            newRequestAgentByWorkspace = String(decoding: data, as: UTF8.self)
         }
     }
 
     private func startRequest(with agent: AgentKind) {
         pickAgent(agent)
-        if let project = projectStore.selected { path.append(.newRequest(project.id, agent)) }
+        if let workspace = workspaceStore.selected { path.append(.newRequest(workspace.id, agent)) }
     }
 
     /// Bottom bar within thumb reach (FEN-184): one + button. Tapping it
@@ -299,7 +299,7 @@ struct ProjectsView: View {
             .menuOrder(.fixed)
             .buttonStyle(.plain)
             .glassEffect(.regular.interactive(), in: Circle())
-            .disabled(projectStore.selected == nil)
+            .disabled(workspaceStore.selected == nil)
             .accessibilityLabel(L10n.text("desktop.new_request"))
             .accessibilityIdentifier("new-request")
         }
@@ -307,7 +307,7 @@ struct ProjectsView: View {
         .padding(.bottom, 4)
     }
 
-    /// The sessions home's title: no menu, since projects, New project and
+    /// The sessions home's title: no menu, since workspaces, New workspace and
     /// Usages are not offered on the phone's sessions home.
     private var sessionsTitle: some View {
         VStack(spacing: 0) {
@@ -319,9 +319,9 @@ struct ProjectsView: View {
         .accessibilityIdentifier("home-title")
     }
 
-    // MARK: Project menu (19)
+    // MARK: Workspace menu (19)
 
-    private var projectMenu: some View {
+    private var workspaceMenu: some View {
         Menu {
             Section {
                 Button { homeMode = "sessions" } label: {
@@ -332,18 +332,18 @@ struct ProjectsView: View {
                 .accessibilityIdentifier("home-sessions")
             }
             Section {
-                ForEach(projectStore.projects) { project in
+                ForEach(workspaceStore.workspaces) { workspace in
                     Button {
                         homeMode = "tasks"
-                        projectStore.selectedID = project.id
-                        Task { await projectStore.refresh() }
+                        workspaceStore.selectedID = workspace.id
+                        Task { await workspaceStore.refresh() }
                     } label: {
-                        if !showingSessions, project.id == projectStore.selected?.id { Label(project.name, systemImage: "checkmark") }
-                        else { Text(project.name) }
-                        Text(projectSummary(project))
+                        if !showingSessions, workspace.id == workspaceStore.selected?.id { Label(workspace.name, systemImage: "checkmark") }
+                        else { Text(workspace.name) }
+                        Text(workspaceSummary(workspace))
                     }
                 }
-                Button(L10n.text("desktop.new_project"), systemImage: "plus") { creatingProject = true }
+                Button(L10n.text("desktop.new_project"), systemImage: "plus") { creatingWorkspace = true }
             }
             Section {
                 Button(L10n.text("desktop.usages"), systemImage: "gauge.with.needle") { path.append(.usages) }
@@ -351,21 +351,21 @@ struct ProjectsView: View {
         } label: {
             VStack(spacing: 0) {
                 HStack(spacing: 3) {
-                    Text(showingSessions ? L10n.text("ui.sessions") : projectStore.selected?.name ?? L10n.text("ios.projects"))
+                    Text(showingSessions ? L10n.text("ui.sessions") : workspaceStore.selected?.name ?? L10n.text("ios.workspaces"))
                         .font(.system(size: 15, weight: .semibold))
                     Image(systemName: "chevron.down").regularIconWeight().font(.system(size: 10, weight: .semibold))
                 }
                 if showingSessions {
                     Text(sessionsSummary)
                         .font(.system(size: 11)).foregroundStyle(Theme.fg3).monospacedDigit()
-                } else if let project = projectStore.selected {
-                    Text(projectSummary(project))
+                } else if let workspace = workspaceStore.selected {
+                    Text(workspaceSummary(workspace))
                         .font(.system(size: 11)).foregroundStyle(Theme.fg3).monospacedDigit()
                 }
             }
             .foregroundStyle(Theme.fg)
         }
-        .accessibilityIdentifier("project-menu")
+        .accessibilityIdentifier("workspace-menu")
     }
 
     /// "2 in progress": the live sessions working now.
@@ -373,8 +373,8 @@ struct ProjectsView: View {
         L10n.text("desktop.in_progress", values: ["n": String(store.sessions.filter { $0.state == .working }.count)])
     }
 
-    private func projectSummary(_ project: BoardProject) -> String {
-        let list = projectStore.list(project.id)
+    private func workspaceSummary(_ workspace: BoardWorkspace) -> String {
+        let list = workspaceStore.list(workspace.id)
         let working = list.filter { $0.status_.running }.count
         return L10n.text("desktop.in_progress", values: ["n": String(working)])
     }
@@ -388,17 +388,17 @@ struct ProjectsView: View {
         if showingSessions, let issue = store.issue {
             ConnectionIssueBanner(issue: issue, onSignIn: { auth.signOut() })
                 .padding(.horizontal, 16).padding(.bottom, 4)
-        } else if projectStore.unavailable, !projectStore.projects.isEmpty, let issue = store.issue {
+        } else if workspaceStore.unavailable, !workspaceStore.workspaces.isEmpty, let issue = store.issue {
             ConnectionIssueBanner(issue: issue, onSignIn: { auth.signOut() })
                 .padding(.horizontal, 16).padding(.bottom, 4)
-        } else if projectStore.unavailable, unavailableLong, let project = projectStore.selected, projectStore.requests[project.id] != nil {
+        } else if workspaceStore.unavailable, unavailableLong, let workspace = workspaceStore.selected, workspaceStore.requests[workspace.id] != nil {
             // FEN-764: a list on screen stays as it is while reads are
             // retried; the banner only for a long outage.
             HStack {
-                ProjectBanner(icon: projectStore.lastSync == nil ? "icloud.slash" : "arrow.triangle.2.circlepath",
-                        text: projectStore.lastSync.map { L10n.text("ios.projects_stale", values: ["age": age($0)]) }
+                WorkspaceBanner(icon: workspaceStore.lastSync == nil ? "icloud.slash" : "arrow.triangle.2.circlepath",
+                        text: workspaceStore.lastSync.map { L10n.text("ios.workspaces_stale", values: ["age": age($0)]) }
                             ?? L10n.text("desktop.board_unavailable"))
-                Button(L10n.text("desktop.k_retry")) { Task { await projectStore.refresh() } }
+                Button(L10n.text("desktop.k_retry")) { Task { await workspaceStore.refresh() } }
                     .padding(.trailing, 16)
             }
         }
@@ -407,8 +407,8 @@ struct ProjectsView: View {
     private var loadFailure: some View {
         VStack(spacing: 12) {
             Text(L10n.text("ios.list_load_failed")).foregroundStyle(Theme.fg2)
-            Button(L10n.text("desktop.k_retry")) { Task { await projectStore.refresh() } }
-                .accessibilityIdentifier("projects-retry")
+            Button(L10n.text("desktop.k_retry")) { Task { await workspaceStore.refresh() } }
+                .accessibilityIdentifier("workspaces-retry")
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -420,7 +420,7 @@ struct ProjectsView: View {
     }
 }
 
-struct ProjectBanner: View {
+struct WorkspaceBanner: View {
     var icon: String
     var text: String
     var body: some View {
@@ -453,12 +453,12 @@ extension BoardRequest {
 /// One request: agent icon (no status dot once done), title and time, then reference and latest line.
 struct RequestRow: View {
     var request: BoardRequest
-    var project: BoardProject
+    var workspace: BoardWorkspace
     var line: String
 
     var body: some View {
         HStack(spacing: 13) {
-            RequestIcon(request: request, project: project)
+            RequestIcon(request: request, workspace: workspace)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 7) {
                     Text(request.title).font(.rowTitle).lineLimit(1)
@@ -476,7 +476,7 @@ struct RequestRow: View {
                 // The reference leads the second line so the title gets the full
                 // width of the first one on a phone (FEN-54).
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(request.reference(project.key)).font(.system(size: 11.5, design: .monospaced)).foregroundStyle(Theme.fg3)
+                    Text(request.reference(workspace.key)).font(.system(size: 11.5, design: .monospaced)).foregroundStyle(Theme.fg3)
                         .fixedSize()
                     Text(line).font(.rowBody).foregroundStyle(Theme.fg2).lineLimit(1)
                 }
@@ -491,11 +491,11 @@ struct RequestRow: View {
 
 struct RequestIcon: View {
     var request: BoardRequest
-    var project: BoardProject
+    var workspace: BoardWorkspace
     var size: CGFloat = 30
 
     var body: some View {
-        if let agent = request.agentKind ?? project.firstAgent {
+        if let agent = request.agentKind ?? workspace.firstAgent {
             // Status dot at the bottom-right, like the session list's StatusDot (FEN-66).
             // A done request shows the plain agent icon: the Done page already
             // says it is done, so a checkmark on every row repeats it (FEN-116).
@@ -522,25 +522,25 @@ struct RequestIcon: View {
 }
 
 extension View {
-    /// Shows what the last project change failed with.
-    func projectActionAlert() -> some View { modifier(ProjectActionAlert()) }
+    /// Shows what the last workspace change failed with.
+    func workspaceActionAlert() -> some View { modifier(WorkspaceActionAlert()) }
 }
 
-private struct ProjectActionAlert: ViewModifier {
-    @Environment(ProjectStore.self) private var projectStore
+private struct WorkspaceActionAlert: ViewModifier {
+    @Environment(WorkspaceStore.self) private var workspaceStore
     func body(content: Content) -> some View {
         content.alert(L10n.text("desktop.action_failed"), isPresented: Binding(
-            get: { projectStore.actionError != nil }, set: { if !$0 { projectStore.actionError = nil } })) {
+            get: { workspaceStore.actionError != nil }, set: { if !$0 { workspaceStore.actionError = nil } })) {
             Button(L10n.text("ui.ok"), role: .cancel) {}
-        } message: { Text(projectStore.actionError ?? "") }
+        } message: { Text(workspaceStore.actionError ?? "") }
     }
 }
 
 // MARK: Search (24)
 
-/// Requests and thread messages in every project, from home's search bar.
+/// Requests and thread messages in every workspace, from home's search bar.
 struct RequestSearchSheet: View {
-    var open: (ProjectRoute) -> Void
+    var open: (WorkspaceRoute) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
     // The search bar takes the keyboard as the sheet opens: search is why it opened.
@@ -570,18 +570,18 @@ struct RequestSearchSheet: View {
 }
 
 struct RequestSearchResults: View {
-    @Environment(ProjectStore.self) private var projectStore
+    @Environment(WorkspaceStore.self) private var workspaceStore
     var query: String
-    var open: (ProjectRoute) -> Void
+    var open: (WorkspaceRoute) -> Void
 
     var body: some View {
         let q = query.trimmingCharacters(in: .whitespaces)
         let hits = results(q)
         if !hits.requests.isEmpty {
             GroupHeader(title: L10n.text("ios.requests"), count: hits.requests.count)
-            ForEach(hits.requests, id: \.1.number) { project, r in
-                Button { open(.thread(project.id, r.number)) } label: {
-                    RequestRow(request: r, project: project, line: "\(project.name) · \(r.status_.label)")
+            ForEach(hits.requests, id: \.1.number) { workspace, r in
+                Button { open(.thread(workspace.id, r.number)) } label: {
+                    RequestRow(request: r, workspace: workspace, line: "\(workspace.name) · \(r.status_.label)")
                 }
                 .buttonStyle(.plain)
             }
@@ -606,20 +606,20 @@ struct RequestSearchResults: View {
         }
     }
 
-    private func results(_ q: String) -> (requests: [(BoardProject, BoardRequest)], messages: [(BoardProject, BoardRequest, String)]) {
+    private func results(_ q: String) -> (requests: [(BoardWorkspace, BoardRequest)], messages: [(BoardWorkspace, BoardRequest, String)]) {
         guard !q.isEmpty else { return ([], []) }
         let digits = q.uppercased().split(separator: "-").last.map(String.init) ?? q
-        var requests: [(BoardProject, BoardRequest)] = []
-        var messages: [(BoardProject, BoardRequest, String)] = []
-        for project in projectStore.projects {
-            for r in projectStore.list(project.id) {
+        var requests: [(BoardWorkspace, BoardRequest)] = []
+        var messages: [(BoardWorkspace, BoardRequest, String)] = []
+        for workspace in workspaceStore.workspaces {
+            for r in workspaceStore.list(workspace.id) {
                 if r.title.localizedCaseInsensitiveContains(q) || String(r.number) == digits
-                    || r.reference(project.key).localizedCaseInsensitiveContains(q) {
-                    requests.append((project, r))
+                    || r.reference(workspace.key).localizedCaseInsensitiveContains(q) {
+                    requests.append((workspace, r))
                 }
-                let thread = projectStore.thread(project.id, r.number)
+                let thread = workspaceStore.thread(workspace.id, r.number)
                 for message in thread?.messages ?? [r.latest].compactMap({ $0 }) where message.displayBody.localizedCaseInsensitiveContains(q) {
-                    messages.append((project, r, snippet(message.displayBody, q)))
+                    messages.append((workspace, r, snippet(message.displayBody, q)))
                 }
             }
         }

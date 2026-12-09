@@ -41,17 +41,17 @@ final class FennecTests: XCTestCase {
         }
     }
 
-    func testProjectHomeEndsLoadingOnEmptyAndFailure() {
-        let projectStore = ProjectStore(core: nil)
-        XCTAssertEqual(projectStore.homeState, .loading)
-        projectStore.loaded = true
-        XCTAssertEqual(projectStore.homeState, .empty)
-        projectStore.unavailable = true
-        XCTAssertEqual(projectStore.homeState, .failed)
-        projectStore.projects = [BoardProject(id: "example", key: "EX", name: "Example", workers: [])]
-        XCTAssertEqual(projectStore.homeState, .ready)
-        projectStore.unavailable = false
-        XCTAssertEqual(projectStore.homeState, .ready)
+    func testWorkspaceHomeEndsLoadingOnEmptyAndFailure() {
+        let workspaceStore = WorkspaceStore(core: nil)
+        XCTAssertEqual(workspaceStore.homeState, .loading)
+        workspaceStore.loaded = true
+        XCTAssertEqual(workspaceStore.homeState, .empty)
+        workspaceStore.unavailable = true
+        XCTAssertEqual(workspaceStore.homeState, .failed)
+        workspaceStore.workspaces = [BoardWorkspace(id: "example", key: "EX", name: "Example", workers: [])]
+        XCTAssertEqual(workspaceStore.homeState, .ready)
+        workspaceStore.unavailable = false
+        XCTAssertEqual(workspaceStore.homeState, .ready)
     }
     /// FEN-631: the person's own messages show the account's name, not the
     /// Mac login name an older record holds; new writes are signed with it.
@@ -60,17 +60,17 @@ final class FennecTests: XCTestCase {
         XCTAssertEqual(Profile(object: ["display_name": "", "email": "jordan@example.com"]).name, "jordan")
         XCTAssertNil(Profile(object: [:]).name)
 
-        XCTAssertEqual(ProjectStore.shownAuthor("fenqa608", account: "Jordan Lee"), "Jordan Lee")
-        XCTAssertEqual(ProjectStore.shownAuthor("fenqa608", account: nil), "fenqa608", "no account name: the recorded author")
-        XCTAssertEqual(ProjectStore.shownAuthor("fenqa608", account: " "), "fenqa608")
-        XCTAssertEqual(ProjectStore.shownAuthor("system", account: "Jordan Lee"), "system")
+        XCTAssertEqual(WorkspaceStore.shownAuthor("fenqa608", account: "Jordan Lee"), "Jordan Lee")
+        XCTAssertEqual(WorkspaceStore.shownAuthor("fenqa608", account: nil), "fenqa608", "no account name: the recorded author")
+        XCTAssertEqual(WorkspaceStore.shownAuthor("fenqa608", account: " "), "fenqa608")
+        XCTAssertEqual(WorkspaceStore.shownAuthor("system", account: "Jordan Lee"), "system")
 
-        let projectStore = ProjectStore(core: nil)
-        projectStore.me = "fenqa608"
-        XCTAssertEqual(projectStore.author, "fenqa608")
-        projectStore.accountName = "Jordan Lee"
-        XCTAssertEqual(projectStore.author, "Jordan Lee")
-        XCTAssertEqual(projectStore.shownAuthor("jordanlee"), "Jordan Lee")
+        let workspaceStore = WorkspaceStore(core: nil)
+        workspaceStore.me = "fenqa608"
+        XCTAssertEqual(workspaceStore.author, "fenqa608")
+        workspaceStore.accountName = "Jordan Lee"
+        XCTAssertEqual(workspaceStore.author, "Jordan Lee")
+        XCTAssertEqual(workspaceStore.shownAuthor("jordanlee"), "Jordan Lee")
     }
 
     func testProfileReadsAnHTTPSAvatarURLOnly() {
@@ -241,7 +241,7 @@ final class FennecTests: XCTestCase {
 
     func testDemoSendTitlesSessionAndStopEndsReply() {
         let store = SessionStore.demo()
-        let id = store.create(agent: .codex, model: "", project: "", location: .cloud, prompt: "").id
+        let id = store.create(agent: .codex, model: "", workspace: "", location: .cloud, prompt: "").id
         store.send("Fix duplicate webhook deliveries\nThen run the tests", to: id)
         XCTAssertEqual(store.session(id)?.title, "Fix duplicate webhook deliveries")
         XCTAssertEqual(store.session(id)?.state, .working)
@@ -253,7 +253,7 @@ final class FennecTests: XCTestCase {
 
     func testDemoReplyPlaysRecordedStepsAndFinishes() async throws {
         let store = SessionStore.demo()
-        let id = store.create(agent: .pi, model: "", project: "", location: .cloud, prompt: "").id
+        let id = store.create(agent: .pi, model: "", workspace: "", location: .cloud, prompt: "").id
         store.send("Add retry tests", to: id)
         let deadline = Date.now.addingTimeInterval(20)
         while store.session(id)?.state == .working, Date.now < deadline { try await Task.sleep(for: .milliseconds(200)) }

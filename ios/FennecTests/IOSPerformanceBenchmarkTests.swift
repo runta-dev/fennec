@@ -33,7 +33,7 @@ final class IOSPerformanceBenchmarkTests: XCTestCase {
         // ------------------------------------------------------------------
         metrics["ios.open_channel_cold_ms"] = try await measureOpenChannel(board: board, warmCache: false, iterations: 7)
         metrics["ios.open_channel_warm_ms"] = try await measureOpenChannel(board: board, warmCache: true, iterations: 7)
-        metrics["ios.switch_project_ms"] = try await measureSwitchProject(board: board, iterations: 7)
+        metrics["ios.switch_project_ms"] = try await measureSwitchWorkspace(board: board, iterations: 7)
 
         let sendResult = try await measureSendMessage(board: board, iterations: 7)
         metrics["ios.send_to_screen_ms"] = sendResult.toScreenMs
@@ -79,10 +79,10 @@ final class IOSPerformanceBenchmarkTests: XCTestCase {
         return PerfFixtureBoard.makeRealisticAccountFixture()
     }
 
-    private func makeStore(board: PerfFixtureBoard) -> ProjectStore {
-        let store = ProjectStore(core: nil)
+    private func makeStore(board: PerfFixtureBoard) -> WorkspaceStore {
+        let store = WorkspaceStore(core: nil)
         board.attach(to: store)
-        store.selectedID = board.primaryProject
+        store.selectedID = board.primaryWorkspace
         return store
     }
 
@@ -145,7 +145,7 @@ final class IOSPerformanceBenchmarkTests: XCTestCase {
 
     private func measureOpenChannel(board: PerfFixtureBoard, warmCache: Bool, iterations: Int) async throws -> [Double] {
         board.networkProfile = .normal
-        board.endpointDelaysMs = warmCache ? [:] : ["/v1/projects/\(board.primaryProject)/main/bare": 35]
+        board.endpointDelaysMs = warmCache ? [:] : ["/v1/projects/\(board.primaryWorkspace)/main/bare": 35]
         defer { board.endpointDelaysMs = [:] }
 
         let store = makeStore(board: board)
@@ -155,11 +155,11 @@ final class IOSPerformanceBenchmarkTests: XCTestCase {
         // Warmup 1 iteration
         for i in 0..<(iterations + 1) {
             let start = CACurrentMediaTime()
-            let view = RoutineChannelView(projectID: board.primaryProject, draft: "")
+            let view = RoutineChannelView(workspaceID: board.primaryWorkspace, draft: "")
                 .environment(store)
             let controller = mount(view)
             // Drive the exact same initial channel page fetch RoutineChannelView performs.
-            let page = try await store.routineChannel(board.primaryProject)
+            let page = try await store.routineChannel(board.primaryWorkspace)
             XCTAssertFalse((page.messages ?? []).isEmpty)
             controller.view.setNeedsLayout()
             controller.view.layoutIfNeeded()
@@ -170,17 +170,17 @@ final class IOSPerformanceBenchmarkTests: XCTestCase {
         return samples
     }
 
-    private func measureSwitchProject(board: PerfFixtureBoard, iterations: Int) async throws -> [Double] {
+    private func measureSwitchWorkspace(board: PerfFixtureBoard, iterations: Int) async throws -> [Double] {
         board.networkProfile = .normal
         board.endpointDelaysMs = [:]
         let store = makeStore(board: board)
         let sessions = SessionStore.demo()
         let auth = RuntaAuth(environment: .production)
         await store.refresh()
-        try await store.loadRequests(board.secondaryProject)
+        try await store.loadRequests(board.secondaryWorkspace)
 
         let controller = mount(
-            ProjectsView()
+            WorkspacesView()
                 .environment(store)
                 .environment(sessions)
                 .environment(auth)
@@ -188,11 +188,11 @@ final class IOSPerformanceBenchmarkTests: XCTestCase {
         await waitNextFrame()
 
         var samples: [Double] = []
-        let targets = [board.secondaryProject, board.primaryProject]
+        let targets = [board.secondaryWorkspace, board.primaryWorkspace]
         for i in 0..<(iterations + 1) {
-            let nextProject = targets[i % 2]
+            let nextWorkspace = targets[i % 2]
             let start = CACurrentMediaTime()
-            store.selectedID = nextProject
+            store.selectedID = nextWorkspace
             controller.view.setNeedsLayout()
             controller.view.layoutIfNeeded()
             await waitNextFrame()
@@ -208,16 +208,16 @@ final class IOSPerformanceBenchmarkTests: XCTestCase {
         let sessions = SessionStore.demo()
         await store.refresh()
         let threadNum = board.openThreadNumbers.first ?? 1
-        await store.loadThread(board.primaryProject, threadNum)
+        await store.loadThread(board.primaryWorkspace, threadNum)
 
         // Hold server ack for 40 ms so optimistic UI update (send_to_screen) and
         // server ack (send_to_server_ack) are cleanly separated.
-        board.endpointDelaysMs = ["/v1/projects/\(board.primaryProject)/requests/\(threadNum)/continue": 40]
+        board.endpointDelaysMs = ["/v1/projects/\(board.primaryWorkspace)/requests/\(threadNum)/continue": 40]
         defer { board.endpointDelaysMs = [:] }
 
         let controller = mount(
             NavigationStack {
-                RequestThreadView(projectID: board.primaryProject, number: threadNum, path: .constant([]))
+                RequestThreadView(workspaceID: board.primaryWorkspace, number: threadNum, path: .constant([]))
             }
             .environment(store)
             .environment(sessions)
@@ -231,9 +231,9 @@ final class IOSPerformanceBenchmarkTests: XCTestCase {
             let text = "Perf benchmark reply #\(i)"
             let start = CACurrentMediaTime()
             let replyTask = Task { @MainActor in
-                await store.reply(board.primaryProject, threadNum, text: text)
+                await store.reply(board.primaryWorkspace, threadNum, text: text)
             }
-            // Yield so ProjectStore.reply appends the optimistic local message immediately.
+            // Yield so WorkspaceStore.reply appends the optimistic local message immediately.
             await Task.yield()
             controller.view.setNeedsLayout()
             controller.view.layoutIfNeeded()
@@ -267,16 +267,16 @@ final class IOSPerformanceBenchmarkTests: XCTestCase {
 
         for i in 0..<(iterations + 1) {
             let num = threadNumbers[i % threadNumbers.count]
-            store.threads.removeValue(forKey: "\(board.primaryProject)/\(num)")
+            store.threads.removeValue(forKey: "\(board.primaryWorkspace)/\(num)")
             let start = CACurrentMediaTime()
             let controller = mount(
                 NavigationStack {
-                    RequestThreadView(projectID: board.primaryProject, number: num, path: .constant([]))
+                    RequestThreadView(workspaceID: board.primaryWorkspace, number: num, path: .constant([]))
                 }
                 .environment(store)
                 .environment(sessions)
             )
-            await store.loadThread(board.primaryProject, num)
+            await store.loadThread(board.primaryWorkspace, num)
             controller.view.setNeedsLayout()
             controller.view.layoutIfNeeded()
             await waitNextFrame()
@@ -293,15 +293,15 @@ final class IOSPerformanceBenchmarkTests: XCTestCase {
         await store.refresh()
 
         // Load two pages (up to 160 rich markdown messages) into a long scrollable channel list.
-        let firstPage = try await store.routineChannel(board.primaryProject)
+        let firstPage = try await store.routineChannel(board.primaryWorkspace)
         var allMessages = firstPage.messages ?? []
         if let oldestID = allMessages.map(\.id).min(), firstPage.older == true {
-            let secondPage = try await store.routineChannel(board.primaryProject, before: oldestID)
+            let secondPage = try await store.routineChannel(board.primaryWorkspace, before: oldestID)
             allMessages = (secondPage.messages ?? []) + allMessages
         }
         XCTAssertFalse(allMessages.isEmpty)
 
-        let scrollHost = ScrollBenchmarkChannelView(projectID: board.primaryProject, messages: allMessages)
+        let scrollHost = ScrollBenchmarkChannelView(workspaceID: board.primaryWorkspace, messages: allMessages)
             .environment(store)
         let controller = mount(scrollHost)
         await waitNextFrame()
@@ -347,15 +347,15 @@ final class IOSPerformanceBenchmarkTests: XCTestCase {
 
         var samples: [Double] = []
         for i in 0..<(iterations + 1) {
-            store.knowledgeNotes.removeValue(forKey: "\(board.primaryProject)/AGENDA")
+            store.knowledgeNotes.removeValue(forKey: "\(board.primaryWorkspace)/AGENDA")
             let start = CACurrentMediaTime()
             let controller = mount(
                 NavigationStack {
-                    AgendaView(projectID: board.primaryProject)
+                    AgendaView(workspaceID: board.primaryWorkspace)
                 }
                 .environment(store)
             )
-            await store.loadKnowledgeNote(board.primaryProject, "AGENDA")
+            await store.loadKnowledgeNote(board.primaryWorkspace, "AGENDA")
             controller.view.setNeedsLayout()
             controller.view.layoutIfNeeded()
             await waitNextFrame()
@@ -377,7 +377,7 @@ final class IOSPerformanceBenchmarkTests: XCTestCase {
             let start = CACurrentMediaTime()
             let controller = mount(
                 NavigationStack {
-                    ProjectSettingsView(projectID: board.primaryProject, path: .constant([]))
+                    WorkspaceSettingsView(workspaceID: board.primaryWorkspace, path: .constant([]))
                 }
                 .environment(store)
                 .environment(sessions)
@@ -419,7 +419,7 @@ final class IOSPerformanceBenchmarkTests: XCTestCase {
         for i in 0..<(iterations + 1) {
             let start = CACurrentMediaTime()
             let settled = try await store.submitForm(
-                board.primaryProject,
+                board.primaryWorkspace,
                 message: board.formMessageID,
                 form: form,
                 values: ["priority": FormValue(picks: ["scroll"])],
@@ -429,7 +429,7 @@ final class IOSPerformanceBenchmarkTests: XCTestCase {
             XCTAssertEqual(settled.state, "submitted")
             let controller = mount(
                 MessageFormView(
-                    projectID: board.primaryProject,
+                    workspaceID: board.primaryWorkspace,
                     messageID: board.formMessageID,
                     form: settled,
                     refresh: {}
@@ -454,7 +454,7 @@ final class IOSPerformanceBenchmarkTests: XCTestCase {
         await store.refresh()
 
         let controller = mount(
-            ProjectsView()
+            WorkspacesView()
                 .environment(store)
                 .environment(sessions)
                 .environment(auth)
@@ -488,10 +488,10 @@ final class IOSPerformanceBenchmarkTests: XCTestCase {
         let threadNum = board.largestThreadNumber
         var out: [String: [Double]] = [:]
 
-        // 1. Project list (+ active project refresh)
+        // 1. Workspace list (+ active workspace refresh)
         out[prefix + "project_list_ms"] = try await timeAsync(iterations: iterations) {
             let data = try await board.handle(method: "GET", path: "/v1/projects", body: nil)
-            let decoded = try JSONDecoder().decode([BoardProject].self, from: data)
+            let decoded = try JSONDecoder().decode([BoardWorkspace].self, from: data)
             XCTAssertFalse(decoded.isEmpty)
         }
 
@@ -499,32 +499,32 @@ final class IOSPerformanceBenchmarkTests: XCTestCase {
         var oldestID: Int?
         let firstPageKey = profile == .normal ? "ios.net_channel_first_page_ms" : "ios.net_weak_channel_page_ms"
         out[firstPageKey] = try await timeAsync(iterations: iterations) {
-            let page = try await store.routineChannel(board.primaryProject)
+            let page = try await store.routineChannel(board.primaryWorkspace)
             oldestID = page.messages?.map(\.id).min()
             XCTAssertFalse((page.messages ?? []).isEmpty)
         }
 
         if profile == .normal, let before = oldestID {
             out["ios.net_channel_older_page_ms"] = try await timeAsync(iterations: iterations) {
-                let page = try await store.routineChannel(board.primaryProject, before: before)
+                let page = try await store.routineChannel(board.primaryWorkspace, before: before)
                 XCTAssertFalse((page.messages ?? []).isEmpty)
             }
         }
 
         // 3. Thread list & detail
         out[prefix + "thread_list_ms"] = try await timeAsync(iterations: iterations) {
-            try await store.loadRequests(board.primaryProject)
-            XCTAssertFalse(store.list(board.primaryProject).isEmpty)
+            try await store.loadRequests(board.primaryWorkspace)
+            XCTAssertFalse(store.list(board.primaryWorkspace).isEmpty)
         }
 
         out[prefix + "thread_detail_ms"] = try await timeAsync(iterations: iterations) {
-            await store.loadThread(board.primaryProject, threadNum)
-            XCTAssertNotNil(store.thread(board.primaryProject, threadNum))
+            await store.loadThread(board.primaryWorkspace, threadNum)
+            XCTAssertNotNil(store.thread(board.primaryWorkspace, threadNum))
         }
 
         // 4. Send message
         out[prefix + "send_message_ms"] = try await timeAsync(iterations: iterations) {
-            try await store.sendRoutineMessage(board.primaryProject, text: "Network benchmark message")
+            try await store.sendRoutineMessage(board.primaryWorkspace, text: "Network benchmark message")
         }
 
         // 5. Status change (markDone / reopen)
@@ -532,9 +532,9 @@ final class IOSPerformanceBenchmarkTests: XCTestCase {
         out[prefix + "status_change_ms"] = try await timeAsync(iterations: iterations) {
             toggle.toggle()
             if toggle {
-                await store.markDone(board.primaryProject, threadNum)
+                await store.markDone(board.primaryWorkspace, threadNum)
             } else {
-                await store.reopen(board.primaryProject, threadNum)
+                await store.reopen(board.primaryWorkspace, threadNum)
             }
         }
 
@@ -588,11 +588,11 @@ final class IOSPerformanceBenchmarkTests: XCTestCase {
                 "fixture_sha256": board.fixtureSHA256,
                 "thread_numbers": board.openThreadNumbers,
                 "network_thread_number": board.largestThreadNumber,
-                "projects": board.projectCount,
+                "projects": board.workspaceCount,
                 "threads": board.threadCount,
                 "channel_messages": board.channelMessageCount,
                 "weak_network_profile": "3G (150ms RTT, 100KB/s, +/-15ms jitter)",
-                "measurement_boundary": "in-process UIHostingController + CADisplayLink frame commit and ProjectStore decode/transport",
+                "measurement_boundary": "in-process UIHostingController + CADisplayLink frame commit and WorkspaceStore decode/transport",
             ],
             "metrics": encodedMetrics,
             "transfers": board.transferSamples,
@@ -606,9 +606,9 @@ final class IOSPerformanceBenchmarkTests: XCTestCase {
 /// Long-channel scroll host using the same LazyVStack + MarkdownText row structure
 /// as RoutineChannelView so scroll frame intervals reflect real channel rendering.
 private struct ScrollBenchmarkChannelView: View {
-    let projectID: String
+    let workspaceID: String
     let messages: [RoutineMessage]
-    @Environment(ProjectStore.self) private var projectStore
+    @Environment(WorkspaceStore.self) private var workspaceStore
 
     var body: some View {
         ScrollView {
@@ -618,7 +618,7 @@ private struct ScrollBenchmarkChannelView: View {
                         if let quote = message.quote {
                             Text(channelPlainText(quote.body ?? "")).font(.caption).foregroundStyle(.secondary).lineLimit(2)
                         }
-                        Text(message.agent == true ? "Fennec" : projectStore.shownAuthor(message.author))
+                        Text(message.agent == true ? "Fennec" : workspaceStore.shownAuthor(message.author))
                             .font(.caption).foregroundStyle(.secondary)
                         MarkdownText(text: message.body ?? "")
                     }

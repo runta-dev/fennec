@@ -25,17 +25,17 @@ All benchmarks run against a real-account-scale fixture generated from a copy of
   - `ios.post_login_tap_to_ready_ms`: diagnostic from just before XCTest's `tap()` to the in-app ready tick; the gap to the primary metric is touch synthesis and delivery.
 - **Interactive Views & Scroll** (in-process `UIHostingController` + `CATransaction.flush()` + `CADisplayLink` frame commit inside `Fennec.app` on iOS Simulator, 7 iterations after 1 warmup):
   - `ios.open_channel_cold_ms` / `ios.open_channel_warm_ms`: opening `RoutineChannelView` uncached vs warm cache.
-  - `ios.switch_project_ms`: switching between the two largest projects in `ProjectsView`.
+  - `ios.switch_project_ms`: switching between the two largest projects in `WorkspacesView`.
   - `ios.send_to_screen_ms` / `ios.send_to_server_ack_ms`: sending a message to optimistic on-screen render vs server confirmation reconciled.
   - `ios.open_thread_ms`: opening `RequestThreadView` to full thread messages rendered.
   - `ios.scroll_p95_frame_ms`, `ios.scroll_worst_frame_ms`, `ios.scroll_hitch_ratio_pct`: scrolling a long channel (up to 160 rich markdown messages) while `CADisplayLink` measures every frame interval against the 16.7 ms (60 Hz) budget.
   - `ios.open_roadmap_ms`: opening Roadmap (`AgendaView`).
-  - `ios.open_settings_ms`: opening Project Settings (`ProjectSettingsView`).
+  - `ios.open_settings_ms`: opening Workspace settings (`WorkspaceSettingsView`).
   - `ios.form_submit_ms`: submitting an inline `MessageFormView` to settled confirmation state.
-  - `ios.foreground_refresh_ms`: foreground return `ProjectStore.refresh()` to updated home list frame commit.
+  - `ios.foreground_refresh_ms`: foreground return `WorkspaceStore.refresh()` to updated home list frame commit.
 
 ### Network Operations (`ios/FennecTests/IOSPerformanceBenchmarkTests.swift`)
-- **Normal profile** (11 iterations after 1 warmup, pure iOS `ProjectStore` decode + state merge + transport):
+- **Normal profile** (11 iterations after 1 warmup, pure iOS `WorkspaceStore` decode + state merge + transport):
   - `ios.net_project_list_ms`, `ios.net_channel_first_page_ms`, `ios.net_channel_older_page_ms`, `ios.net_thread_list_ms`, `ios.net_thread_detail_ms`, `ios.net_send_message_ms`, `ios.net_status_change_ms`.
 - **Weak 3G profile** (5 iterations after 1 warmup, deterministic Network Link Conditioner 3G model: 150 ms RTT, 100 KB/s bandwidth cap, ±15 ms jitter):
   - `ios.net_weak_project_list_ms`, `ios.net_weak_channel_page_ms`, `ios.net_weak_thread_list_ms`, `ios.net_weak_thread_detail_ms`, `ios.net_weak_send_message_ms`, `ios.net_weak_status_change_ms`.
@@ -61,7 +61,7 @@ Long threads render visible messages with `LazyVStack` and explicit scroll-posit
 ## System keyboard and Return to compositor pixels (FEN-674)
 
 The inventory is now **31 guarded metrics**. The original 29 budgets and workloads
-are unchanged. Their `ios.send_to_screen_ms` starts at `ProjectStore.reply`, not at
+are unchanged. Their `ios.send_to_screen_ms` starts at `WorkspaceStore.reply`, not at
 a system keyboard event, and therefore does not cover Return dispatch.
 
 | Metric | Samples | P95 budget | Regression slack |
@@ -174,12 +174,12 @@ reuse a framework built from an older source snapshot. The archived
 tick of the loaded projects/request-list home, using the same readiness condition
 as `ios.cold_start_ms`. A separate, untimed launch reads the frozen fixture through
 the fixture board, refreshes the store, and synchronously writes the production
-`ProjectStore.Cached` JSON to the normal environment-specific cache URL. Preparation
+`WorkspaceStore.Cached` JSON to the normal environment-specific cache URL. Preparation
 must finish before the measured process starts. The cache contains the project
 list and the selected project's cached request page, including pagination fields;
 it is not a copy of every response/message in the fixture.
 
-The measured process calls the production `ProjectStore.loadCache` synchronously.
+The measured process calls the production `WorkspaceStore.loadCache` synchronously.
 It does not parse the fixture or attach a fixture/network backend, so refresh cannot
 replace the cached first screen. The probe verifies the prepared and loaded project
 count, request count and byte count match, and requires a fresh process marker.

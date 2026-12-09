@@ -2,7 +2,7 @@ import Foundation
 import os
 import SwiftUI
 
-/// The project board as the cloud computer reports it (internal/board, read
+/// The workspace board as the cloud computer reports it (internal/board, read
 /// through `fennec-terminal board-call`). Field names follow its JSON.
 struct BoardWorker: Codable, Hashable {
     var agent: String
@@ -21,7 +21,7 @@ struct BoardWorker: Codable, Hashable {
     var kind: AgentKind? { AgentKind(launcherID: agent) }
 }
 
-struct BoardProject: Codable, Hashable, Identifiable {
+struct BoardWorkspace: Codable, Hashable, Identifiable {
     var id: String
     var org: String?
     var key: String
@@ -34,7 +34,7 @@ struct BoardProject: Codable, Hashable, Identifiable {
     /// picks by what is left of each plan.
     var dispatch: String?
     var agent: String?
-    /// #896: the agents "multiple" picks among; nil (projects from before)
+    /// #896: the agents "multiple" picks among; nil (workspaces from before)
     /// picks among the turned-on workers.
     var agents: [String]?
     var open: Int?
@@ -74,7 +74,7 @@ struct BoardProject: Codable, Hashable, Identifiable {
     /// The agent that takes new requests: the first enabled worker.
     var firstAgent: AgentKind? { workers.first(where: \.on)?.kind }
 
-    /// The project's turned-on agents, in order, once each.
+    /// The workspace's turned-on agents, in order, once each.
     var agentsOn: [AgentKind] {
         var out: [AgentKind] = []
         for kind in workers.filter(\.on).compactMap(\.kind) where !out.contains(kind) { out.append(kind) }
@@ -153,7 +153,7 @@ struct BoardMessage: Codable, Hashable, Identifiable {
     var at: String?
     var attachments: [BoardAttachment]?
     var follow_up: Bool?
-    /// Set on Feedback (FEN-222): someone outside the project wrote it.
+    /// Set on Feedback (FEN-222): someone outside the workspace wrote it.
     var external: BoardExternal?
     /// An agent's reply on a traced request (FEN-1028): reported as
     /// client_reply_received / client_reply_displayed like channel replies.
@@ -161,7 +161,7 @@ struct BoardMessage: Codable, Hashable, Identifiable {
 
     var date: Date? { at.flatMap(boardDate) }
     var fromAgent: Bool { !(agent ?? "").isEmpty }
-    /// Feedback from outside the project, not one of its people or agents.
+    /// Feedback from outside the workspace, not one of its people or agents.
     var fromOutside: Bool { !fromAgent && external != nil }
 }
 
@@ -365,7 +365,7 @@ enum RequestStatus: String, CaseIterable {
     var canMarkDone: Bool { needsYou }
 }
 
-/// What agents learned working on a project (an OKF concept).
+/// What agents learned working on a workspace (an OKF concept).
 struct KnowledgeConcept: Codable, Hashable, Identifiable {
     var id: String
     var type: String?
@@ -377,9 +377,9 @@ struct KnowledgeConcept: Codable, Hashable, Identifiable {
     var generated_by: String?
     var generated_at: String?
     var body: String?
-    /// TASTE or GOAL, which every project has (FEN-449); listed first.
+    /// TASTE or GOAL, which every workspace has (FEN-449); listed first.
     var fixed: Bool?
-    /// FEN-454: the person's TASTE shared by all projects, listed first.
+    /// FEN-454: the person's TASTE shared by all workspaces, listed first.
     var global: Bool?
     var sections: [AgendaSection]?
     var line_times: [String: String]? = nil

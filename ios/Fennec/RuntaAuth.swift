@@ -373,7 +373,7 @@ final class RuntaAuth {
         if !isAuthorizing { pairing = false }
         if status == .signedIn, previous != .signedIn { Task { await loadProfile() } }
         // Signed out (or the key was rejected): the cached list was this account's.
-        if previous == .signedIn, status != .signedIn, status != .restoring { SessionStore.clearListCache(environment); ProjectStore.clearCache(environment) }
+        if previous == .signedIn, status != .signedIn, status != .restoring { SessionStore.clearListCache(environment); WorkspaceStore.clearCache(environment) }
     }
 
     nonisolated static func loginFailureDetail(_ snapshot: AccountSnapshot, environment: String, date: Date = .now) -> String? {

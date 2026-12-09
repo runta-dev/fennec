@@ -38,17 +38,17 @@ struct PerfNetworkProfile: Sendable, Equatable {
 
 /// Real-account-scale in-memory board backend for iOS UI and network benchmarks.
 /// Loads either a real-board JSON snapshot (same format as `perf-guard fixture`)
-/// or generates a deterministic account-scale dataset (20 projects, 300 threads,
+/// or generates a deterministic account-scale dataset (20 workspaces, 300 threads,
 /// 500 channel messages, full Roadmap/Agenda, inline form).
 @MainActor
 final class PerfFixtureBoard {
-    let primaryProject: String
-    let secondaryProject: String
+    let primaryWorkspace: String
+    let secondaryWorkspace: String
     let openThreadNumbers: [Int]
-    let projectCount: Int
+    let workspaceCount: Int
     var channelMessageCount: Int {
         ensureChannelMessagesLoaded()
-        return channelMessages[primaryProject]?.count ?? 0
+        return channelMessages[primaryWorkspace]?.count ?? 0
     }
     let threadCount: Int
     var formMessageID: Int {
@@ -86,14 +86,14 @@ final class PerfFixtureBoard {
 
     var largestThreadNumber: Int {
         openThreadNumbers.max {
-            (responseData(for: "/v1/projects/\(primaryProject)/requests/\($0)")?.count ?? 0) <
-            (responseData(for: "/v1/projects/\(primaryProject)/requests/\($1)")?.count ?? 0)
+            (responseData(for: "/v1/projects/\(primaryWorkspace)/requests/\($0)")?.count ?? 0) <
+            (responseData(for: "/v1/projects/\(primaryWorkspace)/requests/\($1)")?.count ?? 0)
         } ?? 1
     }
 
     func keyboardMessages() -> [ChatMessage] {
         ensureChannelMessagesLoaded()
-        let messages = channelMessages[primaryProject] ?? []
+        let messages = channelMessages[primaryWorkspace] ?? []
         return messages.compactMap { message in
             guard let text = message["text"] as? String ?? message["body"] as? String, !text.isEmpty else { return nil }
             return ChatMessage(kind: (message["agent"] as? Bool == true) ? .agent(text) : .user(text))
@@ -127,7 +127,7 @@ final class PerfFixtureBoard {
     private func ensureChannelMessagesLoaded() {
         guard !channelMessagesLoaded else { return }
         channelMessagesLoaded = true
-        var byProject: [String: [Int: [String: Any]]] = [:]
+        var byWorkspace: [String: [Int: [String: Any]]] = [:]
         var maxMsgID = 1000
         for (key, value) in rawResponses where key.contains("/main/bare/") {
             let parts = key.split(separator: "/")
@@ -137,12 +137,12 @@ final class PerfFixtureBoard {
                   let msgs = dict["messages"] as? [[String: Any]] else { continue }
             for msg in msgs {
                 if let id = msg["id"] as? Int {
-                    byProject[proj, default: [:]][id] = msg
+                    byWorkspace[proj, default: [:]][id] = msg
                     if id > maxMsgID { maxMsgID = id }
                 }
             }
         }
-        for (proj, map) in byProject {
+        for (proj, map) in byWorkspace {
             channelMessages[proj] = map.values.sorted { ($0["id"] as? Int ?? 0) < ($1["id"] as? Int ?? 0) }
         }
         resolvedFormMessageID = maxMsgID + 10
@@ -150,10 +150,10 @@ final class PerfFixtureBoard {
     }
 
     init(
-        primaryProject: String,
-        secondaryProject: String,
+        primaryWorkspace: String,
+        secondaryWorkspace: String,
         openThreadNumbers: [Int],
-        projectCount: Int,
+        workspaceCount: Int,
         threadCount: Int,
         formMessageID: Int,
         sourceKind: String,
@@ -167,10 +167,10 @@ final class PerfFixtureBoard {
         nextMessageID: Int,
         nextRequestNumber: Int
     ) {
-        self.primaryProject = primaryProject
-        self.secondaryProject = secondaryProject
+        self.primaryWorkspace = primaryWorkspace
+        self.secondaryWorkspace = secondaryWorkspace
         self.openThreadNumbers = openThreadNumbers
-        self.projectCount = projectCount
+        self.workspaceCount = workspaceCount
         self.threadCount = threadCount
         self.resolvedFormMessageID = formMessageID
         self.sourceKind = sourceKind
@@ -185,22 +185,25 @@ final class PerfFixtureBoard {
         self.nextRequestNumber = nextRequestNumber
     }
 
-    func attach(to store: ProjectStore) {
+    func attach(to store: WorkspaceStore) {
         store.boardCaller = { [weak self] method, path, body in
-            guard let self else { throw ProjectError.demo }
+            guard let self else { throw WorkspaceError.demo }
             return try await self.handle(method: method, path: path, body: body)
         }
         store.knowledgeReader = { [weak self] path in
-            guard let self else { throw ProjectError.demo }
+            guard let self else { throw WorkspaceError.demo }
             return try await self.handle(method: "GET", path: path, body: nil)
         }
         store.agendaWriter = { [weak self] path in
-            guard let self else { throw ProjectError.demo }
+            guard let self else { throw WorkspaceError.demo }
             return try await self.handle(method: "POST", path: path, body: [:])
         }
     }
 
     func handle(method: String, path: String, body: Any?) async throws -> Data {
+        // The fixture is a snapshot of the board's wire replies, which the
+        // board keys by its /v1/projects routes; the app asks for /v1/workspaces.
+        let path = path.hasPrefix("/v1/workspaces") ? "/v1/projects" + path.dropFirst("/v1/workspaces".count) : path
         callSequence += 1
         let seq = callSequence
         let requestBytes: Int
@@ -260,7 +263,7 @@ final class PerfFixtureBoard {
                 } else {
                     throw URLError(.fileDoesNotExist)
                 }
-                func project(_ request: [String: Any]) -> [String: Any] {
+                func mobileRow(_ request: [String: Any]) -> [String: Any] {
                     var request = request
                     if let runs = request["runs"] as? [[String: Any]] {
                         request["runs"] = runs.map { run in run.filter { $0.key != "input_uids" && $0.key != "input_after" } }
@@ -304,7 +307,7 @@ final class PerfFixtureBoard {
                             hasMoreDone = true
                         }
                     }
-                    if mobile { items = items.map(project) }
+                    if mobile { items = items.map(mobileRow) }
                     var payload: [String: Any] = [
                         "items": items,
                         "done_total": resolved.count,
@@ -318,12 +321,12 @@ final class PerfFixtureBoard {
                     return encoded
                 }
                 if mobile, let list = object as? [[String: Any]] {
-                    let encoded = try JSONSerialization.data(withJSONObject: list.map(project))
+                    let encoded = try JSONSerialization.data(withJSONObject: list.map(mobileRow))
                     mobileResponses[path] = encoded
                     return encoded
                 }
                 if mobile, let request = object as? [String: Any] {
-                    let encoded = try JSONSerialization.data(withJSONObject: project(request))
+                    let encoded = try JSONSerialization.data(withJSONObject: mobileRow(request))
                     mobileResponses[path] = encoded
                     return encoded
                 }
@@ -342,8 +345,8 @@ final class PerfFixtureBoard {
             responses[base] = try JSONSerialization.data(withJSONObject: request)
             rawResponses[base] = request
             mobileResponses[base + "?view=mobile"] = nil
-            if let project = extractProjectID(from: base) {
-                let listPrefix = "/v1/projects/\(project)/requests?"
+            if let workspace = extractWorkspaceID(from: base) {
+                let listPrefix = "/v1/projects/\(workspace)/requests?"
                 mobileResponses = mobileResponses.filter { !$0.key.hasPrefix(listPrefix) }
             }
             if !path.hasSuffix("?receipt=1") { return responses[base]! }
@@ -356,7 +359,7 @@ final class PerfFixtureBoard {
             }
             if path.hasSuffix("/main/messages") {
                 ensureChannelMessagesLoaded()
-                let project = extractProjectID(from: path) ?? primaryProject
+                let workspace = extractWorkspaceID(from: path) ?? primaryWorkspace
                 let payload = body as? [String: Any] ?? [:]
                 let text = payload["body"] as? String ?? "perf-bench message"
                 let author = payload["author"] as? String ?? "perf-bench"
@@ -367,7 +370,7 @@ final class PerfFixtureBoard {
                     "body": text,
                     "at": ISO8601DateFormatter().string(from: .now),
                 ]
-                channelMessages[project, default: []].append(msg)
+                channelMessages[workspace, default: []].append(msg)
                 return try JSONSerialization.data(withJSONObject: msg)
             }
             if path.contains("/main/forms/") {
@@ -408,8 +411,8 @@ final class PerfFixtureBoard {
                 return Data("{\"ok\":true}".utf8)
             }
             if path.hasSuffix("/agenda/archive") {
-                if let project = extractProjectID(from: path),
-                   let data = responseData(for: "/v1/projects/\(project)/agenda") {
+                if let workspace = extractWorkspaceID(from: path),
+                   let data = responseData(for: "/v1/projects/\(workspace)/agenda") {
                     return data
                 }
                 return Data("{\"id\":\"AGENDA\",\"title\":\"Roadmap\",\"body\":\"\"}".utf8)
@@ -437,9 +440,9 @@ final class PerfFixtureBoard {
 
     private func resolveChannelPage(path: String) -> Data? {
         guard path.contains("/main/bare/") || path.contains("/main/last/") else { return nil }
-        guard let project = extractProjectID(from: path) else { return nil }
+        guard let workspace = extractWorkspaceID(from: path) else { return nil }
         ensureChannelMessagesLoaded()
-        let all = channelMessages[project] ?? []
+        let all = channelMessages[workspace] ?? []
         guard !all.isEmpty else { return nil }
 
         var limit = 80
@@ -472,7 +475,7 @@ final class PerfFixtureBoard {
         return try? JSONSerialization.data(withJSONObject: payload)
     }
 
-    private func extractProjectID(from path: String) -> String? {
+    private func extractWorkspaceID(from path: String) -> String? {
         let parts = path.split(separator: "/")
         guard parts.count >= 3, parts[0] == "v1", parts[1] == "projects" else { return nil }
         return String(parts[2])
@@ -494,7 +497,7 @@ final class PerfFixtureBoard {
         let primary = meta["project"] as? String ?? "fennec"
         let secondary = meta["other_project"] as? String ?? "errand"
         let openThreads = (meta["threads"] as? [Int]) ?? []
-        let projectCount = meta["projects"] as? Int ?? 1
+        let workspaceCount = meta["projects"] as? Int ?? 1
         let threadCount: Int
         if let reqs = rawResponses["/v1/projects/\(primary)/requests"] as? [[String: Any]] {
             threadCount = reqs.count
@@ -503,10 +506,10 @@ final class PerfFixtureBoard {
         }
 
         return PerfFixtureBoard(
-            primaryProject: primary,
-            secondaryProject: secondary,
+            primaryWorkspace: primary,
+            secondaryWorkspace: secondary,
             openThreadNumbers: openThreads,
-            projectCount: projectCount,
+            workspaceCount: workspaceCount,
             threadCount: threadCount,
             formMessageID: 1010,
             sourceKind: "file:\(URL(fileURLWithPath: path).lastPathComponent)",
@@ -523,10 +526,10 @@ final class PerfFixtureBoard {
     }
 
     /// Generates a deterministic fixture matching a real heavy Fennec account:
-    /// 20 projects, 300 threads in the primary project, 120 in the secondary,
+    /// 20 workspaces, 300 threads in the primary workspace, 120 in the secondary,
     /// 500 rich markdown channel messages, Roadmap/Agenda, routines, and an inline form.
     static func makeRealisticAccountFixture(
-        projects projectCount: Int = 20,
+        workspaces workspaceCount: Int = 20,
         threads primaryThreads: Int = 300,
         channelMessages messageCount: Int = 500
     ) -> PerfFixtureBoard {
@@ -535,8 +538,8 @@ final class PerfFixtureBoard {
         let baseDate = Date(timeIntervalSince1970: 1_796_200_000)
         let iso = ISO8601DateFormatter()
 
-        var projectList: [[String: Any]] = []
-        for i in 0..<projectCount {
+        var workspaceList: [[String: Any]] = []
+        for i in 0..<workspaceCount {
             let id: String
             let key: String
             let name: String
@@ -545,11 +548,11 @@ final class PerfFixtureBoard {
             } else if i == 1 {
                 id = secondary; key = "ERR"; name = "Errand"
             } else {
-                id = "project-\(i)"
+                id = "workspace-\(i)"
                 key = "PR\(i)"
-                name = "Project \(i)"
+                name = "Workspace \(i)"
             }
-            projectList.append([
+            workspaceList.append([
                 "id": id,
                 "key": key,
                 "name": name,
@@ -563,7 +566,7 @@ final class PerfFixtureBoard {
             ])
         }
 
-        func buildRequests(project: String, count: Int) -> ([[String: Any]], [Int: [String: Any]]) {
+        func buildRequests(workspace: String, count: Int) -> ([[String: Any]], [Int: [String: Any]]) {
             var list: [[String: Any]] = []
             var details: [Int: [String: Any]] = [:]
             let statuses = ["you", "review", "working", "resolved", "resolved", "resolved"]
@@ -571,7 +574,7 @@ final class PerfFixtureBoard {
                 let status = statuses[i % statuses.count]
                 let updated = iso.string(from: baseDate.addingTimeInterval(Double(i) * 60))
                 let created = iso.string(from: baseDate.addingTimeInterval(Double(i - 1) * 60))
-                let latestBody = "Completed step \(i) for \(project): updated pipeline metrics, verified p95 latency, and synced build artifacts."
+                let latestBody = "Completed step \(i) for \(workspace): updated pipeline metrics, verified p95 latency, and synced build artifacts."
                 let latest: [String: Any] = [
                     "id": 2,
                     "agent": i % 2 == 0 ? "claude" : "codex",
@@ -580,7 +583,7 @@ final class PerfFixtureBoard {
                 ]
                 var req: [String: Any] = [
                     "number": i,
-                    "title": "Benchmark task #\(i): optimize \(project) rendering and network throughput",
+                    "title": "Benchmark task #\(i): optimize \(workspace) rendering and network throughput",
                     "status": status,
                     "author": "Shiqi Mei",
                     "agent": i % 2 == 0 ? "claude" : "codex",
@@ -599,7 +602,7 @@ final class PerfFixtureBoard {
                             "agent": isUser ? NSNull() : "claude",
                             "body": """
                             ### Turn \(m) for request #\(i)
-                            - Checked **channel pagination** and `ProjectStore.refresh()` latency.
+                            - Checked **channel pagination** and `WorkspaceStore.refresh()` latency.
                             - Verified `CADisplayLink` frame budget under 16.7 ms for 60 Hz scrolling.
                             - Status summary: `median=12.4ms`, `p95=15.8ms` across 10 iterations.
                             """,
@@ -613,8 +616,8 @@ final class PerfFixtureBoard {
             return (list, details)
         }
 
-        let (primaryReqList, primaryDetails) = buildRequests(project: primary, count: primaryThreads)
-        let (secondaryReqList, secondaryDetails) = buildRequests(project: secondary, count: 120)
+        let (primaryReqList, primaryDetails) = buildRequests(workspace: primary, count: primaryThreads)
+        let (secondaryReqList, secondaryDetails) = buildRequests(workspace: secondary, count: 120)
 
         var channelMsgs: [[String: Any]] = []
         for i in 1...messageCount {
@@ -677,9 +680,9 @@ final class PerfFixtureBoard {
             }
         }
 
-        put("/v1/projects", projectList)
-        put("/v1/projects/\(primary)", projectList[0])
-        put("/v1/projects/\(secondary)", projectList[1])
+        put("/v1/projects", workspaceList)
+        put("/v1/projects/\(primary)", workspaceList[0])
+        put("/v1/projects/\(secondary)", workspaceList[1])
         put("/v1/projects/\(primary)/requests", primaryReqList)
         put("/v1/projects/\(secondary)/requests", secondaryReqList)
         for (n, detail) in primaryDetails {
@@ -697,10 +700,10 @@ final class PerfFixtureBoard {
 
         let openNumbers = primaryDetails.keys.sorted(by: >)
         return PerfFixtureBoard(
-            primaryProject: primary,
-            secondaryProject: secondary,
+            primaryWorkspace: primary,
+            secondaryWorkspace: secondary,
             openThreadNumbers: openNumbers,
-            projectCount: projectCount,
+            workspaceCount: workspaceCount,
             threadCount: primaryThreads,
             formMessageID: messageCount,
             sourceKind: "synthetic-account-scale",
@@ -839,12 +842,12 @@ enum PerfKeyboardFixture {
         }
         let messages = board.keyboardMessages()
         store.sessions = [Session(id: sessionID, title: "Keyboard benchmark", agent: .codex,
-                                  model: "Fixture", project: board.primaryProject, location: .cloud,
+                                  model: "Fixture", workspace: board.primaryWorkspace, location: .cloud,
                                   state: .idle, updatedAt: .now, messages: messages,
                                   address: "perf-fixture", transcriptLoaded: true)]
         let provenance: [String: Any] = ["fixture_sha256": board.fixtureSHA256, "source_kind": board.sourceKind,
-                                        "projects": board.projectCount, "channel_messages": board.channelMessageCount,
-                                        "rendered_messages": messages.count, "project": board.primaryProject,
+                                        "projects": board.workspaceCount, "channel_messages": board.channelMessageCount,
+                                        "rendered_messages": messages.count, "project": board.primaryWorkspace,
                                         "workload": "Real channel message bodies projected into ChatMessage; production ChatView/composer/pending bubble, fixture transport"]
         if let data = try? JSONSerialization.data(withJSONObject: provenance) {
             try? data.write(to: URL(fileURLWithPath: "/tmp/fennec-ios-perf/input-fixture.json"), options: .atomic)
@@ -987,7 +990,7 @@ final class PerfLoginReadyProbe: NSObject {
         loginAction = Date().timeIntervalSince1970
     }
 
-    /// Called when the home has its projects and the selected project's threads.
+    /// Called when the home has its workspaces and the selected workspace's threads.
     func homeReady() {
         guard loginAction != nil, link == nil else { return }
         frames = 0

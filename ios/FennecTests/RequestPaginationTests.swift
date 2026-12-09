@@ -4,14 +4,14 @@ import XCTest
 @MainActor
 final class RequestPaginationTests: XCTestCase {
     func testFirstScreenAndDonePagination() async throws {
-        let store = ProjectStore(core: nil)
+        let store = WorkspaceStore(core: nil)
         var calls: [String] = []
         store.boardCaller = { method, path, _ in
             if path == "/v1/telemetry/preferences" {
                 return Data("{}".utf8)
             }
             calls.append("\(method) \(path)")
-            if path == "/v1/projects/p/requests?view=mobile&paged=1&done_limit=\(ProjectStore.initialDoneLimit)" {
+            if path == "/v1/workspaces/p/requests?view=mobile&paged=1&done_limit=\(WorkspaceStore.initialDoneLimit)" {
                 return Data(#"""
                 {
                   "items": [
@@ -24,7 +24,7 @@ final class RequestPaginationTests: XCTestCase {
                 }
                 """#.utf8)
             }
-            if path == "/v1/projects/p/requests?view=mobile&paged=1&status=resolved&offset=1&limit=\(ProjectStore.moreDonePageSize)" {
+            if path == "/v1/workspaces/p/requests?view=mobile&paged=1&status=resolved&offset=1&limit=\(WorkspaceStore.moreDonePageSize)" {
                 return Data(#"""
                 {
                   "items": [
@@ -57,7 +57,7 @@ final class RequestPaginationTests: XCTestCase {
     }
 
     func testLegacyServerArrayResponseRemainsCompatible() async throws {
-        let store = ProjectStore(core: nil)
+        let store = WorkspaceStore(core: nil)
         store.boardCaller = { _, _, _ in
             Data(#"""
             [
@@ -74,22 +74,22 @@ final class RequestPaginationTests: XCTestCase {
     }
 
     func testPerfFixtureBoardServesPagedRequests() async throws {
-        let board = PerfFixtureBoard.makeRealisticAccountFixture(projects: 2, threads: 60, channelMessages: 20)
-        let store = ProjectStore(core: nil)
+        let board = PerfFixtureBoard.makeRealisticAccountFixture(workspaces: 2, threads: 60, channelMessages: 20)
+        let store = WorkspaceStore(core: nil)
         board.attach(to: store)
 
-        try await store.loadRequests(board.primaryProject)
-        let firstLoaded = store.list(board.primaryProject)
+        try await store.loadRequests(board.primaryWorkspace)
+        let firstLoaded = store.list(board.primaryWorkspace)
         let firstActive = firstLoaded.filter { $0.status_ != .resolved }
         let firstDone = firstLoaded.filter { $0.status_ == .resolved }
         XCTAssertEqual(firstActive.count, 30)
-        XCTAssertEqual(firstDone.count, ProjectStore.initialDoneLimit)
-        XCTAssertEqual(store.doneCount(board.primaryProject), 30)
-        XCTAssertTrue(store.hasMoreDoneRequests(board.primaryProject))
+        XCTAssertEqual(firstDone.count, WorkspaceStore.initialDoneLimit)
+        XCTAssertEqual(store.doneCount(board.primaryWorkspace), 30)
+        XCTAssertTrue(store.hasMoreDoneRequests(board.primaryWorkspace))
 
-        await store.loadMoreDone(board.primaryProject)
-        let afterMore = store.list(board.primaryProject)
+        await store.loadMoreDone(board.primaryWorkspace)
+        let afterMore = store.list(board.primaryWorkspace)
         XCTAssertEqual(afterMore.filter { $0.status_ == .resolved }.count, 30)
-        XCTAssertFalse(store.hasMoreDoneRequests(board.primaryProject))
+        XCTAssertFalse(store.hasMoreDoneRequests(board.primaryWorkspace))
     }
 }

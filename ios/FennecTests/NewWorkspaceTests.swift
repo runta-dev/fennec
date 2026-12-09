@@ -2,9 +2,9 @@ import XCTest
 @testable import Fennec
 
 @MainActor
-final class NewProjectTests: XCTestCase {
-    func testNewProjectBodyUsesReadyAgentsInOrderWithoutDuplicates() {
-        let body = ProjectStore.newProjectBody(
+final class NewWorkspaceTests: XCTestCase {
+    func testNewWorkspaceBodyUsesReadyAgentsInOrderWithoutDuplicates() {
+        let body = WorkspaceStore.newWorkspaceBody(
             name: "Mobile",
             key: "MOB",
             repository: "runta-dev/fennec",
@@ -21,8 +21,8 @@ final class NewProjectTests: XCTestCase {
         XCTAssertTrue(workers.allSatisfy { ($0["on"] as? Bool) == true && ($0["model"] as? String) == "" })
     }
 
-    func testNewProjectBodyFallsBackToClaudeWhenNoReadyAgents() {
-        let body = ProjectStore.newProjectBody(
+    func testNewWorkspaceBodyFallsBackToClaudeWhenNoReadyAgents() {
+        let body = WorkspaceStore.newWorkspaceBody(
             name: "Mobile",
             key: "",
             repository: "",
@@ -38,10 +38,10 @@ final class NewProjectTests: XCTestCase {
         XCTAssertEqual(workers.first?["on"] as? Bool, true)
     }
 
-    func testCreateReadsBoardAgentsEndpointAndLeavesExistingProjectsUntouched() async {
-        let store = ProjectStore(core: nil)
-        let existing = BoardProject(id: "existing", key: "EXT", name: "Existing", workers: [BoardWorker(agent: "claude")])
-        store.projects = [existing]
+    func testCreateReadsBoardAgentsEndpointAndLeavesExistingWorkspacesUntouched() async {
+        let store = WorkspaceStore(core: nil)
+        let existing = BoardWorkspace(id: "existing", key: "EXT", name: "Existing", workers: [BoardWorker(agent: "claude")])
+        store.workspaces = [existing]
 
         var calls: [(String, String)] = []
         var postedAgents: [String]?
@@ -54,13 +54,13 @@ final class NewProjectTests: XCTestCase {
             if method == "GET", path == "/v1/agents" {
                 return Data(#"{"agents":[{"agent":"codex","models":[]},{"agent":"claude","models":[]},{"agent":"kimi","models":[]}]}"#.utf8)
             }
-            if method == "POST", path == "/v1/projects", let dict = body as? [String: Any] {
+            if method == "POST", path == "/v1/workspaces", let dict = body as? [String: Any] {
                 postedAgents = dict["agents"] as? [String]
                 let workers = dict["workers"] as? [[String: Any]] ?? []
                 postedWorkers = workers.compactMap { $0["agent"] as? String }
                 return Data(#"{"id":"mobile","key":"MOB","name":"Mobile","agents":["codex","claude","kimi"],"workers":[{"agent":"codex","on":true},{"agent":"claude","on":true},{"agent":"kimi","on":true}]}"#.utf8)
             }
-            if method == "GET", path == "/v1/projects/mobile/requests?view=mobile&paged=1&done_limit=\(ProjectStore.initialDoneLimit)" {
+            if method == "GET", path == "/v1/workspaces/mobile/requests?view=mobile&paged=1&done_limit=\(WorkspaceStore.initialDoneLimit)" {
                 return Data("[]".utf8)
             }
             throw URLError(.badURL)
@@ -69,31 +69,31 @@ final class NewProjectTests: XCTestCase {
         let created = await store.create(name: "Mobile", key: "MOB", repository: "", org: "")
         XCTAssertEqual(calls.map { "\($0.0) \($0.1)" }, [
             "GET /v1/agents",
-            "POST /v1/projects",
-            "GET /v1/projects/mobile/requests?view=mobile&paged=1&done_limit=\(ProjectStore.initialDoneLimit)",
+            "POST /v1/workspaces",
+            "GET /v1/workspaces/mobile/requests?view=mobile&paged=1&done_limit=\(WorkspaceStore.initialDoneLimit)",
         ])
         XCTAssertEqual(postedAgents, ["codex", "claude", "kimi"])
         XCTAssertEqual(postedWorkers, ["codex", "claude", "kimi"])
         XCTAssertEqual(created?.pool, [.codex, .claudeCode, .kimiCode])
-        XCTAssertEqual(store.project("existing")?.pool, [.claudeCode])
-        XCTAssertNil(store.project("existing")?.agents)
+        XCTAssertEqual(store.workspace("existing")?.pool, [.claudeCode])
+        XCTAssertNil(store.workspace("existing")?.agents)
     }
 
     func testCreateFallsBackToClaudeWhenAgentsEndpointFails() async {
-        let store = ProjectStore(core: nil)
+        let store = WorkspaceStore(core: nil)
         var postedAgentsKeyPresent = false
         var postedWorkers: [String] = []
         store.boardCaller = { method, path, body in
             if method == "GET", path == "/v1/agents" {
                 throw URLError(.timedOut)
             }
-            if method == "POST", path == "/v1/projects", let dict = body as? [String: Any] {
+            if method == "POST", path == "/v1/workspaces", let dict = body as? [String: Any] {
                 postedAgentsKeyPresent = dict["agents"] != nil
                 let workers = dict["workers"] as? [[String: Any]] ?? []
                 postedWorkers = workers.compactMap { $0["agent"] as? String }
                 return Data(#"{"id":"fallback","key":"FAL","name":"Fallback","workers":[{"agent":"claude","on":true}]}"#.utf8)
             }
-            if method == "GET", path == "/v1/projects/fallback/requests?view=mobile&paged=1&done_limit=\(ProjectStore.initialDoneLimit)" {
+            if method == "GET", path == "/v1/workspaces/fallback/requests?view=mobile&paged=1&done_limit=\(WorkspaceStore.initialDoneLimit)" {
                 return Data("[]".utf8)
             }
             throw URLError(.badURL)
@@ -106,20 +106,20 @@ final class NewProjectTests: XCTestCase {
     }
 
     func testCreateFallsBackToClaudeWhenAgentsListIsEmpty() async {
-        let store = ProjectStore(core: nil)
+        let store = WorkspaceStore(core: nil)
         var postedAgentsKeyPresent = false
         var postedWorkers: [String] = []
         store.boardCaller = { method, path, body in
             if method == "GET", path == "/v1/agents" {
                 return Data(#"{"agents":[]}"#.utf8)
             }
-            if method == "POST", path == "/v1/projects", let dict = body as? [String: Any] {
+            if method == "POST", path == "/v1/workspaces", let dict = body as? [String: Any] {
                 postedAgentsKeyPresent = dict["agents"] != nil
                 let workers = dict["workers"] as? [[String: Any]] ?? []
                 postedWorkers = workers.compactMap { $0["agent"] as? String }
                 return Data(#"{"id":"empty","key":"EMP","name":"Empty","workers":[{"agent":"claude","on":true}]}"#.utf8)
             }
-            if method == "GET", path == "/v1/projects/empty/requests?view=mobile&paged=1&done_limit=\(ProjectStore.initialDoneLimit)" {
+            if method == "GET", path == "/v1/workspaces/empty/requests?view=mobile&paged=1&done_limit=\(WorkspaceStore.initialDoneLimit)" {
                 return Data("[]".utf8)
             }
             throw URLError(.badURL)
