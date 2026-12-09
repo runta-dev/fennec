@@ -71,3 +71,20 @@ func TestRemoveMagpieProviderKeepsOtherErrors(t *testing.T) {
 		t.Fatal("a key provider Magpie could not delete reported success")
 	}
 }
+
+// FEN-1264: an import has Magpie fetch the new account's list now (?wait);
+// the gateway fetched it only once a minute, so Codex imported after
+// Remove provider offered no model for about a minute.
+func TestListNewAccountModelsAsksMagpieToFetchNow(t *testing.T) {
+	var got []string
+	call := func(_ context.Context, method, path string, _ json.RawMessage) (json.RawMessage, error) {
+		got = append(got, method+" "+path)
+		return json.RawMessage(`{"providers":[]}`), nil
+	}
+	if _, err := listNewAccountModels(context.Background(), call); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"GET /api/providers?wait=1"}; !slices.Equal(got, want) {
+		t.Fatalf("calls %v, want %v", got, want)
+	}
+}

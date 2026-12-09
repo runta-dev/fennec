@@ -352,6 +352,7 @@ func installProviderLocalImports(s *daemonServices, c *controlplane.Controller) 
 				}
 			}
 			s.resendNativeSignIn(params.Agent)
+			s.listImportedModels(request)
 			_ = os.Remove(checkpointPath(s.home))
 			if c != nil {
 				go func() { _, _ = c.Reconcile(lifecycle) }()
@@ -459,6 +460,7 @@ func (s *daemonServices) importAgentProviderOnDemand(ctx context.Context, epoch 
 			return err
 		}
 		s.resendNativeSignIn(configAgent)
+		s.listImportedModels(ctx)
 	} else {
 		kind := "auth"
 		if nativeErr != nil {
@@ -550,6 +552,21 @@ func (s *daemonServices) resendNativeSignIn(agent string) {
 	if live != nil {
 		live.resend(agent)
 	}
+}
+
+// listImportedModels waits until the cloud's Magpie has the model list of
+// an account just imported (listNewAccountModels), so the import answers
+// with its models rather than about a minute before them.
+func (s *daemonServices) listImportedModels(ctx context.Context) {
+	s.mu.Lock()
+	list := s.listNewAccounts
+	s.mu.Unlock()
+	if list == nil {
+		return
+	}
+	listCtx, cancel := context.WithTimeout(ctx, 12*time.Second)
+	defer cancel()
+	list(listCtx)
 }
 
 // agentCredentialProviders are the consent providers (canonical) that carry

@@ -686,6 +686,11 @@ window.renderAgents = agents => {
        }
       }
       if (agentMagpie && route?.status === 'model_selection_required') {statusNode.textContent='';statusNode.hidden=true;}
+      const failed = agentToggles.get(agent.id);
+      // A failure shown here is cleared once the state shows the switch
+      // got where it was asked to go (FEN-1264: "offers no model" stayed
+      // after the models arrived and the agent ran in the cloud).
+      if (failed?.error && (failed.failed === 'disable' ? !enabled : enabled && (activeTakeoverAgents.has(agent.id) || route?.status === 'configured'))) agentToggles.delete(agent.id);
       const toggling = agentToggles.get(agent.id);
       if (toggling) {
         const note = document.createElement('span');
@@ -2107,7 +2112,11 @@ window.renderNativeModelFailure = agent => {nativeModelRequests.set(agent,'faile
 window.renderNativeModels = state => { if(!state || (magpieEnabled && !magpieOffAgents.has(state.agent) && state.agent!=='cursor') || !Array.isArray(state.models))return;nativeModelStates.set(state.agent,state);window.renderAgents(detectedAgents); };
 window.renderModelCatalog = (models, catalog) => {
   if (JSON.stringify(gatewayModels) !== JSON.stringify(models) && currentMenu?.trigger?.classList.contains('agent-model-trigger')) closeMenu();
+  const arrived = Array.isArray(models) && models.some(m => !gatewayModels.includes(m));
   gatewayModels = Array.isArray(models) ? models : [];
+  // "The cloud computer offers no model from this sign-in yet" is stale as
+  // soon as new models arrive (FEN-1264).
+  if (arrived) for (const [id, toggle] of agentToggles) if (toggle.error && toggle.code === 'model_unavailable') agentToggles.delete(id);
   gatewayCatalogState = 'ready'; gatewayCatalogError = '';
   if (Array.isArray(catalog)) {
     gatewayCatalogByID = new Map(catalog.filter(m => m?.id && gatewayModels.includes(m.id)).map(m => [m.id, m]));
@@ -2335,10 +2344,11 @@ window.renderAgentToggleResult = result => {
   const id = result?.agent;
   if (!id) return;
   const key = id;
+  const action = agentToggles.get(key)?.action || result.action;
   if (result.ok) agentToggles.delete(key);
   else {
     const reasons = {credentials_required: "[[i18n:ui.agent_toggle_sign_in_first]]", not_ready: "[[i18n:ui.agent_toggle_not_ready]]", provider_remove_failed: "[[i18n:ui.agent_toggle_remove_failed]]"};
-    agentToggles.set(key, {error: reasons[result.code] || result.error || "[[i18n:ui.agent_toggle_failed]]"});
+    agentToggles.set(key, {error: reasons[result.code] || result.error || "[[i18n:ui.agent_toggle_failed]]", failed: action, code: result.code});
   }
   pendingAgentRender = false;
   if (typeof window.renderAgents === 'function') window.renderAgents(detectedAgents);

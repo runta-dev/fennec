@@ -133,6 +133,28 @@ func installMagpiePanel(ctx context.Context, s *daemonServices, c *controlplane.
 		}
 		return result, nil
 	}
+	s.mu.Lock()
+	s.listNewAccounts = func(request context.Context) {
+		if _, err := c.Additional["magpie.panel"](request, nil); err != nil {
+			return
+		}
+		s.mu.Lock()
+		epoch, runtimeID := s.epoch, s.config.RuntimeID
+		s.mu.Unlock()
+		mu.Lock()
+		current, same := panel, owner == epoch && runtime == runtimeID
+		mu.Unlock()
+		if !same || current == nil {
+			return
+		}
+		started := time.Now()
+		result, err := listNewAccountModels(request, current.Call)
+		log.Printf("provider import: listed new accounts ms=%d err=%v", time.Since(started).Milliseconds(), err)
+		if err == nil {
+			refreshCloudModelCatalog(request, s, c, result)
+		}
+	}
+	s.mu.Unlock()
 	c.Additional["magpie.providers"] = func(request context.Context, raw json.RawMessage) (any, error) {
 		result, err := providers(request, raw)
 		if err != nil {
@@ -140,6 +162,16 @@ func installMagpiePanel(ctx context.Context, s *daemonServices, c *controlplane.
 		}
 		return result, nil
 	}
+}
+
+// listNewAccountModels has Magpie fetch the model list of each account it
+// has none for yet, and answers its providers with them (FEN-1264). The
+// gateway's Magpie fetches a new account's list once a minute, and until
+// then a Codex signed in again after Remove provider offered no model for
+// about a minute; ?wait fetches it now (8 s at most), into the catalog the
+// gateway reads.
+func listNewAccountModels(ctx context.Context, call magpieCall) (json.RawMessage, error) {
+	return call(ctx, "GET", "/api/providers?wait=1", nil)
 }
 
 // removeProviderFromCloud is Providers' "Remove provider" (FEN-1264). Magpie
