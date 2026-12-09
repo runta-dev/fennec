@@ -855,3 +855,42 @@ func TestCleanDockerCriticalPrunesUnusedImagesAndVolumes(t *testing.T) {
 		t.Errorf("expected critical docker prune commands, got:\n%s", joined)
 	}
 }
+
+// FEN-1251: Nightly 48201262405 built fennec-cloud:verify, and a sweep run
+// while the job compiled its test binary pruned the image before docker run.
+func TestCleanDockerKeepsImagesWhileACIJobRuns(t *testing.T) {
+	if _, err := exec.LookPath("docker"); err != nil {
+		t.Skip("CleanDocker requires docker on PATH")
+	}
+	for _, tc := range []struct {
+		name    string
+		running string
+		wantAll bool
+	}{{"idle", "", true}, {"ci job", "Runner.Worker", false}, {"byoc test", "byoc.test", false}} {
+		var calls []string
+		cfg := Config{
+			Home:             t.TempDir(),
+			CriticalPressure: true,
+			ProcRunning: func(names ...string) bool {
+				for _, n := range names {
+					if n == tc.running {
+						return true
+					}
+				}
+				return false
+			},
+			RunCmd: func(_ context.Context, _ string, args ...string) (string, error) {
+				calls = append(calls, strings.Join(args, " "))
+				return "", nil
+			},
+		}
+		CleanDocker(context.Background(), cfg, nil, true)
+		joined := strings.Join(calls, "\n")
+		if got := strings.Contains(joined, "image prune -af"); got != tc.wantAll {
+			t.Errorf("%s: image prune -af ran=%v, want %v:\n%s", tc.name, got, tc.wantAll, joined)
+		}
+		if got := strings.Contains(joined, "volume prune"); got != tc.wantAll {
+			t.Errorf("%s: volume prune ran=%v, want %v", tc.name, got, tc.wantAll)
+		}
+	}
+}

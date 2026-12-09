@@ -1185,7 +1185,10 @@ func CleanDocker(ctx context.Context, cfg Config, statuses map[RequestKey]string
 		} else {
 			_, _ = cfg.RunCmd(ctx, "docker", "builder", "prune", "-f", "--keep-storage=1GB")
 		}
-		if cfg.CriticalPressure && !cfg.ProcRunning("byoc.test", "docker") {
+		// A CI job builds an image and only then starts a container from it
+		// (BYOC verify compiles its test binary in between), so while any
+		// job runs an untagged-by-container image is not unused (FEN-1251).
+		if cfg.CriticalPressure && !cfg.ProcRunning("byoc.test", "docker", "Runner.Worker") {
 			_, _ = cfg.RunCmd(ctx, "docker", "image", "prune", "-af")
 			_, _ = cfg.RunCmd(ctx, "docker", "volume", "prune", "-f")
 		} else {
