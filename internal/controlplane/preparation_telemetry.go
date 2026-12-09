@@ -44,7 +44,7 @@ type preparationTiming struct {
 // are the concurrent core install steps (FEN-1034: a Herdr Core refusal was
 // sent as unknown); TestPreparationStepsAreKnown keeps prepare_runtime.go's
 // step names in this list.
-var knownStages = []string{"resolve", "resolve_discover", "resolve_start", "resolve_wait_ready", "resolve_ssh", "shell_check", "start_resident", "install_magpie", "start_magpie", "sync_accounts", "install_node", "install_agents", "recover_routes",
+var knownStages = []string{"resolve", "resolve_discover", "resolve_start", "resolve_wait_ready", "resolve_ssh", "shell_check", "start_resident", "install_magpie", "start_magpie", "sync_accounts", "install_node", "install_agents", "route_prerequisites", "recover_routes",
 	"capacity", "herdr", "terminal_binary",
 	"refresh_model_catalog", "save_preparation_checkpoint", "finalize_preparation", "check_connectivity",
 	"allocating", "migrating_credentials", "installing_session_service", "installing_magpie", "starting_magpie", "configuring_routes", "agents_installed"}

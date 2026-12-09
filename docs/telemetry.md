@@ -335,7 +335,7 @@ computer; only these fields are sent:
 
 | Field | Meaning | Values |
 | --- | --- | --- |
-| `step` | The step that failed | `resolve_discover`, `resolve_start`, `resolve_wait_ready`, `resolve_ssh`, `resolve`, `shell_check`, `start_resident`, `install_magpie`, `start_magpie`, `sync_accounts`, `install_node`, `install_agents`, `recover_routes`, `capacity` (checking the cloud computer's CPU and memory), `herdr` (installing or starting the session service, Herdr Core), `terminal_binary` (installing Fennec's terminal service), `unknown` |
+| `step` | The step that failed | `resolve_discover`, `resolve_start`, `resolve_wait_ready`, `resolve_ssh`, `resolve`, `shell_check`, `start_resident`, `install_magpie`, `start_magpie`, `sync_accounts`, `install_node`, `install_agents`, `route_prerequisites` (reading model preferences before agent downloads), `recover_routes`, `capacity` (checking the cloud computer's CPU and memory), `herdr` (installing or starting the session service, Herdr Core), `terminal_binary` (installing Fennec's terminal service), `unknown` |
 | `error` | Kind of error | as above |
 | `exit_code` | Exit code of the command that failed on the cloud computer; absent when the connection ended before the command reported one (`error` is then `network`) | number |
 | `retrying` | Whether Fennec will retry by itself | `true`, `false` |

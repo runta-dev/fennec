@@ -35,7 +35,22 @@ func TestLoginTelemetry(t *testing.T) {
 	const account = "11111111-2222-4333-8444-555555555555"
 	telemetry.SetUser(account)
 	defer telemetry.SetUser("")
-	events = r.Take()
+	// FEN-1259: the sign-in step's onboarding actions wait for the account
+	// ID too, and arrive with the login result.
+	var actions []string
+	events = slices.DeleteFunc(r.Take(), func(e map[string]any) bool {
+		if e["event"] != "onboarding_action" {
+			return false
+		}
+		if e["step"] != "sign_in" {
+			t.Fatalf("onboarding action outside sign-in: %v", e)
+		}
+		actions = append(actions, e["action"].(string))
+		return true
+	})
+	if want := []string{"start", "success", "start", "failed"}; !slices.Equal(actions, want) {
+		t.Fatalf("sign-in actions %v, want %v", actions, want)
+	}
 	if len(events) != 1 {
 		t.Fatalf("events: %v", events)
 	}
