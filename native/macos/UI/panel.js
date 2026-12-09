@@ -798,6 +798,7 @@ window.renderAgents = agents => {
           const option=document.createElement('option');
           option.value=model.id;
           option.textContent=model.name;
+          if(model.description)option.dataset.description=model.description;
           if(agentMagpie){
             if(model.group)option.dataset.group=model.group;
             if(model.account)option.dataset.account=model.account;

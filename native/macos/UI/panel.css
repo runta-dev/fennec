@@ -38,6 +38,9 @@ header{padding:0 14px;height:44px;min-height:44px}.brand{font-size:15px}.header-
 @media(prefers-color-scheme:dark){:root:not([data-theme=light]) .choice-item-icon.is-mono,:root:not([data-theme=light]) .model-provider-icon.is-mono{filter:invert(1) brightness(.92)}}
 .choice-item-label{color:var(--text);overflow:hidden;text-overflow:ellipsis}
 .choice-item-account{color:var(--muted);font-size:11px;font-weight:400;margin-left:2px}
+.choice-menu button.choice-item-rich:has(.choice-item-description){height:auto;padding:5px 9px}
+.choice-item-copy{display:flex;flex-direction:column;gap:1px;min-width:0}
+.choice-item-description{color:var(--muted);font-size:10.5px;line-height:1.35;font-weight:400;overflow:hidden;text-overflow:ellipsis}
 
 .license-notices{margin-top:12px;font-size:12px;padding:10px 12px;border:1px solid var(--line);border-radius:9px;background:var(--card)}.license-notices summary{cursor:pointer}.license-notices pre{font:10px/1.5 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--muted)}
 

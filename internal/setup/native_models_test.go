@@ -118,6 +118,77 @@ func TestNativeClaudeCatalogExcludesDeniedAndForeignModels(t *testing.T) {
 	}
 }
 
+func TestNativeClaudeResolvedAliases(t *testing.T) {
+	home := t.TempDir()
+	nativeFixture(t, home, ".local/fennec/native/claude/settings.json", `{"env":{"ANTHROPIC_DEFAULT_SONNET_MODEL":"claude-sonnet-9-1","ANTHROPIC_DEFAULT_OPUS_MODEL":"claude-fable-9-0"}}`)
+	nativeFixture(t, home, ".local/fennec/native/claude/.claude.json", `{"additionalModelOptionsCache":[{"value":"haiku","label":"Haiku 9.0","description":"Fastest for quick tasks"}],"modelAccessCache":[{"apiName":"claude-sonnet-9-1","entitled":true}]}`)
+	state, err := NativeModels(context.Background(), home, "claude", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byID := map[string]NativeModelChoice{}
+	for _, m := range state.Models {
+		byID[m.ID] = m
+	}
+	if got := byID["sonnet"]; got.Name != "Sonnet 9.1" || got.Description != "claude-sonnet-9-1" {
+		t.Fatalf("sonnet = %+v", got)
+	}
+	if got := byID["opus"]; got.Name != "Opus (Fable 9.0)" || got.Description != "claude-fable-9-0" {
+		t.Fatalf("opus = %+v", got)
+	}
+	if got := byID["haiku"]; got.Name != "Haiku 9.0" || got.Description != "Fastest for quick tasks" {
+		t.Fatalf("haiku = %+v", got)
+	}
+}
+
+func TestNativeClaudeUnresolvedAliasFallback(t *testing.T) {
+	home := t.TempDir()
+	nativeFixture(t, home, ".local/fennec/native/claude/.claude.json", `{"modelAccessCache":[{"apiName":"claude-opus-9-9","entitled":false}]}`)
+	state, err := NativeModels(context.Background(), home, "claude", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"": "Default", "sonnet": "Sonnet · latest", "opus": "Opus · latest", "haiku": "Haiku · latest"}
+	if len(state.Models) != len(want) {
+		t.Fatalf("unexpected choices: %+v", state.Models)
+	}
+	for _, m := range state.Models {
+		if want[m.ID] != m.Name {
+			t.Fatalf("id %q: got %q, want %q", m.ID, m.Name, want[m.ID])
+		}
+	}
+}
+
+func TestNativeClaudeDedupeAndEntitledExtras(t *testing.T) {
+	home := t.TempDir()
+	nativeFixture(t, home, ".local/fennec/native/claude/.claude.json", `{"additionalModelOptionsCache":[{"value":"claude-fable-9-0","label":"Fable","description":"Deep reasoning"},{"value":"sonnet[1m]","label":"Sonnet (1M context)"}],"modelAccessCache":{"claude-sonnet-9-1":{"entitled":true},"claude-sonnet-9-1[1m]":{"entitled":true},"claude-opus-9-2":{"entitled":true},"claude-opus-9-2[1m]":{"entitled":true},"claude-opus-8-1":{"entitled":true},"claude-haiku-9-0-20260101":{"entitled":true}}}`)
+	state, err := NativeModels(context.Background(), home, "claude", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byID := map[string]NativeModelChoice{}
+	for _, m := range state.Models {
+		byID[m.ID] = m
+	}
+	for _, dup := range []string{"claude-sonnet-9-1", "claude-sonnet-9-1[1m]", "claude-opus-9-2", "claude-haiku-9-0-20260101"} {
+		if _, exists := byID[dup]; exists {
+			t.Fatalf("resolved id %q was not deduped against its alias: %+v", dup, state.Models)
+		}
+	}
+	for id, name := range map[string]string{
+		"sonnet": "Sonnet 9.1", "opus": "Opus 9.2", "haiku": "Haiku 9.0",
+		"sonnet[1m]": "Sonnet 9.1 (1M)", "claude-fable-9-0": "Fable 9.0",
+		"claude-opus-9-2[1m]": "Opus 9.2 (1M)", "claude-opus-8-1": "Opus 8.1",
+	} {
+		if byID[id].Name != name {
+			t.Fatalf("id %q: got %+v, want Name=%q", id, byID[id], name)
+		}
+	}
+	if byID["claude-fable-9-0"].Description != "Deep reasoning" {
+		t.Fatalf("fable description lost: %+v", byID["claude-fable-9-0"])
+	}
+}
+
 func TestNativeModelChoiceSurvivesResyncAndGatewayToggle(t *testing.T) {
 	ctx := context.Background()
 	home, remote := t.TempDir(), t.TempDir()
