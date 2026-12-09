@@ -46,20 +46,110 @@ func confirmedAgentRoute(home, user, agent string, providers []string, source se
 	return route, nil
 }
 
-func (s *daemonServices) configureConfirmedAgent(ctx context.Context, epoch uint64, route setup.AgentRoute, c *controlplane.Controller) error {
+// Magpie lists a just-imported sign-in's models within a few seconds; a
+// fresh cloud computer can take longer while it installs its agents.
+var confirmedModelWait, confirmedModelPoll = 20 * time.Second, 500 * time.Millisecond
+
+// waitForConfirmedModels lists the cloud gateway's models until one belongs
+// to a confirmed provider, or wait runs out. It returns the last list seen.
+func waitForConfirmedModels(ctx context.Context, list func(context.Context) ([]string, error), providers []string, wait, poll time.Duration) ([]string, error) {
+	ctx, cancel := context.WithTimeout(ctx, wait)
+	defer cancel()
+	var models []string
+	var err error
+	for {
+		step, stop := context.WithTimeout(ctx, 5*time.Second)
+		var listed []string
+		if listed, err = list(step); err == nil {
+			models = listed
+		}
+		stop()
+		for _, model := range models {
+			if modelOfProviders(model, providers) {
+				return models, nil
+			}
+		}
+		select {
+		case <-ctx.Done():
+			if err == nil {
+				err = ctx.Err()
+			}
+			return models, err
+		case <-time.After(poll):
+		}
+	}
+}
+
+func modelOfProviders(model string, providers []string) bool {
+	provider := setup.CanonicalCredentialProvider(providerOfModel(model))
+	for _, allowed := range providers {
+		if provider != "" && provider == allowed {
+			return true
+		}
+	}
+	return false
+}
+
+// pickConfirmedModel keeps the wanted model when the gateway offers it, and
+// otherwise picks the first offered model of a confirmed provider, the agent's
+// own family first (codex/... for Codex). Never another provider's model.
+func pickConfirmedModel(route setup.AgentRoute, models, providers []string) string {
+	fallback := ""
+	for _, model := range models {
+		if !modelOfProviders(model, providers) {
+			continue
+		}
+		if route.Problem == "" && model == route.Model {
+			return model
+		}
+		if fallback == "" || (providerOfModel(fallback) != route.Agent && providerOfModel(model) == route.Agent) {
+			fallback = model
+		}
+	}
+	return fallback
+}
+
+func (s *daemonServices) configureConfirmedAgent(ctx context.Context, epoch uint64, route setup.AgentRoute, providers []string, c *controlplane.Controller) error {
 	s.mu.Lock()
 	channel, user, runtimeID, current := s.channel, s.user, s.config.RuntimeID, s.epoch
 	s.mu.Unlock()
 	if epoch != current || channel == nil || runtimeID == "" {
 		return &control.Fault{Code: "not_ready", Message: "Cloud computer is not ready"}
 	}
-	if route.Problem != "" {
-		s.mergeAndPublishRouteResult(epoch, runtimeID, c, setup.RouteResult{Agent: route.Agent, Status: route.Problem})
-		return &control.Fault{Code: route.Problem, Message: "Choose a model"}
-	}
 	transport := channel.peekAlive()
 	if transport == nil || !transport.Supports("enable_agent") {
 		return &control.Fault{Code: "not_ready", Message: "Cloud computer is updating"}
+	}
+	// A model the cloud gateway does not list can only fail. Right after an
+	// import, Magpie takes a moment to offer the new sign-in's models; wait
+	// for them, then keep the saved model when offered, else take the
+	// confirmed provider's first model, so Confirm ends configured (FEN-1265).
+	if transport.Supports("model_catalog") {
+		list := func(ctx context.Context) ([]string, error) {
+			raw, err := transport.Operate(ctx, cloudops.Operation{Kind: "model_catalog"})
+			if err != nil {
+				return nil, err
+			}
+			var models []string
+			return models, json.Unmarshal(raw, &models)
+		}
+		started := time.Now()
+		models, err := waitForConfirmedModels(ctx, list, providers, confirmedModelWait, confirmedModelPoll)
+		picked := pickConfirmedModel(route, models, providers)
+		log.Printf("agent enable: agent=%s stage=model_wait elapsed_ms=%d offered=%d wanted=%q picked=%q error=%v", route.Agent, time.Since(started).Milliseconds(), len(models), route.Model, picked, err)
+		if picked == "" {
+			status := "model_unavailable"
+			if route.Problem != "" && len(models) > 0 {
+				status = route.Problem
+			}
+			s.mergeAndPublishRouteResult(epoch, runtimeID, c, setup.RouteResult{Agent: route.Agent, Status: status})
+			return &control.Fault{Code: status, Message: "The cloud computer offers no model from this sign-in yet"}
+		}
+		route.Model, route.Problem = picked, ""
+	}
+	if route.Problem != "" {
+		s.mergeAndPublishRouteResult(epoch, runtimeID, c, setup.RouteResult{Agent: route.Agent, Status: route.Problem})
+		return &control.Fault{Code: route.Problem, Message: "Choose a model"}
 	}
 	if err := setup.SaveModelPreference(filepath.Join(s.home, ".config/fennec"), user, route.Agent, route.Model); err != nil {
 		return err

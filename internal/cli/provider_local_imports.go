@@ -470,7 +470,7 @@ func (s *daemonServices) importAgentProviderOnDemand(ctx context.Context, epoch 
 		if err != nil {
 			return err
 		}
-		return s.configureConfirmedAgent(ctx, epoch, route, c)
+		return s.configureConfirmedAgent(ctx, epoch, route, providers, c)
 	}
 	return nil
 }
