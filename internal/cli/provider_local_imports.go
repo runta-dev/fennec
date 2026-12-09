@@ -216,6 +216,42 @@ func nativeAgentToMagpieFiles(agentID string, source setup.ModelAccountsRequest)
 	return map[string]string{"logins.json": base64.StdEncoding.EncodeToString(data)}
 }
 
+// importedMagpieProviders names the Magpie providers whose sign-ins or
+// settings an import carries: the logins' agents and providers.json ids.
+func importedMagpieProviders(files map[string]string) []string {
+	seen := map[string]bool{}
+	if raw, err := base64.StdEncoding.DecodeString(files["logins.json"]); err == nil {
+		var logins []struct {
+			Agent string `json:"agent"`
+		}
+		if json.Unmarshal(raw, &logins) == nil {
+			for _, login := range logins {
+				seen[login.Agent] = login.Agent != ""
+			}
+		}
+	}
+	if raw, err := base64.StdEncoding.DecodeString(files["providers.json"]); err == nil {
+		var doc struct {
+			Providers []struct {
+				ID string `json:"id"`
+			} `json:"providers"`
+		}
+		if json.Unmarshal(raw, &doc) == nil {
+			for _, provider := range doc.Providers {
+				seen[provider.ID] = provider.ID != ""
+			}
+		}
+	}
+	ids := []string{}
+	for id, ok := range seen {
+		if ok {
+			ids = append(ids, id)
+		}
+	}
+	sort.Strings(ids)
+	return ids
+}
+
 func (s *daemonServices) syncFilesToCloudMagpie(ctx context.Context, channel *terminalChannel, c *controlplane.Controller, files map[string]string, agents ...string) error {
 	agent := ""
 	if len(agents) > 0 {
@@ -246,7 +282,9 @@ func (s *daemonServices) syncFilesToCloudMagpie(ctx context.Context, channel *te
 	defer cancel()
 	var raw json.RawMessage
 	var metrics map[string]float64
-	raw, metrics, err = transport.OperateMeasured(step, cloudops.Operation{Kind: "magpie_credentials_sync", MagpieCredentials: files})
+	// Every caller is an explicit import (the Agents confirmation or the
+	// Providers tab), so a provider the cloud had hidden is shown again.
+	raw, metrics, err = transport.OperateMeasured(step, cloudops.Operation{Kind: "magpie_credentials_sync", MagpieCredentials: files, ShowProviders: importedMagpieProviders(files)})
 	log.Printf("agent enable: agent=%s stage=credential_sync timings_ms=%v error_kind=%s", agent, metrics, telemetry.ErrorKind(err))
 	if err != nil {
 		return err

@@ -99,7 +99,11 @@ func Operate(ctx context.Context, r *runtime.LocalRuntime, o Operation) (json.Ra
 	case "cloud_credential_prune":
 		return marshal(setup.PruneCloudCredentials(ctx, r.Home, *o.CredentialScope))
 	case "magpie_credentials_sync":
-		return marshal(agentservice.Default(r.Home).SyncMagpie(ctx, o.MagpieCredentials))
+		report, err := agentservice.Default(r.Home).SyncMagpie(ctx, o.MagpieCredentials)
+		if err == nil && len(o.ShowProviders) > 0 {
+			err = setup.ShowMagpieProviders(r.Home, o.ShowProviders)
+		}
+		return marshal(report, err)
 	case "connector_prepare":
 		return marshal(localssh.BootstrapExistingLink(ctx, r.Home, *o.Connector))
 	case "enable_agent":

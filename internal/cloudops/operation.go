@@ -46,6 +46,10 @@ type Operation struct {
 	// CredentialScope carries cloud_credential_prune: what the cloud may keep
 	// of the credentials the Mac copied (provider sync consent).
 	CredentialScope *setup.CloudCredentialScope `json:"credential_scope,omitempty"`
+	// ShowProviders carries magpie_credentials_sync from an explicit import
+	// (FEN-1264): Magpie providers to show again after the sign-ins land, so
+	// one the cloud had hidden ("removed") serves its models. Last on the wire.
+	ShowProviders []string `json:"show_providers,omitempty"`
 }
 
 // MaxListWait caps how long a list_wait may hold its answer.
