@@ -761,6 +761,34 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 		timingStep("refresh_model_catalog")
 		select {
 		case event := <-deferredCatalog:
+			// The early read can precede native sign-in/CLI installation. Do
+			// not publish that empty snapshot after minutes of preparation.
+			models := refreshPreparedCatalog(event, func() (json.RawMessage, error) {
+				refreshCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+				defer cancel()
+				return resident.Operate(refreshCtx, cloudops.Operation{Kind: "model_catalog"})
+			})
+			available := map[string]bool{}
+			for _, model := range models {
+				available[model] = true
+			}
+			for _, result := range results {
+				if result.Status != "model_unavailable" || !available[result.Model] {
+					continue
+				}
+				for _, route := range routes {
+					if route.Agent != result.Agent || inputs.credentials.routeBlocked(route.Model) {
+						continue
+					}
+					if updated, err := configureRoute(ctx, route); err == nil {
+						results = updatePreparedRoutes(results, updated)
+					}
+				}
+			}
+			if len(models) > 0 {
+				encoded, _ := json.Marshal(results)
+				json.NewEncoder(output).Encode(map[string]string{"type": "route_results", "runtime_id": runtime.ID, "results": string(encoded)})
+			}
 			if event != nil {
 				json.NewEncoder(output).Encode(event)
 			}

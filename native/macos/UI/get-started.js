@@ -215,7 +215,12 @@
         chip.append(el('span', 'gs-chip-note', "[[i18n:ui.choose_a_model]]"));
         chip.onclick = () => window.openAgentDetail(agent.id);
       } else if (selected) {
-        chip.disabled = true; chip.append(el('span', 'gs-chip-note', "[[i18n:ui.configuring_agent_models]]"));
+        if (failed || waitExpired) {
+          chip.onclick = () => window.openAgentDetail?.(agent.id);
+        } else {
+          chip.disabled = true;
+          if (waiting !== 'configuration') chip.append(el('span', 'gs-chip-note', "[[i18n:ui.configuring_agent_models]]"));
+        }
       } else {
         chip.disabled = takeoverChanging || !takeoverSelectionKnown;
         chip.onclick = () => {

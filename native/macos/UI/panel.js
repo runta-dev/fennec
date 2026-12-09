@@ -669,9 +669,7 @@ window.renderAgents = agents => {
        const was=labelLocations.get(agent.id);
        labelLocations.set(agent.id,enabled);
        if(was===false&&enabled&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
-        const from=document.createElement('span');from.className='location-from';from.textContent="[[i18n:ui.this_mac]]";
-        const to=document.createElement('span');to.className='location-to';to.textContent=state.textContent;
-        state.replaceChildren(from,to);state.classList.add('location-move');
+        // Keep one status label throughout the transition.
         article.classList.add('moved-to-cloud');
         if(typeof requestAnimationFrame==='function')requestAnimationFrame(()=>article.scrollIntoView?.({behavior:'smooth',block:'nearest'}));
         clearTimeout(agentLocationTimer);

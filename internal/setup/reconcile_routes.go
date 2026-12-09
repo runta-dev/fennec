@@ -203,7 +203,12 @@ func ReconcileLocalRoutes(ctx context.Context, home string, routes []AgentRoute)
 	writeShell := func(ctx context.Context, script string) error {
 		command := exec.CommandContext(ctx, "/bin/sh", "-s")
 		command.Stdin = strings.NewReader(script)
-		return command.Run()
+		stderr := &boundedBuffer{limit: 4096}
+		command.Stderr = stderr
+		if err := command.Run(); err != nil {
+			return remoteStepFailure("model configuration command failed", err, stderr.Bytes())
+		}
+		return nil
 	}
 	results := make([]RouteResult, 0, len(routes))
 	for _, route := range routes {
@@ -224,6 +229,18 @@ func ReconcileLocalRoutes(ctx context.Context, home string, routes []AgentRoute)
 		if actual, parseErr := ParseAgentModel(string(current)); readErr == nil && parseErr == nil && configuredModelMatches(route.Agent, actual, route.Model) {
 			results = append(results, RouteResult{Agent: route.Agent, Model: route.Model, Status: "configured"})
 			continue
+		}
+		// Missing credentials/catalogue entries are actionable, not a generic
+		// CLI configuration failure. This reads metadata without inference.
+		if models, err := LocalGatewayModels(ctx); err == nil {
+			available := false
+			for _, model := range models {
+				available = available || model == route.Model
+			}
+			if !available {
+				results = append(results, RouteResult{Agent: route.Agent, Model: route.Model, Status: "model_unavailable"})
+				continue
+			}
 		}
 		if handled, fastErr := writeConfiguredMagpieModel(ctx, home, route.Agent, route.Model); handled {
 			if fastErr != nil {
