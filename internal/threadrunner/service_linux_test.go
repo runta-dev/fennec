@@ -156,3 +156,17 @@ func TestServiceLockIsSingleInstance(t *testing.T) {
 	}
 	again()
 }
+
+func TestRestartReason(t *testing.T) {
+	unit := serviceUnit("/home/u", "/home/u/.local/fennec/terminal/aa/fennec-terminal")
+	moved := serviceUnit("/home/u", "/home/u/.local/fennec/terminal/bb/fennec-terminal")
+	other := []byte(strings.Replace(string(unit), "RestartSec=3", "RestartSec=5", 1))
+	for _, c := range []struct {
+		old  []byte
+		want string
+	}{{nil, "unit_installed"}, {unit, "binary_changed"}, {other, "unit_changed"}} {
+		if got := restartReason(c.old, moved); got != c.want {
+			t.Errorf("restartReason = %s, want %s", got, c.want)
+		}
+	}
+}
