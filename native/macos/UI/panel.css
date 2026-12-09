@@ -980,7 +980,7 @@ nav button{padding:3px 7px}
 .agents-more-toggle[aria-expanded=true] .agents-more-chevron{transform:rotate(180deg)}
 .agents-disabled-heading{padding:9px 12px 4px;border-top:1px solid var(--line);font-size:11px;font-weight:500;color:var(--muted)}
 .agents-disabled-heading+.agent{border-top:0}
-.agent.is-disabled .agent-head{opacity:.68}
+.agent.is-disabled .agent-head{opacity:.85}
 .agent.is-disabled .agent-head:hover{opacity:1}
 @media(prefers-reduced-motion:reduce){.agents-more-toggle,.agents-more-chevron{transition:none}}
 
