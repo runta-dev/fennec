@@ -4511,12 +4511,12 @@
       "zh-TW": "完全存取"
     },
     "ui.model_applies_to_new_sessions": {
-      "en-GB": "Applies to new sessions. Running sessions keep their model.",
-      "en-US": "Applies to new sessions. Running sessions keep their model.",
-      "ja": "新しいセッションに適用されます。実行中のセッションのモデルは変わりません。",
-      "ko": "새 세션에 적용됩니다. 실행 중인 세션은 기존 모델을 유지합니다.",
-      "zh-CN": "仅对新会话生效，正在运行的会话保持原有模型。",
-      "zh-TW": "僅對新工作階段生效，執行中的工作階段維持原有模型。"
+      "en-GB": "Applies to new sessions. Running sessions keep their model",
+      "en-US": "Applies to new sessions. Running sessions keep their model",
+      "ja": "新しいセッションに適用されます。実行中のセッションのモデルは変わりません",
+      "ko": "새 세션에 적용됩니다. 실행 중인 세션은 기존 모델을 유지합니다",
+      "zh-CN": "仅对新会话生效，正在运行的会话保持原有模型",
+      "zh-TW": "僅對新工作階段生效，執行中的工作階段維持原有模型"
     },
     "ui.activity_title": {
       "en-GB": "Audit log",
@@ -4527,12 +4527,12 @@
       "zh-TW": "稽核記錄"
     },
     "ui.activity_description": {
-      "en-GB": "When an agent in the cloud needs something on this Mac, the request shows up here. Kept for 7 days.",
-      "en-US": "When an agent in the cloud needs something on this Mac, the request shows up here. Kept for 7 days.",
-      "ja": "クラウドのエージェントがこの Mac で何かを必要としたとき、そのリクエストがここに表示されます。7 日間保存されます。",
-      "ko": "클라우드의 에이전트가 이 Mac에서 무언가를 필요로 하면 그 요청이 여기에 표시됩니다. 7일간 보관됩니다.",
-      "zh-CN": "云端的智能体需要用到这台 Mac 时，请求会显示在这里。保留 7 天。",
-      "zh-TW": "雲端的智慧代理需要用到這台 Mac 時，請求會顯示在這裡。保留 7 天。"
+      "en-GB": "When an agent in the cloud needs something on this Mac, the request shows up here. Kept for 7 days",
+      "en-US": "When an agent in the cloud needs something on this Mac, the request shows up here. Kept for 7 days",
+      "ja": "クラウドのエージェントがこの Mac で何かを必要としたとき、そのリクエストがここに表示されます。7 日間保存されます",
+      "ko": "클라우드의 에이전트가 이 Mac에서 무언가를 필요로 하면 그 요청이 여기에 표시됩니다. 7일간 보관됩니다",
+      "zh-CN": "云端的智能体需要用到这台 Mac 时，请求会显示在这里。保留 7 天",
+      "zh-TW": "雲端的智慧代理需要用到這台 Mac 時，請求會顯示在這裡。保留 7 天"
     },
     "ui.activity_filter": {
       "en-GB": "Filter audit log",
