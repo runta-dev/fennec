@@ -476,7 +476,9 @@ impl FennecWindow {
         if crate::preview::active() {
             return;
         }
-        crate::telemetry::record("onboarding_action", serde_json::json!({"step":"session_harness","action":"submit","agent":agent}));
+        if agent != "shell" {
+            crate::telemetry::record("onboarding_action", serde_json::json!({"step":"session_harness","action":"submit","agent":agent}));
+        }
         let origin = self.route.clone();
         self.starting = Some(String::new());
         cx.notify();
@@ -532,7 +534,9 @@ impl FennecWindow {
             .and_then(|menu| menu.items.get(index))
             .map(|item| item.action.clone());
         if let Some(Action::StartSession(agent)) = &action {
-            crate::telemetry::record("onboarding_action", serde_json::json!({"step":"session_harness","action":"click","agent":agent}));
+            if agent != "shell" && agent != LOCAL_SHELL {
+                crate::telemetry::record("onboarding_action", serde_json::json!({"step":"session_harness","action":"click","agent":agent}));
+            }
         }
         self.dismiss_context_menu(true, cx);
         match action {
