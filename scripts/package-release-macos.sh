@@ -97,8 +97,13 @@ mkdir -p "$release_dir"
 if [[ $dry_run == 0 ]]; then
   codesign -dvv "$app" 2>&1 | grep '^Authority=Developer ID Application:'
   notarize() {
-    local file="$1" report="$2"
-    xcrun notarytool submit "$file" --key "$release_work/notary.p8" --key-id "$APPLE_NOTARY_KEY_ID" --issuer "$APPLE_NOTARY_ISSUER_ID" --wait --timeout 30m --output-format json > "$report"
+    local file="$1" report="$2" attempt
+    for attempt in 1 2 3; do
+      xcrun notarytool submit "$file" --key "$release_work/notary.p8" --key-id "$APPLE_NOTARY_KEY_ID" --issuer "$APPLE_NOTARY_ISSUER_ID" --wait --timeout 30m --output-format json > "$report" && break
+      [[ $attempt == 3 ]] && { echo "notarytool submit failed $attempt times" >&2; exit 1; }
+      echo "notarytool submit failed (attempt $attempt), retrying in $((attempt * 10))s" >&2
+      sleep $((attempt * 10))
+    done
     [[ "$(plutil -extract status raw -o - "$report")" == Accepted ]] || { echo 'Apple notarization was not accepted' >&2; cat "$report" >&2; exit 1; }
   }
   ditto -c -k --sequesterRsrc --keepParent "$app" "$release_work/notarize.zip"

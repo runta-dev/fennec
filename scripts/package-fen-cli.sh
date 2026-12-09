@@ -126,7 +126,12 @@ if [[ $signed == 1 ]]; then
   cp "$work/darwin-arm64/fen" "$work/notarize/fen-darwin-arm64"
   ditto -c -k "$work/notarize" "$work/notarize.zip"
   report="$out_dir/fen-$version-notarization.json"
-  xcrun notarytool submit "$work/notarize.zip" --key "$notary_key" --key-id "$APPLE_NOTARY_KEY_ID" --issuer "$APPLE_NOTARY_ISSUER_ID" --wait --timeout 30m --output-format json > "$report"
+  for attempt in 1 2 3; do
+    xcrun notarytool submit "$work/notarize.zip" --key "$notary_key" --key-id "$APPLE_NOTARY_KEY_ID" --issuer "$APPLE_NOTARY_ISSUER_ID" --wait --timeout 30m --output-format json > "$report" && break
+    [[ $attempt == 3 ]] && { echo "notarytool submit failed $attempt times" >&2; exit 1; }
+    echo "notarytool submit failed (attempt $attempt), retrying in $((attempt * 10))s" >&2
+    sleep $((attempt * 10))
+  done
   [[ "$(plutil -extract status raw -o - "$report")" == Accepted ]] || { echo 'Apple notarization of fen was not accepted' >&2; cat "$report" >&2; exit 1; }
   # The ticket is online only: ask Apple's service, as Gatekeeper would.
   for target in darwin-amd64 darwin-arm64; do
