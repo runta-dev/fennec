@@ -3052,11 +3052,11 @@
       "zh-TW": "停用 {agent}？"
     },
     "ui.disable_agent_body": {
-      "en-US": "Stops all cloud sessions running for {agent} and moves it to Disabled below the divider",
-      "ja": "クラウドで実行中の {agent} セッションをすべて終了し、区切り線の下の「無効」に移動します",
-      "ko": "클라우드에서 실행 중인 {agent} 세션을 모두 종료하고 구분선 아래 비활성화됨으로 이동합니다",
-      "zh-CN": "将终止 {agent} 在云端运行的所有会话，并将其移至分隔线下方「已禁用」区域",
-      "zh-TW": "將終止 {agent} 在雲端執行的所有工作階段，並將其移至分隔線下方「已停用」區域"
+      "en-US": "Stops all cloud sessions running for {agent}",
+      "ja": "クラウドで実行中の {agent} セッションをすべて終了します",
+      "ko": "클라우드에서 실행 중인 {agent} 세션을 모두 종료합니다",
+      "zh-CN": "将终止 {agent} 在云端运行的所有会话",
+      "zh-TW": "將終止 {agent} 在雲端執行的所有工作階段"
     },
     "ui.disable_agent_confirm": {
       "en-US": "Confirm",
