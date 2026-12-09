@@ -593,8 +593,8 @@ func (transport *Transport) Launch(frame Frame) (*Session, error) {
 	if launch != nil && len(launch.ClaudeSettings) > 0 && !transport.Supports("claude_settings_v1") {
 		return nil, fmt.Errorf("update Fennec to use local Claude settings")
 	}
-	if frame.validateOpen() != nil {
-		return nil, fmt.Errorf("invalid terminal launch")
+	if err := frame.validateOpen(); err != nil {
+		return nil, fmt.Errorf("invalid terminal launch: %w", err)
 	}
 	transport.mu.Lock()
 	if transport.err != nil || transport.suspended {

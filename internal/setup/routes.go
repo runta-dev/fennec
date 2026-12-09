@@ -106,6 +106,13 @@ func ConfiguredAgentRoutes(home string, agents []Agent) []AgentRoute {
 	routes := make([]AgentRoute, 0, len(agents))
 	for _, agent := range agents {
 		route := AgentRoute{Agent: agent.ID}
+		if agent.ID == "codex" {
+			if model, ok := nativeCodexGatewayModel(home); ok {
+				route.Model = model
+				routes = append(routes, route)
+				continue
+			}
+		}
 		switch {
 		case binary == "":
 			route.Problem = "local_gateway_not_found"

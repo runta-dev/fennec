@@ -131,18 +131,9 @@ func (s *daemonServices) reconfigureExisting(ctx context.Context, epoch uint64, 
 	// A Magpie route whose provider waits for consent is not configured.
 	var scope credentialScope
 	native, scope = scopeCloudCredentials(s.home, user, native, request.Routes, magpie)
-	var held []setup.RouteResult
 	if magpie {
 		request.Accounts.Files = scope.magpieFiles(request.Accounts.Files)
-		kept := []setup.AgentRoute{}
-		for _, route := range request.Routes {
-			if scope.routeBlocked(route.Model) {
-				held = append(held, setup.RouteResult{Agent: route.Agent, Model: route.Model, Status: "consent_required"})
-				continue
-			}
-			kept = append(kept, route)
-		}
-		request.Routes = kept
+		request.Routes = routesWithConsent(request.Routes, scope)
 	}
 	if magpie {
 		request.Accounts.NativeFiles = native.Files
@@ -150,6 +141,10 @@ func (s *daemonServices) reconfigureExisting(ctx context.Context, epoch uint64, 
 		request.Accounts.NativeAgents = nativeAgents
 	} else {
 		request.Accounts = native
+	}
+	if err := request.Validate(); err != nil {
+		log.Printf("cloud configuration: request rejected before send: %v", err)
+		return true, err
 	}
 	data, wireTimings, err := transport.OperateMeasured(ctx, cloudops.Operation{Kind: "reconfigure_runtime", Configuration: &request})
 	mark("remote_round_trip")
@@ -193,7 +188,6 @@ func (s *daemonServices) reconfigureExisting(ctx context.Context, epoch uint64, 
 			result.Routes[i].Status = "consent_required"
 		}
 	}
-	result.Routes = append(result.Routes, held...)
 	// A newer user choice is already queued by the controller. Do not publish
 	// readiness for the superseded mode while that choice is being applied.
 	if !newDesktopSettings(s.home).value.sameMagpie(prefs) {
@@ -229,4 +223,16 @@ func (s *daemonServices) reconfigureExisting(ctx context.Context, epoch uint64, 
 		return true, err
 	}
 	return true, emit(map[string]string{"type": "runtime_progress", "stage": "agents_installed", "status": "ready", "runtime_id": runtimeID})
+}
+
+func routesWithConsent(routes []setup.AgentRoute, scope credentialScope) []setup.AgentRoute {
+	result := append([]setup.AgentRoute(nil), routes...)
+	for i, route := range result {
+		// Keep the complete inventory required by RuntimeConfiguration.Validate.
+		// The cloud skips blocked routes without rejecting the allowed ones.
+		if scope.routeBlocked(route.Model) {
+			result[i].Problem = "consent_required"
+		}
+	}
+	return result
 }

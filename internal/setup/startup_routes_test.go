@@ -56,3 +56,27 @@ func TestKimiConfiguredMagpieRouteRequiresLocalGateway(t *testing.T) {
 		}
 	}
 }
+
+func TestStartupCodexPreservesNativeModelWithoutLocalGateway(t *testing.T) {
+	home := t.TempDir()
+	root := filepath.Join(home, ".codex")
+	t.Setenv("CODEX_HOME", root)
+	t.Setenv("PATH", t.TempDir())
+	if err := os.MkdirAll(root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, provider := range []string{"", "openai", "custom"} {
+		data := "model = 'gpt-6-astra'\nmodel_provider = '" + provider + "'\n"
+		if err := os.WriteFile(filepath.Join(root, "config.toml"), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		route := ConfiguredAgentRoutes(home, []Agent{{ID: "codex"}})[0]
+		if provider == "custom" {
+			if route.Model != "" {
+				t.Fatal("custom backend was relabelled as ChatGPT")
+			}
+		} else if route.Model != "codex/gpt-6-astra" || route.Problem != "" {
+			t.Fatalf("lost native model: %+v", route)
+		}
+	}
+}

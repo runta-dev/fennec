@@ -153,7 +153,7 @@
       const problem = failed || waitExpired;
       const message = waitExpired && !failed ? '[[i18n:ui.gs_wait_timed_out]]'
         : waiting === 'agents' ? (failed ? '[[i18n:ui.gs_agents_failed]]' : '[[i18n:ui.gs_detecting_agents]]')
-        : waiting === 'connection' ? (failed ? '[[i18n:ui.environment_preparation_failed]]' : '[[i18n:ui.connecting_to_cloud_computer]]')
+        : waiting === 'configuration' ? (failed ? '[[i18n:ui.model_configuration_failed]]' : '[[i18n:ui.configuring_agent_models]]')
         : waiting === 'selection' ? '[[i18n:ui.gs_loading_selection]]' : preparationNote();
       const note = el('p', 'gs-note' + (problem ? '' : ' loading-shimmer'), message);
       note.setAttribute('role', problem ? 'alert' : 'status');
@@ -215,7 +215,7 @@
         chip.append(el('span', 'gs-chip-note', "[[i18n:ui.choose_a_model]]"));
         chip.onclick = () => window.openAgentDetail(agent.id);
       } else if (selected) {
-        chip.disabled = true; chip.append(el('span', 'gs-chip-note', "[[i18n:ui.gs_connecting]]"));
+        chip.disabled = true; chip.append(el('span', 'gs-chip-note', "[[i18n:ui.configuring_agent_models]]"));
       } else {
         chip.disabled = takeoverChanging || !takeoverSelectionKnown;
         chip.onclick = () => {
@@ -306,9 +306,9 @@
       && !['credentials_required', 'credentials_unavailable', 'model_selection_required', 'model_unavailable'].includes(routeResults.get(agent.id)?.status));
     const waiting = !ready ? 'cloud' : running ? ''
       : !candidates().length && discovery !== 'loaded' ? 'agents'
-      : !selectionKnown ? 'selection' : pendingAgent ? 'connection' : '';
+      : !selectionKnown ? 'selection' : pendingAgent ? 'configuration' : '';
     const failed = waiting === 'agents' ? discovery === 'failed'
-      : waiting === 'connection' ? ['configuration_failed', 'verification_failed'].includes(routeResults.get(pendingAgent.id)?.status)
+      : waiting === 'configuration' ? ['configuration_failed', 'verification_failed'].includes(routeResults.get(pendingAgent.id)?.status)
       : waiting === 'cloud' && preparationFailed;
     trackWait(waiting);
     if (running && !started) requestCoverage(false, active);

@@ -204,3 +204,18 @@ func readConfiguredMagpieModelOutput(home, agentID string) ([]byte, bool) {
 	}
 	return []byte(label + " model " + model + "\n"), true
 }
+
+// nativeCodexGatewayModel preserves an explicitly selected first-party model
+// when Codex is enabled in the cloud. A custom backend is never relabelled as
+// a ChatGPT subscription, and an absent model still needs a user choice.
+func nativeCodexGatewayModel(home string) (string, bool) {
+	data, err := readNativeFile(filepath.Join(resolveAgentConfigDir(home, "CODEX_HOME", ".codex"), "config.toml"))
+	var cfg struct {
+		Model    string `toml:"model"`
+		Provider string `toml:"model_provider"`
+	}
+	if err != nil || toml.Unmarshal(data, &cfg) != nil || (cfg.Provider != "" && cfg.Provider != "openai") || cfg.Model == "" || !NativeModelFamily("codex", cfg.Model) {
+		return "", false
+	}
+	return "codex/" + cfg.Model, true
+}

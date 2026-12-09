@@ -103,7 +103,9 @@ func (s *daemonServices) handlers(controller *controlplane.Controller) map[strin
 			}
 			_, _, epoch, _ := s.account.Session()
 			if request.Enabled && request.ImportProvider {
-				s.importAgentProviderOnDemand(ctx, epoch, request.Agent, controller)
+				if err := s.importAgentProviderOnDemand(ctx, epoch, request.Agent, controller); err != nil {
+					return nil, err
+				}
 			}
 			if !request.Enabled && request.Cleanup {
 				removeProvider := request.RemoveProvider == nil || *request.RemoveProvider
