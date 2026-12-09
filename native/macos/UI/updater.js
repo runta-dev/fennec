@@ -13,6 +13,7 @@
   let autoUpdateEnabled = true;
   let actionPending = false;
   let restarting = false;
+  let installFailed = false;
   // Set by a click on an update that is still downloading: restart into it
   // as soon as it is ready.
   let installWhenReady = false;
@@ -49,11 +50,13 @@
     const u = currentUpdate;
     if (u.state === 'ready') {
       installWhenReady = false;
+      installFailed = false;
       restarting = true;
       draw();
       send('update-install');
     } else if (u.state === 'found' || u.state === 'downloading') {
       installWhenReady = true;
+      installFailed = false;
       if (u.state === 'found') {
         actionPending = true;
         send('update-download');
@@ -83,7 +86,7 @@
       pill.title = progress;
       return;
     }
-    pillLabel.textContent = u.state === 'ready' && u.error ? t('[[i18n:ui.update_failed]]') : t('[[i18n:ui.update]]');
+    pillLabel.textContent = u.state === 'ready' && installFailed ? t('[[i18n:ui.update_failed]]') : t('[[i18n:ui.update]]');
     pill.title = u.state === 'ready'
       ? t('[[i18n:ui.restart_to_update]]') + ' · ' + u.latest
       : u.latest;
@@ -196,8 +199,13 @@
   window.renderUpdateState = state => {
     actionPending = false;
     if (!state || typeof state !== 'object') return;
+    const prevLatest = currentUpdate.latest;
     currentUpdate = state;
-    if (state.state === 'error' || state.state === 'latest') installWhenReady = false;
+    if (state.state !== 'ready' || state.latest !== prevLatest) installFailed = false;
+    if (state.state === 'error' || state.state === 'latest') {
+      installWhenReady = false;
+      restarting = false;
+    }
     if (installWhenReady && state.state === 'ready' && !state.error) {
       install();
       return;
@@ -209,7 +217,7 @@
     restarting = false;
     actionPending = false;
     installWhenReady = false;
-    currentUpdate = { ...currentUpdate, error: 'install_failed' };
+    installFailed = true;
     draw();
   };
 

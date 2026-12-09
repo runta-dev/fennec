@@ -522,8 +522,15 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         RunLoop.main.add(timer, forMode: .common)
     }
 
+    private func installReadyUpdate() {
+        mutate("update.install") { [weak self] success, value in
+            if success, let value { self?.render("renderUpdateState", [value]) }
+            else { self?.render("renderUpdateInstallFailed") }
+        }
+    }
+
     @objc private func installReadyUpdateFromMenu() {
-        mutate("update.install")
+        installReadyUpdate()
     }
 
     @objc private func restartApp() {
@@ -2343,7 +2350,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             }
         case "update-check": mutate("update.check") { [weak self] success,value in if success,let value { self?.render("renderUpdateState",[value]) } else { self?.lastState = nil; self?.pollState() } }
         case "update-download": mutate("update.download") { [weak self] success,value in if success,let value { self?.render("renderUpdateState",[value]) } else { self?.lastState = nil; self?.pollState() } }
-        case "update-install": mutate("update.install") { [weak self] success,value in if success,let value { self?.render("renderUpdateState",[value]) } else { self?.render("renderUpdateInstallFailed") } }
+        case "update-install": installReadyUpdate()
         case "retry-runtime":
             recoverCloudComputer()
         case "cancel-session-read": sessionReadRevision += 1

@@ -91,9 +91,22 @@ assert.equal(pillLabel.textContent, '[[i18n:ui.restarting]]');
 pill.onclick();
 assert.equal(sent.length, 0, 'a second click does not install twice');
 
-// 3. A failed install lets the user try again from the pill.
+// 3. A failed install lets the user try again from the pill, even after a
+// subsequent pollState snapshot arrives, and retrying clears the failure state.
 context.window.renderUpdateInstallFailed();
 assert.equal(pillLabel.textContent, '[[i18n:ui.update_failed]]');
+context.window.renderUpdateState({ state: 'ready', current: '0.2.100', latest: '0.2.200', notes: '' });
+assert.equal(pillLabel.textContent, '[[i18n:ui.update_failed]]');
+pill.onclick();
+assert.equal(sent.pop(), 'update-install');
+assert.equal(pillLabel.textContent, '[[i18n:ui.restarting]]');
+context.window.renderUpdateInstallFailed();
+
+// 3b. A fresh UI session (e.g. after manual reopen) receiving a ready snapshot
+// with a stale daemon error recovers to the retryable Update label, matching Settings.
+context.window.renderUpdateState({ state: 'ready', current: '0.5.51', latest: '0.5.52', error: 'Could not install update' });
+assert.equal(pillLabel.textContent, '[[i18n:ui.update]]');
+assert.equal(versionActions.children[0].textContent, '[[i18n:ui.restart_to_update]]');
 pill.onclick();
 assert.equal(sent.pop(), 'update-install');
 context.window.renderUpdateInstallFailed();

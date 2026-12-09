@@ -161,6 +161,29 @@ func TestServiceFallsBackToFreshInstallOnSealOnlyFailure(t *testing.T) {
 			t.Fatal("failed fallback kept the stage")
 		}
 	})
+	t.Run("transient install failure preserves clean ready snapshot for retry", func(t *testing.T) {
+		fresh := &preparedFixture{}
+		svc, prepared, calls, _ := fallbackService(t, errors.New("old UI could not be stopped"), fresh)
+		snap, err := svc.Install(context.Background())
+		if err == nil || snap.State != "ready" || snap.Error != "Could not install update" || !snap.Retry || snap.Manual == "" {
+			t.Fatalf("install snap=%+v err=%v", snap, err)
+		}
+		if *calls != 0 || fresh.applied != 0 || prepared.applied != 1 || prepared.closed != 0 || svc.prepared == nil {
+			t.Fatalf("prepared=%+v fresh=%+v calls=%d", prepared, fresh, *calls)
+		}
+		// Subsequent Snapshot polls (including from a manually reopened UI) must
+		// see a clean ready state rather than a stale failure banner.
+		after := svc.Snapshot(context.Background(), false)
+		if after.State != "ready" || after.Error != "" || after.Manual != "" {
+			t.Fatalf("persistent snapshot=%+v", after)
+		}
+		// Retrying the same prepared update succeeds once the transient error clears.
+		prepared.err = nil
+		retrySnap, retryErr := svc.Install(context.Background())
+		if retryErr != nil || retrySnap.Error != "" || retrySnap.Manual != "" || prepared.applied != 2 || prepared.closed != 1 {
+			t.Fatalf("retry snap=%+v err=%v prepared=%+v", retrySnap, retryErr, prepared)
+		}
+	})
 	for name, final := range map[string]error{
 		"codesign": errors.Join(installation.ErrUnverifiedApplication, installation.ErrCodesignFailed, errors.New("not signed")),
 		"signer":   errors.Join(installation.ErrUnverifiedApplication, installation.ErrSignerMismatch),
