@@ -38,10 +38,8 @@
   let waitStage = '';
   let enableResult = null;
   window.renderAgentEnableResult = value => { enableResult = value; trackWait(''); render(); };
-  // The agent step 2 is configuring, and a model picked in the card until
-  // model.set answers (its route result then decides).
+  // The agent step 2 is configuring.
   let pendingShown = null;
-  let choosingModel = '';
   let coverage = null; // last renderTerminalCoverage reply
   let coverageAsked = 0;
   let coverageKey = '';
@@ -174,47 +172,23 @@
     return messages[window.fennecPreparationStage] || '[[i18n:ui.gs_preparing]]';
   }
 
-  // A model problem is not fixed by trying the same thing again (FEN-1265):
-  // offer the cloud's models of this agent to pick from, or, when the cloud
-  // has none, say so and import the Mac's sign-in again.
-  function modelChoiceBody(agent, status) {
+  // The person only picks an agent: Confirm configures that agent's default
+  // model by itself (enable_cloud_agent.go), so step 2 never lists models
+  // (FEN-1265, 17:48). A model problem left after Confirm means the cloud has
+  // no model from this sign-in: say so and import the Mac's sign-in again.
+  function noModelBody(agent) {
     const body = el('div', 'gs-body');
-    const configAgent = agent.id === 'codex-desktop' ? 'codex' : agent.id;
-    const name = agent.name.split(' / ')[0];
-    const all = typeof gatewayModels === 'undefined' ? [] : gatewayModels;
-    const own = all.filter(id => id.startsWith(configAgent + '/'));
-    const offered = status === 'consent_required' ? [] : (own.length ? own : all).slice(0, 4);
-    const note = el('p', 'gs-note', offered.length ? translate('[[i18n:ui.choose_a_model]]')
-      : translate('[[i18n:ui.cloud_models_empty_import]]').replace('{agent}', name));
+    const note = el('p', 'gs-note', translate('[[i18n:ui.cloud_models_empty_import]]').replace('{agent}', agent.name.split(' / ')[0]));
     note.setAttribute('role', 'alert');
-    body.append(note);
-    if (offered.length) {
-      const chips = el('div', 'gs-chips');
-      for (const id of offered) {
-        const described = typeof describeGatewayModel === 'function' ? describeGatewayModel(id, typeof gatewayCatalogByID === 'undefined' ? new Map() : gatewayCatalogByID) : null;
-        const chip = el('button', 'gs-chip', described?.name || id); chip.type = 'button';
-        chip.disabled = !!choosingModel;
-        chip.onclick = () => {
-          choosingModel = id;
-          enableResult = { agent: agent.id, status: 'pending' };
-          trackWait('');
-          send('select-model:' + JSON.stringify({ agent: configAgent, model: id, location: 'cloud' }));
-          render();
-        };
-        chips.append(chip);
-      }
-      body.append(chips);
-    } else {
-      const fix = el('button', 'gs-fix', '[[i18n:ui.import_from_this_mac]]'); fix.type = 'button';
-      fix.onclick = () => { trackWait(''); window.toggleAgentRunInCloud?.(agent, { confirm: true }); render(); };
-      body.append(fix);
-    }
+    const fix = el('button', 'gs-fix', '[[i18n:ui.import_from_this_mac]]'); fix.type = 'button';
+    fix.onclick = () => { trackWait(''); window.toggleAgentRunInCloud?.(agent, { confirm: true }); render(); };
+    body.append(note, fix);
     return body;
   }
 
   function waitingBody(waiting, failed) {
     if (waiting === 'configuration' && pendingShown && ['model_unavailable', 'model_selection_required', 'consent_required'].includes(failed)) {
-      return modelChoiceBody(pendingShown, failed);
+      return noModelBody(pendingShown);
     }
     const body = el('div', 'gs-body');
     if (waiting) {
@@ -431,8 +405,7 @@
     const key = JSON.stringify({
       terminalLaunch: [terminalLaunch.agent, terminalLaunch.state], ready, doneCount, waiting, failed, waitExpired, stage: waiting === 'cloud' ? stage : '', finishing: !!finishing, checking: checking && !coverage, fixing, coverage: coverageShown,
       active: active.map(a => a.id),
-      changing: takeoverChanging, known: selectionKnown, noModels: !!window.cloudModelsMissing?.(), choosing: choosingModel,
-      offered: failed && typeof gatewayModels !== 'undefined' ? gatewayModels.slice(0, 40) : [],
+      changing: takeoverChanging, known: selectionKnown, noModels: !!window.cloudModelsMissing?.(),
       agents: candidates().map(a => [a.id, a.name, a.icon, takeoverAgents.has(a.id), routeResults.get(a.id)?.status || '']),
     });
     if (key === shown && !card.hidden) return;
@@ -475,15 +448,6 @@
     window[name] = (...args) => { const out = original(...args); render(); return out; };
   };
   for (const name of ['renderAgents', 'renderTakeover', 'renderHerdrSessions', 'renderRouteResults', 'renderAuthorized', 'renderSignedOut']) after(name);
-  const modelSaving = window.renderModelSaving;
-  if (typeof modelSaving === 'function') {
-    window.renderModelSaving = busy => {
-      const out = modelSaving(busy);
-      // model.set answered: its route result, not the earlier failure, decides.
-      if (!busy && choosingModel) { choosingModel = ''; if (enableResult?.status === 'pending') enableResult = null; render(); }
-      return out;
-    };
-  }
   const preparation = window.renderPreparation;
   if (typeof preparation === 'function') {
     window.renderPreparation = state => {

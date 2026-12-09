@@ -1,5 +1,6 @@
 // Get started step 2 when Confirm ends with a model problem (FEN-1265): the
-// card offers the cloud's models or a re-import, never a bare Retry.
+// person only picks an agent, so the card never lists models; it says the
+// cloud has none from this sign-in and offers a re-import, never a bare Retry.
 const fs = require('node:fs');
 const vm = require('node:vm');
 const assert = require('node:assert/strict');
@@ -55,16 +56,13 @@ function failedCodex(status, models) {
   return s;
 }
 
-t('a model problem with cloud models offers them in step 2, not a Retry', () => {
+t('step 2 never lists models to pick, even when the cloud has some', () => {
   const s = failedCodex('model_unavailable', ['kimi-code/k3', 'codex/gpt-6.2-sol', 'codex/gpt-6.2-astra']);
   const text = s.card.textContent;
-  assert.match(text, /choose_a_model/);
+  assert.doesNotMatch(text, /choose_a_model/);
   assert.doesNotMatch(text, /ui\.retry/);
-  const chips = s.card.byClass('gs-chip').filter(c => /gpt-6/.test(c.textContent));
-  assert.deepEqual(chips.map(c => c.textContent), ['codex/gpt-6.2-sol', 'codex/gpt-6.2-astra']);
-  chips[1].click();
-  assert.deepEqual(JSON.parse(s.sent.at(-1).replace(/^select-model:/, '')), { agent: 'codex', model: 'codex/gpt-6.2-astra', location: 'cloud' });
-  assert.match(s.card.textContent, /configuring_agent_models/);
+  assert.equal(s.card.byClass('gs-chip').filter(c => /gpt-6/.test(c.textContent)).length, 0);
+  assert.match(text, /cloud_models_empty_import/);
 });
 
 t('no cloud model says why and imports the Mac sign-in again', () => {
@@ -82,4 +80,10 @@ t('consent_required asks to import, not to choose a model', () => {
   const s = failedCodex('consent_required', ['codex/gpt-6.2-sol']);
   assert.match(s.card.textContent, /cloud_models_empty_import/);
   assert.doesNotMatch(s.card.textContent, /choose_a_model/);
+});
+
+t('model_selection_required is not a choice in step 2 either', () => {
+  const s = failedCodex('model_selection_required', ['codex/gpt-6.2-sol']);
+  assert.doesNotMatch(s.card.textContent, /choose_a_model/);
+  assert.match(s.card.byClass('gs-fix')[0].textContent, /import_from_this_mac/);
 });
