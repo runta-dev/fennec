@@ -81,9 +81,8 @@ test('property: the Providers tab never shows usage rows for removed providers',
     const rows = s.list.querySelectorAll('.provider-head:not(.provider-add-head)').map(head => head.dataset.provider);
     const expected = known ? configured : [...new Set(usage.map(u => u.provider))];
     assert.deepEqual(rows.sort(), [...expected].sort(), `configured ${known ? JSON.stringify(configured) : 'unknown'} usage ${JSON.stringify(usage.map(u => u.provider))}`);
-    // The tab counts the models switched on once the accounts are known, and stays empty until then.
-    const pickable = catalog.reduce((sum, provider) => sum + provider.models.filter(model => model.on).length, 0);
-    assert.equal(s.document.querySelector('#provider-count').textContent, known ? String(pickable) : '');
+    // The tab counts the provider rows it shows (FEN-1258).
+    assert.equal(String(s.document.querySelector('#provider-count').textContent), String(rows.length));
   });
 });
 
