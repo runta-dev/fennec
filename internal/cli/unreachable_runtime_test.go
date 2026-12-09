@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -133,18 +134,18 @@ func TestBoardSessionCreateAndStartAutoStart(t *testing.T) {
 		t.Fatal(err)
 	}
 	var prepares atomic.Int32
-	conn, cause := "ready", ""
+	link := &fakeRuntimeLink{conn: "ready"}
 	c := &controlplane.Controller{
 		Account: manager,
 		Prepare: func(_ context.Context, _ account.Principal, w io.Writer) error {
 			if prepares.Add(1) > 1 {
-				conn, cause = "ready", ""
+				link.set("ready", "")
 			}
 			_, _ = io.WriteString(w, `{"type":"runtime_progress","runtime_id":"rt-1","stage":"agents_installed","status":"ready"}`+"\n")
 			return nil
 		},
-		CloudConnection:  func(uint64) string { return conn },
-		UnreachableCause: func(uint64) string { return cause },
+		CloudConnection:  link.connection,
+		UnreachableCause: link.unreachableCause,
 		Services:         func() any { return map[string]any{"broker_ready": true} },
 		Additional:       map[string]control.Handler{},
 	}
@@ -158,7 +159,7 @@ func TestBoardSessionCreateAndStartAutoStart(t *testing.T) {
 	}
 
 	raw, _ := json.Marshal(map[string]any{"method": "POST", "path": "/v1/projects/p1/requests", "body": `{}`})
-	conn, cause = "unreachable", "stopped"
+	link.set("unreachable", "stopped")
 	callCtx, cancelCall := context.WithTimeout(ctx, 200*time.Millisecond)
 	_, _ = h["board.call"](callCtx, raw)
 	cancelCall()
@@ -167,7 +168,7 @@ func TestBoardSessionCreateAndStartAutoStart(t *testing.T) {
 	}
 
 	startRaw, _ := json.Marshal(map[string]any{"project": "p1", "agent": "claude", "message": "hi"})
-	conn, cause = "unreachable", "paused"
+	link.set("unreachable", "paused")
 	callCtx, cancelCall = context.WithTimeout(ctx, 200*time.Millisecond)
 	_, _ = h["sessions.start"](callCtx, startRaw)
 	cancelCall()
@@ -175,9 +176,31 @@ func TestBoardSessionCreateAndStartAutoStart(t *testing.T) {
 		t.Fatalf("sessions.start did not auto-start (prepares=%d)", prepares.Load())
 	}
 
-	conn, cause = "unreachable", "billing_restricted"
+	link.set("unreachable", "billing_restricted")
 	var fault *control.Fault
 	if _, err := h["board.call"](ctx, raw); !errors.As(err, &fault) || fault.Code != "billing_restricted" || strings.Contains(fault.Message, "Fennec > Account") || !strings.Contains(fault.Message, "/usage?view=plans") || !strings.Contains(fault.Message, "/billing") {
 		t.Fatalf("expected billing_restricted fault, got %v", err)
 	}
+}
+
+// fakeRuntimeLink is the cloud connection a test reports. Preparation runs on
+// its own goroutine and sets it back to ready while the test changes it, so it
+// sits behind a lock (FEN-1251: go test -race).
+type fakeRuntimeLink struct {
+	mu          sync.Mutex
+	conn, cause string
+}
+
+func (l *fakeRuntimeLink) set(conn, cause string) {
+	l.mu.Lock()
+	l.conn, l.cause = conn, cause
+	l.mu.Unlock()
+}
+
+func (l *fakeRuntimeLink) connection(uint64) string { l.mu.Lock(); defer l.mu.Unlock(); return l.conn }
+
+func (l *fakeRuntimeLink) unreachableCause(uint64) string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.cause
 }

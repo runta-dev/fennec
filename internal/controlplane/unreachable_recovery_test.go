@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -115,22 +116,22 @@ func TestLaunchAutoStartsStoppedAndPausedNeverBackground(t *testing.T) {
 		t.Fatal(err)
 	}
 	var prepares, launches atomic.Int32
-	conn, cause, failBilling := "ready", "", false
+	link := &fakeRuntimeLink{conn: "ready"}
 	c := &Controller{
 		Account: manager,
 		Prepare: func(_ context.Context, _ account.Principal, w io.Writer) error {
 			n := prepares.Add(1)
-			if failBilling {
+			if link.billingFails() {
 				return &runta.APIError{Status: http.StatusPaymentRequired, Code: "balance_exhausted"}
 			}
 			if n > 1 {
-				conn, cause = "ready", ""
+				link.set("ready", "")
 			}
 			_, _ = io.WriteString(w, `{"type":"runtime_progress","runtime_id":"rt-1","stage":"agents_installed","status":"ready"}`+"\n")
 			return nil
 		},
-		CloudConnection:  func(uint64) string { return conn },
-		UnreachableCause: func(uint64) string { return cause },
+		CloudConnection:  link.connection,
+		UnreachableCause: link.unreachableCause,
 		Services:         func() any { return map[string]any{"broker_ready": true} },
 		Session: func(_ context.Context, _ account.Principal, _, _ string, _ SessionParams) (any, error) {
 			launches.Add(1)
@@ -142,7 +143,7 @@ func TestLaunchAutoStartsStoppedAndPausedNeverBackground(t *testing.T) {
 	waitForReadyRuntime(t, c)
 
 	// Background Start never auto-starts a stopped runtime.
-	conn, cause = "unreachable", "stopped"
+	link.set("unreachable", "stopped")
 	bgCtx, bgCancel := context.WithCancel(ctx)
 	done := make(chan struct{})
 	go func() { c.Start(bgCtx); close(done) }()
@@ -156,7 +157,7 @@ func TestLaunchAutoStartsStoppedAndPausedNeverBackground(t *testing.T) {
 	raw, _ := json.Marshal(SessionParams{SessionID: strings.Repeat("a", 32), Agent: "claude"})
 	// Explicit launch auto-starts stopped and paused runtimes.
 	for i, c0 := range []string{"stopped", "paused"} {
-		conn, cause = "unreachable", c0
+		link.set("unreachable", c0)
 		if _, err := h["sessions.launch"](ctx, raw); err != nil {
 			t.Fatalf("launch on %s failed: %v", c0, err)
 		}
@@ -166,7 +167,7 @@ func TestLaunchAutoStartsStoppedAndPausedNeverBackground(t *testing.T) {
 	}
 
 	// Network outage does not auto-start.
-	conn, cause = "unreachable", ""
+	link.set("unreachable", "")
 	if _, err := h["sessions.launch"](ctx, raw); err != nil || prepares.Load() != 3 {
 		t.Fatalf("network outage auto-started or erred: err=%v prepares=%d", err, prepares.Load())
 	}
@@ -176,7 +177,10 @@ func TestLaunchAutoStartsStoppedAndPausedNeverBackground(t *testing.T) {
 		cause string
 		fail  bool
 	}{{"billing_restricted", false}, {"stopped", true}} {
-		conn, cause, failBilling = "unreachable", tc.cause, tc.fail
+		link.set("unreachable", tc.cause)
+		link.mu.Lock()
+		link.failBilling = tc.fail
+		link.mu.Unlock()
 		var fault *control.Fault
 		if _, err := h["sessions.launch"](ctx, raw); !errors.As(err, &fault) || fault.Code != "billing_restricted" || strings.Contains(fault.Message, "Fennec > Account > Choose a Runta saving plan") || !strings.Contains(fault.Message, "https://dashboard.runta.com/usage?view=plans") || !strings.Contains(fault.Message, "https://dashboard.runta.com/billing") || !strings.Contains(fault.Message, "fen runtime start") {
 			t.Fatalf("case %+v: expected billing_restricted fault, got %v", tc, err)
@@ -190,3 +194,28 @@ func TestLaunchAutoStartsStoppedAndPausedNeverBackground(t *testing.T) {
 		t.Fatalf("default dashboard URL: got %q", got)
 	}
 }
+
+// fakeRuntimeLink is the cloud connection a test reports. Preparation runs on
+// its own goroutine and sets it back to ready while the test changes it, so it
+// sits behind a lock (FEN-1251: go test -race).
+type fakeRuntimeLink struct {
+	mu          sync.Mutex
+	conn, cause string
+	failBilling bool
+}
+
+func (l *fakeRuntimeLink) set(conn, cause string) {
+	l.mu.Lock()
+	l.conn, l.cause = conn, cause
+	l.mu.Unlock()
+}
+
+func (l *fakeRuntimeLink) connection(uint64) string { l.mu.Lock(); defer l.mu.Unlock(); return l.conn }
+
+func (l *fakeRuntimeLink) unreachableCause(uint64) string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.cause
+}
+
+func (l *fakeRuntimeLink) billingFails() bool { l.mu.Lock(); defer l.mu.Unlock(); return l.failBilling }
