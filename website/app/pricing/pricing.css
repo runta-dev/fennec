@@ -68,10 +68,6 @@
 /* Hovering anywhere on a card readies its button: orange border and label. */
 .pricing-page .plan:hover .plan-action.secondary { border-color: #f28629; color: #f28629; }
 .pricing-page .plan .plan-action.secondary:hover { background: #f28629; color: #111113; border-color: #f28629; }
-/* Pay as you go's button takes on the card's glow instead: a translucent
-   orange fill and a thin orange glow hugging its edge, with orange text. */
-.pricing-page .plan.is-glow .plan-action.secondary { transition: transform .18s ease, border-color .18s ease, color .18s ease, background-color .18s ease, box-shadow .18s ease; }
-.pricing-page .plan.is-glow .plan-action.secondary:hover { background: color-mix(in srgb, #f28629 22%, transparent); color: #fb9a4b; border-color: #f28629; box-shadow: 0 0 6px 0 color-mix(in srgb, #f28629 75%, transparent); }
 
 .pricing-notes { max-width: 880px; margin: 48px auto 0; }
 .pricing-notes dl { margin: 0; display: grid; border-top: 1px solid var(--border); }
