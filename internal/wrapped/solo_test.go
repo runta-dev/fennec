@@ -87,7 +87,7 @@ func TestSoloCopyHasNoCrew(t *testing.T) {
 }
 
 func TestSquadKeepsCrew(t *testing.T) {
-	for _, id := range []string{"conductor", "dungeon_master", "dj", "vampire_ceo"} {
+	for _, id := range []string{"conductor", "dungeon_master", "dj", "vampire_lord"} {
 		r := personaReport(id)
 		if IsSolo(r) {
 			t.Fatalf("%s is solo", id)

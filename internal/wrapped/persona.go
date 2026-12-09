@@ -104,7 +104,7 @@ var Personas = []Persona{
 	{"midnight_tinker", "Midnight Tinker", "While the world sleeps, you quietly fix everything.", true, false, false},
 	{"night_philosopher", "Night Philosopher", "Big questions, late hours, and answers worth staying up for.", true, false, true},
 	{"dj", DJTitle, "You drop commands. Your agents drop results.", true, true, false},
-	{"vampire_ceo", "Vampire CEO", "You run the whole company before the sun comes up.", true, true, true},
+	{"vampire_lord", "Vampire Lord", "You run the whole company before the sun comes up.", true, true, true},
 }
 
 // PersonaAliases maps retired persona IDs to the ones that replaced them,

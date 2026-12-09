@@ -114,10 +114,10 @@ func TestEveryPersonaMapping(t *testing.T) {
 		{false, false, false}: "sprinter", {false, false, true}: "storyteller",
 		{false, true, false}: "conductor", {false, true, true}: "dungeon_master",
 		{true, false, false}: "midnight_tinker", {true, false, true}: "night_philosopher",
-		{true, true, false}: "dj", {true, true, true}: "vampire_ceo",
+		{true, true, false}: "dj", {true, true, true}: "vampire_lord",
 	}
 	names := map[string]string{"sprinter": "Sprinter", "storyteller": "Storyteller", "conductor": "Conductor", "dungeon_master": "Game Master",
-		"midnight_tinker": "Midnight Tinker", "night_philosopher": "Night Philosopher", "dj": DJTitle, "vampire_ceo": "Vampire CEO"}
+		"midnight_tinker": "Midnight Tinker", "night_philosopher": "Night Philosopher", "dj": DJTitle, "vampire_lord": "Vampire Lord"}
 	if len(Personas) != 8 {
 		t.Fatal("persona count")
 	}

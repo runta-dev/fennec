@@ -58,7 +58,7 @@ const personas = [
   { id: 'dungeon_master', name: 'Game Master', line: 'You build the world, set the quest, and your crew plays it out.', set: 'conductor', rest: 'conductor' },
   { id: 'conductor', name: 'Conductor', line: 'A few words from you and the whole crew moves in time.', set: 'conductor', rest: 'conductor' },
   { id: 'dj', name: 'Afterhours DJ', line: 'You drop commands. Your agents drop results.', set: 'dj', rest: 'conductor' },
-  { id: 'vampire_ceo', name: 'Vampire CEO', line: 'You run the whole company before the sun comes up.', set: 'dj', rest: 'conductor' },
+  { id: 'vampire_lord', name: 'Vampire Lord', line: 'You run the whole company before the sun comes up.', set: 'dj', rest: 'conductor' },
   { id: 'night_philosopher', name: 'Night Philosopher', line: 'Big questions, late hours, and answers worth staying up for.', set: 'midnight_tinker', rest: 'midnight_tinker' },
   { id: 'midnight_tinker', name: 'Midnight Tinker', line: 'While the world sleeps, you quietly fix everything.', set: 'midnight_tinker', rest: 'midnight_tinker' },
 ];
