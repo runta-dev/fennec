@@ -69,9 +69,9 @@
 .pricing-page .plan:hover .plan-action.secondary { border-color: #f28629; color: #f28629; }
 .pricing-page .plan .plan-action.secondary:hover { background: #f28629; color: #111113; border-color: #f28629; }
 
-.pricing-notes { max-width: 880px; margin: 48px auto 0; }
+.pricing-notes { max-width: 480px; margin: 48px auto 0; }
 .pricing-notes dl { margin: 0; display: grid; border-top: 1px solid var(--border); }
-.pricing-notes dl > div { display: grid; grid-template-columns: 220px 1fr; gap: 16px; padding: 16px 0; border-bottom: 1px solid var(--border); }
+.pricing-notes dl > div { display: grid; grid-template-columns: 100px 1fr; gap: 16px; padding: 16px 0; border-bottom: 1px solid var(--border); }
 .pricing-notes dt { font-size: 14px; font-weight: 500; }
 .pricing-notes dd { margin: 0; font-size: 14px; line-height: 1.5; color: var(--muted); }
 
