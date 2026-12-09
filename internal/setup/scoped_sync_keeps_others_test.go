@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // FEN-1264: disabling Codex and removing its credentials, or any sync scoped
@@ -90,5 +91,43 @@ func TestScopedPruneRemovesOnlyRevoked(t *testing.T) {
 	got, _ := os.ReadFile(filepath.Join(home, ".config/magpie/providers.json"))
 	if strings.Contains(string(got), `"openai"`) || !strings.Contains(string(got), `"zai"`) || !strings.Contains(string(got), `"google"`) {
 		t.Fatalf("providers after scoped prune = %s", got)
+	}
+}
+
+// FEN-1264: the cloud's Magpie gateway keeps its catalog for a minute unless
+// providers.json moves, so a sign-in received for it moves providers.json's
+// time (its bytes stay) and its models are offered at once.
+func TestReceivedSignInMovesProvidersStamp(t *testing.T) {
+	home := t.TempDir()
+	root := filepath.Join(home, ".config/magpie")
+	now := time.Now().Unix()
+	if _, err := migrateFixture(home, "providers.json", `{"providers":[]}`); err != nil {
+		t.Fatal(err)
+	}
+	providers := filepath.Join(root, "providers.json")
+	old := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(providers, old, old); err != nil {
+		t.Fatal(err)
+	}
+	login := map[string]any{"agent": "codex", "id": "one", "user": "a", "auth": fakeLoginAuth("one", now)}
+	if _, err := migrateFixture(home, "logins.json", loginsJSON(login)); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(providers)
+	if err != nil || !info.ModTime().After(old.Add(time.Minute)) {
+		t.Fatalf("providers.json time did not move: %v %v", info.ModTime(), err)
+	}
+	if data, _ := os.ReadFile(providers); string(data) != `{"providers":[]}` {
+		t.Fatalf("providers.json changed: %s", data)
+	}
+	// nothing received for the sign-ins: providers.json stays as it was
+	if err := os.Chtimes(providers, old, old); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := migrateFixture(home, "logins.json", loginsJSON(login)); err != nil {
+		t.Fatal(err)
+	}
+	if info, _ := os.Stat(providers); !info.ModTime().Equal(old) {
+		t.Fatalf("an unchanged sync moved providers.json: %v", info.ModTime())
 	}
 }

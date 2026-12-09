@@ -87,10 +87,7 @@ type daemonServices struct {
 	brokerRunning, brokerReady, connectorReady bool
 	// liveCredentials is the running native credential sync, for an
 	// explicit import to resend an agent's sign-in at once (FEN-1264).
-	liveCredentials *credentialSync
-	// listNewAccounts has the cloud's Magpie list an account signed in
-	// just now, set by the Providers panel (FEN-1264).
-	listNewAccounts       func(context.Context)
+	liveCredentials       *credentialSync
 	connectorAddress      string
 	connectorInput        *io.PipeWriter
 	decisionMu            sync.Mutex
