@@ -993,6 +993,7 @@ window.loadLocalProviderImports = (force = false) => {
   localProviderImportsRequested = true;
   send('local-provider-imports:' + JSON.stringify({action: 'list'}));
 };
+window.getLocalSignedInAgentIds = () => new Set((localProviderImports?.agents || []).map(item => item.agent));
 window.localProviderImportsResponse = value => {
   localProviderImportsBusy = '';
   if (value && Array.isArray(value.agents)) {
@@ -1004,6 +1005,7 @@ window.localProviderImportsResponse = value => {
       send('load-providers');
       send('refresh');
     }
+    if (typeof window.renderAgents === 'function' && typeof detectedAgents !== 'undefined') window.renderAgents(detectedAgents);
   } else {
     localProviderImportsRequested = false;
     localProviderImportsError = typeof value?.error === 'string' ? value.error : providerText('provider_action_failed');

@@ -457,16 +457,29 @@ window.renderAgents = agents => {
   if (agentFoldTimer !== null || agentLocationTimer !== null || agentEffortEditing || modelSaving) { pendingAgentRender = true; return; }
   const list = document.querySelector('#agent-list');
   list.replaceChildren();
-  if (authorized) window.loadCloudCredentials?.();
+  if (authorized) {
+    window.loadCloudCredentials?.();
+    window.loadLocalProviderImports?.();
+  }
   // Agents that are not on this Mac stay out of the list unless they run on
   // the cloud computer: hiding those would hide a switch that is on.
   const shown = agents.filter(agent => takeoverAgents.has(agent.id) || agent.installed);
   const activeShown = shown.filter(agent => !disabledAgents.has(agent.id) || takeoverAgents.has(agent.id));
   const disabledShown = shown.filter(agent => disabledAgents.has(agent.id) && !takeoverAgents.has(agent.id));
-  const primary = activeShown.filter(agent => PRIMARY_AGENT_IDS.has(agent.id));
-  const extra = activeShown.filter(agent => !PRIMARY_AGENT_IDS.has(agent.id));
+  const signedInLocal = typeof window.getLocalSignedInAgentIds === 'function' ? window.getLocalSignedInAgentIds() : new Set();
+  const isEnabled = agent => takeoverAgents.has(agent.id);
+  const isLocalSignedIn = agent => agent.installed && signedInLocal.has(agent.id);
+  const isPrimary = agent => PRIMARY_AGENT_IDS.has(agent.id);
+  const topRank = agent => isEnabled(agent) ? 0 : isLocalSignedIn(agent) ? 1 : 2;
+  const top = activeShown
+    .filter(agent => isEnabled(agent) || isLocalSignedIn(agent) || isPrimary(agent))
+    .map((agent, index) => [agent, topRank(agent), index])
+    .sort((a, b) => a[1] - b[1] || a[2] - b[2])
+    .map(([agent]) => agent);
+  const topIds = new Set(top.map(agent => agent.id));
+  const extra = activeShown.filter(agent => !topIds.has(agent.id));
   if (extra.some(agent => agent.id === expandedAgent)) showMoreAgents = true;
-  const visible = primary.length && extra.length && !showMoreAgents ? primary : activeShown;
+  const visible = top.length && extra.length && !showMoreAgents ? top : [...top, ...extra];
   document.querySelector('#count').textContent = shown.length;
   // An empty list before discovery reports is still loading, not empty.
   if (agents.length && !shown.length) {
@@ -478,8 +491,6 @@ window.renderAgents = agents => {
   const appendAgentRow = (agent, isDisabled) => {
     const article = document.createElement('article');
     article.className = 'agent' + (isDisabled ? ' is-disabled' : '');
-    const headRow = document.createElement('div');
-    headRow.className = 'agent-head-row';
     const head = document.createElement('button');
     head.type = 'button';
     head.className = 'agent-head';
@@ -498,20 +509,13 @@ window.renderAgents = agents => {
       label.textContent = secondary.join(' ');
       name.append(' ', label);
     }
-    head.append(icon, name);
-    const rowSwitch = document.createElement('button');
-    rowSwitch.type = 'button';
-    rowSwitch.className = 'switch agent-row-switch';
-    rowSwitch.setAttribute('role', 'switch');
-    rowSwitch.setAttribute('aria-checked', 'false');
-    rowSwitch.setAttribute('aria-label', `${primary}: [[i18n:ui.run_in_cloud]]`);
-    rowSwitch.disabled = true;
+    const state = document.createElement('span');
+    state.className = 'detected';
+    state.textContent = "[[i18n:ui.this_mac]]";
     const arrow = document.createElement('span');
     arrow.className = 'chevron';
-    arrow.setAttribute('aria-hidden', 'true');
     arrow.innerHTML = chevron;
-    arrow.onclick = () => head.click();
-    headRow.append(head, rowSwitch, arrow);
+    head.append(icon, name, state, arrow);
     const desktop = agent.id === 'codex-desktop';
     // ChatGPT (Codex Desktop) shares Codex's Magpie, account and model settings
     // for the computer it runs on.
@@ -534,6 +538,7 @@ window.renderAgents = agents => {
       <div class="takeover"><span class="takeover-name" id="run-in-cloud-${agent.id}">[[i18n:ui.run_in_cloud]]</span><button type="button" class="switch" role="switch" aria-checked="false" aria-labelledby="run-in-cloud-${agent.id}" disabled></button></div>
       <div class="takeover-status">[[i18n:ui.sign_in_for_cloud_takeover]]</div>
 `;
+    if (!agent.installed) state.textContent = "[[i18n:ui.not_installed]]";
     head.onclick = () => {
       expandedAgent = expandedAgent === agent.id ? null : agent.id;
       if(expandedAgent && agentMagpie && !takeoverAgents.has(agent.id))loadLocalGatewayModel(configAgent);
@@ -543,7 +548,6 @@ window.renderAgents = agents => {
         if (!body) return;
         const opening = body.id === `detail-${expandedAgent}`;
         button.setAttribute('aria-expanded', String(opening));
-        button.closest('.agent-head-row')?.classList.toggle('is-expanded', opening);
         const container = body.closest('.agent-fold');
         container.classList.toggle('open', opening);
         container.inert = !opening;
@@ -555,19 +559,15 @@ window.renderAgents = agents => {
         if (pendingAgentRender) { pendingAgentRender = false; window.renderAgents(detectedAgents); }
       }, window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 360);
     };
-    if (expandedAgent === agent.id) headRow.classList.add('is-expanded');
     if (authorized) {
       const route = routeResults.get(configAgent);
       const toggle = detail.querySelector('.switch');
       const enabled = takeoverAgents.has(agent.id);
-      const switchDisabled = takeoverChanging || (!takeoverSelectionKnown && !enabled) || !agent.cloudSupported || (agent.id === 'codex-desktop' && !enabled && !agent.installed);
-      for (const sw of [rowSwitch, toggle]) {
-        sw.setAttribute('aria-checked', String(enabled));
-        sw.disabled = switchDisabled;
-        sw.onclick = event => {
-          event.stopPropagation();
-          window.toggleAgentRunInCloud(agent);
-        };
+      toggle.setAttribute('aria-checked', String(enabled));
+      toggle.disabled = takeoverChanging || (!takeoverSelectionKnown && !enabled) || !agent.cloudSupported || (agent.id === 'codex-desktop' && !enabled && !agent.installed);
+      toggle.onclick = () => window.toggleAgentRunInCloud(agent);
+      if (enabled) {
+        state.textContent = "[[i18n:ui.cloud_computer]]";
       }
       const labels = {verification_failed:"[[i18n:ui.cloud_configuration_unconfirmed]]", configuration_failed:"[[i18n:ui.cloud_configuration_unconfirmed]]", model_unavailable:"[[i18n:ui.selected_model_unavailable]]", local_gateway_not_found:"[[i18n:ui.local_model_gateway_not_found]]", consent_required:"[[i18n:ui.cloud_credentials_needs_permission]]"};
       detail.querySelector('.takeover-status').textContent = activeTakeoverAgents.has(agent.id) ? '' : route && route.status !== 'configured' ? (labels[route.status] || '') : enabled ? "[[i18n:ui.connecting]]" : '';
@@ -580,18 +580,19 @@ window.renderAgents = agents => {
       if (enabled) window.appendCloudConsent?.(detail, configAgent, route);
       const unknown = !takeoverSelectionKnown && agent.cloudSupported && !enabled;
       if(unknown){
-        rowSwitch.hidden=true;toggle.hidden=true;statusNode.textContent='';
-        const rowPlaceholder=document.createElement('span');rowPlaceholder.className='takeover-loading setting-skeleton';rowPlaceholder.setAttribute('aria-label',"[[i18n:ui.loading_settings]]");
-        headRow.insertBefore(rowPlaceholder, arrow);
+        state.textContent='';state.classList.add('agent-location-skeleton','setting-skeleton');state.setAttribute('aria-label',"[[i18n:ui.loading_settings]]");toggle.hidden=true;statusNode.textContent='';
         const placeholder=document.createElement('span');placeholder.className='takeover-loading setting-skeleton';placeholder.setAttribute('aria-label',"[[i18n:ui.loading_settings]]");
         detail.querySelector('.takeover').append(placeholder);
       }
       statusNode.hidden = !statusNode.textContent;
-      if(statusNode.textContent==="[[i18n:ui.connecting]]"){statusNode.textContent='';statusNode.hidden=true;}
+      if(statusNode.textContent==="[[i18n:ui.connecting]]"){statusNode.textContent='';statusNode.hidden=true;if(window.fennecPreparationStage!=='offline')state.classList.add('loading-shimmer');}
       if(takeoverSelectionKnown){
        const was=labelLocations.get(agent.id);
        labelLocations.set(agent.id,enabled);
        if(was===false&&enabled&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
+        const from=document.createElement('span');from.className='location-from';from.textContent="[[i18n:ui.this_mac]]";
+        const to=document.createElement('span');to.className='location-to';to.textContent=state.textContent;
+        state.replaceChildren(from,to);state.classList.add('location-move');
         article.classList.add('moved-to-cloud');
         if(typeof requestAnimationFrame==='function')requestAnimationFrame(()=>article.scrollIntoView?.({behavior:'smooth',block:'nearest'}));
         clearTimeout(agentLocationTimer);
@@ -763,11 +764,11 @@ window.renderAgents = agents => {
     }
     clip.append(detail);
     fold.append(clip);
-    article.append(headRow, fold);
+    article.append(head, fold);
     list.append(article);
   };
   for (const agent of visible) appendAgentRow(agent, false);
-  if (primary.length && extra.length) {
+  if (top.length && extra.length) {
     const more = document.createElement('button');
     more.type = 'button';
     more.className = 'agents-more-toggle';

@@ -960,12 +960,6 @@ nav button{padding:3px 7px}
 .agents-more-toggle:hover{filter:none;background:var(--expanded);color:var(--text)}
 .agents-more-chevron{display:inline-flex;align-items:center;justify-content:center;width:13px;height:13px;transition:transform .18s ease}
 .agents-more-chevron svg{display:block;width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
-.agent-head-row{display:flex;align-items:center;gap:8px;padding-right:12px}
-.agent-head-row.is-expanded{background:var(--expanded)}
-.agent-head-row .agent-head{flex:1;min-width:0;padding-right:4px}
-.agent-head-row .agent-row-switch{flex:none;margin-left:auto}
-.agent-head-row .chevron{flex:none;margin-left:2px;transition:transform .18s ease}
-.agent-head-row.is-expanded .chevron{transform:rotate(90deg)}
 .agents-more-toggle[aria-expanded=true] .agents-more-chevron{transform:rotate(180deg)}
 .agents-disabled-heading{padding:9px 12px 4px;border-top:1px solid var(--line);font-size:11px;font-weight:500;color:var(--muted)}
 .agents-disabled-heading+.agent{border-top:0}
