@@ -536,7 +536,7 @@ window.renderAgents = agents => {
   const extra = activeShown.filter(agent => !topIds.has(agent.id));
   if (extra.some(agent => agent.id === expandedAgent)) showMoreAgents = true;
   const visible = top.length && extra.length && !showMoreAgents ? top : [...top, ...extra];
-  document.querySelector('#count').textContent = shown.length;
+  document.querySelector('#count').textContent = shown.filter(isEnabled).length;
   // An empty list before discovery reports is still loading, not empty.
   if (!agents.length) {
     const widths = [110, 82, 96, 118, 48];
