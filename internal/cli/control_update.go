@@ -15,7 +15,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"sync"
-	"syscall"
 	"time"
 )
 
@@ -133,9 +132,8 @@ func prepareControlUpdate(ctx context.Context, home, stagedApp, destinationBundl
 			return nil
 		}
 	}
-	baseOpenUI := ops.OpenUI
 	ops.OpenUI = func(openCtx context.Context, appPath string) error {
-		return relaunchAppWithRetry(openCtx, home, appPath, baseOpenUI)
+		return scheduleUpdateRelaunch(openCtx, home, appPath)
 	}
 	prepared, err := installation.Prepare(ctx, stagedApp, destinationBundle, true, ops)
 	if err != nil {
@@ -156,39 +154,4 @@ func (p *preparedControlUpdate) Apply(ctx context.Context) error {
 	// This job is independent of both the old daemon and native UI cold start.
 	scheduleDetachedDaemonRollover(p.bundle)
 	return nil
-}
-
-func relaunchAppWithRetry(ctx context.Context, home, appPath string, openOnce func(context.Context, string) error) error {
-	waits := []time.Duration{300 * time.Millisecond, 600 * time.Millisecond, time.Second, 2 * time.Second}
-	var lastErr error
-	for i := 0; i <= len(waits); i++ {
-		if i > 0 {
-			timer := time.NewTimer(waits[i-1])
-			select {
-			case <-ctx.Done():
-				timer.Stop()
-				return ctx.Err()
-			case <-timer.C:
-			}
-		}
-		if openOnce != nil {
-			if err := openOnce(ctx, appPath); err == nil {
-				return nil
-			} else {
-				lastErr = err
-			}
-		}
-	}
-	exe := filepath.Join(appPath, "Contents/MacOS/Fennec")
-	if info, err := os.Stat(exe); err == nil && info.Mode().IsRegular() && info.Mode()&0111 != 0 {
-		logDir := filepath.Join(home, ".config/fennec/logs")
-		_ = os.MkdirAll(logDir, 0700)
-		cmd := exec.Command(exe, "--installed-application", appPath)
-		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-		if err := cmd.Start(); err == nil {
-			go func() { _ = cmd.Wait() }()
-			return nil
-		}
-	}
-	return lastErr
 }

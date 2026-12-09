@@ -184,3 +184,14 @@ func runStopUIAdapter(_ path: String) -> Bool {
     if let data=try? JSONSerialization.data(withJSONObject:reply){FileHandle.standardOutput.write(data)}
     return success
 }
+
+// Read-only launch acknowledgement for the independent update worker.
+func isInstalledUIRunning(_ path: String, finished: Bool = true) -> Bool {
+    let target = URL(fileURLWithPath: path).standardizedFileURL.resolvingSymlinksInPath()
+    return NSRunningApplication.runningApplications(withBundleIdentifier: "com.runta.fennec").contains {
+        $0.processIdentifier != ProcessInfo.processInfo.processIdentifier &&
+        !$0.isTerminated && (!finished || $0.isFinishedLaunching) &&
+        $0.bundleURL?.standardizedFileURL.resolvingSymlinksInPath() == target &&
+        $0.executableURL?.lastPathComponent == "Fennec"
+    }
+}

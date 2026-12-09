@@ -2389,11 +2389,18 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
 @main
 struct FennecMain {
     static func main() {
+        if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--platform-ui-running" {
+            exit(isInstalledUIRunning(CommandLine.arguments[2]) ? 0 : 1)
+        }
 	    if CommandLine.arguments.count==3,CommandLine.arguments[1]=="--platform-stop-ui" {
 	        exit(runStopUIAdapter(CommandLine.arguments[2]) ? 0 : 1)
 	    }
         if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--platform-login-item" {
             exit(runLoginItemAdapter(CommandLine.arguments[2]) ? 0 : 1)
+        }
+        if CommandLine.arguments.contains("--update-relaunch-fallback"),
+           isInstalledUIRunning(Bundle.main.bundleURL.path, finished: false) {
+            exit(0)
         }
         #if FENNEC_QA
         if let benchOut = ProcessInfo.processInfo.environment["FENNEC_MENUBAR_BENCH"], !benchOut.isEmpty {

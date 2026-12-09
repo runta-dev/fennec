@@ -58,6 +58,8 @@ func Run(arguments []string, output io.Writer) error {
 		return transferSSH(arguments[1:], os.Stdin, output, os.Stderr)
 	case "hc":
 		return hcCommand(arguments[1:], os.Stdin, output, os.Stderr)
+	case "update-relaunch-worker":
+		return updateRelaunchWorker(arguments[1:])
 	case "app-restart", "app-restart-worker":
 		return appRestartCommand(arguments[1:], arguments[0] == "app-restart-worker")
 	case "transport-worker":
