@@ -85,11 +85,11 @@
  };
  window.openPlans = (plan, proceed = false) => {
   if (busy) { tab('plans'); draw(); send('load-plan'); return; }
-  state = 'plans';
+  state = proceed ? 'waiting' : 'plans';
   quoteExpired = false; refreshingQuote = false;
   continueAfterLoad = proceed;
   if (plan === 'starter' || plan === 'pro') selected = plan;
-  tab('plans'); draw(); send('load-plan');
+  tab(proceed ? 'plans' : 'account'); draw(); send('load-plan');
  };
  window.updatePaymentCard = () => {
   if (busy) return;
@@ -119,10 +119,10 @@
   if (state === 'scheduled' && payload.billing?.plan === selected && !payload.billing?.plan_next) state = 'success';
   if (state === 'confirm' && payload.billing && !canSelect(selected)) { state = 'plans'; quoteExpired = false; }
   if (continueAfterLoad) {
-   continueAfterLoad = false;
    if (!busy && payload.billing && !payload.error && !payload.reauth_required && !payload.web_only) {
-    if (!canSelect(selected)) state = 'plans';
-    else if (card()) state = 'confirm'; else { start(); return; }
+    continueAfterLoad = false;
+    if (!canSelect(selected)) { state = 'plans'; tab('account'); }
+    else { start(true); return; }
    }
   }
   draw();
