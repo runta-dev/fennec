@@ -36,3 +36,9 @@ func TestUpdateRelaunchPropagatesFallbackFailure(t *testing.T) {
 		t.Fatalf("lost fallback error: %v", err)
 	}
 }
+
+func TestUpdateRelaunchWorkerIsPrivateInvocation(t *testing.T) {
+	if PublicInvocation([]string{"update-relaunch-worker", "com.runta.fennec.update-relaunch.123"}) {
+		t.Fatal("the bundled fen must dispatch the worker without the public CLI prefix")
+	}
+}
