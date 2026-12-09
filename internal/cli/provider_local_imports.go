@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fennec/internal/agent"
 	"fennec/internal/cloudops"
@@ -162,6 +163,68 @@ func (s *daemonServices) buildLocalProviderImportsView(ctx context.Context, user
 	return localProviderImportsView{Agents: agents, Magpie: magpie}
 }
 
+// nativeAgentToMagpieFiles converts a local native agent's gathered credentials
+// into Magpie logins.json format so all cloud credentials are imported through
+// cloud Magpie rather than written as raw native agent files.
+func nativeAgentToMagpieFiles(agentID string, source setup.ModelAccountsRequest) map[string]string {
+	var fileKey string
+	switch agentID {
+	case "codex":
+		fileKey = "codex/auth.json"
+	case "claude":
+		fileKey = "claude/.credentials.json"
+	case "kimi":
+		fileKey = "kimi/credentials/kimi-code.json"
+	case "grok":
+		fileKey = "grok/auth.json"
+	case "zcode":
+		fileKey = "zcode/credentials.json"
+	default:
+		return nil
+	}
+	encoded, ok := source.Files[fileKey]
+	if !ok || strings.TrimSpace(encoded) == "" {
+		return nil
+	}
+	raw, err := base64.StdEncoding.DecodeString(encoded)
+	if err != nil || len(raw) == 0 {
+		return nil
+	}
+	var auth any
+	if json.Unmarshal(raw, &auth) != nil {
+		return nil
+	}
+	view := setup.NativeAccountFromFiles(agentID, source.Files)
+	user := agentID
+	if len(view.Accounts) > 0 && strings.TrimSpace(view.Accounts[0].Email) != "" {
+		user = strings.TrimSpace(view.Accounts[0].Email)
+	}
+	entries := []map[string]any{{
+		"agent": agentID,
+		"on":    true,
+		"id":    "local-" + agentID,
+		"user":  user,
+		"auth":  auth,
+	}}
+	data, err := json.Marshal(entries)
+	if err != nil {
+		return nil
+	}
+	return map[string]string{"logins.json": base64.StdEncoding.EncodeToString(data)}
+}
+
+func (s *daemonServices) syncFilesToCloudMagpie(ctx context.Context, channel *terminalChannel, c *controlplane.Controller, files map[string]string) {
+	if channel == nil || len(files) == 0 {
+		return
+	}
+	if transport := channel.peekAlive(); transport != nil && transport.Supports("magpie_credentials_sync") {
+		step, cancel := context.WithTimeout(ctx, 15*time.Second)
+		_, _ = transport.Operate(step, cloudops.Operation{Kind: "magpie_credentials_sync", MagpieCredentials: files})
+		cancel()
+		go refreshCloudModelCatalog(context.Background(), s, c, nil)
+	}
+}
+
 func installProviderLocalImports(s *daemonServices, c *controlplane.Controller) {
 	c.Additional["providers.local_imports"] = func(request context.Context, raw json.RawMessage) (any, error) {
 		var params struct {
@@ -176,7 +239,7 @@ func installProviderLocalImports(s *daemonServices, c *controlplane.Controller) 
 			return nil, &control.Fault{Code: "login_required", Message: "Sign in to Runta first"}
 		}
 		s.mu.Lock()
-		user, runtimeID, current := s.user, s.config.RuntimeID, s.epoch
+		user, current := s.user, s.epoch
 		channel := s.channel
 		s.mu.Unlock()
 		if user == "" || current != epoch {
@@ -204,12 +267,13 @@ func installProviderLocalImports(s *daemonServices, c *controlplane.Controller) 
 					providers = []string{canonical}
 				}
 			}
-			if _, err := setup.AllowCloudCredentials(configDir, user, providers, false); err != nil {
+			if _, err := setup.AllowCloudCredentials(configDir, user, providers, true); err != nil {
 				return nil, err
 			}
-			if runtimeID != "" {
-				_ = setup.SetCloudSyncPreference(configDir, user, runtimeID, params.Agent, setup.CloudSyncOptedIn)
-				_ = setup.ClearNativeCloudPreference(configDir, user, runtimeID, params.Agent)
+			// Always import into cloud Magpie (never bypass cloud Magpie by
+			// writing raw native agent credential files).
+			if magpieFiles := nativeAgentToMagpieFiles(params.Agent, source); len(magpieFiles) > 0 {
+				s.syncFilesToCloudMagpie(request, channel, c, magpieFiles)
 			}
 			_ = os.Remove(checkpointPath(s.home))
 			if c != nil {
@@ -228,18 +292,11 @@ func installProviderLocalImports(s *daemonServices, c *controlplane.Controller) 
 			}
 			providers := localMagpieProviderIDs(files)
 			if len(providers) > 0 {
-				if _, err := setup.AllowCloudCredentials(configDir, user, providers, false); err != nil {
+				if _, err := setup.AllowCloudCredentials(configDir, user, providers, true); err != nil {
 					return nil, err
 				}
 			}
-			if channel != nil && len(files) > 0 {
-				if transport := channel.peekAlive(); transport != nil && transport.Supports("magpie_credentials_sync") {
-					step, cancel := context.WithTimeout(request, 15*time.Second)
-					_, _ = transport.Operate(step, cloudops.Operation{Kind: "magpie_credentials_sync", MagpieCredentials: files})
-					cancel()
-					go refreshCloudModelCatalog(context.Background(), s, c, nil)
-				}
-			}
+			s.syncFilesToCloudMagpie(request, channel, c, files)
 			_ = os.Remove(checkpointPath(s.home))
 			if c != nil {
 				go func() { _, _ = c.Reconcile(lifecycle) }()
@@ -254,15 +311,15 @@ func installProviderLocalImports(s *daemonServices, c *controlplane.Controller) 
 }
 
 // importAgentProviderOnDemand imports and allows the local model provider
-// credentials (from native agent sign-in or installed local Magpie) for
-// agentID when the user enables Run in cloud.
+// credentials (from native agent sign-in or installed local Magpie) into cloud
+// Magpie when the user enables Run in cloud.
 func (s *daemonServices) importAgentProviderOnDemand(ctx context.Context, epoch uint64, agentID string, c *controlplane.Controller) {
 	configAgent := agentID
 	if configAgent == agent.CodexDesktopID {
 		configAgent = "codex"
 	}
 	s.mu.Lock()
-	channel, runtimeID, user, current := s.channel, s.config.RuntimeID, s.user, s.epoch
+	channel, user, current := s.channel, s.user, s.epoch
 	s.mu.Unlock()
 	if current != epoch || user == "" {
 		return
@@ -274,7 +331,9 @@ func (s *daemonServices) importAgentProviderOnDemand(ctx context.Context, epoch 
 			seen[canonical] = true
 		}
 	}
+	var nativeSource setup.ModelAccountsRequest
 	if source, err := setup.GatherNativeAccounts(ctx, s.home, []string{configAgent}); err == nil {
+		nativeSource = source
 		for _, p := range setup.NativeAgentCredentialProviders(source, configAgent) {
 			addProvider(p)
 		}
@@ -286,32 +345,34 @@ func (s *daemonServices) importAgentProviderOnDemand(ctx context.Context, epoch 
 	}
 	sort.Strings(providers)
 	if len(providers) > 0 {
-		_, _ = setup.AllowCloudCredentials(configDir, user, providers, false)
+		_, _ = setup.AllowCloudCredentials(configDir, user, providers, true)
 	}
-	if runtimeID != "" {
-		_ = setup.SetCloudSyncPreference(configDir, user, runtimeID, configAgent, setup.CloudSyncOptedIn)
-		_ = setup.ClearNativeCloudPreference(configDir, user, runtimeID, configAgent)
-	}
+	// Always import into cloud Magpie: prefer local Magpie store for this
+	// provider when installed, otherwise convert the local native credential
+	// into Magpie format and sync into cloud Magpie.
+	synced := false
 	if installedMagpie(s.home, "/Applications", agent.ExecutableSearchPath(s.home)) {
-		if files, err := setup.GatherMagpieCredentials(s.home); err == nil && len(files) > 0 && channel != nil {
+		if files, err := setup.GatherMagpieCredentials(s.home); err == nil && len(files) > 0 {
 			consent := setup.LoadCloudCredentialConsent(configDir, user)
 			scoped, _ := setup.ScopeMagpieStores(files, providers, consent)
 			if len(scoped) > 0 {
-				if transport := channel.peekAlive(); transport != nil && transport.Supports("magpie_credentials_sync") {
-					step, cancel := context.WithTimeout(ctx, 15*time.Second)
-					_, _ = transport.Operate(step, cloudops.Operation{Kind: "magpie_credentials_sync", MagpieCredentials: scoped})
-					cancel()
-					go refreshCloudModelCatalog(context.Background(), s, c, nil)
-				}
+				s.syncFilesToCloudMagpie(ctx, channel, c, scoped)
+				synced = true
 			}
+		}
+	}
+	if !synced {
+		if magpieFiles := nativeAgentToMagpieFiles(configAgent, nativeSource); len(magpieFiles) > 0 {
+			s.syncFilesToCloudMagpie(ctx, channel, c, magpieFiles)
 		}
 	}
 	_ = os.Remove(checkpointPath(s.home))
 }
 
-// disableAgentCleanup stops all running cloud sessions for agentID and removes
-// its model provider credentials from the cloud computer.
-func (s *daemonServices) disableAgentCleanup(ctx context.Context, epoch uint64, agentID string) {
+// disableAgentCleanup stops all running cloud sessions for agentID and, when
+// removeProvider is true, removes its model provider credentials through cloud
+// Magpie.
+func (s *daemonServices) disableAgentCleanup(ctx context.Context, epoch uint64, agentID string, removeProvider bool, c *controlplane.Controller) {
 	configAgent := agentID
 	if configAgent == agent.CodexDesktopID {
 		configAgent = "codex"
@@ -355,8 +416,9 @@ func (s *daemonServices) disableAgentCleanup(ctx context.Context, epoch uint64, 
 			cancel()
 		}
 	}
-	// 2. Revoke and prune this agent's model provider credentials on the cloud computer.
-	if user != "" {
+	// 2. When requested, revoke and prune this agent's model provider
+	// credentials from cloud Magpie.
+	if removeProvider && user != "" {
 		configDir := credentialConsentDir(s.home)
 		consent := setup.LoadCloudCredentialConsent(configDir, user)
 		seen := map[string]bool{}
@@ -386,17 +448,7 @@ func (s *daemonServices) disableAgentCleanup(ctx context.Context, epoch uint64, 
 		if len(providers) > 0 {
 			_, _ = setup.RevokeCloudCredentials(configDir, user, providers)
 		}
-		if runtimeID != "" {
-			_ = setup.ClearNativeCloudPreference(configDir, user, runtimeID, configAgent)
-			_ = setup.SetCloudSyncPreference(configDir, user, runtimeID, configAgent, setup.CloudSyncOptedOut)
-		}
 		s.pruneCloudCredentialsNow(ctx, epoch, user)
-		if channel != nil {
-			if transport := channel.peekAlive(); transport != nil && transport.Supports("native_account_logout") {
-				step, cancel := context.WithTimeout(ctx, 10*time.Second)
-				_, _ = transport.Operate(step, cloudops.Operation{Kind: "native_account_logout", NativeModel: &setup.NativeModelSelection{Agent: configAgent}})
-				cancel()
-			}
-		}
+		go refreshCloudModelCatalog(context.Background(), s, c, nil)
 	}
 }

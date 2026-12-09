@@ -627,6 +627,8 @@ nav button{padding:3px 7px}
 .confirmation-dialog-hint{margin:0;font-size:12px;line-height:1.5;color:var(--muted);overflow-wrap:anywhere}
 .confirmation-dialog-list{margin:4px 0 0;padding-left:18px;font-size:12px;line-height:1.55;color:var(--muted)}
 .confirmation-dialog-list li+li{margin-top:4px}
+.confirmation-dialog-check{display:flex;align-items:flex-start;gap:8px;margin-top:12px;padding-top:10px;border-top:1px solid var(--line);font-size:12px;line-height:1.45;color:var(--text)}
+.confirmation-dialog-check input{margin:2px 0 0;accent-color:var(--orange);flex:none}
 .confirmation-dialog-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:8px;margin-top:18px}
 .confirmation-dialog-actions button{min-height:30px;max-width:100%;padding:5px 10px;border-radius:7px;font-size:12px;line-height:18px;overflow-wrap:anywhere}
 .confirmation-dialog-confirm{background:var(--text);color:var(--card);border-color:var(--text);font-weight:500}

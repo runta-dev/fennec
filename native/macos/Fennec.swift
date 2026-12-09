@@ -2040,11 +2040,18 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             return
         }
         if action.hasPrefix("disable-agent:") {
-            let agent = String(action.dropFirst(14))
-            mutate("takeover.set",["agent":agent,"enabled":false,"cleanup":true,"confirm_disable":true]) { [weak self] success, _ in
+            let raw = String(action.dropFirst(14))
+            var agent = raw
+            var removeProvider = true
+            if let data = raw.data(using: .utf8), let payload = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], let id = payload["agent"] as? String {
+                agent = id
+                if let remove = payload["remove_provider"] as? Bool { removeProvider = remove }
+            }
+            mutate("takeover.set",["agent":agent,"enabled":false,"cleanup":true,"remove_provider":removeProvider]) { [weak self] success, _ in
                 if success {
                     self?.loadRuntimes()
                     self?.render("resetNativeAccountViews")
+                    self?.render("loadProvidersAfterChange")
                 }
             }
             return

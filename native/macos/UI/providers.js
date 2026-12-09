@@ -1016,6 +1016,11 @@ window.resetLocalProviderImports = () => {
   localProviderImportsBusy = '';
   localProviderImportsError = '';
 };
+window.loadProvidersAfterChange = () => {
+  providerManagementRevision++;
+  loadProviderManagement().then(() => window.renderProviders?.());
+  send('load-providers');
+};
 
 // Provider sync consent. The daemon copies to the cloud computer only the
 // providers its agents use, of those the owner allowed (cloud.credentials).

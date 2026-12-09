@@ -91,9 +91,9 @@ func (s *daemonServices) handlers(controller *controlplane.Controller) map[strin
 				Agent          string `json:"agent"`
 				Enabled        bool   `json:"enabled"`
 				Cleanup        bool   `json:"cleanup"`
+				RemoveProvider *bool  `json:"remove_provider"`
 				ImportProvider bool   `json:"import_provider"`
 				ConfirmEnable  bool   `json:"confirm_enable"`
-				ConfirmDisable bool   `json:"confirm_disable"`
 			}
 			json.Unmarshal(raw, &request)
 			_, _, epoch, _ := s.account.Session()
@@ -101,7 +101,8 @@ func (s *daemonServices) handlers(controller *controlplane.Controller) map[strin
 				s.importAgentProviderOnDemand(ctx, epoch, request.Agent, controller)
 			}
 			if !request.Enabled && request.Cleanup {
-				s.disableAgentCleanup(ctx, epoch, request.Agent)
+				removeProvider := request.RemoveProvider == nil || *request.RemoveProvider
+				s.disableAgentCleanup(ctx, epoch, request.Agent, removeProvider, controller)
 			}
 			if desktop, handled, err := s.setCodexDesktop(raw); handled {
 				if err == nil {
@@ -115,9 +116,6 @@ func (s *daemonServices) handlers(controller *controlplane.Controller) map[strin
 						}
 					} else if request.Cleanup {
 						s.settings.setAgentDisabled(request.Agent, true)
-						if request.ConfirmDisable {
-							s.settings.markAgentCloudConfirmed(request.Agent, false)
-						}
 					}
 				}
 				return desktop, err
@@ -136,9 +134,6 @@ func (s *daemonServices) handlers(controller *controlplane.Controller) map[strin
 				}
 			} else if request.Cleanup {
 				s.settings.setAgentDisabled(request.Agent, true)
-				if request.ConfirmDisable {
-					s.settings.markAgentCloudConfirmed(request.Agent, false)
-				}
 			}
 			if request.Enabled && (request.ImportProvider || s.needsPass(request.Agent)) {
 				// Reconcile queues a follow-up pass when one is running, since that

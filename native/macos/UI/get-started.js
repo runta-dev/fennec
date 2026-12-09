@@ -52,7 +52,7 @@
     if (reportedSteps.has(stepName)) return;
     reportedSteps.add(stepName);
     const fields = { step: stepName };
-    if (agentId) fields.agent = agentId;
+    if (agentId) fields.agent = typeof window.telemetryAgentId === 'function' ? window.telemetryAgentId(agentId) : agentId;
     window.emitTelemetryEvent?.('onboarding_step', fields);
   };
 
