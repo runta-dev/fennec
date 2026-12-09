@@ -10,7 +10,7 @@ identity and verify the paired Mac host key.
 A keepalive in a data connection shares its encrypted, ordered byte stream with
 bulk transfers and its global-request lock with forwarding approvals. Giving
 that keepalive a fixed wall-clock deadline can kill a healthy connection.
-[The original investigation](mac-relay-heartbeat-investigation.md) reproduced a
+The original investigation reproduced a
 successful reply delayed by more than 21 seconds behind an uncompressed file.
 
 The dedicated health connection carries only bounded probes. It has its own

@@ -107,7 +107,7 @@ A real cloud task executed `printf` and returned its requested marker. Seven one
 
 This verifies the reported cloud hook 127 fix and the exercised hook lifecycle on a Mac with existing login state. It does not establish clean-Mac onboarding, colleague-device acceptance, or live coverage of PermissionRequest and subagent events.
 
-The independent `cmux-cua` MCP attachment still references a Mac-local client/socket and is not supported in the cloud. The user explicitly deferred this feature on 2026-11-11. Its native MCP profile and Codex compatibility profile have different contracts and authorization requirements; unfinished relay experiments were removed from the release worktree, not shipped. See the deferred item in [TODO](../TODO.md).
+The independent `cmux-cua` MCP attachment still references a Mac-local client/socket and is not supported in the cloud. The user explicitly deferred this feature on 2026-11-11. Its native MCP profile and Codex compatibility profile have different contracts and authorization requirements; unfinished relay experiments were removed from the release worktree, not shipped.
 
 ## Claude settings takeover (2026-11-17)
 

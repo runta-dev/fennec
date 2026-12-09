@@ -8,7 +8,7 @@ Stable and nightly both build in `runta-dev/errand/.github/workflows/fennec-rele
 
 The packager imports the release certificate into a temporary keychain and requires a `Developer ID Application` identity. It explicitly sets `FENNEC_SIGN_IDENTITY`, `FENNEC_SIGN_KEYCHAIN`, and `FENNEC_RELEASE=1` before calling `scripts/build-macos.sh`. The latter's local-development default therefore does not apply. Both channels submit the app and DMG to Apple, require `Accepted`, staple and validate tickets, verify signatures and Gatekeeper acceptance, and generate `SHA256SUMS`. Nightly must never use `scripts/dev-install-mac.sh`, the packager's `--dry-run`, or `Fennec Local Development` signing for published artifacts.
 
-The nightly differences are scheduling, the version suffix, prerelease metadata, and the isolated download pointer. Signing and packaging remain shared. For the public artifact verification record and exact command output, see [nightly-signing-verification.md](nightly-signing-verification.md).
+The nightly differences are scheduling, the version suffix, prerelease metadata, and the isolated download pointer. Signing and packaging remain shared.
 
 Requires Linux with systemd, Bash, `gh` authenticated for both repositories and workflow dispatch, `jq`, `curl`, `flock`, and `sha256sum`. Install from a reviewed main commit on the cloud computer:
 
