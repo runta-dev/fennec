@@ -23,8 +23,16 @@
     shown.clear();
   };
   let focused = true;
+  let active = new Set();
   const scan = () => {
     if (!focused || document.hidden) { closeAll(); return; }
+    if (!authorized) active.clear();
+    if (authorized) {
+      for (const agent of activeTakeoverAgents) {
+        if (!active.has(agent)) emit('agent_enabled', 'success', agent);
+      }
+      active = new Set(activeTakeoverAgents);
+    }
     watch('sign_in', 'sign_in', document.querySelector('#onboarding-signin'));
     watch('agents_page', 'agents_page', authorized ? document.querySelector('#agents') : null);
     watch('agent_list', 'agent_list', authorized ? document.querySelector('#agent-list .agent') : null);
@@ -33,6 +41,9 @@
     for (const [i, step] of ['cloud_request','agent_enabled','first_cloud_session'].entries()) {
       const row = document.querySelectorAll('#get-started .gs-step')[i];
       watch(step, step, row === current ? row : null);
+    }
+    for (const key of [...shown.keys()]) {
+      if (key.startsWith('detail-') && !document.getElementById(key)) watch(key, 'agent_detail', null);
     }
     // Detail exposure includes programmatic onboarding expansion; clicks below
     // are only real input, so auto-expansion is not counted as a user decision.
@@ -53,22 +64,37 @@
       const index = [...document.querySelectorAll('#get-started .gs-step')].indexOf(row);
       emit(['cloud_request','agent_enabled','first_cloud_session'][index] || 'checklist', 'click');
     }
-    if (target.id === 'onboarding-login') emit('sign_in', 'submit');
+    if (target.id === 'onboarding-login-btn') emit('sign_in', 'submit');
     if (target.id === 'onboarding-login-cancel') emit('sign_in', 'cancel');
   }, true);
+  let discovery;
+  const renderDiscovery = window.renderAgentDiscovery;
+  if (renderDiscovery) window.renderAgentDiscovery = state => {
+    if (state !== discovery) {
+      discovery = state;
+      if (state === 'loading') emit('agent_list', 'start');
+      if (state === 'loaded') emit('agent_list', 'success');
+      if (state === 'failed') emit('agent_list', 'failed', null, {error:'unavailable'});
+    }
+    return renderDiscovery(state);
+  };
+  const consentAt = new Map();
   const toggle = window.toggleAgentRunInCloud;
   if (toggle) window.toggleAgentRunInCloud = agent => {
     if (agent && !takeoverAgents.has(agent.id)) {
       emit('agent_enable', 'click', agent.id);
-      if (!cloudEnableConfirmedAgents.has(agent.id)) emit('agent_consent', 'shown', agent.id);
+      if (!cloudEnableConfirmedAgents.has(agent.id)) { consentAt.set(agent.id, performance.now()); emit('agent_consent', 'shown', agent.id); }
     }
     return toggle(agent);
   };
   const original = window.emitTelemetryEvent;
   window.emitTelemetryEvent = (event, fields) => {
     original?.(event, fields);
-    if (event === 'agent_cloud_toggle' && fields?.action === 'enable') emit('agent_consent', fields.result === 'confirm' ? 'submit' : 'cancel', fields.agent);
-    if (event === 'onboarding_step') emit(fields.step === 'signed_in' ? 'sign_in' : fields.step, 'success', fields.agent);
+    if (event === 'agent_cloud_toggle' && fields?.action === 'enable') {
+      const at = consentAt.get(fields.agent); consentAt.delete(fields.agent);
+      emit('agent_consent', fields.result === 'confirm' ? 'submit' : 'cancel', fields.agent, at === undefined ? {} : {duration_ms: Math.round(performance.now() - at)});
+    }
+    if (event === 'onboarding_step' && fields.step !== 'agent_enabled') emit(fields.step === 'signed_in' ? 'sign_in' : fields.step, 'success', fields.agent);
   };
   // Poll-driven DOM refreshes collapse to visibility transitions, not events.
   let pending = false;
@@ -76,7 +102,7 @@
     if (pending) return;
     pending = true;
     queueMicrotask(() => { pending = false; scan(); });
-  }).observe(document.querySelector('main') || document.body, {subtree:true, childList:true, attributes:true, attributeFilter:['hidden','aria-expanded','class']});
+  }).observe(document.body, {subtree:true, childList:true, attributes:true, attributeFilter:['hidden','aria-expanded','class']});
   document.addEventListener('visibilitychange', scan);
   window.addEventListener('blur', () => { focused = false; closeAll(); });
   window.addEventListener('focus', () => { focused = true; scan(); });

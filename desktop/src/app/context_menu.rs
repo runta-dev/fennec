@@ -510,6 +510,9 @@ impl FennecWindow {
     }
 
     fn dismiss_context_menu(&mut self, restore_focus: bool, cx: &mut Context<Self>) {
+        if self.context_menu_for_new_session() {
+            crate::telemetry::record("onboarding_action", serde_json::json!({"step":"session_harness","action":"close"}));
+        }
         // FEN-372: it fades out over 100 ms.
         if let Some(menu) = self.context_menu.take() {
             self.leave(super::leaving::Ghost::Menu(menu), cx);

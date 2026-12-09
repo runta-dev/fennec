@@ -283,6 +283,12 @@ func (s *sender) isEnabled() bool {
 	}
 	s.checkedAt = time.Now()
 	if !s.enabled {
+		s.held = nil
+		if s.heldTimer != nil {
+			s.heldTimer.Stop()
+			s.heldTimer = nil
+		}
+		s.onboardingPrevious = time.Time{}
 		s.queue = nil
 		removeInstallID(s.opts.Home)
 	}
@@ -529,7 +535,7 @@ var signInWait = 2 * time.Minute
 // Mac's sign-in used to be sent a moment before the ID was read, so it could
 // not be joined to the steps after it by account). Already known, it is
 // recorded now; if the ID does not come within signInWait, or the account is
-// cleared, it is recorded without one.
+// cleared, account-required events are discarded rather than sent anonymously.
 func RecordWhenSignedIn(event string, fields Fields) {
 	recordWhenSignedIn("", event, fields)
 }
@@ -540,8 +546,8 @@ func recordWhenSignedIn(client, event string, fields Fields) {
 	}
 	global.mu.Lock()
 	if global.user != "" {
+		global.recordLocked(client, event, fields)
 		global.mu.Unlock()
-		global.record(client, event, fields)
 		return
 	}
 	if len(global.held) >= maxQueue {
@@ -555,7 +561,11 @@ func recordWhenSignedIn(client, event string, fields Fields) {
 }
 
 func releaseHeld() {
+	if !Enabled() {
+		return
+	}
 	global.mu.Lock()
+	defer global.mu.Unlock()
 	user := global.user
 	held := global.held
 	global.held = nil
@@ -563,14 +573,13 @@ func releaseHeld() {
 		global.heldTimer.Stop()
 		global.heldTimer = nil
 	}
-	global.mu.Unlock()
 	for _, h := range held {
 		// Account-bearing onboarding and successful login events must never
 		// fall back to anonymous rows after timeout or sign-out.
 		if user == "" && (strings.HasPrefix(h.event, "onboarding_") || h.event == "agent_cloud_toggle" || (h.event == "operation_finished" && h.fields["op"] == "login" && h.fields["outcome"] == "ok")) {
 			continue
 		}
-		global.record(h.client, h.event, h.fields)
+		global.recordLocked(h.client, h.event, h.fields)
 	}
 }
 

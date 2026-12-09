@@ -118,6 +118,7 @@ export function sanitizeEvent(raw) {
     else if (kind.startsWith('enum:')) value = member(kind.slice(5), raw[field]);
     if (value !== undefined) event[field] = value;
   }
+  if (spec.required?.some(field => event[field] === undefined)) return undefined;
   for (const key of Object.keys(event)) if (event[key] === undefined) delete event[key];
   return event;
 }

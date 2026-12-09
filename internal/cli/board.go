@@ -1022,7 +1022,7 @@ func installBoard(ctx context.Context, s *daemonServices, c *controlplane.Contro
 	}
 	// sessions.start opens a session on the cloud computer from the desktop
 	// window's New session: no Mac folder, optionally in a project.
-	c.Additional["sessions.start"] = func(ctx context.Context, raw json.RawMessage) (any, error) {
+	c.Additional["sessions.start"] = func(ctx context.Context, raw json.RawMessage) (_ any, resultErr error) {
 		var params struct {
 			Agent   string `json:"agent"`
 			Model   string `json:"model"`
@@ -1031,6 +1031,10 @@ func installBoard(ctx context.Context, s *daemonServices, c *controlplane.Contro
 		}
 		if json.Unmarshal(raw, &params) != nil {
 			return nil, &control.Fault{Code: "invalid_params", Message: "Invalid session"}
+		}
+		if params.Agent != launcher.ShellAgent {
+			done := telemetry.BeginOnboarding("session_request", params.Agent)
+			defer func() { done(resultErr) }()
 		}
 		// FEN-749: "shell" is a plain terminal on the cloud computer, with
 		// no model, message or project.

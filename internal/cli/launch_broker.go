@@ -12,6 +12,7 @@ import (
 	"fennec/internal/launchprofile"
 	"fennec/internal/project"
 	cloudruntime "fennec/internal/runtime"
+	"fennec/internal/telemetry"
 	"fennec/internal/terminalstream"
 	"fmt"
 	"golang.org/x/crypto/ssh"
@@ -210,7 +211,11 @@ func serveLaunchBroker(ctx context.Context, home string, configuration func() br
 	for _, observe := range observers {
 		observe(channel)
 	}
-	return launcher.ServeBrokerPrepared(ctx, config.Socket, func(operation context.Context, intent launcher.LaunchIntent) (launcher.LaunchReceipt, error) {
+	return launcher.ServeBrokerPrepared(ctx, config.Socket, func(operation context.Context, intent launcher.LaunchIntent) (_ launcher.LaunchReceipt, resultErr error) {
+		if intent.Agent != "shell" && intent.Agent != "" {
+			done := telemetry.BeginOnboarding("session_request", intent.Agent)
+			defer func() { done(resultErr) }()
+		}
 		config := configuration()
 		request, err := brokerRequest(config, intent)
 		if err != nil {
@@ -241,7 +246,11 @@ func serveLaunchBroker(ctx context.Context, home string, configuration func() br
 			}
 			return launchBrokerProject(operation, executable, config, request, intent, filepath.Dir(config.Socket))
 		})
-	}, func(operation context.Context, intent launcher.LaunchIntent) (launcher.LaunchPlan, error) {
+	}, func(operation context.Context, intent launcher.LaunchIntent) (_ launcher.LaunchPlan, resultErr error) {
+		if intent.Agent != "shell" && intent.Agent != "" {
+			done := telemetry.BeginOnboarding("session_request", intent.Agent)
+			defer func() { done(resultErr) }()
+		}
 		defer launchprofile.Begin("plan.prepare")()
 		config := configuration()
 		request, err := brokerRequest(config, intent)

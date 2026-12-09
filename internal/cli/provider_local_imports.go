@@ -9,6 +9,7 @@ import (
 	"fennec/internal/control"
 	"fennec/internal/controlplane"
 	"fennec/internal/setup"
+	"fennec/internal/telemetry"
 	"os"
 	"sort"
 	"strings"
@@ -213,16 +214,29 @@ func nativeAgentToMagpieFiles(agentID string, source setup.ModelAccountsRequest)
 	return map[string]string{"logins.json": base64.StdEncoding.EncodeToString(data)}
 }
 
-func (s *daemonServices) syncFilesToCloudMagpie(ctx context.Context, channel *terminalChannel, c *controlplane.Controller, files map[string]string) {
-	if channel == nil || len(files) == 0 {
+func (s *daemonServices) syncFilesToCloudMagpie(ctx context.Context, channel *terminalChannel, c *controlplane.Controller, files map[string]string, agents ...string) {
+	agent := ""
+	if len(agents) > 0 {
+		agent = agents[0]
+	}
+	done := telemetry.BeginOnboarding("credential_import", agent)
+	if len(files) == 0 {
+		done(telemetry.Reason("not_found"))
+		return
+	}
+	if channel == nil {
+		done(telemetry.Reason("unavailable"))
 		return
 	}
 	if transport := channel.peekAlive(); transport != nil && transport.Supports("magpie_credentials_sync") {
 		step, cancel := context.WithTimeout(ctx, 15*time.Second)
-		_, _ = transport.Operate(step, cloudops.Operation{Kind: "magpie_credentials_sync", MagpieCredentials: files})
+		_, err := transport.Operate(step, cloudops.Operation{Kind: "magpie_credentials_sync", MagpieCredentials: files})
 		cancel()
+		done(err)
 		go refreshCloudModelCatalog(context.Background(), s, c, nil)
+		return
 	}
+	done(telemetry.Reason("unavailable"))
 }
 
 func installProviderLocalImports(s *daemonServices, c *controlplane.Controller) {
@@ -273,7 +287,7 @@ func installProviderLocalImports(s *daemonServices, c *controlplane.Controller) 
 			// Always import into cloud Magpie (never bypass cloud Magpie by
 			// writing raw native agent credential files).
 			if magpieFiles := nativeAgentToMagpieFiles(params.Agent, source); len(magpieFiles) > 0 {
-				s.syncFilesToCloudMagpie(request, channel, c, magpieFiles)
+				s.syncFilesToCloudMagpie(request, channel, c, magpieFiles, params.Agent)
 			}
 			_ = os.Remove(checkpointPath(s.home))
 			if c != nil {
@@ -332,11 +346,14 @@ func (s *daemonServices) importAgentProviderOnDemand(ctx context.Context, epoch 
 		}
 	}
 	var nativeSource setup.ModelAccountsRequest
+	var nativeErr error
 	if source, err := setup.GatherNativeAccounts(ctx, s.home, []string{configAgent}); err == nil {
 		nativeSource = source
 		for _, p := range setup.NativeAgentCredentialProviders(source, configAgent) {
 			addProvider(p)
 		}
+	} else {
+		nativeErr = err
 	}
 	addProvider(configAgent)
 	providers := make([]string, 0, len(seen))
@@ -356,14 +373,20 @@ func (s *daemonServices) importAgentProviderOnDemand(ctx context.Context, epoch 
 			consent := setup.LoadCloudCredentialConsent(configDir, user)
 			scoped, _ := setup.ScopeMagpieStores(files, providers, consent)
 			if len(scoped) > 0 {
-				s.syncFilesToCloudMagpie(ctx, channel, c, scoped)
+				s.syncFilesToCloudMagpie(ctx, channel, c, scoped, configAgent)
 				synced = true
 			}
 		}
 	}
 	if !synced {
 		if magpieFiles := nativeAgentToMagpieFiles(configAgent, nativeSource); len(magpieFiles) > 0 {
-			s.syncFilesToCloudMagpie(ctx, channel, c, magpieFiles)
+			s.syncFilesToCloudMagpie(ctx, channel, c, magpieFiles, configAgent)
+		} else {
+			kind := "auth"
+			if nativeErr != nil {
+				kind = telemetry.ErrorKind(nativeErr)
+			}
+			telemetry.Onboarding("credential_import", "failed", configAgent, telemetry.Fields{"error": kind})
 		}
 	}
 	_ = os.Remove(checkpointPath(s.home))

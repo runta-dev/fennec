@@ -40,6 +40,7 @@ func (m *Manager) beginLoginLocked(epoch uint64, method string) {
 		method = "browser"
 	}
 	m.login = loginTiming{epoch: epoch, method: method, started: time.Now()}
+	telemetry.Onboarding("sign_in", "start", "", nil)
 }
 
 func (m *Manager) setLoginTimeoutReason(epoch uint64, reason string) {
@@ -115,6 +116,18 @@ func (m *Manager) endLoginLocked(epoch uint64, code string) {
 			fields["attempts"] = login.polls
 		}
 	}
+	action := "success"
+	if code != "" {
+		action = "failed"
+	}
+	if fields["error"] == "canceled" {
+		action = "cancel"
+	}
+	detail := telemetry.Fields{"duration_ms": fields["duration_ms"]}
+	if kind, ok := fields["error"]; ok {
+		detail["error"] = kind
+	}
+	telemetry.Onboarding("sign_in", action, "", detail)
 	if code == "" {
 		// FEN-1115: the funnel's first step, joined to the next by account ID.
 		telemetry.RecordWhenSignedIn("operation_finished", fields)

@@ -56,8 +56,8 @@ func (t *Transport) OperateMeasured(ctx context.Context, operation cloudops.Oper
 	return data, metrics, err
 }
 func (t *Transport) operate(ctx context.Context, operation cloudops.Operation, metrics map[string]float64) (_ json.RawMessage, resultErr error) {
-	if operation.Kind == "magpie_credentials_sync" || operation.Kind == "native_accounts" || operation.Kind == "model_accounts" {
-		done := telemetry.BeginOnboarding("credential_import", "")
+	if operation.Kind == "native_accounts" || operation.Kind == "model_accounts" {
+		done := telemetry.BeginOnboarding("sync_accounts", "")
 		defer func() { done(resultErr) }()
 	}
 	if err := ctx.Err(); err != nil {

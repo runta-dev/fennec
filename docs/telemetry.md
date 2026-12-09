@@ -714,3 +714,78 @@ containing FEN-1259 (and its installed cloud terminal), not with server deployme
 `onboarding_step` / `agent_cloud_toggle` start with the release containing
 FEN-1258. At implementation time the latest stable release is recorded in the
 FEN-1259 delivery report; do not assign a future release number before publication.
+
+## Detailed onboarding observations (FEN-1259 follow-up)
+
+`onboarding_action` extends the same schema-2 sender, native `telemetry.record`
+bridge, receiver allowlist and AE dataset. It does not replace `onboarding_step`
+or `agent_cloud_toggle`. Common properties are `user_id`, `version`, `os`, `arch`,
+`client`, `channel`, `env`, installation/process IDs and occurrence time.
+The receiver requires an account, a valid `step`, and a valid `action`.
+
+| Step | Trigger / actions | Extra properties |
+| --- | --- | --- |
+| `sign_in` | Sign-in page shown/closed, button submit/cancel, login operation start/success/failed/cancel; milestone success also covers restored login | safe `error`, operation `duration_ms` |
+| `checklist` | Checklist shown, action click, hide = skip, visibility close | visible dwell `duration_ms` on close |
+| `cloud_request` | Preparation pass start; current checklist step shown/click/close | `attempts`, visible dwell |
+| `allocating` | Actual create-shared-runtime request start/success/failed/cancel | operation duration, safe error |
+| `resolve_start` | Actual runtime start/resume request start/success/failed/cancel | operation duration, safe error |
+| `resolve_wait_ready` | Ready polling start/success/failed/cancel, including deadline | operation duration, safe error |
+| Existing preparation steps (`prepare`, `resolve`, `starting`, `installing_session_service`, `starting_magpie`, `configuring_routes`, etc.) | State transitions start/success; actual preparation failure reports the failed step immediately | duration, error, attempts |
+| `cloud_ready` | Actual completed preparation / observed ready milestone success | operation duration when available |
+| `agents_page` | Enter Agents click, actually visible shown/close | visible dwell |
+| `agent_list` | List discovery start/success/failed; actual visible nonempty list shown/close | failure `unavailable`, visible dwell |
+| `agent_detail` | Actual user click vs expanded detail shown/close (auto-expand is shown only) | `agent`, visible dwell |
+| `agent_consent` | Enable modal shown, confirm submit, cancel (including dismissal through its cancel callback) | `agent`, modal duration |
+| `agent_enable` | Toggle click; `takeover.set` start/success/failed/cancel | `agent`, duration, safe error; success means request completed, not usable route |
+| `credential_import` | Cloud Magpie import start and actual response success/failed/cancel; missing local credentials fail with `auth`, unavailable transport with `unavailable` | `agent` for native/agent-scoped imports; bulk Magpie import has no single agent; duration, safe error |
+| `sync_accounts` | Existing preparation account synchronization transport start/success/failed/cancel | duration, safe error; distinct from explicit provider import |
+| `agent_enabled` | Observed transition to active usable cloud agent success; current checklist step shown/click/close | `agent` for success, visible dwell |
+| `session_create` / `session_harness` | Desktop New session click; selector shown/click/submit/close | selected `agent`; shell selections are not agent sessions |
+| `session_request` | Desktop control request or CLI launch-broker request/plan start/success/failed/cancel, including failures before reaching cloud | `agent`, duration, safe error; plan success is not terminal creation |
+| `session_launch` | Cloud `LocalRuntime.Launch` start/success/failed/cancel for agent sessions | `agent`, duration, safe error; attempts/resumes can repeat, never use this event as the daily session count |
+| `first_cloud_session` | Current checklist step shown/click/close and observed first-session milestone success | `agent` for success, visible dwell |
+
+`action` is one of `shown/click/submit/start/success/failed/skip/close/cancel`.
+Only actions that exist at a boundary are emitted: background allocation does
+not manufacture a click or skip. The new module observes the FEN-1258 interface;
+poll-driven rerenders do not repeat exposure events. Tab changes, panel blur,
+visibility changes and page hide end visible dwell; a process crash cannot emit
+close and is not assigned a fabricated duration. Selector close also occurs
+when a choice is accepted; it is not itself proof of abandonment.
+
+`duration_ms` is the actual operation duration or visible dwell as specified
+above. `retry_delay_ms` is reused **only for this event** as elapsed milliseconds
+since the preceding onboarding action recorded in this sender process/account;
+-1 means no preceding observation. It is not a cross-device journey duration or
+wall-clock time since an inferred historical milestone. Account-ID-delayed
+observations are released together, so their inter-event delay is not a measure
+of time spent on the login page; use explicit dwell/operation duration instead.
+`step` uses blob12, `action` borrows outcome/blob10, `agent` borrows method/blob15,
+error uses blob11, duration uses double2, previous elapsed uses double14. No AE
+columns are added or historical column meanings changed.
+
+Account attribution uses a bounded, in-memory wait (up to 200 events / two
+minutes) while login resolves its ID. Successful login and onboarding events
+never fall back to anonymous emission on expiry or sign-out. Telemetry-off
+clears held observations. A person who never signs in has no account ID to
+attach: existing anonymous login diagnostics remain available, but cannot be
+invented as an account in this funnel. No titles, paths, commands, messages,
+credential contents, provider account names, raw error strings or email are sent.
+
+The dashboard keeps the historical four-stage account inventory and adds
+observed detailed stages, all actions/dwell, safe failure reasons and each
+account's last observed action. Users are distinct observed accounts; Events
+are weighted by AE sampling. Missing next is an account-set difference through
+the selected cutoff, not subtraction of independent totals or proof of ordered
+conversion. Optional paths (auto-expanded details, existing credentials, terminal
+launch instead of Desktop selection), mixed client versions, sampling and dropped
+telemetry can all produce gaps. No observations is shown explicitly before these
+clients ship. Raw detail query limits produce unavailable results, never partial
+totals. The detailed stages do not backfill old users with invented actions.
+
+Availability: first Mac/Desktop/CLI and cloud deployment containing this
+follow-up, on top of FEN-1258 `333a1012`. No released version is claimed until it
+actually contains the change. iOS has no new UI call sites in this task; its cloud
+launches use the shared backend after cloud upgrade. Daily session counts remain
+`agent_session_created`, never counts of onboarding attempts or launch requests.

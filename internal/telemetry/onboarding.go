@@ -44,3 +44,9 @@ func BeginOnboarding(step, agent string) func(error) {
 		Onboarding(step, action, agent, fields)
 	}
 }
+
+// Reason is a fixed failure category for boundaries without an underlying error.
+type Reason string
+
+func (r Reason) Error() string         { return string(r) }
+func (r Reason) TelemetryKind() string { return string(r) }
