@@ -100,7 +100,7 @@
   const comparison = element('div', '', 'plan-comparison');
   for (const plan of ['starter', 'pro']) {
    const column = element('div');
-   const upgrade = button(text('[[i18n:ui.plans_upgrade_to]]', {plan: plan === 'starter' ? 'Starter' : 'Pro'}), () => window.openPlans(plan, true), plan === 'pro');
+   const upgrade = button(text('[[i18n:ui.plans_upgrade_to]]', {plan: plan === 'starter' ? 'Starter' : 'Pro'}), () => window.openPlans(plan, true), plan === 'starter');
    upgrade.disabled = false;
    column.append(element('strong', `${plan === 'starter' ? 'Starter · $30' : 'Pro · $50'} ${text('[[i18n:ui.plans_month]]')}`),
     element('p', text(plan === 'starter' ? '[[i18n:ui.plans_starter_spec]]' : '[[i18n:ui.plans_pro_spec]]'), 'plan-detail'),

@@ -459,7 +459,7 @@ impl FennecWindow {
                 ("Pro", "$50", "plans_pro_spec", "plans_pro_hours"),
             ] {
                 comparison = comparison.child(v_flex().flex_1().gap(px(8.0))
-                    .child(div().font_weight(FontWeight::SEMIBOLD).text_color(if name == "Pro" { c("orange") } else { c("f_text") }).child(format!("{name} · {price} {}", t("plans_month"))))
+                    .child(div().font_weight(FontWeight::SEMIBOLD).text_color(if name == "Starter" { c("orange") } else { c("f_text") }).child(format!("{name} · {price} {}", t("plans_month"))))
                     .child(muted(t(spec))).child(muted(t(hours))));
             }
             rows.push(comparison);
