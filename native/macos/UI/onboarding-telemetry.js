@@ -80,12 +80,12 @@
   };
   const consentAt = new Map();
   const toggle = window.toggleAgentRunInCloud;
-  if (toggle) window.toggleAgentRunInCloud = agent => {
+  if (toggle) window.toggleAgentRunInCloud = (agent, options) => {
     if (agent && !takeoverAgents.has(agent.id)) {
       emit('agent_enable', 'click', agent.id);
       if (!cloudEnableConfirmedAgents.has(agent.id)) { consentAt.set(agent.id, performance.now()); emit('agent_consent', 'shown', agent.id); }
     }
-    return toggle(agent);
+    return toggle(agent, options);
   };
   const original = window.emitTelemetryEvent;
   window.emitTelemetryEvent = (event, fields) => {

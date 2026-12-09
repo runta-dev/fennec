@@ -98,3 +98,15 @@ t('a saved cloud selection does not show configuration before Confirm', () => {
   s.ctx.renderAgentEnableResult({agent:'codex',status:'pending'});
   assert.match(s.card.textContent, /configuring_agent_models/);
 });
+
+t('onboarding telemetry preserves the chip explicit Confirm option', () => {
+  let forwarded;
+  const c = {authorized:true, activeTakeoverAgents:new Set(), takeoverAgents:new Set(['codex']), cloudEnableConfirmedAgents:new Set(), performance:{now:()=>1},
+    document:{hidden:false,body:{},querySelector:()=>null,querySelectorAll:()=>[],addEventListener(){}},
+    MutationObserver:class {observe(){}}, queueMicrotask:()=>{}, addEventListener(){},
+    emitTelemetryEvent(){}, toggleAgentRunInCloud:(...args)=>{forwarded=args;}};
+  c.window=c; vm.createContext(c);
+  vm.runInContext(fs.readFileSync('native/macos/UI/onboarding-telemetry.js','utf8'),c);
+  const options={confirm:true}; c.toggleAgentRunInCloud(codex,options);
+  assert.equal(forwarded[0],codex); assert.equal(forwarded[1],options);
+});

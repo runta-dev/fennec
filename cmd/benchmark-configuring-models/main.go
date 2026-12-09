@@ -23,9 +23,17 @@ func main() {
 	label := flag.String("label", "", "version/commit and workload label")
 	timeout := flag.Duration("timeout", 60*time.Second, "rendered UI timeout")
 	repeat := flag.Int("repeat", 0, "run N real Codex enable clicks using opt-in WebView frame timestamps; cycles Run in cloud with credentials retained")
+	summary := flag.String("summarize", "", "summarize recorded WebView frame samples, including configuration-message visibility")
 	flag.Parse()
 	enc := json.NewEncoder(os.Stdout)
 	enc.Encode(map[string]any{"kind": "provenance", "time": time.Now().Format(time.RFC3339Nano), "label": *label, "location": "unknown", "network": "unknown", "destination": "unknown", "region": "unknown"})
+	if *summary != "" {
+		if err := summarizeFrames(*summary, enc); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if *repeat > 0 {
 		if err := runSeries(*repeat, *label, *timeout, enc); err != nil {
 			enc.Encode(map[string]any{"kind": "error", "error": err.Error()})
