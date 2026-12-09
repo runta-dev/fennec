@@ -22,7 +22,9 @@ func desktopSettingsResponse(home string, prefs desktopPreferences, summary audi
 		roots = []string{}
 	}
 	return map[string]any{
-		"revision": prefs.Revision, "magpie": prefs.Magpie, "magpie_off_agents": magpieOffAgents(prefs), "hidden_agents": hiddenAgents(prefs), "no_auto_update": prefs.NoAutoUpdate, "update_skip": prefs.UpdateSkip,
+		"revision": prefs.Revision, "magpie": prefs.Magpie, "magpie_off_agents": magpieOffAgents(prefs), "disabled_agents": disabledAgents(prefs),
+		"cloud_enable_confirmed_agents": nonNilStrings(prefs.CloudEnableConfirmedAgents), "cloud_disable_confirmed_agents": nonNilStrings(prefs.CloudDisableConfirmedAgents),
+		"no_auto_update": prefs.NoAutoUpdate, "update_skip": prefs.UpdateSkip,
 		"telemetry": !prefs.NoTelemetry && telemetry.SettingEnabled(home), "telemetry_forced_off": !telemetry.SettingEnabled(""),
 		"telemetry_install_id": telemetry.InstallID(home),
 		"environment":          env.Name, "api_endpoint": env.API, "dashboard_url": env.Dashboard, "ssh_host": env.SSHHost,
@@ -40,11 +42,18 @@ func desktopSettingsResponse(home string, prefs desktopPreferences, summary audi
 	}
 }
 
-func hiddenAgents(prefs desktopPreferences) []string {
-	if prefs.HiddenAgents == nil {
+func nonNilStrings(list []string) []string {
+	if list == nil {
 		return []string{}
 	}
-	return prefs.HiddenAgents
+	return list
+}
+
+func disabledAgents(prefs desktopPreferences) []string {
+	if prefs.DisabledAgents == nil {
+		return []string{}
+	}
+	return prefs.DisabledAgents
 }
 
 func magpieOffAgents(prefs desktopPreferences) []string {

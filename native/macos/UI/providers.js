@@ -140,7 +140,7 @@ function providerIconSpec(provider) {
   const plugin = providerManagement?.plugins?.find(item => item.id === provider);
   const brand = plugin?.pid || provider;
   const agent = ({'kimi-code':'kimi', zai:'zcode'})[brand] || brand;
-  const icons = {claude:'claudecode-color.svg', codex:'codex-color.svg', kimi:'kimi-color.svg', zcode:'zcode-color.svg', cursor:'cursor.svg', devin:'devin.svg', gemini:'gemini-color.svg'};
+  const icons = {claude:'claudecode-color.svg', codex:'codex-color.svg', kimi:'kimi-color.svg', zcode:'zcode-color.svg', cursor:'cursor.svg', devin:'devin.svg', gemini:'gemini-color.svg', magpie:'magpie.svg'};
   const resource = detectedAgents.find(item => item.id === agent)?.icon || icons[agent];
   return resource ? {src:'icons/' + resource} : gatewayProviderIconSpec(provider);
 }
@@ -785,6 +785,51 @@ function drawProviderAdd(sheet, searching = false) {
   const providers = providerManagement?.providers || [];
   const plugins = providerManagement?.plugins || [];
   let any = false;
+  const localAgents = (localProviderImports?.agents || []).filter(item => matches(item.name, item.agent, item.account, ...(item.providers || [])));
+  const showMagpieImport = localProviderImports?.magpie?.installed === true && matches('magpie', ...(localProviderImports.magpie.providers || []));
+  if (localAgents.length || showMagpieImport) {
+    any = true;
+    const {grid, section} = providerAddSection(tiles, 'provider_kind_local_import', 'provider_kind_local_import_hint');
+    for (const item of localAgents) {
+      const busy = localProviderImportsBusy === 'agent:' + item.agent;
+      const tip = [item.account, item.imported ? providerText('provider_imported') : ''].filter(Boolean).join(' · ');
+      const tile = providerAddTile(item.agent, item.name, tip, item.imported, 1, () => {
+        if (localProviderImportsBusy) return;
+        localProviderImportsBusy = 'agent:' + item.agent;
+        localProviderImportsError = '';
+        send('local-provider-imports:' + JSON.stringify({action: 'import_agent', agent: item.agent}));
+        drawProviderAdd(sheet);
+      });
+      tile.disabled = !!localProviderImportsBusy;
+      if (busy) {
+        const badge = document.createElement('span');
+        badge.className = 'provider-tile-action';
+        badge.textContent = providerText('provider_importing');
+        tile.append(badge);
+      }
+      grid.append(tile);
+    }
+    if (showMagpieImport) {
+      const busy = localProviderImportsBusy === 'magpie';
+      const magpie = localProviderImports.magpie;
+      const tile = providerAddTile('magpie', providerText('provider_import_magpie'), providerText('provider_import_magpie_hint'), !!(magpie.imported && magpie.count > 0), 1, () => {
+        if (localProviderImportsBusy) return;
+        localProviderImportsBusy = 'magpie';
+        localProviderImportsError = '';
+        send('local-provider-imports:' + JSON.stringify({action: 'import_magpie'}));
+        drawProviderAdd(sheet);
+      });
+      tile.disabled = !!localProviderImportsBusy;
+      if (busy) {
+        const badge = document.createElement('span');
+        badge.className = 'provider-tile-action';
+        badge.textContent = providerText('provider_importing');
+        tile.append(badge);
+      }
+      grid.append(tile);
+    }
+    if (localProviderImportsError) providerMessage(section, localProviderImportsError);
+  }
   const subscribed = agent => {
     const have = providers.find(item => item.account?.agent === agent);
     return have ? (have.account.logins?.length || 1) : 0;
@@ -878,6 +923,7 @@ function appendProviderAdd(list) {
     if (providerAddOpen && providerAddSheet?.querySelector('.provider-signin[data-running]')) return;
     providerAddOpen = !providerAddOpen;
     if (!providerAddOpen) { providerAddSheet = null; providerAddQuery = ''; }
+    else window.loadLocalProviderImports?.(true);
     window.renderProviders();
     if (providerAddOpen) document.querySelector('.provider-add-sheet input.provider-find')?.focus({preventScroll:true});
   };
@@ -936,6 +982,41 @@ function providerCount() {
   return (providerManagement?.providers || []).length;
 }
 
+// Local provider imports: signed-in native agents on this Mac and (only when
+// installed) local Magpie. Names and accounts only, never credential values.
+let localProviderImports = null;
+let localProviderImportsRequested = false;
+let localProviderImportsBusy = '';
+let localProviderImportsError = '';
+window.loadLocalProviderImports = (force = false) => {
+  if (!authorized || (localProviderImportsRequested && !force)) return;
+  localProviderImportsRequested = true;
+  send('local-provider-imports:' + JSON.stringify({action: 'list'}));
+};
+window.localProviderImportsResponse = value => {
+  localProviderImportsBusy = '';
+  if (value && Array.isArray(value.agents)) {
+    localProviderImports = value;
+    localProviderImportsError = '';
+    if (value.imported_agent || value.imported_magpie) {
+      providerManagementRevision++;
+      loadProviderManagement().then(() => window.renderProviders?.());
+      send('load-providers');
+      send('refresh');
+    }
+  } else {
+    localProviderImportsRequested = false;
+    localProviderImportsError = typeof value?.error === 'string' ? value.error : providerText('provider_action_failed');
+  }
+  if (providerAddOpen && providerAddSheet) drawProviderAdd(providerAddSheet);
+};
+window.resetLocalProviderImports = () => {
+  localProviderImports = null;
+  localProviderImportsRequested = false;
+  localProviderImportsBusy = '';
+  localProviderImportsError = '';
+};
+
 // Provider sync consent. The daemon copies to the cloud computer only the
 // providers its agents use, of those the owner allowed (cloud.credentials).
 // Names and hosts only reach this page, never a credential value.
@@ -943,7 +1024,6 @@ let cloudCredentials = null;
 let cloudCredentialsRequested = false;
 let cloudCredentialsBusy = '';
 let cloudCredentialsError = '';
-const cloudCredentialsUnchecked = new Set();
 const CLOUD_PROVIDER_ALIASES = {claude:'anthropic','claude-code':'anthropic',codex:'openai','openai-codex':'openai',chatgpt:'openai',agy:'google',antigravity:'google',gemini:'google','google-gemini':'google',grok:'xai','x-ai':'xai',azure:'azure-openai','azure-openai-responses':'azure-openai',bedrock:'amazon-bedrock',aws:'amazon-bedrock'};
 const CLOUD_PROVIDER_NAMES = {anthropic:'Anthropic',openai:'OpenAI',google:'Google',xai:'xAI',cursor:'Cursor','kimi-code':'Kimi Code',moonshot:'Moonshot',zai:'Z.ai',openrouter:'OpenRouter',groq:'Groq',mistral:'Mistral','azure-openai':'Azure OpenAI','amazon-bedrock':'Amazon Bedrock',deepseek:'DeepSeek',devin:'Devin'};
 const cloudProviderId = id => { const value = String(id || '').toLowerCase().replace(/^(plugin|managed):/, ''); return CLOUD_PROVIDER_ALIASES[value] || value; };
@@ -962,7 +1042,6 @@ function cloudCredentialItems(items) {
     return item;
   }).join(', ');
 }
-const cloudCredentialsToReview = () => (cloudCredentials?.providers || []).filter(item => item.in_use && item.items?.length);
 window.loadCloudCredentials = (force = false) => {
   if (!authorized || (cloudCredentialsRequested && !force)) return;
   cloudCredentialsRequested = true;
@@ -985,7 +1064,7 @@ window.cloudCredentialsResponse = value => {
   else { cloudCredentialsRequested = false; cloudCredentialsError = typeof value?.error === 'string' ? value.error : providerText('provider_action_failed'); }
   cloudCredentialsRender();
 };
-window.resetCloudCredentials = () => { cloudCredentials = null; cloudCredentialsRequested = false; cloudCredentialsBusy = ''; cloudCredentialsError = ''; cloudCredentialsUnchecked.clear(); };
+window.resetCloudCredentials = () => { cloudCredentials = null; cloudCredentialsRequested = false; cloudCredentialsBusy = ''; cloudCredentialsError = ''; };
 
 function cloudCredentialStatus(parent) {
   const status = document.createElement('p');
@@ -995,55 +1074,6 @@ function cloudCredentialStatus(parent) {
   status.textContent = cloudCredentialsError || (cloudCredentials?.removal === 'pending' ? translate('[[i18n:ui.cloud_credentials_removal_pending]]') : ' ');
   parent.append(status);
 }
-
-// The one-time review for an account whose cloud computer may already hold
-// copies from an earlier version: nothing new is copied, and nothing removed,
-// until the owner confirms.
-window.appendCloudCredentialReview = list => {
-  if (!authorized) return;
-  window.loadCloudCredentials();
-  const review = cloudCredentialsToReview();
-  if (!cloudCredentials || cloudCredentials.reviewed || !review.length) return;
-  const card = document.createElement('div');
-  card.className = 'cloud-consent cloud-consent-review';
-  const title = document.createElement('div');
-  title.className = 'cloud-consent-title';
-  title.textContent = translate('[[i18n:ui.cloud_credentials_review_title]]');
-  const note = document.createElement('p');
-  note.className = 'cloud-consent-note';
-  note.textContent = translate('[[i18n:ui.cloud_credentials_review_body]]');
-  card.append(title, note);
-  for (const item of review) {
-    const row = document.createElement('label');
-    row.className = 'cloud-consent-choice';
-    const box = document.createElement('input');
-    box.type = 'checkbox';
-    box.checked = !cloudCredentialsUnchecked.has(item.provider);
-    box.disabled = !!cloudCredentialsBusy;
-    box.onchange = () => { if (box.checked) cloudCredentialsUnchecked.delete(item.provider); else cloudCredentialsUnchecked.add(item.provider); };
-    const text = document.createElement('span');
-    text.className = 'cloud-consent-choice-text';
-    const name = document.createElement('strong');
-    name.textContent = cloudProviderName(item.provider);
-    const detail = document.createElement('span');
-    detail.textContent = cloudCredentialItems(item.items) + ' · ' + translate('[[i18n:ui.cloud_credentials_used_by]]').replace('{agents}', item.agents.map(cloudAgentName).join(', '));
-    text.append(name, detail);
-    row.append(box, text);
-    card.append(row);
-  }
-  const actions = document.createElement('div');
-  actions.className = 'cloud-consent-actions';
-  const confirm = document.createElement('button');
-  confirm.type = 'button';
-  confirm.className = 'cloud-consent-allow';
-  confirm.textContent = translate('[[i18n:ui.cloud_credentials_review_confirm]]');
-  confirm.disabled = !!cloudCredentialsBusy;
-  confirm.onclick = () => cloudCredentialsAction('review', review.map(item => item.provider).filter(provider => !cloudCredentialsUnchecked.has(provider)));
-  actions.append(confirm);
-  card.append(actions);
-  cloudCredentialStatus(card);
-  list.append(card);
-};
 
 // The agent card's question when a cloud agent uses a provider whose
 // credentials on this Mac are not allowed.

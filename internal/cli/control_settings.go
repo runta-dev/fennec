@@ -31,14 +31,14 @@ type desktopSettings struct {
 	changed chan struct{}
 }
 type desktopPreferences struct {
-	Revision        uint64   `json:"revision"`
-	Magpie          bool     `json:"magpie"`
-	MagpieOffAgents []string `json:"magpie_off_agents,omitempty"`
-	// HiddenAgents are agents the person removed from the Agents tab. They run
-	// on this Mac as before; the tab offers to add them back.
-	HiddenAgents []string `json:"hidden_agents,omitempty"`
-	NoAutoUpdate bool     `json:"no_auto_update,omitempty"`
-	UpdateSkip   string   `json:"update_skip,omitempty"`
+	Revision                    uint64   `json:"revision"`
+	Magpie                      bool     `json:"magpie"`
+	MagpieOffAgents             []string `json:"magpie_off_agents,omitempty"`
+	DisabledAgents              []string `json:"disabled_agents,omitempty"`
+	CloudEnableConfirmedAgents  []string `json:"cloud_enable_confirmed_agents,omitempty"`
+	CloudDisableConfirmedAgents []string `json:"cloud_disable_confirmed_agents,omitempty"`
+	NoAutoUpdate                bool     `json:"no_auto_update,omitempty"`
+	UpdateSkip                  string   `json:"update_skip,omitempty"`
 	// NoTelemetry turns off usage telemetry (internal/telemetry reads it
 	// straight from settings.json; docs/telemetry.md). On by default.
 	NoTelemetry    bool     `json:"no_telemetry,omitempty"`
@@ -228,10 +228,7 @@ func initializeDesktopPreferences(path string, value desktopPreferences) error {
 	return err
 }
 func validDesktop(value desktopPreferences) bool {
-	if len(value.MagpieOffAgents) > 32 {
-		return false
-	}
-	if len(value.HiddenAgents) > 32 {
+	if len(value.MagpieOffAgents) > 32 || len(value.DisabledAgents) > 32 || len(value.CloudEnableConfirmedAgents) > 32 || len(value.CloudDisableConfirmedAgents) > 32 {
 		return false
 	}
 	if len(value.UpdateSkip) > 64 || strings.ContainsAny(value.UpdateSkip, "\x00\r\n ") {
@@ -340,6 +337,57 @@ func (s *desktopSettings) watch() <-chan struct{} {
 	}
 	return s.changed
 }
+func (s *desktopSettings) setAgentDisabled(id string, disabled bool) {
+	if s == nil || id == "" {
+		return
+	}
+	s.changes.Lock()
+	defer s.changes.Unlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	next := s.value
+	list := slices.DeleteFunc(slices.Clone(next.DisabledAgents), func(other string) bool { return other == id })
+	if disabled {
+		list = append(list, id)
+	}
+	if len(list) == 0 {
+		list = nil
+	}
+	if slices.Equal(next.DisabledAgents, list) {
+		return
+	}
+	next.DisabledAgents = list
+	next.Revision++
+	if writePrivateJSON(s.path, next) == nil {
+		s.value = next
+		close(s.changed)
+		s.changed = make(chan struct{})
+	}
+}
+func (s *desktopSettings) markAgentCloudConfirmed(id string, enable bool) {
+	if s == nil || id == "" {
+		return
+	}
+	s.changes.Lock()
+	defer s.changes.Unlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	next := s.value
+	target := &next.CloudDisableConfirmedAgents
+	if enable {
+		target = &next.CloudEnableConfirmedAgents
+	}
+	if slices.Contains(*target, id) {
+		return
+	}
+	*target = append(slices.Clone(*target), id)
+	next.Revision++
+	if writePrivateJSON(s.path, next) == nil {
+		s.value = next
+		close(s.changed)
+		s.changed = make(chan struct{})
+	}
+}
 func (s *desktopSettings) snapshot() any { s.mu.Lock(); defer s.mu.Unlock(); return s.value }
 
 // Keep persistence and reconciliation ordering consistent for concurrent clients.
@@ -370,10 +418,6 @@ func (s *desktopSettings) set(importing bool) control.Handler {
 				Agent   string `json:"agent"`
 				Enabled bool   `json:"enabled"`
 			} `json:"magpie_agent"`
-			HiddenAgent *struct {
-				Agent  string `json:"agent"`
-				Hidden bool   `json:"hidden"`
-			} `json:"hidden_agent"`
 			AutoUpdate       *bool           `json:"auto_update"`
 			NoAutoUpdate     *bool           `json:"no_auto_update"`
 			UpdateSkip       *string         `json:"update_skip"`
@@ -418,20 +462,6 @@ func (s *desktopSettings) set(importing bool) control.Handler {
 			if !slices.Contains(agent.CloudAgentIDs(), id) || agentcmd.NativeOnly(id) {
 				return nil, &control.Fault{Code: "invalid_params", Message: "Unsupported agent"}
 			}
-		}
-		if request.HiddenAgent != nil && !importing {
-			id := request.HiddenAgent.Agent
-			if id != "codex-desktop" && !slices.Contains(agent.CloudAgentIDs(), id) {
-				return nil, &control.Fault{Code: "invalid_params", Message: "Unsupported agent"}
-			}
-			hidden := slices.DeleteFunc(slices.Clone(next.HiddenAgents), func(other string) bool { return other == id })
-			if request.HiddenAgent.Hidden {
-				hidden = append(hidden, id)
-			}
-			if len(hidden) == 0 {
-				hidden = nil
-			}
-			next.HiddenAgents = hidden
 		}
 		if request.AutoUpdate != nil && !importing {
 			next.NoAutoUpdate = !*request.AutoUpdate

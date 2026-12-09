@@ -87,9 +87,6 @@
     "ui.provider_disconnect": {"en-US":"Disconnect","zh-CN":"断开","zh-TW":"中斷連接","ja":"切断","ko":"연결 해제"},
     "ui.provider_remove": {"en-US":"Remove","zh-CN":"移除","zh-TW":"移除","ja":"削除","ko":"제거"},
     "ui.provider_remove_confirmation": {"en-US":"Remove this saved account?","zh-CN":"移除此已保存的账号？","zh-TW":"移除此已儲存的帳號？","ja":"保存済みのこのアカウントを削除しますか？","ko":"저장된 이 계정을 제거하시겠습니까?"},
-    "ui.cloud_credentials_review_title": {"en-US":"Choose what your cloud computer may use","zh-CN":"选择云电脑可以使用的凭据","zh-TW":"選擇雲端電腦可以使用的憑證","ja":"クラウドコンピュータが使える認証情報を選択","ko":"클라우드 컴퓨터가 사용할 수 있는 자격 증명 선택"},
-    "ui.cloud_credentials_review_body": {"en-US":"Agents on your cloud computer can use every credential copied there from this Mac. Only the providers you check are copied, and copies of the rest are removed","zh-CN":"云电脑上的智能体可以使用从这台 Mac 复制过去的所有凭据。只会复制你勾选的服务商，其余的副本会被移除","zh-TW":"雲端電腦上的智慧體可以使用從這台 Mac 複製過去的所有憑證。只會複製你勾選的服務商，其餘的副本會被移除","ja":"クラウドコンピュータ上のエージェントは、この Mac からコピーされたすべての認証情報を使えます。チェックしたプロバイダだけをコピーし、それ以外のコピーは削除します","ko":"클라우드 컴퓨터의 에이전트는 이 Mac에서 복사된 모든 자격 증명을 사용할 수 있습니다. 선택한 공급자만 복사되며 나머지 복사본은 삭제됩니다"},
-    "ui.cloud_credentials_review_confirm": {"en-US":"Confirm","zh-CN":"确认","zh-TW":"確認","ja":"確定","ko":"확인"},
     "ui.cloud_credentials_allow_title": {"en-US":"Allow {provider} on your cloud computer?","zh-CN":"允许在云电脑上使用 {provider}？","zh-TW":"允許在雲端電腦上使用 {provider}？","ja":"クラウドコンピュータで {provider} を許可しますか？","ko":"클라우드 컴퓨터에서 {provider}을(를) 허용할까요?"},
     "ui.cloud_credentials_allow_note": {"en-US":"Copies {items} from this Mac to your cloud computer. Agents you run there can use it","zh-CN":"会把 {items} 从这台 Mac 复制到云电脑。你在那里运行的智能体都可以使用","zh-TW":"會把 {items} 從這台 Mac 複製到雲端電腦。你在那裡執行的智慧體都可以使用","ja":"{items} をこの Mac からクラウドコンピュータにコピーします。そこで実行するエージェントが使えます","ko":"{items}을(를) 이 Mac에서 클라우드 컴퓨터로 복사합니다. 그곳에서 실행하는 에이전트가 사용할 수 있습니다"},
     "ui.cloud_credentials_allow": {"en-US":"Allow","zh-CN":"允许","zh-TW":"允許","ja":"許可","ko":"허용"},
@@ -137,8 +134,14 @@
     "ui.provider_kind_relays_hint": {"en-US":"one key, many vendors","zh-CN":"一个密钥，多家厂商","zh-TW":"一個金鑰，多家廠商","ja":"1 つのキーで複数ベンダー","ko":"키 하나로 여러 공급업체"},
     "ui.provider_already_added": {"en-US":"{name} is already added — open it","zh-CN":"{name} 已添加，点击打开","zh-TW":"{name} 已新增，點擊開啟","ja":"{name} は追加済みです。開く","ko":"{name}은(는) 이미 추가됨 — 열기"},
     "ui.provider_add_none": {"en-US":"Nothing called “{query}”. More providers are in Magpie.","zh-CN":"没有找到“{query}”。更多服务商请在 Magpie 中添加。","zh-TW":"沒有找到「{query}」。更多服務商請在 Magpie 中新增。","ja":"「{query}」は見つかりません。その他のプロバイダは Magpie で追加できます。","ko":"“{query}”을(를) 찾을 수 없습니다. 더 많은 공급자는 Magpie에서 추가하세요."},
-    "ui.provider_add": {"en-US":"Add models","zh-CN":"添加模型","zh-TW":"新增模型","ja":"モデルを追加","ko":"모델 추가"},
-    "ui.provider_add_first": {"en-US":"Add your first model","zh-CN":"添加第一个模型","zh-TW":"新增第一個模型","ja":"最初のモデルを追加","ko":"첫 모델 추가"},
+    "ui.provider_add": {"en-US":"Add model providers","zh-CN":"添加模型服务商","zh-TW":"新增模型服務商","ja":"モデルプロバイダーを追加","ko":"모델 공급자 추가"},
+    "ui.provider_add_first": {"en-US":"Add model providers","zh-CN":"添加模型服务商","zh-TW":"新增模型服務商","ja":"モデルプロバイダーを追加","ko":"모델 공급자 추가"},
+    "ui.provider_kind_local_import": {"en-US":"Import from this Mac","zh-CN":"从本机导入","zh-TW":"從本機匯入","ja":"この Mac からインポート","ko":"이 Mac에서 가져오기"},
+    "ui.provider_kind_local_import_hint": {"en-US":"already signed in locally","zh-CN":"本机已登录的凭据","zh-TW":"本機已登入的憑證","ja":"ローカルでサインイン済み","ko":"로컬에 로그인됨"},
+    "ui.provider_import_magpie": {"en-US":"Import from Magpie","zh-CN":"直接从 Magpie 导入","zh-TW":"直接從 Magpie 匯入","ja":"Magpie から直接インポート","ko":"Magpie에서 직접 가져오기"},
+    "ui.provider_import_magpie_hint": {"en-US":"Import saved providers and accounts from Magpie on this Mac","zh-CN":"直接导入本机 Magpie 中已保存的服务商和账号","zh-TW":"直接匯入本機 Magpie 中已儲存的服務商與帳號","ja":"この Mac の Magpie に保存されたプロバイダーとアカウントをインポート","ko":"이 Mac의 Magpie에 저장된 공급자와 계정을 가져오기"},
+    "ui.provider_importing": {"en-US":"Importing…","zh-CN":"导入中…","zh-TW":"匯入中…","ja":"インポート中…","ko":"가져오는 중…"},
+    "ui.provider_imported": {"en-US":"Imported","zh-CN":"已导入","zh-TW":"已匯入","ja":"インポート済み","ko":"가져옴"},
     "ui.provider_find": {"en-US":"Find a provider","zh-CN":"查找服务商","zh-TW":"搜尋服務商","ja":"プロバイダを検索","ko":"공급자 찾기"},
     "ui.provider_add_submit": {"en-US":"Add","zh-CN":"添加","zh-TW":"新增","ja":"追加","ko":"추가"},
     "ui.provider_api_key": {"en-US":"API key","zh-CN":"API 密钥","zh-TW":"API 金鑰","ja":"API キー","ko":"API 키"},
@@ -146,7 +149,7 @@
     "ui.provider_callback": {"en-US":"Paste the authorization code or callback URL","zh-CN":"粘贴授权码或回调地址","zh-TW":"貼上授權碼或回呼網址","ja":"認証コードまたはコールバック URL を貼り付け","ko":"인증 코드 또는 콜백 URL 붙여넣기"},
     "ui.provider_action_failed": {"en-US":"Could not complete this action. Try again.","zh-CN":"未能完成操作，请重试。","zh-TW":"未能完成操作，請重試。","ja":"操作を完了できませんでした。もう一度お試しください。","ko":"작업을 완료할 수 없습니다. 다시 시도하세요."},
     "ui.machines": {"en-US": "Machines", "zh-CN": "机器", "zh-TW": "機器", "ja": "マシン", "ko": "머신"},
-    "ui.providers": {"en-US": "Models", "zh-CN": "模型", "zh-TW": "模型", "ja": "モデル", "ko": "모델"},
+    "ui.providers": {"en-US": "Providers", "zh-CN": "服务商", "zh-TW": "服務商", "ja": "プロバイダー", "ko": "제공업체"},
     "ui.providers_empty": {"en-US":"Add an account or API key to use models.","en-GB":"Add an account or API key to use models.","zh-CN":"添加账号或 API 密钥后即可使用模型。","zh-TW":"新增帳號或 API 金鑰後即可使用模型。","ja":"アカウントまたは API キーを追加するとモデルを利用できます。","ko":"계정 또는 API 키를 추가하면 모델을 사용할 수 있습니다."},
     "ui.providers_sign_in": {"en-US":"Sign in to an agent","zh-CN":"登录智能体","zh-TW":"登入智慧代理","ja":"エージェントにサインイン","ko":"에이전트에 로그인"},
     "ui.providers_unavailable": {"en-US":"Could not refresh usage. Try again shortly.","zh-CN":"暂时无法刷新用量，请稍后重试。","zh-TW":"暫時無法重新整理用量，請稍後再試。","ja":"使用量を更新できません。しばらくしてからお試しください。","ko":"사용량을 새로 고칠 수 없습니다. 잠시 후 다시 시도하세요."},
@@ -2982,47 +2985,82 @@
       "zh-CN": "尚未配置模型",
       "zh-TW": "尚未設定模型"
     },
-    "ui.remove_agent": {
-      "en-US": "Remove from Fennec",
-      "ja": "Fennecから削除",
-      "ko": "Fennec에서 제거",
-      "zh-CN": "从 Fennec 中移除",
-      "zh-TW": "從 Fennec 中移除"
+    "ui.show_more_agents": {
+      "en-US": "Show {count} more",
+      "ja": "他 {count} 件を表示",
+      "ko": "{count}개 더 보기",
+      "zh-CN": "展开其余 {count} 个",
+      "zh-TW": "展開其餘 {count} 個"
     },
-    "ui.remove_agent_confirm": {
-      "en-US": "Remove {agent} from Fennec?",
-      "ja": "{agent} を Fennec から削除しますか？",
-      "ko": "{agent}을(를) Fennec에서 제거할까요?",
-      "zh-CN": "要从 Fennec 中移除 {agent} 吗？",
-      "zh-TW": "要從 Fennec 中移除 {agent} 嗎？"
+    "ui.show_less_agents": {
+      "en-US": "Show less",
+      "ja": "折りたたむ",
+      "ko": "접기",
+      "zh-CN": "收起",
+      "zh-TW": "收合"
     },
-    "ui.remove_agent_confirm_button": {
-      "en-US": "Remove",
-      "ja": "削除",
-      "ko": "제거",
-      "zh-CN": "移除",
-      "zh-TW": "移除"
+    "ui.enable_agent_title": {
+      "en-US": "Run {agent} in cloud?",
+      "ja": "{agent} をクラウドで実行しますか？",
+      "ko": "{agent}을(를) 클라우드에서 실행할까요?",
+      "zh-CN": "在云端运行 {agent}？",
+      "zh-TW": "在雲端執行 {agent}？"
     },
-    "ui.remove_agent_cloud_note": {
-      "en-US": "It goes back to running on this Mac",
-      "ja": "このMacでの実行に戻ります",
-      "ko": "이 Mac에서 다시 실행됩니다",
-      "zh-CN": "它会改回在这台 Mac 上运行",
-      "zh-TW": "它會改回在這台 Mac 上執行"
+    "ui.enable_agent_confirm": {
+      "en-US": "Confirm",
+      "ja": "確認",
+      "ko": "확인",
+      "zh-CN": "确认",
+      "zh-TW": "確認"
     },
-    "ui.removed_agents": {
-      "en-US": "Removed",
-      "ja": "削除済み",
-      "ko": "제거됨",
-      "zh-CN": "已移除",
-      "zh-TW": "已移除"
+    "ui.enable_agent_effect_sync": {
+      "en-US": "Sync {agent} model provider credentials to your cloud computer (imported from local sign-in or Magpie)",
+      "ja": "{agent} のモデルプロバイダー認証情報をクラウドに同期します（ローカルのサインインまたは Magpie からインポート）",
+      "ko": "{agent} 모델 공급자 자격 증명을 클라우드에 동기화합니다 (로컬 로그인 또는 Magpie에서 가져오기)",
+      "zh-CN": "将 {agent} 对应的模型服务商凭据同步到云端（从本机已登录凭据或 Magpie 导入，同步到云端 Magpie）",
+      "zh-TW": "將 {agent} 對應的模型服務商憑證同步到雲端（從本機已登入憑證或 Magpie 匯入，同步到雲端 Magpie）"
     },
-    "ui.add_back": {
-      "en-US": "Add back",
-      "ja": "元に戻す",
-      "ko": "다시 추가",
-      "zh-CN": "重新添加",
-      "zh-TW": "重新加入"
+    "ui.enable_agent_effect_sessions": {
+      "en-US": "Future {command} commands will start new agent sessions on your cloud computer",
+      "ja": "今後の {command} コマンドはすべてクラウドコンピュータで新しいセッションを開始します",
+      "ko": "이후 모든 {command} 명령은 클라우드 컴퓨터에서 새 에이전트 세션을 시작합니다",
+      "zh-CN": "之后所有 {command} 命令都会在云电脑里启动新的智能体会话",
+      "zh-TW": "之後所有 {command} 命令都會在雲端電腦裡啟動新的智慧代理工作階段"
+    },
+    "ui.disabled_agents": {
+      "en-US": "Disabled",
+      "ja": "無効",
+      "ko": "비활성화됨",
+      "zh-CN": "已禁用",
+      "zh-TW": "已停用"
+    },
+    "ui.disable_agent_title": {
+      "en-US": "Disable {agent}?",
+      "ja": "{agent} を無効にしますか？",
+      "ko": "{agent}을(를) 비활성화할까요?",
+      "zh-CN": "禁用 {agent}？",
+      "zh-TW": "停用 {agent}？"
+    },
+    "ui.disable_agent_confirm": {
+      "en-US": "Confirm",
+      "ja": "確認",
+      "ko": "확인",
+      "zh-CN": "确认",
+      "zh-TW": "確認"
+    },
+    "ui.disable_agent_effect_sessions": {
+      "en-US": "Stop all cloud sessions running for {agent}",
+      "ja": "クラウドで実行中の {agent} セッションをすべて終了します",
+      "ko": "클라우드에서 실행 중인 {agent} 세션을 모두 종료합니다",
+      "zh-CN": "终止 {agent} 在云端运行的所有会话",
+      "zh-TW": "終止 {agent} 在雲端執行的所有工作階段"
+    },
+    "ui.disable_agent_effect_credentials": {
+      "en-US": "Remove {agent} model provider credentials from your cloud computer",
+      "ja": "クラウドコンピュータから {agent} のモデルプロバイダー認証情報を削除します",
+      "ko": "클라우드 컴퓨터에서 {agent} 모델 공급자 자격 증명을 제거합니다",
+      "zh-CN": "移除 {agent} 对应模型服务商在云电脑上的权限",
+      "zh-TW": "移除 {agent} 對應模型服務商在雲端電腦上的權限"
     },
     "ui.no_agents_on_mac": {
       "en-US": "No coding agents on this Mac yet",

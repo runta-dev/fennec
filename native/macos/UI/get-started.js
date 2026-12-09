@@ -44,6 +44,17 @@
   // What the card last showed. The panel re-renders every few seconds (the
   // session list), and rebuilding unchanged content made the card flash.
   let shown = '';
+  const reportedSteps = new Set();
+  let autoExpandedStep2 = false;
+  let lastStep2Ready = false;
+  let lastStep2Running = false;
+  const reportOnboardingStep = (stepName, agentId) => {
+    if (reportedSteps.has(stepName)) return;
+    reportedSteps.add(stepName);
+    const fields = { step: stepName };
+    if (agentId) fields.agent = agentId;
+    window.emitTelemetryEvent?.('onboarding_step', fields);
+  };
 
   const el = (tag, cls, text) => { const node = document.createElement(tag); if (cls) node.className = cls; if (text !== undefined) node.textContent = text; return node; };
   const code = text => el('code', 'gs-code', text);
@@ -63,16 +74,26 @@
     return true;
   };
 
-  // Installed agents the cloud computer can run, Codex and Claude Code first.
+  // Installed agents the cloud computer can run, Codex CLI -> Claude Code -> Antigravity CLI first.
   const candidates = () => {
-    const order = ['codex', 'claude'];
+    const order = ['codex', 'claude', 'agy'];
     return (typeof detectedAgents === 'undefined' ? [] : detectedAgents)
-      .filter(a => a.installed && a.cloudSupported && a.id !== 'codex-desktop' && !(typeof hiddenAgents !== 'undefined' && hiddenAgents.has(a.id)))
+      .filter(a => a.installed && a.cloudSupported && a.id !== 'codex-desktop')
       .sort((a, b) => ((order.indexOf(a.id) + 1) || 9) - ((order.indexOf(b.id) + 1) || 9));
   };
+  const preferredAgent = () => candidates()[0] || null;
+  const openPreferredAgent = () => {
+    const target = preferredAgent();
+    if (target && typeof window.openAgentDetail === 'function') window.openAgentDetail(target.id);
+    else if (typeof window.openAgentsTab === 'function') window.openAgentsTab();
+  };
   const activeAgents = () => candidates().filter(a => activeTakeoverAgents.has(a.id));
-  const hasSession = ids => (typeof lastSessionTerminals === 'undefined' ? [] : lastSessionTerminals)
-    .some(t => t.state === 'live' && ids.includes(t.labels?.['fennec.agent'] || t.agent));
+  const liveSessionAgent = ids => {
+    const found = (typeof lastSessionTerminals === 'undefined' ? [] : lastSessionTerminals)
+      .find(t => t.state === 'live' && ids.includes(t.labels?.['fennec.agent'] || t.agent));
+    return found ? (found.labels?.['fennec.agent'] || found.agent || '') : '';
+  };
+  const hasSession = ids => !!liveSessionAgent(ids);
 
   function requestCoverage(force, active = activeAgents()) {
     const key = active.map(a => a.id).sort().join(',');
@@ -187,7 +208,10 @@
         chip.disabled = true; chip.append(el('span', 'gs-chip-note', "[[i18n:ui.gs_connecting]]"));
       } else {
         chip.disabled = takeoverChanging || !takeoverSelectionKnown;
-        chip.onclick = () => send('toggle-takeover:' + agent.id);
+        chip.onclick = () => {
+          if (typeof window.toggleAgentRunInCloud === 'function') window.toggleAgentRunInCloud(agent);
+          else send('toggle-takeover:' + agent.id);
+        };
       }
       chips.append(chip);
     }
@@ -239,7 +263,11 @@
     if (!signedIn) {
       sessionServiceReady = false;
       preparedBefore = false;
+      autoExpandedStep2 = false;
+      reportedSteps.clear();
       for (const name of Object.keys(lastTrue)) delete lastTrue[name];
+    } else {
+      reportOnboardingStep('signed_in');
     }
     if (!signedIn || !prefs.known || prefs.hidden || (prefs.done && !finishing)) { trackWait(''); card.hidden = true; shown = ''; return; }
     // Keep the confirmed completion view stable until its short display ends.
@@ -262,7 +290,13 @@
     const running = held('running', activeNow.length > 0, stillSelected.length > 0);
     if (activeNow.length) lastActive = activeNow;
     const active = activeNow.length ? activeNow : (running ? stillSelected : []);
-    const started = running && held('started', hasSession(active.map(a => a.id)));
+    const sessionAgent = running ? liveSessionAgent(active.map(a => a.id)) : '';
+    const started = running && held('started', !!sessionAgent);
+    lastStep2Ready = ready;
+    lastStep2Running = running;
+    if (ready) reportOnboardingStep('cloud_ready');
+    if (running && active[0]) reportOnboardingStep('agent_enabled', active[0].id);
+    if (started) reportOnboardingStep('first_cloud_session', sessionAgent || active[0]?.id || '');
     const doneCount = [ready, running, started].filter(Boolean).length;
     const preparationFailed = ['failed', 'offline', 'disabled', 'credentials_required', 'unreachable'].includes(stage);
     const pendingAgent = candidates().find(agent => takeoverAgents.has(agent.id)
@@ -309,9 +343,17 @@
     const steps = el('ol', 'gs-steps');
     const prep = el('div', 'gs-body');
     prep.append(el('p', 'gs-note', "[[i18n:ui.gs_preparing]]"));
+    const step2Row = step(2, "[[i18n:ui.gs_run_on_cloud]]", running, ready && !running, stepAgents(ready, waiting, failed), !running);
+    if (!running) {
+      const step2Title = step2Row.querySelector('.gs-title');
+      if (step2Title) {
+        step2Title.style.cursor = 'pointer';
+        step2Title.onclick = () => openPreferredAgent();
+      }
+    }
     steps.append(
       step(1, "[[i18n:ui.gs_cloud_ready]]", ready, !ready, prep),
-      step(2, "[[i18n:ui.gs_run_on_cloud]]", running, ready && !running, stepAgents(ready, waiting, failed), !running),
+      step2Row,
       step(3, "[[i18n:ui.gs_start_from_terminal]]", started, running && !started, stepTerminal(active)),
     );
     card.append(head, progress, steps);
@@ -342,6 +384,14 @@
       return out;
     };
   }
+  window.onAgentsTabOpened = () => {
+    if (autoExpandedStep2 || !lastStep2Ready || lastStep2Running || prefs.done || prefs.hidden) return;
+    if (typeof expandedAgent !== 'undefined' && expandedAgent) return;
+    const target = preferredAgent();
+    if (!target) return;
+    autoExpandedStep2 = true;
+    window.openAgentDetail?.(target.id);
+  };
   window.renderAgentDiscovery = state => { discovery = state; render(); };
   const preferences = window.renderPreferences;
   window.renderPreferences = value => {

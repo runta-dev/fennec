@@ -88,13 +88,37 @@ func (s *daemonServices) handlers(controller *controlplane.Controller) map[strin
 			started := time.Now()
 			defer func() { recordAgentLocation(raw, started, resultErr) }()
 			var request struct {
-				Agent   string
-				Enabled bool
+				Agent          string `json:"agent"`
+				Enabled        bool   `json:"enabled"`
+				Cleanup        bool   `json:"cleanup"`
+				ImportProvider bool   `json:"import_provider"`
+				ConfirmEnable  bool   `json:"confirm_enable"`
+				ConfirmDisable bool   `json:"confirm_disable"`
 			}
 			json.Unmarshal(raw, &request)
+			_, _, epoch, _ := s.account.Session()
+			if request.Enabled && request.ImportProvider {
+				s.importAgentProviderOnDemand(ctx, epoch, request.Agent, controller)
+			}
+			if !request.Enabled && request.Cleanup {
+				s.disableAgentCleanup(ctx, epoch, request.Agent)
+			}
 			if desktop, handled, err := s.setCodexDesktop(raw); handled {
-				if err == nil && request.Enabled && runtime.GOOS == "darwin" {
-					go func() { _, _ = initializeDefaultLoginItem(context.Background()) }()
+				if err == nil {
+					if request.Enabled {
+						s.settings.setAgentDisabled(request.Agent, false)
+						if request.ConfirmEnable {
+							s.settings.markAgentCloudConfirmed(request.Agent, true)
+						}
+						if runtime.GOOS == "darwin" {
+							go func() { _, _ = initializeDefaultLoginItem(context.Background()) }()
+						}
+					} else if request.Cleanup {
+						s.settings.setAgentDisabled(request.Agent, true)
+						if request.ConfirmDisable {
+							s.settings.markAgentCloudConfirmed(request.Agent, false)
+						}
+					}
 				}
 				return desktop, err
 			}
@@ -102,10 +126,21 @@ func (s *daemonServices) handlers(controller *controlplane.Controller) map[strin
 			if err != nil {
 				return nil, err
 			}
-			if request.Enabled && runtime.GOOS == "darwin" {
-				go func() { _, _ = initializeDefaultLoginItem(context.Background()) }()
+			if request.Enabled {
+				s.settings.setAgentDisabled(request.Agent, false)
+				if request.ConfirmEnable {
+					s.settings.markAgentCloudConfirmed(request.Agent, true)
+				}
+				if runtime.GOOS == "darwin" {
+					go func() { _, _ = initializeDefaultLoginItem(context.Background()) }()
+				}
+			} else if request.Cleanup {
+				s.settings.setAgentDisabled(request.Agent, true)
+				if request.ConfirmDisable {
+					s.settings.markAgentCloudConfirmed(request.Agent, false)
+				}
 			}
-			if request.Enabled && s.needsPass(request.Agent) {
+			if request.Enabled && (request.ImportProvider || s.needsPass(request.Agent)) {
 				// Reconcile queues a follow-up pass when one is running, since that
 				// pass may already have captured an inventory without this agent.
 				if _, err := controller.Reconcile(ctx); err != nil {

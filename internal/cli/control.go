@@ -252,6 +252,7 @@ func newControlApplication(ctx context.Context, home, executable string) (*accou
 
 func registerControlApplication(ctx context.Context, services *daemonServices, executable string, settings *desktopSettings, auditStore *audit.Store) *controlplane.Controller {
 	home, manager, network := services.home, services.account, services.network
+	services.settings = settings
 	services.sandboxPolicy = func() sandbox.Policy {
 		prefs := settings.snapshot().(desktopPreferences)
 		return effectiveSandboxPolicy(home, prefs)
@@ -291,6 +292,7 @@ func registerControlApplication(ctx context.Context, services *daemonServices, e
 	installBrowserTerminal(ctx, services, controller)
 	installMagpiePanel(ctx, services, controller, settings)
 	installCloudCredentials(services, controller)
+	installProviderLocalImports(services, controller)
 	installPreviewCache(ctx, services, controller)
 	installBoard(ctx, services, controller)
 	installSessionsWait(services, controller)

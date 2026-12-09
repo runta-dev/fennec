@@ -1874,6 +1874,21 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             }
             return
         }
+        if action.hasPrefix("local-provider-imports:"), let data = String(action.dropFirst(23)).data(using: .utf8), let params = (try? JSONSerialization.jsonObject(with: data)) as? [String:Any] {
+            let epoch = accountEpoch
+            guard authorized else { render("localProviderImportsResponse", [["error": true]]); return }
+            control.call("providers.local_imports", params, timeout: 60) { [weak self] result in
+                guard let self, self.accountEpoch == epoch else { return }
+                switch result {
+                case .success(let value): self.render("localProviderImportsResponse", [value])
+                case .failure(let error):
+                    let message = error.localizedDescription.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let payload: [String: Any] = message.isEmpty ? ["error": true] : ["error": message]
+                    self.render("localProviderImportsResponse", [payload])
+                }
+            }
+            return
+        }
         if action.hasPrefix("provider-open:"), let url = URL(string: String(action.dropFirst(14))), url.scheme == "https", url.host != nil {
             NSWorkspace.shared.open(url)
             return
@@ -2000,11 +2015,37 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         }
         if action.hasPrefix("visible-tab:") { visibleRefreshTab = String(action.dropFirst(12)); if visibleRefreshTab == "notifications" { loadAuditLog() }; if visibleRefreshTab == "sessions" { loadRuntimes() }; if visibleRefreshTab == "computers" { loadMetrics(); loadHostMetrics(); loadTailnet(probe: true) }; pollState(); renderRefreshActivity(); return }
         if action.hasPrefix("refresh:") { visibleRefreshTab = String(action.dropFirst(8)); if visibleRefreshTab == "sessions" { loadRuntimes() } else if visibleRefreshTab == "account" { loadBilling() } else if visibleRefreshTab == "computers" { loadMetrics(); loadHostMetrics(); loadTailnet(probe: true) } else if visibleRefreshTab == "notifications" { loadAuditLog() } else { refreshAgents() }; return }
+        if action.hasPrefix("telemetry-event:"), let data = String(action.dropFirst(16)).data(using: .utf8), let params = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], let event = params["event"] as? String, !event.isEmpty {
+            var payload: [String: Any] = ["client": "menubar", "event": event]
+            if let fields = params["fields"] as? [String: Any] { payload["fields"] = fields }
+            control.call("telemetry.record", payload, timeout: 5) { _ in }
+            return
+        }
         if action.hasPrefix("toggle-takeover:") {
             let agent = String(action.dropFirst(16))
             let enabling = !takeoverAgents.contains(agent)
             mutate("takeover.set",["agent":agent,"enabled":enabling]) { [weak self] success, _ in
                 if success && enabling { self?.configureDefaultLoginItem() }
+            }
+            return
+        }
+        if action.hasPrefix("enable-agent:") {
+            let agent = String(action.dropFirst(13))
+            mutate("takeover.set",["agent":agent,"enabled":true,"import_provider":true,"confirm_enable":true]) { [weak self] success, _ in
+                if success {
+                    self?.configureDefaultLoginItem()
+                    self?.render("resetNativeAccountViews")
+                }
+            }
+            return
+        }
+        if action.hasPrefix("disable-agent:") {
+            let agent = String(action.dropFirst(14))
+            mutate("takeover.set",["agent":agent,"enabled":false,"cleanup":true,"confirm_disable":true]) { [weak self] success, _ in
+                if success {
+                    self?.loadRuntimes()
+                    self?.render("resetNativeAccountViews")
+                }
             }
             return
         }
