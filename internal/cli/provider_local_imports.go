@@ -351,6 +351,7 @@ func installProviderLocalImports(s *daemonServices, c *controlplane.Controller) 
 					return nil, err
 				}
 			}
+			s.resendNativeSignIn(params.Agent)
 			_ = os.Remove(checkpointPath(s.home))
 			if c != nil {
 				go func() { _, _ = c.Reconcile(lifecycle) }()
@@ -457,6 +458,7 @@ func (s *daemonServices) importAgentProviderOnDemand(ctx context.Context, epoch 
 		if err := s.syncFilesToCloudMagpie(ctx, channel, c, files, configAgent); err != nil {
 			return err
 		}
+		s.resendNativeSignIn(configAgent)
 	} else {
 		kind := "auth"
 		if nativeErr != nil {
@@ -536,6 +538,18 @@ func (s *daemonServices) disableAgentCleanup(ctx context.Context, epoch uint64, 
 		return err
 	}
 	return nil
+}
+
+// resendNativeSignIn has the live sync push the agent's own sign-in now
+// (credentialSync.resend). An imported account of an agent signed out on
+// the cloud is otherwise dropped by Magpie until the next preparation.
+func (s *daemonServices) resendNativeSignIn(agent string) {
+	s.mu.Lock()
+	live := s.liveCredentials
+	s.mu.Unlock()
+	if live != nil {
+		live.resend(agent)
+	}
 }
 
 // agentCredentialProviders are the consent providers (canonical) that carry

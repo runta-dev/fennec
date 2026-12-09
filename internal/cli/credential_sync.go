@@ -97,6 +97,32 @@ func (c *credentialSync) queue(names ...string) {
 	}
 }
 
+// resend pushes an agent's sign-in again even though it did not change on
+// the Mac (FEN-1264): after Remove provider deleted it on the cloud, an
+// import must bring it back at once, not at the next preparation. Without
+// it Magpie dropped the imported accounts of an agent signed out on the
+// cloud. Consent still scopes what is sent.
+func (c *credentialSync) resend(agent string) {
+	var names []string
+	for _, name := range setup.NativeCredentialNames() {
+		if setup.NativeCredentialAgent(name) == agent {
+			names = append(names, name)
+		}
+	}
+	if len(names) == 0 {
+		return
+	}
+	c.mu.Lock()
+	for _, name := range names {
+		delete(c.state.Mac, name)
+		delete(c.state.Cloud, name)
+	}
+	state := c.snapshotLocked()
+	c.mu.Unlock()
+	c.save(state)
+	c.queue(names...)
+}
+
 func (c *credentialSync) pushLoop(ctx context.Context) {
 	ticker := time.NewTicker(c.retry)
 	defer ticker.Stop()
@@ -492,5 +518,17 @@ func (s *daemonServices) runCredentialSync(ctx context.Context, epoch uint64) {
 	syncer.allowPush = func(agent string) bool {
 		return setup.ShouldSyncAgentToCloud(configDir, user, runtimeID, s.home, agent)
 	}
+	s.mu.Lock()
+	if s.epoch == epoch {
+		s.liveCredentials = syncer
+	}
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		if s.liveCredentials == syncer {
+			s.liveCredentials = nil
+		}
+		s.mu.Unlock()
+	}()
 	syncer.run(ctx)
 }

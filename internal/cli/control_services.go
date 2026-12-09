@@ -85,25 +85,28 @@ type daemonServices struct {
 	preparing                                  bool
 	inventory                                  map[string]bool
 	brokerRunning, brokerReady, connectorReady bool
-	connectorAddress                           string
-	connectorInput                             *io.PipeWriter
-	decisionMu                                 sync.Mutex
-	linkCancel                                 context.CancelFunc
-	linkAddress                                string
-	approvals                                  map[string]localssh.Event
-	approvalOrder                              []string
-	status                                     map[string]string
-	coverage                                   map[string]string
-	entryQueue                                 chan string
-	entryPending                               map[string]bool
-	entryInstaller                             func(context.Context, string) (string, error)
-	integrationReconciler                      func(string, string, string)
-	trustWait                                  chan bool
-	permissions                                *localssh.Broker
-	relayDrain                                 *localssh.RelayDrain
-	relayMetrics                               *localssh.RelayLinkMetrics
-	hookLeases                                 map[string]hookLease
-	chatgpt                                    *chatgptBridge
+	// liveCredentials is the running native credential sync, for an
+	// explicit import to resend an agent's sign-in at once (FEN-1264).
+	liveCredentials       *credentialSync
+	connectorAddress      string
+	connectorInput        *io.PipeWriter
+	decisionMu            sync.Mutex
+	linkCancel            context.CancelFunc
+	linkAddress           string
+	approvals             map[string]localssh.Event
+	approvalOrder         []string
+	status                map[string]string
+	coverage              map[string]string
+	entryQueue            chan string
+	entryPending          map[string]bool
+	entryInstaller        func(context.Context, string) (string, error)
+	integrationReconciler func(string, string, string)
+	trustWait             chan bool
+	permissions           *localssh.Broker
+	relayDrain            *localssh.RelayDrain
+	relayMetrics          *localssh.RelayLinkMetrics
+	hookLeases            map[string]hookLease
+	chatgpt               *chatgptBridge
 }
 
 func newDaemonServices(home string, account *account.Manager, monitors ...*connectivity.Monitor) *daemonServices {
