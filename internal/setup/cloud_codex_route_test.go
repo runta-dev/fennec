@@ -45,3 +45,34 @@ func TestCloudCodexRouteRepairsModelOnlyConfigWithReasoning(t *testing.T) {
 		t.Fatalf("profile overrides cloud route: %v", profile)
 	}
 }
+
+func TestCloudCodexRouteCurrentNeedsGatewayWiring(t *testing.T) {
+	wired := "model_provider='magpie'\nmodel='codex/gpt-test'\n[model_providers.magpie]\nbase_url='http://127.0.0.1:3425/v1'\n"
+	for name, tc := range map[string]struct {
+		config string
+		want   bool
+	}{
+		"wired":                    {wired, true},
+		"profile keeps the route":  {"profile='work'\n" + wired + "[profiles.work]\nmodel_reasoning_effort='high'\n", true},
+		"model name alone":         {"model='codex/gpt-test'\n", false},
+		"other model":              {"model_provider='magpie'\nmodel='codex/other'\n[model_providers.magpie]\nbase_url='http://127.0.0.1:3425/v1'\n", false},
+		"provider without address": {"model_provider='magpie'\nmodel='codex/gpt-test'\n", false},
+		"profile picks a model":    {"profile='work'\n" + wired + "[profiles.work]\nmodel='old'\n", false},
+		"profile picks a provider": {"profile='work'\n" + wired + "[profiles.work]\nmodel_provider='openai'\n", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("CODEX_HOME", "")
+			path := filepath.Join(home, ".codex", "config.toml")
+			if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte(tc.config), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if got := cloudCodexRouteCurrent(home, "codex/gpt-test"); got != tc.want {
+				t.Fatalf("current = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}

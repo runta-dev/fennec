@@ -14,6 +14,10 @@ import (
 // Cloud Codex consumes the resident gateway catalogue. The CLI's native
 // account discovery is a different identity and cannot establish this route.
 func configureCloudCodexRoute(ctx context.Context, home, model string) error {
+	// An unchanged, fully wired route needs no catalogue request and no rewrite.
+	if cloudCodexRouteCurrent(home, model) {
+		return nil
+	}
 	models, err := LocalGatewayModels(ctx)
 	if err != nil {
 		return err
@@ -26,6 +30,40 @@ func configureCloudCodexRoute(ctx context.Context, home, model string) error {
 		return ErrGatewayModelUnavailable
 	}
 	return writeCloudCodexRoute(ctx, home, model)
+}
+
+// cloudCodexRouteCurrent reports whether Codex already reaches model through
+// the gateway. A model name without the gateway provider is not a route, and a
+// selected profile must not send Codex elsewhere.
+func cloudCodexRouteCurrent(home, model string) bool {
+	if actual, ok := readConfiguredMagpieModel(home, "codex"); !ok || actual != model {
+		return false
+	}
+	raw, err := readNativeFile(filepath.Join(resolveAgentConfigDir(home, "CODEX_HOME", ".codex"), "config.toml"))
+	if err != nil {
+		return false
+	}
+	cfg := map[string]any{}
+	if toml.Unmarshal(raw, &cfg) != nil || cfg["model_provider"] != "magpie" {
+		return false
+	}
+	providers, _ := cfg["model_providers"].(map[string]any)
+	table, _ := providers["magpie"].(map[string]any)
+	if baseURL, _ := table["base_url"].(string); !isLocalMagpieGatewayURL(baseURL) {
+		return false
+	}
+	name, _ := cfg["profile"].(string)
+	if name == "" {
+		return true
+	}
+	profiles, _ := cfg["profiles"].(map[string]any)
+	profile, _ := profiles[name].(map[string]any)
+	for key, want := range map[string]string{"model_provider": "magpie", "model": model} {
+		if value, set := profile[key]; set && value != want {
+			return false
+		}
+	}
+	return true
 }
 
 func writeCloudCodexRoute(ctx context.Context, home, model string) error {
