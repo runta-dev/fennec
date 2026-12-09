@@ -164,7 +164,7 @@ func DecodeRouteResults(data []byte, routes []AgentRoute) ([]RouteResult, error)
 			if result.Status != routes[i].Problem {
 				return nil, fmt.Errorf("route blocker was not preserved")
 			}
-		} else if result.Status != "configured" && result.Status != "configuration_failed" && result.Status != "verification_failed" {
+		} else if result.Status != "configured" && result.Status != "configuration_failed" && result.Status != "verification_failed" && result.Status != "model_unavailable" {
 			return nil, fmt.Errorf("invalid route result status")
 		}
 	}
@@ -217,6 +217,18 @@ func ReconcileLocalRoutes(ctx context.Context, home string, routes []AgentRoute)
 		}
 		if route.Problem != "" {
 			results = append(results, RouteResult{Agent: route.Agent, Model: route.Model, Status: route.Problem})
+			continue
+		}
+		if route.Agent == "codex" {
+			status := "configured"
+			if err := configureCloudCodexRoute(ctx, home, route.Model); err != nil {
+				status = "configuration_failed"
+				if errors.Is(err, ErrGatewayModelUnavailable) {
+					status = "model_unavailable"
+				}
+				log.Printf("model configuration: agent=codex stage=gateway status=%s error=%v", status, err)
+			}
+			results = append(results, RouteResult{Agent: route.Agent, Model: route.Model, Status: status})
 			continue
 		}
 		current, readErr := readFn(ctx, route.Agent)
@@ -276,6 +288,7 @@ func ReconcileLocalRoutes(ctx context.Context, home string, routes []AgentRoute)
 				if ctx.Err() != nil {
 					return nil, ctx.Err()
 				}
+				log.Printf("model configuration: agent=%s stage=reasoning error=%v", route.Agent, err)
 				results[i].Status = "configuration_failed"
 			} else {
 				results[i].Reasoning = route.Reasoning

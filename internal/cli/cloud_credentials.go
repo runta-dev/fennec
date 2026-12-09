@@ -84,7 +84,7 @@ func (c credentialScope) fingerprint() any {
 func (c credentialScope) routeBlocked(model string) bool {
 	provider := setup.CanonicalCredentialProvider(providerOfModel(model))
 	need, mac := c.consent.Needs[provider]
-	return c.consent.Reviewed && mac && len(need.Items) > 0 && !c.consent.Allows(provider)
+	return mac && len(need.Items) > 0 && !c.consent.Allows(provider)
 }
 
 func providerOfModel(model string) string {

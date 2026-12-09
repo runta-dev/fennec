@@ -5,6 +5,7 @@ document.addEventListener('keydown', event => {
 document.addEventListener('pointerdown', () => { delete document.documentElement.dataset.keyboard; }, true);
 const chevron = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 4 4 4-4 4"/></svg>';
 let expandedAgent = null;
+let onboardingCloudAgent = null;
 let authorized = false;
 // A paired self-hosted (BYOC) cloud computer is the principal: no Runta account,
 // profile or billing, and the account menu unpairs instead of signing out.
@@ -491,7 +492,9 @@ window.addEventListener('pointerup',finishEffortEditing);window.addEventListener
 // Get started (FEN-596) and Desktop (FEN-609) send the user here when an agent
 // still needs a model: switch to Agents, open its row (where the model picker
 // is), and bring it into view.
-window.openAgentDetail = id => {
+window.openAgentDetail = (id, location) => {
+  onboardingCloudAgent = location === 'cloud' ? id : null;
+  window.renderAgents(detectedAgents);
   if (typeof tab === 'function') tab('agents');
   if (id && !PRIMARY_AGENT_IDS.has(id) && !showMoreAgents) {
     showMoreAgents = true;
@@ -649,14 +652,13 @@ window.renderAgents = agents => {
         state.textContent = "[[i18n:ui.cloud_computer]]";
       }
       const labels = {verification_failed:"[[i18n:ui.cloud_configuration_unconfirmed]]", configuration_failed:"[[i18n:ui.cloud_configuration_unconfirmed]]", model_unavailable:"[[i18n:ui.selected_model_unavailable]]", local_gateway_not_found:"[[i18n:ui.local_model_gateway_not_found]]", consent_required:"[[i18n:ui.cloud_credentials_needs_permission]]"};
-      detail.querySelector('.takeover-status').textContent = activeTakeoverAgents.has(agent.id) ? '' : route && route.status !== 'configured' ? (labels[route.status] || '') : enabled ? "[[i18n:ui.connecting]]" : '';
+      detail.querySelector('.takeover-status').textContent = activeTakeoverAgents.has(agent.id) ? '' : route && route.status !== 'configured' ? (labels[route.status] || '') : enabled ? "[[i18n:ui.configuring_agent_models]]" : '';
 
       const statusNode = detail.querySelector('.takeover-status');
       if (!activeTakeoverAgents.has(agent.id)) {
         const recoveryLabels = {model_authentication_required:"[[i18n:ui.model_credentials_expired_sign_in_again]]", model_access_denied:"[[i18n:ui.model_access_denied_check_your_provider_s_limits]]"};
         if (recoveryLabels[route?.status]) statusNode.textContent = recoveryLabels[route.status];
       }
-      if (enabled) window.appendCloudConsent?.(detail, configAgent, route);
       const unknown = !takeoverSelectionKnown && agent.cloudSupported && !enabled;
       if(unknown){
         state.textContent='';state.classList.add('agent-location-skeleton','setting-skeleton');state.setAttribute('aria-label',"[[i18n:ui.loading_settings]]");toggle.hidden=true;statusNode.textContent='';
@@ -757,11 +759,11 @@ window.renderAgents = agents => {
       }
       if (agentMagpie || (enabled && ['codex','claude','pi','kimi','zcode'].includes(configAgent))) {
         const native=nativeModelStates.get(configAgent);
-        const local=agentMagpie&&!enabled;const localModel=localGatewayModels.get(configAgent);
+        const local=agentMagpie&&!enabled&&onboardingCloudAgent!==agent.id;const localModel=localGatewayModels.get(configAgent);
         if(local && expandedAgent===agent.id && !localModel && !localGatewayPending.has(configAgent))loadLocalGatewayModel(configAgent);
         if(!agentMagpie && !native && expandedAgent===agent.id && !nativeModelRequests.has(configAgent))loadNativeModel(configAgent);
         const localCatalogLookup=Array.isArray(localModel?.catalog)?new Map(localModel.catalog.map(m=>[m.id,m])):gatewayCatalogByID;
-        const models=agentMagpie ? (localModel?.models?.length&&local?localModel.models:gatewayModels).map(id=>describeGatewayModel(id,local?localCatalogLookup:(gatewayCatalogByID.size?gatewayCatalogByID:localCatalogLookup))) : native?.models || [{id:'',name:"[[i18n:ui.default]]"}];
+        const models=agentMagpie ? (local ? (localModel?.models || []) : gatewayModels).map(id=>describeGatewayModel(id,local?localCatalogLookup:gatewayCatalogByID)) : native?.models || [{id:'',name:"[[i18n:ui.default]]"}];
         const current=agentMagpie ? (local?localModel?.model:route?.model) || '' : native?.model || '';
         const row=document.createElement('div');row.className='agent-model-row';
         const cloudPending=agentMagpie&&!local&&models.length===0&&!window.cloudModelsMissing();
@@ -2085,10 +2087,11 @@ window.renderLocalModel = state => {if(!state?.agent)return;localGatewayPending.
 window.renderNativeModelFailure = agent => {nativeModelRequests.set(agent,'failed');window.renderAgents(detectedAgents);};
 window.renderNativeModels = state => { if(!state || (magpieEnabled && !magpieOffAgents.has(state.agent) && state.agent!=='cursor') || !Array.isArray(state.models))return;nativeModelStates.set(state.agent,state);window.renderAgents(detectedAgents); };
 window.renderModelCatalog = (models, catalog) => {
+  if (JSON.stringify(gatewayModels) !== JSON.stringify(models) && currentMenu?.trigger?.classList.contains('agent-model-trigger')) closeMenu();
   gatewayModels = Array.isArray(models) ? models : [];
   gatewayCatalogState = 'ready'; gatewayCatalogError = '';
   if (Array.isArray(catalog)) {
-    gatewayCatalogByID = new Map(catalog.filter(m => m?.id).map(m => [m.id, m]));
+    gatewayCatalogByID = new Map(catalog.filter(m => m?.id && gatewayModels.includes(m.id)).map(m => [m.id, m]));
   }
   window.renderAgents(detectedAgents);
 };
@@ -2299,31 +2302,18 @@ function agentCommandLabel(id) {
   return id;
 }
 
-window.toggleAgentRunInCloud = agent => {
+window.toggleAgentRunInCloud = (agent, options = {}) => {
   if (!agent) return;
+  closeMenu();
   const enabled = takeoverAgents.has(agent.id);
-  const desktop = agent.id === 'codex-desktop';
   const telemetryAgent = window.telemetryAgentId(agent.id);
-  if (!enabled) {
-    const proceedEnable = () => {
-      cloudEnableConfirmedAgents.add(agent.id);
+  if (!enabled || options.confirm || routeResults.get(agent.id)?.status === 'consent_required') {
+    confirmEnableAgent(agent, () => {
+      window.emitTelemetryEvent('agent_cloud_toggle', {agent: telemetryAgent, action: 'enable', result: 'confirm'});
       send('enable-agent:' + agent.id);
-    };
-    if (!cloudEnableConfirmedAgents.has(agent.id)) {
-      confirmEnableAgent(
-        agent,
-        () => {
-          window.emitTelemetryEvent('agent_cloud_toggle', {agent: telemetryAgent, action: 'enable', result: 'confirm'});
-          proceedEnable();
-        },
-        () => {
-          window.emitTelemetryEvent('agent_cloud_toggle', {agent: telemetryAgent, action: 'enable', result: 'cancel'});
-        }
-      );
-      return;
-    }
-    if (desktop) { confirmCodexDesktopRestart(true, proceedEnable); return; }
-    proceedEnable();
+    }, () => {
+      window.emitTelemetryEvent('agent_cloud_toggle', {agent: telemetryAgent, action: 'enable', result: 'cancel'});
+    });
     return;
   }
   confirmDisableAgent(

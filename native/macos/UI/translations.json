@@ -1,11 +1,12 @@
 {
   "messages": {
+    "ui.gs_start_agent_from_terminal": {"en-US": "Start {agent} from your terminal", "zh-CN": "从终端启动 {agent}", "zh-TW": "從終端機啟動 {agent}", "ja": "ターミナルから {agent} を起動", "ko": "터미널에서 {agent} 시작", "en-GB": "Start {agent} from your terminal"},
     "ui.gs_open_terminal": {"en-US": "Open in Terminal", "zh-CN": "在终端中打开", "zh-TW": "在終端機中開啟", "ja": "ターミナルで開く", "ko": "터미널에서 열기", "en-GB": "Open in Terminal"},
     "ui.gs_terminal_opening": {"en-US": "Opening your terminal…", "zh-CN": "正在打开终端…", "zh-TW": "正在開啟終端機…", "ja": "ターミナルを開いています…", "ko": "터미널을 여는 중…", "en-GB": "Opening your terminal…"},
     "ui.gs_terminal_opened": {"en-US": "Terminal opened. Waiting for your cloud session…", "zh-CN": "终端已打开，正在等待云端会话…", "zh-TW": "終端機已開啟，正在等待雲端工作階段…", "ja": "ターミナルが開きました。クラウドセッションを待っています…", "ko": "터미널이 열렸습니다. 클라우드 세션을 기다리는 중…", "en-GB": "Terminal opened. Waiting for your cloud session…"},
     "ui.gs_terminal_manual": {"en-US": "Or copy and run in a new terminal window:", "zh-CN": "也可以复制并在新终端窗口中运行：", "zh-TW": "也可以複製並在新的終端機視窗中執行：", "ja": "またはコピーして新しいターミナルで実行：", "ko": "또는 복사하여 새 터미널 창에서 실행하세요:", "en-GB": "Or copy and run in a new terminal window:"},
-    "ui.gs_terminal_failed": {"en-US": "Could not open your terminal. Copy the command below and run it in a new terminal window", "zh-CN": "无法打开终端。请复制下面的命令，在新终端窗口中运行", "zh-TW": "無法開啟終端機。請複製下方指令，在新的終端機視窗中執行", "ja": "ターミナルを開けませんでした。下のコマンドをコピーし、新しいターミナルで実行してください", "ko": "터미널을 열지 못했습니다. 아래 명령을 복사하여 새 터미널 창에서 실행하세요", "en-GB": "Could not open your terminal. Copy the command below and run it in a new terminal window"},
-    "ui.gs_terminal_denied": {"en-US": "macOS denied terminal access. Copy the command below and run it yourself, or allow Fennec in System Settings", "zh-CN": "macOS 拒绝了终端访问。请复制下面的命令手动运行，或在系统设置中允许 Fennec", "zh-TW": "macOS 拒絕了終端機存取。請複製下方指令手動執行，或在系統設定中允許 Fennec", "ja": "macOS がターミナルへのアクセスを拒否しました。下のコマンドを手動で実行するか、システム設定で Fennec を許可してください", "ko": "macOS가 터미널 접근을 거부했습니다. 아래 명령을 직접 실행하거나 시스템 설정에서 Fennec을 허용하세요", "en-GB": "macOS denied terminal access. Copy the command below and run it yourself, or allow Fennec in System Settings"},
+    "ui.gs_terminal_failed": {"en-US": "Could not open your terminal. Run {command} in a new terminal window", "zh-CN": "无法打开终端。请在新终端窗口运行 {command}", "zh-TW": "無法開啟終端機。請在新的終端機視窗執行 {command}", "ja": "ターミナルを開けませんでした。新しいターミナルで {command} を実行してください", "ko": "터미널을 열지 못했습니다. 새 터미널 창에서 {command}을(를) 실행하세요", "en-GB": "Could not open your terminal. Run {command} in a new terminal window"},
+    "ui.gs_terminal_denied": {"en-US": "macOS denied terminal access. Run {command} yourself, or allow Fennec in System Settings", "zh-CN": "macOS 拒绝了终端访问。请手动运行 {command}，或在系统设置中允许 Fennec", "zh-TW": "macOS 拒絕了終端機存取。請手動執行 {command}，或在系統設定中允許 Fennec", "ja": "macOS がターミナルへのアクセスを拒否しました。{command} を手動で実行するか、システム設定で Fennec を許可してください", "ko": "macOS가 터미널 접근을 거부했습니다. {command}을(를) 직접 실행하거나 시스템 설정에서 Fennec을 허용하세요", "en-GB": "macOS denied terminal access. Run {command} yourself, or allow Fennec in System Settings"},
     "ui.credit_low_detail": {"en-US":"Your cloud computer stops when it runs out. A Runta saving plan keeps it on all month for one price","en-GB":"Your cloud computer stops when it runs out. A Runta saving plan keeps it on all month for one price","zh-CN":"用完后云电脑会停止。Runta 月度节省计划按月固定价格，云电脑全月在线","zh-TW":"用完後雲端電腦會停止。Runta 月度節省方案按月固定價格，雲端電腦全月上線","ja":"残高がなくなるとクラウドコンピュータは停止します。Runta 月額プランなら一定料金でひと月稼働できます","ko":"잔액이 소진되면 클라우드 컴퓨터가 중지됩니다. Runta 요금제는 월 정액으로 한 달 내내 사용할 수 있습니다"},
     "desktop.credit_low_detail": {"en-US":"Your cloud computer stops when it runs out. A Runta saving plan keeps it on all month for one price","en-GB":"Your cloud computer stops when it runs out. A Runta saving plan keeps it on all month for one price","zh-CN":"用完后云电脑会停止。Runta 月度节省计划按月固定价格，云电脑全月在线"},
     "ui.credit_reset_detail": {"en-US":"Hours reset on {date}. Add credits to keep going until then","en-GB":"Hours reset on {date}. Add credits to keep going until then","zh-CN":"{date}额度重置；在此之前充值即可继续使用","zh-TW":"{date}額度重置；在此之前儲值即可繼續使用","ja":"{date}に利用枠がリセットされます。それまでは残高を追加して利用を続けられます","ko":"{date}에 이용 한도가 초기화됩니다. 그 전까지는 크레딧을 추가하여 계속 이용할 수 있습니다"},
@@ -3020,13 +3021,7 @@
       "zh-CN": "确认",
       "zh-TW": "確認"
     },
-    "ui.enable_agent_effect_sync": {
-      "en-US": "Sync {agent} model provider credentials to your cloud computer",
-      "ja": "{agent} のモデルプロバイダー認証情報をクラウドに同期します",
-      "ko": "{agent} 모델 공급자 자격 증명을 클라우드에 동기화합니다",
-      "zh-CN": "将 {agent} 对应的模型服务商凭据同步到云端",
-      "zh-TW": "將 {agent} 對應的模型服務商憑證同步到雲端"
-    },
+    "ui.enable_agent_effect_sync": {"en-US": "Sync only {agent}’s model provider credentials from local sign-in or saved providers to your cloud computer", "zh-CN": "仅将 {agent} 对应的模型服务商凭据从本地登录或已保存的服务商同步到云电脑", "zh-TW": "僅將 {agent} 對應的模型服務商憑證從本機登入或已儲存的服務商同步到雲端電腦", "ja": "ローカルのログインまたは保存済みプロバイダーから {agent} のモデルプロバイダー認証情報のみをクラウドに同期します", "ko": "로컬 로그인 또는 저장된 공급자에서 {agent}의 모델 공급자 자격 증명만 클라우드 컴퓨터에 동기화합니다", "en-GB": "Sync only {agent}’s model provider credentials from local sign-in or saved providers to your cloud computer"},
     "ui.enable_agent_effect_sessions": {
       "en-US": "Future {command} commands will start new agent sessions on your cloud computer",
       "ja": "今後の {command} コマンドはすべてクラウドコンピュータで新しいセッションを開始します",

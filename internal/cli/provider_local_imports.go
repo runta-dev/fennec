@@ -372,20 +372,26 @@ func (s *daemonServices) importAgentProviderOnDemand(ctx context.Context, epoch 
 	var nativeErr error
 	if source, err := setup.GatherNativeAccounts(ctx, s.home, []string{configAgent}); err == nil {
 		nativeSource = source
-		for _, p := range setup.NativeAgentCredentialProviders(source, configAgent) {
-			addProvider(p)
-		}
 	} else {
 		nativeErr = err
 	}
-	addProvider(configAgent)
+	if configAgent == "pi" || configAgent == "opencode" {
+		routes := setup.ConfiguredAgentRoutes(s.home, []setup.Agent{{ID: configAgent, Version: "latest"}})
+		if len(routes) == 1 {
+			addProvider(providerOfModel(routes[0].Model))
+		}
+	} else {
+		addProvider(configAgent)
+	}
 	providers := make([]string, 0, len(seen))
 	for p := range seen {
 		providers = append(providers, p)
 	}
 	sort.Strings(providers)
 	if len(providers) > 0 {
-		_, _ = setup.AllowCloudCredentials(configDir, user, providers, true)
+		if _, err := setup.AllowCloudCredentials(configDir, user, providers, true); err != nil {
+			return err
+		}
 	}
 	// The confirmed agent's own sign-in is the primary source. A local
 	// gateway with empty stores must not suppress that import.

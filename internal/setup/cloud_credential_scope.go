@@ -527,6 +527,7 @@ func ScopeMagpieStores(files map[string]string, gateway []string, consent CloudC
 				}
 			}
 			doc["providers"] = kept
+			scopeRoutingGroups(doc, keep)
 			data, _ = json.Marshal(doc)
 		case "logins.json":
 			var list []map[string]any
@@ -601,4 +602,27 @@ func MergeCloudCredentialNeeds(lists ...[]CloudCredentialNeed) []CloudCredential
 // NativeAgentCredentialProviders returns the providers agent uses in a gather.
 func NativeAgentCredentialProviders(r ModelAccountsRequest, agent string) []string {
 	return nativeAgentProviders(agent, decodeCredentialFiles(r.Files))
+}
+
+// Routing definitions are local preferences, not permission to expose other
+// providers on the cloud. Send a group only when every member is allowed.
+func scopeRoutingGroups(doc map[string]any, keep map[string]bool) {
+	groups, ok := doc["groups"].([]any)
+	if !ok {
+		delete(doc, "groups")
+		return
+	}
+	allowed := []any{}
+	for _, value := range groups {
+		group, _ := value.(map[string]any)
+		members, _ := group["members"].([]any)
+		valid := len(members) > 0
+		for _, member := range members {
+			valid = valid && keep[providerPrefix(stringValue(member))]
+		}
+		if valid {
+			allowed = append(allowed, value)
+		}
+	}
+	doc["groups"] = allowed
 }

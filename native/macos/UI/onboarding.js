@@ -84,7 +84,7 @@
     '<div class="cloud-pod-agents">' +
     '<span class="pod-agent-tile is-active" data-agent-slot="0">' + codexMarkSVG + '</span>' +
     '<span class="pod-agent-tile" data-agent-slot="1"><img src="icons/claude-color.svg" alt=""/></span>' +
-    '<span class="pod-agent-tile" data-agent-slot="2"><img src="icons/pi.svg" class="pod-pi-icon" alt=""/></span>' +
+    '<span class="pod-agent-tile" data-agent-slot="2"><img src="icons/antigravity-color.svg" class="pod-antigravity-icon" alt=""/></span>' +
     '</div>' +
     '</div>' +
     '</div>' +
@@ -126,7 +126,7 @@
   // A failed setup must never trap the user: signing out is always offered.
   const exitBtn = stage.querySelector('#onboarding-exit-btn');
   if (exitBtn) exitBtn.onclick = () => send('logout');
-  const termCommands = ['codex', 'claude', 'pi'];
+  const termCommands = ['codex', 'claude', 'agy'];
 
   // Authentic vector ear-morph + blink keyframes matching Fennec's native mascot.
   const foxKeyframes = [

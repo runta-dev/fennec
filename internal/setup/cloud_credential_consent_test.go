@@ -215,3 +215,38 @@ func TestPruneCloudCredentialsRemovesOnlyMacCopiesOutsideKeep(t *testing.T) {
 		t.Fatalf("prune is not idempotent: %+v %v", again, err)
 	}
 }
+
+func TestCloudConsentRequiresConfirmationForEachTarget(t *testing.T) {
+	dir := t.TempDir()
+	if err := BindCloudCredentialConsent(dir, "user", "first"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := AllowCloudCredentials(dir, "user", []string{"codex"}, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := BindCloudCredentialConsent(dir, "user", "first"); err != nil {
+		t.Fatal(err)
+	}
+	if !LoadCloudCredentialConsent(dir, "user").Allows("openai") {
+		t.Fatal("reconnect lost confirmed grant")
+	}
+	if err := BindCloudCredentialConsent(dir, "user", "replacement"); err != nil {
+		t.Fatal(err)
+	}
+	next := LoadCloudCredentialConsent(dir, "user")
+	if next.Allows("openai") || next.PruneDue() {
+		t.Fatal("replacement silently copied or deleted credentials")
+	}
+}
+
+func TestRoutingGroupsCannotIntroduceUnconfirmedProviders(t *testing.T) {
+	doc := map[string]any{"groups": []any{
+		map[string]any{"id": "mixed", "members": []any{"codex/model", "kimi-code/model"}},
+		map[string]any{"id": "confirmed", "members": []any{"codex/model"}},
+	}}
+	scopeRoutingGroups(doc, map[string]bool{"openai": true})
+	groups := doc["groups"].([]any)
+	if len(groups) != 1 || groups[0].(map[string]any)["id"] != "confirmed" {
+		t.Fatalf("unexpected groups: %v", groups)
+	}
+}

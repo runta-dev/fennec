@@ -176,7 +176,6 @@ async function loadProviderManagement() {
     if (!Array.isArray(value?.providers) || value.fileError) throw new Error('Provider catalog unavailable');
     providerEnglishNames(value);
     providerManagement = value;
-    syncGatewayModelsFromProviders(value.providers);
     for (const [key, editor] of providerEditors) {
       if (!editor.dataset.editing) providerEditors.delete(key);
     }
@@ -959,25 +958,6 @@ function appendProviderAdd(list) {
   list.append(row);
 }
 
-function syncGatewayModelsFromProviders(providers) {
-  if (!Array.isArray(providers) || typeof window.renderModelCatalog !== 'function') return;
-  if (typeof gatewayModels !== 'undefined' && Array.isArray(gatewayModels) && gatewayModels.length > 0) return;
-  const models = [];
-  const catalog = [];
-  for (const provider of providers) {
-    if (!provider || provider.off || !provider.id) continue;
-    const group = provider.name || provider.id;
-    const account = provider.account?.user || '';
-    for (const model of provider.models || []) {
-      if (!model?.on || !model.id) continue;
-      const id = model.id.includes('/') ? model.id : `${provider.id}/${model.id}`;
-      models.push(id);
-      catalog.push({id, name:model.name || model.id, group, provider:provider.id, account});
-    }
-  }
-  if (models.length) window.renderModelCatalog(models, catalog);
-}
-
 function providerCount() {
   return (providerManagement?.providers || []).length;
 }
@@ -1081,36 +1061,6 @@ function cloudCredentialStatus(parent) {
   status.textContent = cloudCredentialsError || (cloudCredentials?.removal === 'pending' ? translate('[[i18n:ui.cloud_credentials_removal_pending]]') : ' ');
   parent.append(status);
 }
-
-// The agent card's question when a cloud agent uses a provider whose
-// credentials on this Mac are not allowed.
-window.appendCloudConsent = (detail, agentID, route) => {
-  if (!cloudCredentials?.reviewed) return;
-  const routed = route?.status === 'consent_required' && route.model ? cloudProviderId(route.model.split('/')[0]) : '';
-  const waiting = (cloudCredentials.providers || []).filter(item => item.in_use && !item.allowed && item.items?.length && (item.agents.includes(agentID) || item.provider === routed));
-  for (const item of waiting) {
-    const box = document.createElement('div');
-    box.className = 'cloud-consent';
-    const title = document.createElement('div');
-    title.className = 'cloud-consent-title';
-    title.textContent = translate('[[i18n:ui.cloud_credentials_allow_title]]').replace('{provider}', cloudProviderName(item.provider));
-    const note = document.createElement('p');
-    note.className = 'cloud-consent-note';
-    note.textContent = translate('[[i18n:ui.cloud_credentials_allow_note]]').replace('{items}', cloudCredentialItems(item.items));
-    const actions = document.createElement('div');
-    actions.className = 'cloud-consent-actions';
-    const allow = document.createElement('button');
-    allow.type = 'button';
-    allow.className = 'cloud-consent-allow';
-    allow.textContent = translate('[[i18n:ui.cloud_credentials_allow]]');
-    allow.disabled = !!cloudCredentialsBusy;
-    allow.onclick = event => { event.stopPropagation(); cloudCredentialsAction('allow', [item.provider]); };
-    actions.append(allow);
-    box.append(title, note, actions);
-    cloudCredentialStatus(box);
-    detail.append(box);
-  }
-};
 
 // What the cloud computer may hold of this Mac's credentials, with Revoke,
 // which removes the copy there. Not shown anywhere at the moment: it left the

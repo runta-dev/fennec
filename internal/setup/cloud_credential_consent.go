@@ -2,6 +2,7 @@ package setup
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -14,8 +15,7 @@ import (
 // Cloud credential consent. No credential leaves the Mac for the cloud
 // computer until its owner allows the provider it belongs to, and only the
 // providers the cloud agents use are copied (ScopeNativeAccounts,
-// ScopeMagpieStores). The choice belongs to the Runta account, not to one
-// cloud computer: a replaced computer gets the allowed providers again.
+// ScopeMagpieStores). A replacement computer requires a fresh confirmation.
 //
 // An account that has never reviewed (Reviewed false) is paused: only
 // providers it granted one by one (Sign in on cloud) are copied, no Magpie
@@ -39,9 +39,10 @@ type CloudCredentialGrant struct {
 }
 
 type CloudCredentialConsent struct {
-	Version  int                             `json:"version"`
-	Reviewed bool                            `json:"reviewed"`
-	Grants   map[string]CloudCredentialGrant `json:"grants"`
+	RuntimeID string                          `json:"runtime_id,omitempty"`
+	Version   int                             `json:"version"`
+	Reviewed  bool                            `json:"reviewed"`
+	Grants    map[string]CloudCredentialGrant `json:"grants"`
 	// Needs are the providers the last preparation found in use.
 	Needs map[string]CloudCredentialNeed `json:"needs"`
 	// Gateway lists the providers the cloud's Magpie routes use, for the
@@ -262,4 +263,21 @@ func needsEqual(a, b map[string]CloudCredentialNeed) bool {
 		}
 	}
 	return true
+}
+
+// BindCloudCredentialConsent runs before a runtime starts credential watchers.
+// Legacy/unbound grants cannot silently authorize a newly resolved target.
+// Pausing must never prune credentials already present on the cloud.
+func BindCloudCredentialConsent(directory, user, runtimeID string) error {
+	if user == "" || runtimeID == "" {
+		return fmt.Errorf("cloud credential target is required")
+	}
+	_, err := UpdateCloudCredentialConsent(directory, user, func(c *CloudCredentialConsent) bool {
+		if c.RuntimeID == runtimeID {
+			return false
+		}
+		*c = CloudCredentialConsent{Version: 1, RuntimeID: runtimeID, Grants: map[string]CloudCredentialGrant{}, Needs: map[string]CloudCredentialNeed{}}
+		return true
+	})
+	return err
 }

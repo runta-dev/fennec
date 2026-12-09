@@ -102,6 +102,9 @@ func (s *daemonServices) handlers(controller *controlplane.Controller) map[strin
 				defer func() { done(resultErr) }()
 			}
 			_, _, epoch, _ := s.account.Session()
+			if request.Enabled && request.ImportProvider && !request.ConfirmEnable {
+				return nil, &control.Fault{Code: "consent_required", Message: "Confirm provider synchronization first"}
+			}
 			if request.Enabled && request.ImportProvider {
 				if err := s.importAgentProviderOnDemand(ctx, epoch, request.Agent, controller); err != nil {
 					return nil, err

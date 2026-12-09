@@ -42,43 +42,26 @@ never opens a window by itself.
 Each step is done or not from the state below; the card re-renders whenever
 that state changes.
 
-1. **Cloud computer ready.** Done when the session service is ready or preparation reaches `agents_installed`.
-   While it doesn't, the step shows the preparation stage the panel already
-   shows, and a failed stage's own retry.
-2. **Run an agent on the cloud computer.** Done when any agent this Mac has
-   installed is selected for the cloud computer and its route is active
-   (`activeTakeoverAgents`). Not done: chips for the installed, cloud-supported
-   agents, Codex and Claude Code first, then the others; a click sends
-   `toggle-takeover:<agent>` (Codex Desktop keeps its restart confirmation).
-   A chip whose agent has no local sign-in to copy says so and offers the
-   agent's sign-in instead. A selected chip whose route still needs a model
-   (`model_selection_required`, `model_unavailable`) says "Choose a model" and
-   opens that agent in the list, where its model picker is; it never waits on
-   "Connecting…" for a step only the user can take. No supported agent installed: "Install Codex or
-   Claude Code, and Fennec will list it here." with the two install links.
-   The step's body is visible during preparation, with the current operation
-   in the existing loading style. Agent choices become available when the
-   session service and saved selection are ready, without waiting for the
-   remaining agent installations or model catalogue. Local discovery has
-   distinct loading, loaded-empty and failed states. A failed preparation or
-   discovery shows an inline retry; an unresolved wait, including connecting
-   a selected agent, offers retry after 30 seconds and still accepts late
-   successful updates. Sign-in and model-selection actions keep their existing
-   controls instead of being treated as background waits.
-3. **Start it from your terminal.** Done when a cloud session of a selected
-   agent has started since the selection (the session list). Not done, the
-   step shows the command to copy (`codex`, `claude`) and "in a new terminal
-   window", plus the agent's terminal coverage:
-   - covered (`covered_by_function`, `covered_by_shim`, `covered_by_entry`):
-     nothing more is shown;
-   - not covered, or shadowed by the user's alias or function: what was found
-     ("`codex` is an alias in your .zshrc"), and **Fix**, which runs the
-     existing terminal-integration reconcile and checks again. Fennec never
-     edits a file it may not edit (see agent-shims.md); for those it shows the
-     line to add, with Copy;
-   - unsupported shell: the line to add, with Copy.
-   When it's done, the step says once how to leave and come back: "Ctrl+C
-   detaches; the session keeps running. `fen` brings it back."
+1. **Cloud computer ready.** Done only when the current runtime's session
+   service and launch broker are ready. All cloud startup, timeout and Retry
+   feedback belongs here.
+2. **Run an agent on the cloud computer.** Done when an installed agent's cloud
+   route is active. Prefer installed Codex CLI, Claude Code and Antigravity CLI;
+   show other installed agents only when none of these are installed. Every
+   checklist selection opens the same confirmation dialog as Run in cloud.
+   Confirm allows only that agent's provider to sync and enables cloud routing;
+   Cancel sends no import or enable request. A new cloud target needs fresh
+   consent; reconnecting the same confirmed target keeps OAuth refresh working.
+   No inline provider Allow card is shown. The model picker opened by the
+   checklist uses the cloud catalogue, never the Mac's provider catalogue.
+3. **Start {agent} from your terminal.** One small **Open in Terminal** button
+   types the command with restrained animation, then opens a new terminal via
+   the default application for a command file (Terminal.app fallback). Reduced
+   motion skips the typing. Only an actual cloud session completes the step;
+   opening the terminal does not. Failure includes the manual command in its
+   error text. No always-visible command tag or Copy row is shown. Terminal
+   coverage repair remains available when a shell alias or function shadows
+   Fennec's integration.
 
 The card hides itself once steps 1–3 are done, after showing them done for a
 moment. It returns only if no agent is selected for the cloud computer any

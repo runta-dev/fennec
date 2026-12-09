@@ -171,6 +171,10 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 	inputsReady := make(chan struct{})
 	connectDone := launchprofile.Begin("prepare.connect")
 	connection, runtime, err := computer.Resolve(ctx, emit, func(resolved resolvedComputer) error {
+		if err := setup.BindCloudCredentialConsent(credentialConsentDir(home), resolved.Owner, resolved.ID); err != nil {
+			return err
+		}
+
 		if len(retain) == 1 && retain[0].Runtime != nil {
 			if err := retain[0].Runtime(resolved); err != nil {
 				return err
