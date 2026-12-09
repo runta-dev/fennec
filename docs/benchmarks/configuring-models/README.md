@@ -1,5 +1,9 @@
 # Get started model configuration (FEN-1268)
 
+**Current user-visible measurements:** [five-sample WebView follow-up](webview/README.md).
+The one-sample AX and scheduler results below are historical and do not
+establish the requested user-visible 100x improvement.
+
 ## Boundaries and reproduction
 
 Two separate measurements are intentional. A local prerequisite result is not
