@@ -12,7 +12,7 @@
   <a href="https://github.com/runta-dev/fennec"><img src="images/badges/github-stars.svg" alt="GitHub stars" /></a>
   <a href="https://github.com/runta-dev/fennec/releases/latest"><img src="images/badges/latest-release.svg" alt="最新正式版" /></a>
   <img src="images/badges/macos-apple-silicon.svg" alt="macOS Apple Silicon" />
-  <a href="https://testflight.apple.com/join/D7rsJRPs"><img src="images/badges/ios-testflight.svg" alt="iOS TestFlight" /></a>
+  <a href="https://apps.apple.com/app/fennec-by-runta/id6836194568"><img src="images/badges/ios-app-store.svg" alt="iOS App Store" /></a>
   <a href="https://runta.com/"><img src="images/badges/powered-by-runta.svg" alt="由 Runta 提供支持" /></a>
 </p>
 
@@ -99,7 +99,7 @@ fen stop <name>        # 停止指定会话
 
 在 iPhone 上查看所有会话，跟进回复和命令，直接回答 Agent 的提问，长任务不会因为等你而卡住。
 
-[加入 TestFlight 测试版](https://testflight.apple.com/join/D7rsJRPs)
+[在 App Store 下载](https://apps.apple.com/app/fennec-by-runta/id6836194568)
 
 </td>
 <td width="54%" align="center">
@@ -182,7 +182,7 @@ Fennec 支持以下 Agent：
 
 ### iPhone
 
-[加入 TestFlight 测试版](https://testflight.apple.com/join/D7rsJRPs)，在 iPhone 上随时查看和指挥云端会话。
+[在 App Store 下载 Fennec](https://apps.apple.com/app/fennec-by-runta/id6836194568)，在 iPhone 上随时查看和指挥云端会话。
 
 ### `fen` 命令行（Linux 与 macOS）
 

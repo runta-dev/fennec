@@ -64,6 +64,8 @@
   });
   retry.addEventListener('click', request);
   reopen.addEventListener('click', () => send('open-pairing-approval'));
+  // Step 1 opens the App Store listing; the address lives in FennecLinks (Fennec.swift).
+  dialog.querySelector('#ios-app-store').addEventListener('click', () => send('open-ios-app-store'));
   dialog.querySelector('#ios-app-close').addEventListener('click', () => dialog.close());
   dialog.addEventListener('close', () => { stopTimer(); message.textContent = ''; });
 })();

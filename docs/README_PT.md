@@ -12,7 +12,7 @@ Execute Codex, Claude Code, Antigravity e outros agentes de programação em um 
   <a href="https://github.com/runta-dev/fennec"><img src="images/badges/github-stars.svg" alt="GitHub stars" /></a>
   <a href="https://github.com/runta-dev/fennec/releases/latest"><img src="images/badges/latest-release.svg" alt="Versão mais recente" /></a>
   <img src="images/badges/macos-apple-silicon.svg" alt="macOS Apple Silicon" />
-  <a href="https://testflight.apple.com/join/D7rsJRPs"><img src="images/badges/ios-testflight.svg" alt="iOS TestFlight" /></a>
+  <a href="https://apps.apple.com/app/fennec-by-runta/id6836194568"><img src="images/badges/ios-app-store.svg" alt="iOS App Store" /></a>
   <a href="https://runta.com/"><img src="images/badges/powered-by-runta.svg" alt="Powered by Runta" /></a>
 </p>
 
@@ -99,7 +99,7 @@ fen stop <name>        # Parar uma sessão
 
 Veja todas as sessões, acompanhe respostas e comandos e responda às perguntas do agente pelo iPhone, para que tarefas longas não fiquem paradas esperando por você.
 
-[Entrar no beta do TestFlight](https://testflight.apple.com/join/D7rsJRPs)
+[Baixar na App Store](https://apps.apple.com/app/fennec-by-runta/id6836194568)
 
 </td>
 <td width="54%" align="center">
@@ -182,7 +182,7 @@ O Fennec funciona com estes agentes:
 
 ### iPhone
 
-[Entre no beta do TestFlight](https://testflight.apple.com/join/D7rsJRPs) para acompanhar e orientar suas sessões na nuvem pelo iPhone.
+[Baixe o Fennec na App Store](https://apps.apple.com/app/fennec-by-runta/id6836194568) para acompanhar e orientar suas sessões na nuvem pelo iPhone.
 
 ### CLI `fen` (Linux e macOS)
 

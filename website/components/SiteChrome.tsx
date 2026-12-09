@@ -2,6 +2,10 @@ import { ArrowDown, ArrowUpRight } from 'lucide-react';
 import { YEAR_LIVE } from './yearLive';
 export const runta = 'https://runta.com/';
 export const repo = 'https://github.com/runta-dev/fennec';
+// Fennec for iPhone on the App Store. No country segment: Apple redirects to
+// the visitor's storefront. The Mac app keeps the same address in FennecLinks
+// (native/macos/Fennec.swift).
+export const appStore = 'https://apps.apple.com/app/fennec-by-runta/id6836194568';
 
 // A product the header and footer present: Fennec, or a sub-product such as
 // Fennec Computer Use, with its own mark, home and links.

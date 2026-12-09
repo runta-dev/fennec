@@ -11,12 +11,11 @@ import WorkerShowcase from '../components/WorkerShowcase';
 import TextGenerate from '../components/TextGenerate';
 import HeroGlow from '../components/HeroGlow';
 import { agents } from '../components/agents';
-import { SiteHeader, SiteFooter, repo } from '../components/SiteChrome';
+import { SiteHeader, SiteFooter, repo, appStore } from '../components/SiteChrome';
 import { YEAR_LIVE } from '../components/yearLive';
 import './landing.css';
 
 const download = '/download/fennec/latest';
-const appStore = 'https://apps.apple.com/app/fennec-by-runta/id6836194568';
 // The Fennec vs Cursor vs Codex comparison (components/Comparison.tsx) is
 // hidden for now; set this to true to show it again.
 const showComparison = false;

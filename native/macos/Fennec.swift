@@ -7,6 +7,14 @@ import ServiceManagement
 import UniformTypeIdentifiers
 import UserNotifications
 
+/// Public addresses the app links to, kept in one place for reuse.
+enum FennecLinks {
+    /// Fennec for iPhone on the App Store. No country segment: Apple redirects
+    /// to the user's storefront. The website keeps the same address in
+    /// website/components/SiteChrome.tsx.
+    static let iOSAppStore = URL(string: "https://apps.apple.com/app/fennec-by-runta/id6836194568")!
+}
+
 final class PopupPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override func cancelOperation(_ sender: Any?) { orderOut(nil) }
@@ -2052,6 +2060,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             }
             return
         }
+        if action == "open-ios-app-store" { NSWorkspace.shared.open(FennecLinks.iOSAppStore); return }
         if action == "open-pairing-approval" {
             if let url = pairingApprovalURL { NSWorkspace.shared.open(url) }
             return

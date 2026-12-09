@@ -12,7 +12,7 @@ Codex, Claude Code, Antigravity 같은 코딩 에이전트를 항상 켜져 있�
   <a href="https://github.com/runta-dev/fennec"><img src="images/badges/github-stars.svg" alt="GitHub stars" /></a>
   <a href="https://github.com/runta-dev/fennec/releases/latest"><img src="images/badges/latest-release.svg" alt="최신 릴리스" /></a>
   <img src="images/badges/macos-apple-silicon.svg" alt="macOS Apple Silicon" />
-  <a href="https://testflight.apple.com/join/D7rsJRPs"><img src="images/badges/ios-testflight.svg" alt="iOS TestFlight" /></a>
+  <a href="https://apps.apple.com/app/fennec-by-runta/id6836194568"><img src="images/badges/ios-app-store.svg" alt="iOS App Store" /></a>
   <a href="https://runta.com/"><img src="images/badges/powered-by-runta.svg" alt="Powered by Runta" /></a>
 </p>
 
@@ -99,7 +99,7 @@ fen stop <name>        # 세션 중지
 
 iPhone에서 모든 세션을 보고, 답변과 명령을 따라가고, 에이전트의 질문에 바로 답하세요. 긴 작업이 내 답을 기다리느라 멈추지 않습니다.
 
-[TestFlight 베타 참여](https://testflight.apple.com/join/D7rsJRPs)
+[App Store에서 다운로드](https://apps.apple.com/app/fennec-by-runta/id6836194568)
 
 </td>
 <td width="54%" align="center">
@@ -182,7 +182,7 @@ Fennec은 다음 에이전트를 지원합니다:
 
 ### iPhone
 
-[TestFlight 베타에 참여](https://testflight.apple.com/join/D7rsJRPs)하면 iPhone에서 클라우드 세션을 확인하고 지시할 수 있습니다.
+[App Store에서 Fennec을 다운로드](https://apps.apple.com/app/fennec-by-runta/id6836194568)하면 iPhone에서 클라우드 세션을 확인하고 지시할 수 있습니다.
 
 ### `fen` CLI (Linux &amp; macOS)
 

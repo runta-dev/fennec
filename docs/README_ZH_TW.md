@@ -12,7 +12,7 @@
   <a href="https://github.com/runta-dev/fennec"><img src="images/badges/github-stars.svg" alt="GitHub stars" /></a>
   <a href="https://github.com/runta-dev/fennec/releases/latest"><img src="images/badges/latest-release.svg" alt="最新正式版" /></a>
   <img src="images/badges/macos-apple-silicon.svg" alt="macOS Apple Silicon" />
-  <a href="https://testflight.apple.com/join/D7rsJRPs"><img src="images/badges/ios-testflight.svg" alt="iOS TestFlight" /></a>
+  <a href="https://apps.apple.com/app/fennec-by-runta/id6836194568"><img src="images/badges/ios-app-store.svg" alt="iOS App Store" /></a>
   <a href="https://runta.com/"><img src="images/badges/powered-by-runta.svg" alt="由 Runta 提供支援" /></a>
 </p>
 
@@ -99,7 +99,7 @@ fen stop <name>        # 停止指定工作階段
 
 在 iPhone 上查看所有工作階段，跟進回覆和指令，直接回答 Agent 的提問，長任務不會因為等你而卡住。
 
-[加入 TestFlight 測試版](https://testflight.apple.com/join/D7rsJRPs)
+[在 App Store 下載](https://apps.apple.com/app/fennec-by-runta/id6836194568)
 
 </td>
 <td width="54%" align="center">
@@ -182,7 +182,7 @@ Fennec 支援以下 Agent：
 
 ### iPhone
 
-[加入 TestFlight 測試版](https://testflight.apple.com/join/D7rsJRPs)，在 iPhone 上隨時查看並引導雲端工作階段。
+[在 App Store 下載 Fennec](https://apps.apple.com/app/fennec-by-runta/id6836194568)，在 iPhone 上隨時查看並引導雲端工作階段。
 
 ### `fen` CLI（Linux 與 macOS）
 
