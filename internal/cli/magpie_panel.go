@@ -157,39 +157,8 @@ func removeProviderFromCloud(request context.Context, s *daemonServices, c *cont
 	if json.Unmarshal(body, &in) != nil || in.ID == "" {
 		return nil, fmt.Errorf("Unsupported provider operation")
 	}
-	var state struct {
-		Providers []struct {
-			ID      string `json:"id"`
-			Account *struct {
-				Agent  string `json:"agent"`
-				Logins []struct {
-					User string `json:"user"`
-				} `json:"logins"`
-			} `json:"account"`
-		} `json:"providers"`
-	}
-	raw, err := panel.Call(request, "GET", "/api/providers", nil)
+	agent, forgotten, err := removeMagpieProvider(request, panel.Call, in.ID, body)
 	if err != nil {
-		return nil, err
-	}
-	_ = json.Unmarshal(raw, &state)
-	agent, forgotten := "", 0
-	for _, provider := range state.Providers {
-		if provider.ID != in.ID || provider.Account == nil {
-			continue
-		}
-		agent = provider.Account.Agent
-		for _, login := range provider.Account.Logins {
-			payload, _ := json.Marshal(map[string]string{"agent": agent, "user": login.User})
-			if _, err := panel.Call(request, "POST", "/api/login/forget", payload); err != nil {
-				// The cloud removal below deletes it all the same.
-				log.Printf("provider remove: provider=%s sign-out through Magpie failed: %v", in.ID, err)
-				continue
-			}
-			forgotten++
-		}
-	}
-	if _, err := panel.Call(request, "POST", "/api/provider/delete", body); err != nil {
 		return nil, err
 	}
 	s.mu.Lock()
@@ -206,6 +175,63 @@ func removeProviderFromCloud(request context.Context, s *daemonServices, c *cont
 	refreshCloudModelCatalog(refreshCtx, s, c, nil)
 	cancel()
 	return panel.Call(request, "GET", "/api/providers", nil)
+}
+
+type magpieCall func(ctx context.Context, method, path string, body json.RawMessage) (json.RawMessage, error)
+
+// removeMagpieProvider is the Magpie half of Remove provider: Magpie's delete
+// first, while the provider still exists (it moves the agents off its
+// models), then each account's sign-out. An account provider whose sign-ins
+// are already gone is "no provider" to Magpie, which never stops the cloud
+// deletion that follows. It returns the agent whose sign-ins the provider
+// served ("" for none).
+func removeMagpieProvider(ctx context.Context, call magpieCall, id string, body json.RawMessage) (agent string, forgotten int, err error) {
+	var state struct {
+		Providers []struct {
+			ID      string `json:"id"`
+			Account *struct {
+				Agent  string `json:"agent"`
+				Logins []struct {
+					User string `json:"user"`
+				} `json:"logins"`
+			} `json:"account"`
+		} `json:"providers"`
+	}
+	raw, err := call(ctx, "GET", "/api/providers", nil)
+	if err != nil {
+		return "", 0, err
+	}
+	_ = json.Unmarshal(raw, &state)
+	isAccount := false
+	var users []string
+	for _, provider := range state.Providers {
+		if provider.ID != id || provider.Account == nil {
+			continue
+		}
+		agent, isAccount = provider.Account.Agent, true
+		for _, login := range provider.Account.Logins {
+			users = append(users, login.User)
+		}
+	}
+	if agent == "" && (id == "codex" || id == "claude") {
+		agent, isAccount = id, true
+	}
+	if _, err := call(ctx, "POST", "/api/provider/delete", body); err != nil {
+		if !isAccount || !strings.Contains(strings.ToLower(err.Error()), "no provider") {
+			return "", 0, err
+		}
+		log.Printf("provider remove: provider=%s Magpie delete: %v", id, err)
+	}
+	for _, user := range users {
+		payload, _ := json.Marshal(map[string]string{"agent": agent, "user": user})
+		if _, err := call(ctx, "POST", "/api/login/forget", payload); err != nil {
+			// The cloud removal deletes it all the same.
+			log.Printf("provider remove: provider=%s sign-out through Magpie failed: %v", id, err)
+			continue
+		}
+		forgotten++
+	}
+	return agent, forgotten, nil
 }
 
 // providerFault gives a failed provider operation its reason, such as
