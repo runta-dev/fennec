@@ -145,7 +145,7 @@
     "ui.provider_add_first": {"en-US":"Add model providers","zh-CN":"添加模型服务商","zh-TW":"新增模型服務商","ja":"モデルプロバイダーを追加","ko":"모델 공급자 추가"},
     "ui.provider_kind_local_import": {"en-US":"Import from this Mac","zh-CN":"从本机导入","zh-TW":"從本機匯入","ja":"この Mac からインポート","ko":"이 Mac에서 가져오기"},
     "ui.provider_kind_local_import_hint": {"en-US":"already signed in locally","zh-CN":"本机已登录的凭据","zh-TW":"本機已登入的憑證","ja":"ローカルでサインイン済み","ko":"로컬에 로그인됨"},
-    "ui.provider_import_magpie": {"en-US":"Import saved model providers","zh-CN":"导入已保存的模型服务商","zh-TW":"匯入已儲存的模型服務商","ja":"保存済みモデルプロバイダーをインポート","ko":"저장된 모델 공급자 가져오기"},
+    "ui.provider_import_magpie": {"en-US":"Magpie","zh-CN":"Magpie","zh-TW":"Magpie","ja":"Magpie","ko":"Magpie"},
     "ui.provider_import_magpie_hint": {"en-US":"Import saved providers and accounts from this Mac","zh-CN":"导入本机已保存的服务商和账号","zh-TW":"匯入本機已儲存的服務商與帳號","ja":"この Mac に保存されたプロバイダーとアカウントをインポート","ko":"이 Mac에 저장된 공급자와 계정을 가져오기"},
     "ui.provider_importing": {"en-US":"Importing…","zh-CN":"导入中…","zh-TW":"匯入中…","ja":"インポート中…","ko":"가져오는 중…"},
     "ui.provider_imported": {"en-US":"Imported","zh-CN":"已导入","zh-TW":"已匯入","ja":"インポート済み","ko":"가져옴"},
