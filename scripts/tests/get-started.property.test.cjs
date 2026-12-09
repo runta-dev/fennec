@@ -15,9 +15,9 @@ const AGENTS = [
   { id: 'pi', name: 'Pi', icon: 'pi.svg', installed: true, cloudSupported: true },
   { id: 'cursor', name: 'Cursor', icon: 'cursor.svg', installed: true, cloudSupported: true },
 ];
-const PROBLEM_STAGES = ['failed', 'offline', 'disabled', 'credentials_required'];
+const PROBLEM_STAGES = ['failed', 'offline', 'disabled', 'credentials_required', 'unreachable'];
 const CHECKING_STAGES = ['', 'connecting', 'checking', 'installing', 'syncing'];
-const ALL_STAGES = ['agents_installed', 'starting', ...PROBLEM_STAGES, ...CHECKING_STAGES];
+const ALL_STAGES = ['agents_installed', 'allocating', 'starting', ...PROBLEM_STAGES, ...CHECKING_STAGES];
 
 // The card in a signed-in panel listing some of AGENTS, with the panel's
 // render functions as the hooks get-started.js wraps.
@@ -27,6 +27,7 @@ function load(r) {
   const detected = AGENTS.filter(() => r.int(4));
   const ctx = {
     Date: { now: () => clock.now },
+    translate: text => text,
     document: { createElement: tag => new El(tag), querySelector: sel => ({ '#agents': agents, '#agent-list': list }[sel] || null) },
     send: action => sent.push(action),
     setTimeout: () => 1, clearTimeout() {},
@@ -44,9 +45,9 @@ function load(r) {
     ctx, card, sent, clock,
     count: () => card.querySelector('.gs-count').textContent,
     stepDone: n => card.querySelectorAll('.gs-step')[n - 1].classList.contains('done'),
-    prepare: (stage, preparedBefore) => {
+    prepare: (stage, ready, preparedBefore = false) => {
       ctx.fennecPreparationStage = stage;
-      ctx.renderPreparation({ stage, prepared_before: String(preparedBefore) });
+      ctx.renderPreparation({ stage, session_service_ready: ready, prepared_before: String(preparedBefore) });
     },
   };
 }
@@ -66,22 +67,22 @@ test('property: Get started never shows the cloud computer ready while Runta is 
       if (stage !== 'starting') continue;
       assert.equal(s.card.hidden, false);
       assert.equal(s.stepDone(1), false, `step 1 done at stage starting (event ${i})`);
-      for (const chip of s.card.querySelectorAll('.gs-chip')) assert.equal(chip.disabled, true, 'an agent chip is enabled while the computer is starting');
+      assert.equal(s.card.querySelectorAll('.gs-chip').length, 0, 'agent choices shown while the computer is starting');
     }
   });
 });
 
-test('property: a cloud computer prepared before counts as ready unless a problem is reported', () => {
+test('property: cloud readiness requires current session service evidence, never a saved checkpoint', () => {
   property(60, r => {
     const s = load(r);
     for (let i = 0; i < 1 + r.int(10); i++) {
       s.clock.now += r.pick([0, 2000, 16_000, 40_000]);
-      const preparedBefore = r.bool();
+      const ready = r.bool();
       const stage = r.pick(ALL_STAGES);
-      s.prepare(stage, preparedBefore);
-      if (!preparedBefore || stage === 'starting' || PROBLEM_STAGES.includes(stage)) continue;
-      assert.equal(s.stepDone(1), true, `step 1 not done for stage ${JSON.stringify(stage)} with prepared_before (event ${i})`);
-      assert.ok(s.card.querySelectorAll('.gs-chip').every(chip => chip.title !== '[[i18n:ui.gs_wait_for_cloud]]'), 'chips still wait for the cloud');
+      s.prepare(stage, ready, r.bool());
+      const expected = ready && !['allocating', 'starting', ...PROBLEM_STAGES].includes(stage);
+      assert.equal(s.stepDone(1), expected, `stage ${stage}, session_service_ready ${ready}`);
+      if (!expected) assert.equal(s.card.querySelectorAll('.gs-chip').length, 0);
     }
   });
 });
@@ -98,7 +99,7 @@ test('property: any live session of a selected agent completes the last Get star
       ? { id: 'term-' + i, state, labels: { 'fennec.agent': agent, 'fennec.session': 'session-' + i } }
       : { id: 'term-' + i, state, agent }));
     s.ctx.lastSessionTerminals = terminals;
-    s.ctx.fennecPreparationStage = 'agents_installed';
+    s.prepare('agents_installed', true);
     for (const id of selected) { s.ctx.takeoverAgents.add(id); s.ctx.activeTakeoverAgents.add(id); }
     for (let i = 0; i < 1 + r.int(3); i++) s.ctx.renderHerdrSessions(terminals);
     const expected = sessions.some(({ agent, state }) => state === 'live' && selected.includes(agent));
@@ -129,13 +130,13 @@ test('property: re-rendering Get started with unchanged state never rebuilds the
 });
 
 // Once its condition has stayed false for the whole hold, the step undoes itself.
-test('property: a done Get started step survives state gaps shorter than the hold', () => {
+test('property: an enabled agent survives short refresh gaps only while the cloud stays ready', () => {
   const HOLD = 15_000;
   property(60, r => {
     const s = load(r);
     const agent = r.pick(s.ctx.detectedAgents).id;
     s.ctx.takeoverAgents.add(agent); s.ctx.activeTakeoverAgents.add(agent);
-    s.prepare('agents_installed', false);
+    s.prepare('agents_installed', true);
     assert.equal(s.count(), '2 / 3');
     let gap = 0;
     for (let i = 0; i < 1 + r.int(8); i++) {
@@ -144,12 +145,14 @@ test('property: a done Get started step survives state gaps shorter than the hol
       gap += step; s.clock.now += step;
       s.ctx.fennecPreparationStage = r.pick(CHECKING_STAGES);
       if (r.bool()) s.ctx.activeTakeoverAgents.delete(agent);
-      s.prepare(s.ctx.fennecPreparationStage, false);
+      s.prepare(s.ctx.fennecPreparationStage, true);
       assert.equal(s.count(), '2 / 3', `a step undid itself ${gap} ms into a gap (event ${i})`);
     }
     s.clock.now += HOLD;
     s.ctx.activeTakeoverAgents.delete(agent);
     s.ctx.renderAgents(s.ctx.detectedAgents);
-    assert.equal(s.count(), '0 / 3', 'steps outlived the hold');
+    assert.equal(s.count(), '1 / 3', 'agent step outlived the hold');
+    s.prepare('checking', false, true);
+    assert.equal(s.count(), '0 / 3', 'saved readiness outlived current evidence');
   });
 });

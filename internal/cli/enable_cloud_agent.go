@@ -53,11 +53,13 @@ var confirmedModelWait, confirmedModelPoll = 20 * time.Second, 500 * time.Millis
 
 // waitForConfirmedModels lists the cloud gateway's models until one belongs
 // to a confirmed provider, or wait runs out. It returns the last list seen.
-func waitForConfirmedModels(ctx context.Context, list func(context.Context) ([]string, error), providers []string, wait, poll time.Duration) ([]string, error) {
+func waitForConfirmedModels(ctx context.Context, list func(context.Context) ([]string, error), providers []string, wait, poll time.Duration, unavailable ...func(context.Context) bool) ([]string, error) {
 	ctx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
 	var models []string
 	var err error
+	var exhausted <-chan struct{}
+	checking, terminal := false, false
 	for {
 		step, stop := context.WithTimeout(ctx, 5*time.Second)
 		var listed []string
@@ -70,7 +72,36 @@ func waitForConfirmedModels(ctx context.Context, list func(context.Context) ([]s
 				return models, nil
 			}
 		}
+		// A terminal provider response is advisory until a fresh catalog read
+		// confirms it. Models arriving during that response always win.
+		if terminal {
+			if err == nil {
+				return models, errConfirmedModelsUnavailable
+			}
+			terminal, checking = false, false
+		}
+		if !checking && err == nil && len(unavailable) > 0 {
+			checking = true
+			done := make(chan struct{})
+			exhausted = done
+			go func() {
+				for {
+					if unavailable[0](ctx) {
+						close(done)
+						return
+					}
+					select {
+					case <-ctx.Done():
+						return
+					case <-time.After(poll):
+					}
+				}
+			}()
+		}
 		select {
+		case <-exhausted:
+			terminal = true
+			exhausted = nil
 		case <-ctx.Done():
 			if err == nil {
 				err = ctx.Err()
@@ -147,7 +178,21 @@ func (s *daemonServices) configureConfirmedAgent(ctx context.Context, epoch uint
 			return models, json.Unmarshal(raw, &models)
 		}
 		started := time.Now()
-		models, err := waitForConfirmedModels(ctx, list, providers, confirmedModelWait, confirmedModelPoll)
+		unavailable := func(ctx context.Context) bool {
+			read := c.Additional["magpie.providers"]
+			if read == nil {
+				return false
+			}
+			probe, stop := context.WithTimeout(ctx, 2*time.Second)
+			defer stop()
+			result, err := read(probe, json.RawMessage(`{"method":"GET","path":"/api/providers"}`))
+			if err != nil {
+				return false
+			}
+			raw, ok := result.(json.RawMessage)
+			return ok && confirmedProvidersUnavailable(raw, providers, started)
+		}
+		models, err := waitForConfirmedModels(ctx, list, providers, confirmedModelWait, confirmedModelPoll, unavailable)
 		picked := pickConfirmedModel(route, models, providers)
 		log.Printf("agent enable: agent=%s stage=model_wait elapsed_ms=%d offered=%d wanted=%q picked=%q error=%v", route.Agent, time.Since(started).Milliseconds(), len(models), route.Model, picked, err)
 		if picked == "" {
