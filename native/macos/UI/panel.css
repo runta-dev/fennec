@@ -915,6 +915,7 @@ nav button{padding:3px 7px}
 .provider-form>.provider-action:not([type=submit]):hover{background:color-mix(in srgb,var(--text) 6%,transparent)}
 .provider-form>.provider-action:not([type=submit]):active{background:color-mix(in srgb,var(--text) 11%,transparent)}
 .provider-signin{padding:8px 0}
+.provider-add-head{min-height:44px;padding:8px 11px}
 .provider-add-head .agent-name{color:var(--muted)}
 .provider-add-head:hover .agent-name{color:var(--text)}
 .provider-add-plus{display:grid;place-items:center;color:var(--muted)}
@@ -943,10 +944,26 @@ nav button{padding:3px 7px}
 .provider-remove>.provider-action.danger:hover{color:#e0564c}
 .provider-confirm span{font-size:12px}
 #providers .card:has(#provider-list:empty){display:none}
-.providers-empty{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:2px;margin:0;padding:28px 12px;font-size:12.5px;line-height:1.5;color:var(--muted)}
-.providers-empty-action{border:0;border-radius:4px;background:transparent;box-shadow:none;padding:2px 5px;font-size:12.5px;font-weight:500;line-height:1.5;color:var(--text);transition:background-color .12s ease}
-.providers-empty-action:hover{background:color-mix(in srgb,var(--text) 6%,transparent);filter:none}
-.providers-empty-action:active{background:color-mix(in srgb,var(--text) 12%,transparent)}
+.providers-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:6px;margin:0;padding:44px 20px}
+.providers-empty-title{font-size:13.5px;font-weight:500;line-height:1.4;color:var(--text)}
+.providers-empty-desc{margin:0;max-width:250px;font-size:12px;line-height:1.45;color:var(--muted)}
+.providers-empty-action{margin-top:10px;height:32px;padding:0 14px;border:1px solid var(--text);border-radius:8px;background:var(--text);color:var(--card);box-shadow:none;font-size:12.5px;font-weight:500;line-height:30px;transition:opacity .12s ease}
+.providers-empty-action:hover{opacity:.88;filter:none}
+.providers-empty-action:active{opacity:.76}
+.provider-skeleton-row{display:flex;align-items:center;gap:10px;min-height:58px;padding:10px 11px}
+.provider-skeleton-icon{flex:none;width:18px;height:18px;border-radius:5px}
+.provider-skeleton-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:7px}
+.provider-skeleton-top{display:flex;align-items:center;gap:7px}
+.provider-skeleton-name{height:12px;border-radius:4px}
+.provider-skeleton-tag{height:14px;border-radius:4px}
+.provider-skeleton-sub{height:10px;border-radius:4px}
+.provider-skeleton-arrow{flex:none;width:10px;height:10px;border-radius:3px;margin-left:auto}
+.agent-skeleton-row{display:flex;align-items:center;gap:10px;height:38px;padding:5px 12px}
+.agent-skeleton-icon{flex:none;width:18px;height:18px;border-radius:5px}
+.agent-skeleton-name{height:12px;border-radius:4px}
+.agent-skeleton-loc{flex:none;width:54px;height:11px;border-radius:4px;margin-left:auto}
+.tailnet-skeleton-bar{height:11px;border-radius:4px}
+.tailnet-skeleton-val{margin-left:auto}
 /* FEN-1182: the cloud computer has no model yet; reason plus the way out, not a dead picker. */
 .agent-model-empty{margin-top:12px;padding:0 2px}
 .agent-model-empty-text{margin:0;color:var(--muted);font-size:12px;line-height:1.45}

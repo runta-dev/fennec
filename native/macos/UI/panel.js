@@ -242,12 +242,51 @@ function tab(name) {
 let providerUsage = null;
 let providerUsageError = false;
 const expandedProviders = new Set();
+function renderProvidersSkeleton(list) {
+  const specs = [
+    [76, 44, 148],
+    [94, 58, 126],
+    [68, 40, 138],
+  ];
+  const wrap = document.createElement('div');
+  wrap.className = 'provider-skeleton-list';
+  wrap.setAttribute('aria-hidden', 'true');
+  for (const [nameW, tagW, subW] of specs) {
+    const row = document.createElement('div');
+    row.className = 'provider-row provider-skeleton-row';
+    const icon = document.createElement('span');
+    icon.className = 'setting-skeleton provider-skeleton-icon';
+    const text = document.createElement('div');
+    text.className = 'provider-skeleton-text';
+    const top = document.createElement('div');
+    top.className = 'provider-skeleton-top';
+    const name = document.createElement('span');
+    name.className = 'setting-skeleton provider-skeleton-name';
+    name.style.width = nameW + 'px';
+    const tag = document.createElement('span');
+    tag.className = 'setting-skeleton provider-skeleton-tag';
+    tag.style.width = tagW + 'px';
+    top.append(name, tag);
+    const sub = document.createElement('span');
+    sub.className = 'setting-skeleton provider-skeleton-sub';
+    sub.style.width = subW + 'px';
+    text.append(top, sub);
+    const arrow = document.createElement('span');
+    arrow.className = 'setting-skeleton provider-skeleton-arrow';
+    row.append(icon, text, arrow);
+    wrap.append(row);
+  }
+  list.replaceChildren(wrap);
+}
 window.renderProvidersLoading = () => {
-  if (!providerUsage && !providerUsageError && !providerManagementError) {
+  const hasCached = (providerManagement?.providers?.length || 0) > 0 || (providerUsage?.providers?.length || 0) > 0;
+  if (!hasCached && !providerUsageError && !providerManagementError) {
     const status = document.querySelector('#providers-status');
-    status.hidden = false;
-    status.className = 'runtime-note';
-    status.textContent = translate('[[i18n:ui.loading]]');
+    const list = document.querySelector('#provider-list');
+    status.hidden = true;
+    status.replaceChildren();
+    list.setAttribute('aria-busy', 'true');
+    if (!list.querySelector('.provider-skeleton-list')) renderProvidersSkeleton(list);
   }
 };
 window.renderProviders = value => {
@@ -278,21 +317,35 @@ window.renderProviders = value => {
   groups.clear();
   for (const [key, accounts] of ordered) groups.set(key, accounts);
   document.querySelector('#provider-count').textContent = groups.size;
+  let isProvidersLoading = false;
   if (providerUsageError || providerManagementError) {
+    list.setAttribute('aria-busy', 'false');
     status.hidden = false;
     status.className = 'runtime-note';
     status.textContent = translate('[[i18n:ui.providers_unavailable]]');
     if (providerManagementError) status.append(' ', providerButton('retry', () => loadProviderManagement()));
   } else if (groups.size === 0 && (!providerManagement || !providerUsage || providerManagementLoading)) {
-    status.hidden = false;
+    isProvidersLoading = true;
+    status.hidden = true;
     status.className = 'runtime-note';
-    status.textContent = translate('[[i18n:ui.loading]]');
+    status.replaceChildren();
+    list.setAttribute('aria-busy', 'true');
+    renderProvidersSkeleton(list);
   } else if (groups.size === 0 && !providerAddOpen) {
-    status.hidden = false;
-    status.className = 'providers-empty';
-    const label = document.createElement('span');
-    label.dataset.i18n = 'ui.providers_empty';
-    label.textContent = translate('[[i18n:ui.providers_empty]]');
+    list.setAttribute('aria-busy', 'false');
+    status.hidden = true;
+    status.className = 'runtime-note';
+    status.replaceChildren();
+    const empty = document.createElement('div');
+    empty.className = 'providers-empty';
+    const title = document.createElement('div');
+    title.className = 'providers-empty-title';
+    title.dataset.i18n = 'ui.providers_empty_title';
+    title.textContent = translate('[[i18n:ui.providers_empty_title]]');
+    const desc = document.createElement('p');
+    desc.className = 'providers-empty-desc';
+    desc.dataset.i18n = 'ui.providers_empty';
+    desc.textContent = translate('[[i18n:ui.providers_empty]]');
     const action = document.createElement('button');
     action.type = 'button';
     action.className = 'providers-empty-action';
@@ -300,11 +353,14 @@ window.renderProviders = value => {
     action.textContent = translate('[[i18n:ui.provider_add]]');
     action.onclick = () => {
       providerAddOpen = true;
+      window.loadLocalProviderImports?.(true);
       window.renderProviders();
       document.querySelector('.provider-add-sheet input.provider-find')?.focus({preventScroll:true});
     };
-    status.replaceChildren(label, action);
+    empty.append(title, desc, action);
+    list.append(empty);
   } else {
+    list.setAttribute('aria-busy', 'false');
     status.hidden = true;
     status.className = 'runtime-note';
     status.replaceChildren();
@@ -482,6 +538,29 @@ window.renderAgents = agents => {
   const visible = top.length && extra.length && !showMoreAgents ? top : [...top, ...extra];
   document.querySelector('#count').textContent = shown.length;
   // An empty list before discovery reports is still loading, not empty.
+  if (!agents.length) {
+    const widths = [110, 82, 96, 118, 48];
+    const wrap = document.createElement('div');
+    wrap.className = 'agent-skeleton-list';
+    wrap.setAttribute('aria-hidden', 'true');
+    for (const width of widths) {
+      const row = document.createElement('div');
+      row.className = 'agent agent-skeleton-row';
+      const icon = document.createElement('span');
+      icon.className = 'setting-skeleton agent-skeleton-icon';
+      const name = document.createElement('span');
+      name.className = 'setting-skeleton agent-skeleton-name';
+      name.style.width = width + 'px';
+      const loc = document.createElement('span');
+      loc.className = 'setting-skeleton agent-skeleton-loc';
+      row.append(icon, name, loc);
+      wrap.append(row);
+    }
+    list.setAttribute('aria-busy', 'true');
+    list.append(wrap);
+    return;
+  }
+  list.setAttribute('aria-busy', 'false');
   if (agents.length && !shown.length) {
     const empty = document.createElement('div');
     empty.className = 'runtime-empty';

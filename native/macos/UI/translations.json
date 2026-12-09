@@ -150,6 +150,7 @@
     "ui.provider_action_failed": {"en-US":"Could not complete this action. Try again.","zh-CN":"未能完成操作，请重试。","zh-TW":"未能完成操作，請重試。","ja":"操作を完了できませんでした。もう一度お試しください。","ko":"작업을 완료할 수 없습니다. 다시 시도하세요."},
     "ui.machines": {"en-US": "Machines", "zh-CN": "机器", "zh-TW": "機器", "ja": "マシン", "ko": "머신"},
     "ui.providers": {"en-US": "Providers", "zh-CN": "服务商", "zh-TW": "服務商", "ja": "プロバイダー", "ko": "제공업체"},
+    "ui.providers_empty_title": {"en-US":"No model providers yet","en-GB":"No model providers yet","zh-CN":"尚未添加模型服务商","zh-TW":"尚未新增模型服務商","ja":"モデルプロバイダーがありません","ko":"모델 공급자가 없습니다"},
     "ui.providers_empty": {"en-US":"Add an account or API key to use models.","en-GB":"Add an account or API key to use models.","zh-CN":"添加账号或 API 密钥后即可使用模型。","zh-TW":"新增帳號或 API 金鑰後即可使用模型。","ja":"アカウントまたは API キーを追加するとモデルを利用できます。","ko":"계정 또는 API 키를 추가하면 모델을 사용할 수 있습니다."},
     "ui.providers_sign_in": {"en-US":"Sign in to an agent","zh-CN":"登录智能体","zh-TW":"登入智慧代理","ja":"エージェントにサインイン","ko":"에이전트에 로그인"},
     "ui.providers_unavailable": {"en-US":"Could not refresh usage. Try again shortly.","zh-CN":"暂时无法刷新用量，请稍后重试。","zh-TW":"暫時無法重新整理用量，請稍後再試。","ja":"使用量を更新できません。しばらくしてからお試しください。","ko":"사용량을 새로 고칠 수 없습니다. 잠시 후 다시 시도하세요."},
