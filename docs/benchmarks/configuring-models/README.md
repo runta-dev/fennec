@@ -106,3 +106,25 @@ provider catalog and applied configuration. The 100x target is achieved for
 local prerequisite resolution, not established for successful end-to-end
 configuration. Cold model availability is a separate remaining dependency;
 FEN-1267 observed 3.65 s there with runtime installation already overlapped.
+
+### Installed build and interrupted UI retest
+
+`85042b2e` installed on Jarvis as **0.3.12091954-dev**, 2026-12-09
+19:55:19 (UTC+8). Installer verified matching daemon build ID, authorization
+and connected relay. Integration and appearance were preserved. This warm
+startup's complete `configuring_routes` stage was 862 ms; configured Codex's
+cloud route operation took 284 ms. It is not comparable to the canceled cold
+130 s observation above.
+
+The same UI benchmark at 19:55:49 (UTC+8) failed before pressing Confirm:
+`Open the Get started agent confirmation dialog first`. Subsequent read-only
+inspection established `CGSSessionScreenIsLocked=Yes`. No optimized real-click
+result is claimed from this failed attempt. The owner has been asked to unlock
+Jarvis so the exact same tool/workload can complete the comparison.
+
+Build admission note: run the build-only phase via `build-exec`, then reuse the
+signed artifact for installation outside that build lease, retaining the
+installer's install lock and build-idle gate. Running an installing script
+inside build-exec can wait on its own shared build lease. This run terminated
+only its own waiting installer after BUILD_OK, released its build lease, then
+reused the signed artifact; it did not terminate another build.
