@@ -108,6 +108,21 @@ func Operate(ctx context.Context, r *runtime.LocalRuntime, o Operation) (json.Ra
 		return marshal(report, err)
 	case "connector_prepare":
 		return marshal(localssh.BootstrapExistingLink(ctx, r.Home, *o.Connector))
+	case "enable_agent_sync":
+		started := time.Now()
+		report, err := agentservice.Default(r.Home).SyncMagpie(ctx, o.MagpieCredentials)
+		if err != nil {
+			return nil, err
+		}
+		if err := setup.ShowMagpieProviders(r.Home, o.ShowProviders); err != nil {
+			return nil, err
+		}
+		synced := time.Now()
+		results, err := setup.EnableCloudAgent(ctx, r.Home, o.Routes[0])
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(map[string]any{"migration": report, "results": results, "timings_ms": map[string]float64{"credential_sync": float64(synced.Sub(started).Microseconds()) / 1000, "configuration": float64(time.Since(synced).Microseconds()) / 1000}})
 	case "enable_agent":
 		return marshal(setup.EnableCloudAgent(ctx, r.Home, o.Routes[0]))
 	case "reconcile_routes":

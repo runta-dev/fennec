@@ -378,8 +378,9 @@
     if (running && active[0]) reportOnboardingStep('agent_enabled', active[0].id);
     if (started) reportOnboardingStep('first_cloud_session', sessionAgent || active[0]?.id || '');
     const doneCount = [ready, running, started].filter(Boolean).length;
-    const pendingAgent = candidates().find(agent => agent.id === enableResult?.agent && enableResult.status !== 'configured')
-      || candidates().find(agent => takeoverAgents.has(agent.id) && !activeTakeoverAgents.has(agent.id));
+    // A saved location is not an operation the person just started. Until
+    // Confirm, step 2 offers agent choices while background restoration runs.
+    const pendingAgent = candidates().find(agent => agent.id === enableResult?.agent && enableResult.status !== 'configured');
     const waiting = !ready ? 'cloud' : running ? ''
       : !candidates().length && discovery !== 'loaded' ? 'agents'
       : !selectionKnown ? 'selection' : pendingAgent ? 'configuration' : '';

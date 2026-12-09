@@ -2109,7 +2109,14 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
                 guard let self, self.accountEpoch == epoch else { return }
                 OnboardingBenchmark.record("enable_reply", attempt: self.onboardingAttempt)
                 switch result {
-                case .success:
+                case .success(let value):
+                    // The mutation reply already carries verified active agents.
+                    // Apply it now instead of waiting for the next state poll.
+                    self.viewRevision += 1
+                    if let services = value as? [String:Any], let selected = services["selected"] as? [String], let active = services["active"] as? [String] {
+                        self.takeoverAgents = Set(selected)
+                        self.render("renderTakeover", [["agents":selected,"activeAgents":services["broker_ready"] as? Bool == true ? active : [],"changing":false,"selectionKnown":true]])
+                    }
                     self.configureDefaultLoginItem()
                     self.render("resetNativeAccountViews")
                     self.render("renderAgentEnableResult", [["agent":agent,"status":"configured"]])

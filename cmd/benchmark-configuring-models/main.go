@@ -22,9 +22,17 @@ func main() {
 	click := flag.Bool("click-confirm", false, "press an already-open Get started Confirm dialog and wait for rendered 2 / 3; imports the selected agent's credentials")
 	label := flag.String("label", "", "version/commit and workload label")
 	timeout := flag.Duration("timeout", 60*time.Second, "rendered UI timeout")
+	repeat := flag.Int("repeat", 0, "run N real Codex enable clicks using opt-in WebView frame timestamps; cycles Run in cloud with credentials retained")
 	flag.Parse()
 	enc := json.NewEncoder(os.Stdout)
 	enc.Encode(map[string]any{"kind": "provenance", "time": time.Now().Format(time.RFC3339Nano), "label": *label, "location": "unknown", "network": "unknown", "destination": "unknown", "region": "unknown"})
+	if *repeat > 0 {
+		if err := runSeries(*repeat, *label, *timeout, enc); err != nil {
+			enc.Encode(map[string]any{"kind": "error", "error": err.Error()})
+			os.Exit(1)
+		}
+		return
+	}
 	offset := int64(0)
 	if *logPath == "" && *click {
 		*logPath = filepath.Join(os.Getenv("HOME"), ".config/fennec/logs/fennec-"+time.Now().Format("2006-01-02")+".log")

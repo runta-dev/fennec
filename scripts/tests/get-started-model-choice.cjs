@@ -87,3 +87,14 @@ t('model_selection_required is not a choice in step 2 either', () => {
   assert.doesNotMatch(s.card.textContent, /choose_a_model/);
   assert.match(s.card.byClass('gs-fix')[0].textContent, /import_from_this_mac/);
 });
+
+t('a saved cloud selection does not show configuration before Confirm', () => {
+  const s = load(); s.ctx.translate = text => text;
+  s.ctx.detectedAgents = [codex];
+  s.ctx.takeoverAgents = new Set(['codex']);
+  s.prefs({}); s.ctx.renderPreparation({session_service_ready:true});
+  assert.doesNotMatch(s.card.textContent, /configuring_agent_models/);
+  assert.match(s.card.textContent, /gs_pick_an_agent/);
+  s.ctx.renderAgentEnableResult({agent:'codex',status:'pending'});
+  assert.match(s.card.textContent, /configuring_agent_models/);
+});

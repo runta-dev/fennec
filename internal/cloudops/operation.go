@@ -172,10 +172,15 @@ func (o Operation) Validate() error {
 	if o.Kind == "model_accounts" && o.Accounts != nil {
 		return setup.ValidateModelAccountsRequest(*o.Accounts)
 	}
-	if o.Kind == "enable_agent" && len(o.Routes) != 1 {
+	if (o.Kind == "enable_agent" || o.Kind == "enable_agent_sync") && len(o.Routes) != 1 {
 		return fmt.Errorf("one agent route required")
 	}
-	if o.Kind == "reconcile_routes" || o.Kind == "enable_agent" {
+	if o.Kind == "enable_agent_sync" {
+		if err := setup.ValidateMagpieCredentials(o.MagpieCredentials); err != nil {
+			return err
+		}
+	}
+	if o.Kind == "reconcile_routes" || o.Kind == "enable_agent" || o.Kind == "enable_agent_sync" {
 		if len(o.MagpieCredentials) > 0 {
 			if err := setup.ValidateMagpieCredentials(o.MagpieCredentials); err != nil {
 				return err

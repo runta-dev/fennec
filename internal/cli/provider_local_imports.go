@@ -454,6 +454,33 @@ func (s *daemonServices) importAgentProviderOnDemand(ctx context.Context, epoch 
 			files, _ = setup.ScopeMagpieStores(local, providers, consent)
 		}
 	}
+	// Confirm authorizes this scoped payload. When the wanted model is known,
+	// let the cloud sync and verify it in one resident request; no stale cache
+	// is used as evidence of successful configuration.
+	if len(files) > 0 && newDesktopSettings(s.home).value.magpieFor(configAgent) && agentID != agent.CodexDesktopID {
+		route, err := confirmedAgentRoute(s.home, user, configAgent, providers, nativeSource)
+		if err != nil {
+			return err
+		}
+		if route.Problem == "" && modelOfProviders(route.Model, providers) && channel != nil {
+			if transport := channel.peekAlive(); transport != nil && transport.Supports("enable_agent_sync") {
+				configured, err := s.syncConfirmedAgent(ctx, epoch, user, route, files, transport, c)
+				if err != nil {
+					return err
+				} // Never replay an uncertain mutation.
+				s.resendNativeSignIn(configAgent)
+				_ = os.Remove(checkpointPath(s.home))
+				go refreshCloudModelCatalog(context.Background(), s, c, nil)
+				if configured {
+					return nil
+				}
+				// An explicit model_unavailable result proves sync completed
+				// but the newly imported provider has not listed this model.
+				// Retain the bounded catalog wait/fallback without reimporting.
+				return s.configureConfirmedAgent(ctx, epoch, route, providers, c)
+			}
+		}
+	}
 	if len(files) > 0 {
 		if err := s.syncFilesToCloudMagpie(ctx, channel, c, files, configAgent); err != nil {
 			return err
