@@ -245,7 +245,9 @@ func (s *daemonServices) syncFilesToCloudMagpie(ctx context.Context, channel *te
 	step, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	var raw json.RawMessage
-	raw, err = transport.Operate(step, cloudops.Operation{Kind: "magpie_credentials_sync", MagpieCredentials: files})
+	var metrics map[string]float64
+	raw, metrics, err = transport.OperateMeasured(step, cloudops.Operation{Kind: "magpie_credentials_sync", MagpieCredentials: files})
+	log.Printf("agent enable: agent=%s stage=credential_sync timings_ms=%v error_kind=%s", agent, metrics, telemetry.ErrorKind(err))
 	if err != nil {
 		return err
 	}
@@ -351,6 +353,10 @@ func installProviderLocalImports(s *daemonServices, c *controlplane.Controller) 
 // credentials (from native agent sign-in or installed local Magpie) into cloud
 // Magpie when the user enables Run in cloud.
 func (s *daemonServices) importAgentProviderOnDemand(ctx context.Context, epoch uint64, agentID string, c *controlplane.Controller) error {
+	started := time.Now()
+	defer func() {
+		log.Printf("agent enable: agent=%s stage=import_and_configure elapsed_ms=%d", agentID, time.Since(started).Milliseconds())
+	}()
 	configAgent := agentID
 	if configAgent == agent.CodexDesktopID {
 		configAgent = "codex"
@@ -418,8 +424,16 @@ func (s *daemonServices) importAgentProviderOnDemand(ctx context.Context, epoch 
 			kind = telemetry.ErrorKind(nativeErr)
 		}
 		telemetry.Onboarding("credential_import", "failed", configAgent, telemetry.Fields{"error": kind})
+		return &control.Fault{Code: "credentials_required", Message: "Sign in to the agent first"}
 	}
 	_ = os.Remove(checkpointPath(s.home))
+	if newDesktopSettings(s.home).value.magpieFor(configAgent) && agentID != agent.CodexDesktopID {
+		route, err := confirmedAgentRoute(s.home, user, configAgent, providers, nativeSource)
+		if err != nil {
+			return err
+		}
+		return s.configureConfirmedAgent(ctx, epoch, route, c)
+	}
 	return nil
 }
 

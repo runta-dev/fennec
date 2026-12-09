@@ -34,6 +34,10 @@
   let waitingFor = '';
   let waitTimer = null;
   let waitExpired = false;
+  let waitStarted = 0;
+  let waitStage = '';
+  let enableResult = null;
+  window.renderAgentEnableResult = value => { enableResult = value; trackWait(''); render(); };
   let coverage = null; // last renderTerminalCoverage reply
   let coverageAsked = 0;
   let coverageKey = '';
@@ -123,11 +127,31 @@
   }
 
   function trackWait(reason) {
-    if (reason === waitingFor) return;
+    const stage = reason === 'cloud' ? window.fennecPreparationStage || '' : '';
+    if (reason === waitingFor && stage === waitStage) return;
     if (waitTimer) clearTimeout(waitTimer);
+    if (reason !== waitingFor) waitStarted = Date.now();
     waitingFor = reason;
+    waitStage = stage;
     waitExpired = false;
-    waitTimer = reason ? setTimeout(() => { waitTimer = null; waitExpired = true; render(); }, 30_000) : null;
+    // Cold allocation and first installation took 26–32s on Jarvis. A
+    // progressing startup is not a failure at 30s: bound stalls and total time.
+    const delay = reason === 'cloud' ? Math.max(0, Math.min(60_000, 180_000 - (Date.now() - waitStarted))) : 30_000;
+    waitTimer = reason ? setTimeout(() => { waitTimer = null; waitExpired = true; render(); }, delay) : null;
+  }
+
+  function agentProblem(status) {
+    return ({
+      login_required: '[[i18n:ui.sign_in_again_to_continue_setup]]',
+      credentials_required: '[[i18n:ui.sign_in_to_the_agents_you_want_to_use_on_your_mac_then_retry]]',
+      credentials_unavailable: '[[i18n:ui.sign_in_to_the_agents_you_want_to_use_on_your_mac_then_retry]]',
+      consent_required: '[[i18n:ui.choose_a_model]]',
+      model_selection_required: '[[i18n:ui.choose_a_model]]',
+      model_unavailable: '[[i18n:ui.choose_a_model]]',
+      model_authentication_required: '[[i18n:ui.model_credentials_expired_sign_in_again]]',
+      model_access_denied: '[[i18n:ui.model_access_denied_check_your_provider_s_limits]]',
+      not_ready: '[[i18n:ui.cloud_computer_is_not_ready]]',
+    })[status] || '[[i18n:ui.model_configuration_failed]]';
   }
 
   function preparationNote() {
@@ -151,7 +175,7 @@
     const body = el('div', 'gs-body');
     if (waiting) {
       const problem = failed || waitExpired;
-      const message = waitExpired && !failed ? '[[i18n:ui.gs_wait_timed_out]]'
+      const message = waiting === 'configuration' && typeof failed === 'string' ? agentProblem(failed) : waitExpired && !failed ? '[[i18n:ui.gs_wait_timed_out]]'
         : waiting === 'agents' ? (failed ? '[[i18n:ui.gs_agents_failed]]' : '[[i18n:ui.gs_detecting_agents]]')
         : waiting === 'configuration' ? (failed ? '[[i18n:ui.model_configuration_failed]]' : '[[i18n:ui.configuring_agent_models]]')
         : waiting === 'selection' ? '[[i18n:ui.gs_loading_selection]]' : preparationNote();
@@ -165,7 +189,10 @@
         retry.onclick = () => {
           trackWait('');
           if (waiting === 'agents') discovery = 'loading';
-          send(waiting === 'agents' ? 'refresh:agents' : 'retry-runtime');
+          if (waiting === 'configuration') {
+            const agent = candidates().find(a => a.id === enableResult?.agent) || candidates().find(a => takeoverAgents.has(a.id));
+            if (agent) window.toggleAgentRunInCloud?.(agent, {confirm: true});
+          } else send(waiting === 'agents' ? 'refresh:agents' : 'retry-runtime');
           render();
         };
         body.append(retry);
@@ -300,6 +327,7 @@
     const selectionKnown = typeof takeoverSelectionKnown !== 'undefined' && takeoverSelectionKnown;
     if (!signedIn) {
       sessionServiceReady = false;
+      enableResult = null;
       clearTimeout(terminalAnimation);
       terminalLaunch = {agent:'', state:'', text:''};
       autoExpandedStep2 = false;
@@ -332,13 +360,15 @@
     if (running && active[0]) reportOnboardingStep('agent_enabled', active[0].id);
     if (started) reportOnboardingStep('first_cloud_session', sessionAgent || active[0]?.id || '');
     const doneCount = [ready, running, started].filter(Boolean).length;
-    const pendingAgent = candidates().find(agent => takeoverAgents.has(agent.id)
-      && !['credentials_required', 'credentials_unavailable', 'consent_required', 'model_selection_required', 'model_unavailable'].includes(routeResults.get(agent.id)?.status));
+    const pendingAgent = candidates().find(agent => agent.id === enableResult?.agent && enableResult.status !== 'configured')
+      || candidates().find(agent => takeoverAgents.has(agent.id) && !activeTakeoverAgents.has(agent.id));
     const waiting = !ready ? 'cloud' : running ? ''
       : !candidates().length && discovery !== 'loaded' ? 'agents'
       : !selectionKnown ? 'selection' : pendingAgent ? 'configuration' : '';
+    const routeStatus = pendingAgent && (enableResult?.agent === pendingAgent.id && enableResult.status !== 'configured'
+      ? enableResult.status : routeResults.get(pendingAgent.id)?.status);
     const failed = waiting === 'agents' ? discovery === 'failed'
-      : waiting === 'configuration' ? ['configuration_failed', 'verification_failed'].includes(routeResults.get(pendingAgent.id)?.status)
+      : waiting === 'configuration' ? (routeStatus && !['pending', 'configured', 'configuring'].includes(routeStatus) ? routeStatus : false)
       : waiting === 'cloud' && preparationFailed;
     trackWait(waiting);
     if (running && !started) requestCoverage(false, active);

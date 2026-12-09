@@ -142,6 +142,12 @@ func reconcileCloudMagpieModel(ctx context.Context, transport magpieModelTranspo
 }
 
 func (s *daemonServices) mergeAndPublishRouteResult(epoch uint64, runtimeID string, controller *controlplane.Controller, updated setup.RouteResult) []setup.RouteResult {
+	s.mu.Lock()
+	if s.directRoutes == nil {
+		s.directRoutes = map[string]directRouteUpdate{}
+	}
+	s.directRoutes[updated.Agent] = directRouteUpdate{Epoch: epoch, Runtime: runtimeID, At: time.Now(), Result: updated}
+	s.mu.Unlock()
 	var existing []setup.RouteResult
 	if raw, err := os.ReadFile(filepath.Join(s.home, ".config/fennec/route-results.json")); err == nil {
 		_ = json.Unmarshal(raw, &existing)

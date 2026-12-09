@@ -252,7 +252,9 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 		return nil
 	}
 	installation, installationErr := installationFingerprint(home, scope, runtime.ID, withGitIdentity(versions, gitIdentity), artifacts)
-	if retained && retain[0].Terminal != nil && installationErr == nil {
+	// A creating runtime has no installed terminal yet. Do not spend a full
+	// resident-probe timeout and cleanup round trip proving that absence.
+	if !runtime.Fresh && retained && retain[0].Terminal != nil && installationErr == nil {
 		if command, err := setup.InstalledTerminalCommand(artifacts, terminalstream.ProtocolVersion); err == nil {
 			check, cancel := context.WithTimeout(ctx, 3*time.Second)
 			err = startResident(check, command)
@@ -526,6 +528,17 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 		}
 	}
 	configureRoute := func(ctx context.Context, route setup.AgentRoute) ([]setup.RouteResult, error) {
+		// Confirmation may arrive while an unrelated CLI is downloading. Read
+		// its current choice and grant, not the snapshot taken before the click.
+		fresh, err := setup.ApplyModelPreferences(credentialConsentDir(home), inputs.credentials.user, []setup.AgentRoute{route})
+		if err != nil {
+			return nil, err
+		}
+		route = fresh[0]
+		consent := credentialScope{consent: setup.LoadCloudCredentialConsent(credentialConsentDir(home), inputs.credentials.user)}
+		if consent.routeBlocked(route.Model) {
+			return []setup.RouteResult{{Agent: route.Agent, Model: route.Model, Status: "consent_required"}}, nil
+		}
 		if route.Problem != "" {
 			return []setup.RouteResult{{Agent: route.Agent, Model: route.Model, Status: route.Problem}}, nil
 		}
@@ -691,7 +704,11 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 	}
 	timingStep("install_agents")
 	err = prepareAgentsIndependently(ctx, versions, routes,
-		func(ctx context.Context, a setup.Agent) error {
+		func(ctx context.Context, a setup.Agent) (err error) {
+			started := time.Now()
+			defer func() {
+				log.Printf("session preparation agent=%s step=install elapsed_ms=%d error=%v", a.ID, time.Since(started).Milliseconds(), err)
+			}()
 			if accounts.AvailableAgents[a.ID] {
 				launchprofile.Record("prepare.binary_reused."+a.ID, time.Now(), 0)
 				return nil
@@ -717,9 +734,6 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 					status = "configured"
 				}
 				return []setup.RouteResult{{Agent: route.Agent, Status: status}}, nil
-			}
-			if inputs.credentials.routeBlocked(route.Model) {
-				return []setup.RouteResult{{Agent: route.Agent, Model: route.Model, Status: "consent_required"}}, nil
 			}
 			return configureRoute(ctx, route)
 		},

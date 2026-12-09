@@ -145,7 +145,7 @@ func (s *daemonServices) handlers(controller *controlplane.Controller) map[strin
 			} else if request.Cleanup {
 				s.settings.setAgentDisabled(request.Agent, true)
 			}
-			if request.Enabled && (request.ImportProvider || s.needsPass(request.Agent)) {
+			if request.Enabled && (!request.ImportProvider || !newDesktopSettings(s.home).value.magpieFor(request.Agent)) && s.needsPass(request.Agent) {
 				// Reconcile queues a follow-up pass when one is running, since that
 				// pass may already have captured an inventory without this agent.
 				if _, err := controller.Reconcile(ctx); err != nil {

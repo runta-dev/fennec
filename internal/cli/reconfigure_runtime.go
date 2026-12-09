@@ -15,6 +15,7 @@ import (
 )
 
 func (s *daemonServices) reconfigureExisting(ctx context.Context, epoch uint64, output io.Writer) (bool, error) {
+	preparationStarted := time.Now()
 	timings := map[string]float64{}
 	phase := time.Now()
 	mark := func(name string) {
@@ -194,12 +195,13 @@ func (s *daemonServices) reconfigureExisting(ctx context.Context, epoch uint64, 
 		return true, nil
 	}
 	emit := func(event map[string]string) error {
-		if err := json.NewEncoder(output).Encode(event); err != nil {
-			return err
-		}
 		raw, _ := json.Marshal(event)
 		var decoded map[string]json.RawMessage
 		_ = json.Unmarshal(raw, &decoded)
+		s.preserveDirectRoutes(epoch, preparationStarted, decoded)
+		if err := json.NewEncoder(output).Encode(decoded); err != nil {
+			return err
+		}
 		s.runtimeEvent(epoch, decoded)
 		return nil
 	}

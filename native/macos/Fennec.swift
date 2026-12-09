@@ -2054,11 +2054,23 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         }
         if action.hasPrefix("enable-agent:") {
             let agent = String(action.dropFirst(13))
-            mutate("takeover.set",["agent":agent,"enabled":true,"import_provider":true,"confirm_enable":true]) { [weak self] success, _ in
-                if success {
-                    self?.configureDefaultLoginItem()
-                    self?.render("resetNativeAccountViews")
+            let epoch = accountEpoch
+            viewRevision += 1
+            render("renderAgentEnableResult", [["agent":agent,"status":"pending"]])
+            control.call("takeover.set",["agent":agent,"enabled":true,"import_provider":true,"confirm_enable":true], timeout: 60) { [weak self] result in
+                guard let self, self.accountEpoch == epoch else { return }
+                switch result {
+                case .success:
+                    self.configureDefaultLoginItem()
+                    self.render("resetNativeAccountViews")
+                    self.render("renderAgentEnableResult", [["agent":agent,"status":"configured"]])
+                case .failure(let error):
+                    let code = (error as NSError).userInfo["FennecCode"] as? String ?? "configuration_failed"
+                    NSLog("Fennec enable agent %@ failed: %@", agent, error.localizedDescription)
+                    self.render("renderAgentEnableResult", [["agent":agent,"status":code]])
                 }
+                self.lastState = nil
+                self.pollState()
             }
             return
         }

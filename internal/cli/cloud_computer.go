@@ -9,6 +9,7 @@ import (
 	"fennec/internal/cloudstate"
 	"fennec/internal/cloudtarget"
 	"fennec/internal/runta"
+	"log"
 	"os"
 	hostruntime "runtime"
 	"time"
@@ -20,6 +21,7 @@ import (
 // carried as the runtime ID by every session path; Owner scopes local
 // preferences, the Mac connector's trusted devices, and fingerprints.
 type resolvedComputer struct {
+	Fresh bool
 	ID    string
 	Owner string
 }
@@ -104,7 +106,13 @@ func (c runtaComputer) Resolve(ctx context.Context, progress func(stage, id, sta
 	// Telemetry tells the resolve phases apart (FEN-1031): which one failed,
 	// how long it ran and the last runtime state seen, never an identifier.
 	phase, phaseStarted := runta.ResolveDiscover, time.Now()
-	enter := func(next string) { phase, phaseStarted = next, time.Now() }
+	enter := func(next string) {
+		log.Printf("cloud resolve phase=%s elapsed_ms=%d", phase, time.Since(phaseStarted).Milliseconds())
+		phase, phaseStarted = next, time.Now()
+	}
+	defer func() {
+		log.Printf("cloud resolve phase=%s elapsed_ms=%d", phase, time.Since(phaseStarted).Milliseconds())
+	}()
 	var last *runta.RuntimeState
 	observe := func(r runta.Runtime) {
 		state := runta.StateOf(r)
@@ -156,7 +164,7 @@ func (c runtaComputer) Resolve(ctx context.Context, progress func(stage, id, sta
 			}
 		}
 		observe(runtime)
-		computer = resolvedComputer{ID: runtime.ID, Owner: runtime.Owner}
+		computer = resolvedComputer{ID: runtime.ID, Owner: runtime.Owner, Fresh: runtime.Status == "creating"}
 		if err := resolved(computer); err != nil {
 			return "", err
 		}

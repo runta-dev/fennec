@@ -37,6 +37,7 @@ import (
 // daemonServices owns the account-scoped processes. UI clients never own these
 // contexts, pipes, credentials, preferences or reconnect timers.
 type daemonServices struct {
+	directRoutes                               map[string]directRouteUpdate
 	preparationUsableStarted                   time.Time
 	preparationUsableEpoch                     uint64
 	boardScopes                                rememberedBoardScopes
@@ -255,12 +256,15 @@ func (s *daemonServices) prepare(ctx context.Context, principal account.Principa
 		return err
 	}
 	configurationMode := newDesktopSettings(s.home).value
+	preparationStarted := time.Now()
 	events := &serviceEvents{emit: func(event map[string]json.RawMessage) {
 		if ctx.Err() == nil && newDesktopSettings(s.home).value.sameMagpie(configurationMode) {
+			s.preserveDirectRoutes(epoch, preparationStarted, event)
+			json.NewEncoder(output).Encode(event)
 			s.runtimeEvent(epoch, event)
 		}
 	}}
-	return prepareRuntime(ctx, computer, io.MultiWriter(output, events), preparationRetainer{Runtime: func(resolved resolvedComputer) error {
+	return prepareRuntime(ctx, computer, events, preparationRetainer{Runtime: func(resolved resolvedComputer) error {
 		return s.initialize(lifecycle, computer, epoch, resolved.Owner)
 	}, Inventory: func(ids []string) {
 		s.setInventory(epoch, true, ids)

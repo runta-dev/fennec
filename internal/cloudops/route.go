@@ -102,6 +102,8 @@ func Operate(ctx context.Context, r *runtime.LocalRuntime, o Operation) (json.Ra
 		return marshal(agentservice.Default(r.Home).SyncMagpie(ctx, o.MagpieCredentials))
 	case "connector_prepare":
 		return marshal(localssh.BootstrapExistingLink(ctx, r.Home, *o.Connector))
+	case "enable_agent":
+		return marshal(setup.EnableCloudAgent(ctx, r.Home, o.Routes[0]))
 	case "reconcile_routes":
 		if len(o.MagpieCredentials) > 0 {
 			if _, err := agentservice.Default(r.Home).SyncMagpie(ctx, o.MagpieCredentials); err != nil {
