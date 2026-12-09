@@ -16,6 +16,7 @@ import { YEAR_LIVE } from '../components/yearLive';
 import './landing.css';
 
 const download = '/download/fennec/latest';
+const appStore = 'https://apps.apple.com/app/fennec-by-runta/id6836194568';
 // The Fennec vs Cursor vs Codex comparison (components/Comparison.tsx) is
 // hidden for now; set this to true to show it again.
 const showComparison = false;
@@ -80,7 +81,7 @@ export default function Home() {
             <li><Check size={16}/><strong>Follow replies and commands</strong></li>
             <li><Check size={16}/><strong>Reply, stop, or start</strong></li>
           </ul>
-          <div className="mobile-actions"><a className="button primary" href="https://testflight.apple.com/join/D7rsJRPs"><Smartphone size={17}/>Get the iPhone beta<ArrowUpRight size={16}/></a></div>
+          <div className="mobile-actions"><a className="button primary" href={appStore}><Smartphone size={17}/>Download on the App Store<ArrowUpRight size={16}/></a></div>
         </div>
         <figure className="mobile-stage" aria-label="Fennec for iPhone"><MobileShowcase/></figure>
       </section>
