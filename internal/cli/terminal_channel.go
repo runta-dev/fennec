@@ -50,6 +50,7 @@ type terminalChannel struct {
 	wake             chan struct{}
 	checkStatus      func(context.Context) string
 	statusChecked    bool
+	statusCheckedAt  time.Time
 	statusChecking   chan struct{}
 	unreachableCause string
 }
@@ -295,6 +296,7 @@ func (channel *terminalChannel) get(ctx context.Context) (*terminalstream.Transp
 				if reused {
 					channel.downSince = time.Time{}
 					channel.statusChecked = false
+					channel.statusCheckedAt = time.Time{}
 					channel.unreachableCause = ""
 					channel.backoffFailures = 0
 					channel.nextRetryAt = time.Time{}
@@ -308,7 +310,7 @@ func (channel *terminalChannel) get(ctx context.Context) (*terminalstream.Transp
 					channel.backoffNetEvent = channel.network.Changes()
 				}
 				if channel.connectionFailed && !channel.downSince.IsZero() && time.Since(channel.downSince) >= unreachableAfter {
-					channel.startUnreachableCheckLocked()
+					channel.startUnreachableCheckLocked(time.Now())
 				}
 			}
 			channel.err = err
@@ -346,6 +348,7 @@ func (channel *terminalChannel) get(ctx context.Context) (*terminalstream.Transp
 						channel.retrying = false
 						channel.downSince = time.Time{}
 						channel.statusChecked = false
+						channel.statusCheckedAt = time.Time{}
 						channel.unreachableCause = ""
 						channel.err = nil
 						channel.backoffFailures = 0
@@ -532,8 +535,20 @@ func (s *daemonServices) cloudConnection(epoch uint64) string {
 	return channel.connectionStatus(time.Now())
 }
 
-func (channel *terminalChannel) startUnreachableCheckLocked() chan struct{} {
-	if channel.statusChecked || channel.checkStatus == nil {
+// billingRecheckInterval bounds how long a cached billing_restricted diagnosis
+// is held before re-checking, so adding credits on the dashboard clears the
+// stale block without requiring an app restart.
+var billingRecheckInterval = 30 * time.Second
+
+func (channel *terminalChannel) shouldRecheckCauseLocked(now time.Time) bool {
+	return channel.unreachableCause == "billing_restricted" && !channel.statusCheckedAt.IsZero() && now.Sub(channel.statusCheckedAt) >= billingRecheckInterval
+}
+
+func (channel *terminalChannel) startUnreachableCheckLocked(now time.Time) chan struct{} {
+	if channel.checkStatus == nil {
+		return nil
+	}
+	if channel.statusChecked && !channel.shouldRecheckCauseLocked(now) {
 		return nil
 	}
 	if channel.statusChecking != nil {
@@ -555,6 +570,7 @@ func (channel *terminalChannel) startUnreachableCheckLocked() chan struct{} {
 		if channel.downSince.Equal(downSince) && !channel.downSince.IsZero() {
 			channel.unreachableCause = cause
 			channel.statusChecked = true
+			channel.statusCheckedAt = now
 		}
 		if channel.statusChecking == checking {
 			channel.statusChecking = nil
@@ -566,18 +582,19 @@ func (channel *terminalChannel) startUnreachableCheckLocked() chan struct{} {
 }
 
 // unreachableStatus checks the Runta runtime status once per outage and caches
-// the classified cause until the channel recovers.
+// the classified cause until the channel recovers (re-checking billing_restricted
+// after billingRecheckInterval so adding credits takes effect).
 func (channel *terminalChannel) unreachableStatus(ctx context.Context, now time.Time) string {
 	if channel.connectionStatus(now) != "unreachable" {
 		return ""
 	}
 	channel.mu.Lock()
-	if channel.statusChecked {
+	if channel.statusChecked && !channel.shouldRecheckCauseLocked(now) {
 		cause := channel.unreachableCause
 		channel.mu.Unlock()
 		return cause
 	}
-	wait := channel.startUnreachableCheckLocked()
+	wait := channel.startUnreachableCheckLocked(now)
 	channel.mu.Unlock()
 	if wait == nil {
 		return ""

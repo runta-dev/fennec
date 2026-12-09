@@ -428,6 +428,7 @@ func waitForAgentBroker(ctx context.Context, agent string) error {
 	}
 	client := control.Client{Socket: socket}
 	started := time.Now()
+	autoStarted := false
 	ticker := time.NewTicker(100 * time.Millisecond)
 	defer ticker.Stop()
 	for {
@@ -453,6 +454,13 @@ func waitForAgentBroker(ctx context.Context, agent string) error {
 		}
 		// A launch now would only fail later on the dead connection.
 		if state.Runtime.Stage == "unreachable" {
+			if agent != "" && !autoStarted && (state.Runtime.Error == "stopped" || state.Runtime.Error == "paused") {
+				autoStarted = true
+				if err := client.Call(ctx, "runtime.ensure", nil, nil); err != nil {
+					return err
+				}
+				continue
+			}
 			return fmt.Errorf("%s", unreachableRuntimeMessage(state.Runtime.Error, home))
 		}
 		if state.Services.Ready && brokerAgentReady(agent, state.Services.Active) {
@@ -478,6 +486,13 @@ func waitForAgentBroker(ctx context.Context, agent string) error {
 		}
 		if state.Runtime.Stage == "failed" {
 			if state.Runtime.Preparation["status"] == "billing_restricted" {
+				if agent != "" && !autoStarted {
+					autoStarted = true
+					if err := client.Call(ctx, "runtime.ensure", nil, nil); err != nil {
+						return err
+					}
+					continue
+				}
 				return fmt.Errorf("%s", unreachableRuntimeMessage("billing_restricted", home))
 			}
 			return fmt.Errorf("runtime preparation failed; inspect fen status and use fen runtime retry")

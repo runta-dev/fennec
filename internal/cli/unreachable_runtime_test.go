@@ -33,10 +33,124 @@ func TestUnreachableStatusChecksOncePerOutage(t *testing.T) {
 	if got := ch.unreachableStatus(context.Background(), now.Add(time.Second)); got != "stopped" || calls.Load() != 1 {
 		t.Fatalf("expected 1 cached check, got %q calls=%d", got, calls.Load())
 	}
-	ch.downSince, ch.statusChecked, ch.unreachableCause = now.Add(-unreachableAfter/2), false, ""
+	ch.downSince, ch.statusChecked, ch.statusCheckedAt, ch.unreachableCause = now.Add(-unreachableAfter/2), false, time.Time{}, ""
 	if got := ch.unreachableStatus(context.Background(), now); got != "" || calls.Load() != 1 {
 		t.Fatalf("checked before unreachable threshold: %q calls=%d", got, calls.Load())
 	}
+}
+
+func TestUnreachableStatusRechecksBillingRestrictedAfterInterval(t *testing.T) {
+	now := time.Now()
+	var calls atomic.Int32
+	ch := &terminalChannel{
+		downSince:        now.Add(-unreachableAfter),
+		err:              errors.New("connection refused"),
+		connectionFailed: true,
+		checkStatus: func(context.Context) string {
+			if calls.Add(1) == 1 {
+				return "billing_restricted"
+			}
+			return "stopped"
+		},
+	}
+	if got := ch.unreachableStatus(context.Background(), now); got != "billing_restricted" || calls.Load() != 1 {
+		t.Fatalf("first check: got %q calls=%d", got, calls.Load())
+	}
+	if got := ch.unreachableStatus(context.Background(), now.Add(billingRecheckInterval/2)); got != "billing_restricted" || calls.Load() != 1 {
+		t.Fatalf("cached billing check: got %q calls=%d", got, calls.Load())
+	}
+	if got := ch.unreachableStatus(context.Background(), now.Add(billingRecheckInterval)); got != "stopped" || calls.Load() != 2 {
+		t.Fatalf("recheck after interval: got %q calls=%d", got, calls.Load())
+	}
+	// Once no longer billing_restricted, it stays cached for the rest of the outage.
+	if got := ch.unreachableStatus(context.Background(), now.Add(2*billingRecheckInterval)); got != "stopped" || calls.Load() != 2 {
+		t.Fatalf("stopped cause should stay cached: got %q calls=%d", got, calls.Load())
+	}
+}
+
+func TestWaitForAgentBrokerAutoStartsStoppedAndBillingFailed(t *testing.T) {
+	home := shortTempDir(t, "fen-wait-agent-")
+	t.Setenv("HOME", home)
+	t.Setenv("FENNEC_NO_AUTOSTART", "1")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	var mu sync.Mutex
+	stage := "unreachable"
+	rtErr := "stopped"
+	prepStatus := ""
+	brokerReady := false
+	var ensureCalls atomic.Int32
+
+	handlers := map[string]control.Handler{
+		"daemon.ping": func(context.Context, json.RawMessage) (any, error) { return map[string]any{"ok": true}, nil },
+		"state.get": func(context.Context, json.RawMessage) (any, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			return map[string]any{
+				"account": map[string]any{"status": "authorized"},
+				"runtime": map[string]any{
+					"stage":       stage,
+					"error":       rtErr,
+					"preparation": map[string]string{"status": prepStatus},
+				},
+				"services": map[string]any{
+					"broker_ready": brokerReady,
+					"active":       []string{"claude"},
+				},
+			}, nil
+		},
+		"runtime.ensure": func(context.Context, json.RawMessage) (any, error) {
+			ensureCalls.Add(1)
+			mu.Lock()
+			stage = "ready"
+			rtErr = ""
+			prepStatus = ""
+			brokerReady = true
+			mu.Unlock()
+			return map[string]any{"stage": "preparing"}, nil
+		},
+	}
+	socket, err := controlSocket()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ready, done := make(chan struct{}), make(chan error, 1)
+	go func() { done <- control.Serve(ctx, socket, handlers, func() { close(ready) }) }()
+	<-ready
+
+	// Agent launch auto-starts a stopped unreachable runtime.
+	if err := waitForAgentBroker(ctx, "claude"); err != nil {
+		t.Fatalf("stopped auto-start failed: %v", err)
+	}
+	if ensureCalls.Load() != 1 {
+		t.Fatalf("expected 1 runtime.ensure call, got %d", ensureCalls.Load())
+	}
+
+	// Non-agent waitForBroker (fen attach) does not auto-start a stopped runtime.
+	mu.Lock()
+	stage, rtErr, brokerReady = "unreachable", "stopped", false
+	mu.Unlock()
+	if err := waitForBroker(ctx); err == nil || !strings.Contains(err.Error(), "stopped") {
+		t.Fatalf("waitForBroker on stopped: got %v", err)
+	}
+	if ensureCalls.Load() != 1 {
+		t.Fatalf("waitForBroker should not auto-start, calls=%d", ensureCalls.Load())
+	}
+
+	// Agent launch retries once after a prior billing_restricted preparation failure.
+	mu.Lock()
+	stage, rtErr, prepStatus, brokerReady = "failed", "", "billing_restricted", false
+	mu.Unlock()
+	if err := waitForAgentBroker(ctx, "claude"); err != nil {
+		t.Fatalf("billing_restricted recovery failed: %v", err)
+	}
+	if ensureCalls.Load() != 2 {
+		t.Fatalf("expected 2 runtime.ensure calls, got %d", ensureCalls.Load())
+	}
+
+	cancel()
+	<-done
 }
 
 func TestClassifyAndMessageEveryUnreachableState(t *testing.T) {
