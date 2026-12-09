@@ -109,7 +109,7 @@ func (s *daemonServices) handlers(controller *controlplane.Controller) map[strin
 					if request.Enabled {
 						s.settings.setAgentDisabled(request.Agent, false)
 						if request.ConfirmEnable {
-							s.settings.markAgentCloudConfirmed(request.Agent, true)
+							s.settings.markAgentCloudConfirmed(request.Agent)
 						}
 						if runtime.GOOS == "darwin" {
 							go func() { _, _ = initializeDefaultLoginItem(context.Background()) }()
@@ -127,7 +127,7 @@ func (s *daemonServices) handlers(controller *controlplane.Controller) map[strin
 			if request.Enabled {
 				s.settings.setAgentDisabled(request.Agent, false)
 				if request.ConfirmEnable {
-					s.settings.markAgentCloudConfirmed(request.Agent, true)
+					s.settings.markAgentCloudConfirmed(request.Agent)
 				}
 				if runtime.GOOS == "darwin" {
 					go func() { _, _ = initializeDefaultLoginItem(context.Background()) }()

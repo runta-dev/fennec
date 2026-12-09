@@ -31,14 +31,13 @@ type desktopSettings struct {
 	changed chan struct{}
 }
 type desktopPreferences struct {
-	Revision                    uint64   `json:"revision"`
-	Magpie                      bool     `json:"magpie"`
-	MagpieOffAgents             []string `json:"magpie_off_agents,omitempty"`
-	DisabledAgents              []string `json:"disabled_agents,omitempty"`
-	CloudEnableConfirmedAgents  []string `json:"cloud_enable_confirmed_agents,omitempty"`
-	CloudDisableConfirmedAgents []string `json:"cloud_disable_confirmed_agents,omitempty"`
-	NoAutoUpdate                bool     `json:"no_auto_update,omitempty"`
-	UpdateSkip                  string   `json:"update_skip,omitempty"`
+	Revision                   uint64   `json:"revision"`
+	Magpie                     bool     `json:"magpie"`
+	MagpieOffAgents            []string `json:"magpie_off_agents,omitempty"`
+	DisabledAgents             []string `json:"disabled_agents,omitempty"`
+	CloudEnableConfirmedAgents []string `json:"cloud_enable_confirmed_agents,omitempty"`
+	NoAutoUpdate               bool     `json:"no_auto_update,omitempty"`
+	UpdateSkip                 string   `json:"update_skip,omitempty"`
 	// NoTelemetry turns off usage telemetry (internal/telemetry reads it
 	// straight from settings.json; docs/telemetry.md). On by default.
 	NoTelemetry    bool     `json:"no_telemetry,omitempty"`
@@ -228,7 +227,7 @@ func initializeDesktopPreferences(path string, value desktopPreferences) error {
 	return err
 }
 func validDesktop(value desktopPreferences) bool {
-	if len(value.MagpieOffAgents) > 32 || len(value.DisabledAgents) > 32 || len(value.CloudEnableConfirmedAgents) > 32 || len(value.CloudDisableConfirmedAgents) > 32 {
+	if len(value.MagpieOffAgents) > 32 || len(value.DisabledAgents) > 32 || len(value.CloudEnableConfirmedAgents) > 32 {
 		return false
 	}
 	if len(value.UpdateSkip) > 64 || strings.ContainsAny(value.UpdateSkip, "\x00\r\n ") {
@@ -364,7 +363,7 @@ func (s *desktopSettings) setAgentDisabled(id string, disabled bool) {
 		s.changed = make(chan struct{})
 	}
 }
-func (s *desktopSettings) markAgentCloudConfirmed(id string, enable bool) {
+func (s *desktopSettings) markAgentCloudConfirmed(id string) {
 	if s == nil || id == "" {
 		return
 	}
@@ -373,14 +372,10 @@ func (s *desktopSettings) markAgentCloudConfirmed(id string, enable bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	next := s.value
-	target := &next.CloudDisableConfirmedAgents
-	if enable {
-		target = &next.CloudEnableConfirmedAgents
-	}
-	if slices.Contains(*target, id) {
+	if slices.Contains(next.CloudEnableConfirmedAgents, id) {
 		return
 	}
-	*target = append(slices.Clone(*target), id)
+	next.CloudEnableConfirmedAgents = append(slices.Clone(next.CloudEnableConfirmedAgents), id)
 	next.Revision++
 	if writePrivateJSON(s.path, next) == nil {
 		s.value = next

@@ -12,7 +12,6 @@ let selfHosted = false;
 let takeoverAgents = new Set();
 let disabledAgents = new Set();
 let cloudEnableConfirmedAgents = new Set();
-let cloudDisableConfirmedAgents = new Set();
 const PRIMARY_AGENT_IDS = new Set(['codex-desktop', 'codex', 'claude', 'agy', 'pi']);
 const TELEMETRY_AGENTS = new Set(['claude', 'codex', 'agy', 'pi', 'kimi', 'cursor', 'opencode', 'grok', 'zcode']);
 window.telemetryAgentId = id => {
@@ -1042,7 +1041,6 @@ window.renderSignedOut = () => {
   window.resetLocalProviderImports?.();
   disabledAgents.clear();
   cloudEnableConfirmedAgents.clear();
-  cloudDisableConfirmedAgents.clear();
   expandedProviders.clear();
   currentProfileName = '';
   window.renderProviders?.({providers: []});
@@ -1142,7 +1140,6 @@ window.renderPreferences = value => {
  window.renderMagpieAgents(value.magpie_off_agents);
  disabledAgents = new Set(Array.isArray(value.disabled_agents) ? value.disabled_agents : []);
  cloudEnableConfirmedAgents = new Set(Array.isArray(value.cloud_enable_confirmed_agents) ? value.cloud_enable_confirmed_agents : []);
- cloudDisableConfirmedAgents = new Set(Array.isArray(value.cloud_disable_confirmed_agents) ? value.cloud_disable_confirmed_agents : []);
  window.renderUpdatePreferences?.(value);
  window.renderTelemetryPreference(value);
  window.renderDeveloperPreferences?.(value);
