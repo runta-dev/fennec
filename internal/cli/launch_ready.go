@@ -44,7 +44,7 @@ func launchWhenReady(launch func() error, sessionID any, deadline time.Time, sle
 			}
 			sleep(delay)
 			delay = min(delay*2, 2*time.Second)
-		case "launch_refused":
+		case "launch_refused", "billing_restricted":
 			return fmt.Errorf("launch %s was not started: %w", sessionID, err)
 		default:
 			return fmt.Errorf("launch %s not confirmed; inspect this request before retrying: %w", sessionID, err)

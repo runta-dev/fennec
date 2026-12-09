@@ -1392,10 +1392,11 @@ window.renderPreparation = state => {
   title.textContent = state.stage === 'setup_retrying' ? "[[i18n:ui.retrying_setup]]" : state.stage === 'session_unavailable' ? "[[i18n:ui.sessions_connection_unavailable]]" : reasons[state.status] || titles[state.stage] || "[[i18n:ui.preparing_2]]";
   if (updateRequired) title.textContent = "[[i18n:ui.cloud_requires_fennec_update]]";
   const indicator = document.createElement('span'); indicator.className = 'preparation-indicator';
+  const billing = (state.stage === 'failed' || state.stage === 'unreachable') && state.status === 'billing_restricted';
   // Unreachable reads like offline: nothing to do but wait, and no progress.
-  const isUnreachable = state.stage === 'unreachable' || state.stage === 'session_unavailable';
+  const isUnreachable = (state.stage === 'unreachable' && !billing) || state.stage === 'session_unavailable';
   const isOffline = state.stage === 'offline' || isUnreachable;
-  const needsAction = ['failed', 'credentials_required', 'agents_installed'].includes(state.stage);
+  const needsAction = ['failed', 'credentials_required', 'agents_installed'].includes(state.stage) || billing;
   panel.setAttribute('aria-busy', String(!needsAction && !isOffline));
   if (isOffline) {
     indicator.innerHTML = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3l14 14M16.7 13.5A4 4 0 0 0 15 6.1h-.7A5.5 5.5 0 0 0 4.6 4.7M3.5 8.1A4.5 4.5 0 0 0 5.5 16h8"/></svg>';
@@ -1441,7 +1442,6 @@ window.renderPreparation = state => {
     detail.textContent = isUnreachable ? "[[i18n:ui.reconnects_automatically]]" : "[[i18n:ui.reconnects_automatically_when_back_online]]";
     panel.append(detail);
   }
-  const billing = state.stage === 'failed' && state.status === 'billing_restricted';
   if (state.stage === 'failed' && !billing && !updateRequired) {
     const failureStepMessages = {
       resolve: "[[i18n:ui.setup_failed_connecting]]",

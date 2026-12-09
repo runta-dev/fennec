@@ -136,6 +136,8 @@ func runSessionCommand(args []string, input io.Reader, output io.Writer, call se
 				failure.code, failure.message, failure.exit = "invalid_input", "Check the supplied values", 2
 			case board.ModelRefused:
 				failure.code, failure.message, failure.exit = board.ModelRefused, fault.Message, 2
+			case "billing_restricted":
+				failure.code, failure.message, failure.exit = "billing_restricted", fault.Message, 1
 			case "conflict", "board_changed":
 				failure.code, failure.message, failure.exit = "conflict", "State changed or action is unavailable; read status again", 6
 			case boardReadTimeoutCode:

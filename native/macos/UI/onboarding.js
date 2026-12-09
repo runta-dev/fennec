@@ -625,11 +625,24 @@
     }
 
     if (isBilling) {
-      // No credits: offer a plan (the billing page also has top-ups), then let
-      // the user retry here.
+      // No credits: open the embedded Starter/Pro plan picker in-app, falling
+      // back to the billing dashboard when the plan view is unavailable.
       actionBtn.hidden = false;
       actionBtn.textContent = t('[[i18n:ui.choose_a_plan]]');
-      actionBtn.onclick = () => send('open-billing');
+      actionBtn.onclick = () => {
+        if (typeof window.openPlans === 'function') {
+          setupDismissedForSession = true;
+          signedInTransition = false;
+          stopStoryCarousel();
+          stopFoxLoop();
+          resetProgressBar();
+          stage.hidden = true;
+          setMainChromeHidden(false);
+          window.openPlans();
+        } else {
+          send('open-billing');
+        }
+      };
       if (secondaryBtn) {
         secondaryBtn.hidden = false;
         secondaryBtn.textContent = t('[[i18n:ui.retry]]');

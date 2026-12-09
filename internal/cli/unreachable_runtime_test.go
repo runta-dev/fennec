@@ -1,0 +1,180 @@
+package cli
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fennec/internal/account"
+	"fennec/internal/control"
+	"fennec/internal/controlplane"
+	"fennec/internal/runta"
+	"io"
+	"net/http"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+func TestUnreachableStatusChecksOncePerOutage(t *testing.T) {
+	now := time.Now()
+	var calls atomic.Int32
+	ch := &terminalChannel{
+		downSince:        now.Add(-unreachableAfter),
+		err:              errors.New("connection refused"),
+		connectionFailed: true,
+		checkStatus:      func(context.Context) string { calls.Add(1); return "stopped" },
+	}
+	if got := ch.unreachableStatus(context.Background(), now); got != "stopped" {
+		t.Fatalf("got %q", got)
+	}
+	if got := ch.unreachableStatus(context.Background(), now.Add(time.Second)); got != "stopped" || calls.Load() != 1 {
+		t.Fatalf("expected 1 cached check, got %q calls=%d", got, calls.Load())
+	}
+	ch.downSince, ch.statusChecked, ch.unreachableCause = now.Add(-unreachableAfter/2), false, ""
+	if got := ch.unreachableStatus(context.Background(), now); got != "" || calls.Load() != 1 {
+		t.Fatalf("checked before unreachable threshold: %q calls=%d", got, calls.Load())
+	}
+}
+
+func TestClassifyAndMessageEveryUnreachableState(t *testing.T) {
+	home := t.TempDir()
+	cases := []struct {
+		name      string
+		rt        runta.Runtime
+		err       error
+		billing   map[string]any
+		wantCause string
+		wantMsg   []string
+	}{
+		{"stopped", runta.Runtime{Status: "stopped"}, nil, nil, "stopped", []string{"stopped", "fen runtime start"}},
+		{"paused", runta.Runtime{Status: "paused"}, nil, nil, "paused", []string{"paused", "fen runtime start"}},
+		{"deleted", runta.Runtime{Status: "deleted"}, nil, nil, "deleted", []string{"deleted", "recreated"}},
+		{"deleted_404", runta.Runtime{}, &runta.APIError{Status: http.StatusNotFound, Code: "not_found"}, nil, "deleted", []string{"deleted", "recreated"}},
+		{"failed", runta.Runtime{Status: "failed"}, nil, nil, "failed", []string{"failed", "fen runtime retry"}},
+		{"billing_402", runta.Runtime{}, &runta.APIError{Status: http.StatusPaymentRequired, Code: "balance_exhausted"}, nil, "billing_restricted", []string{"Fennec > Account > Choose a Runta saving plan", "Starter", "Pro", "without the app", "/usage?view=plans", "/billing", "fen runtime start"}},
+		{"billing_code", runta.Runtime{Status: "stopped", ErrorCode: "billing_restricted"}, nil, nil, "billing_restricted", []string{"Fennec > Account > Choose a Runta saving plan", "Starter", "Pro", "/billing"}},
+		{"billing_snapshot", runta.Runtime{Status: "stopped"}, nil, map[string]any{"access_state": "restricted", "billing_notice": "exhausted"}, "billing_restricted", []string{"Fennec > Account > Choose a Runta saving plan", "Starter", "Pro", "/billing"}},
+		{"network_503", runta.Runtime{}, &runta.APIError{Status: http.StatusServiceUnavailable}, nil, "", []string{"Fennec can't reach your cloud computer right now; it reconnects automatically, so try again shortly"}},
+		{"network_running", runta.Runtime{Status: "running"}, nil, nil, "", []string{"Fennec can't reach your cloud computer right now; it reconnects automatically, so try again shortly"}},
+	}
+	for _, tc := range cases {
+		var getBilling func(context.Context) (map[string]any, error)
+		if tc.billing != nil {
+			getBilling = func(context.Context) (map[string]any, error) { return tc.billing, nil }
+		}
+		if cause := diagnoseUnreachable(context.Background(), tc.rt, tc.err, getBilling); cause != tc.wantCause {
+			t.Fatalf("%s: got cause %q, want %q", tc.name, cause, tc.wantCause)
+		} else {
+			msg := unreachableRuntimeMessage(cause, home)
+			for _, sub := range tc.wantMsg {
+				if !strings.Contains(msg, sub) {
+					t.Fatalf("%s: message %q missing %q", tc.name, msg, sub)
+				}
+			}
+		}
+	}
+}
+
+func TestFenRuntimeStartAliasAndDeadChannelRecovery(t *testing.T) {
+	home := shortTempDir(t, "fen-rt-start-")
+	t.Setenv("HOME", home)
+	t.Setenv("FENNEC_NO_AUTOSTART", "1")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	var retryCalled atomic.Bool
+	handlers := map[string]control.Handler{
+		"daemon.ping": func(context.Context, json.RawMessage) (any, error) { return map[string]any{"ok": true}, nil },
+		"runtime.retry": func(context.Context, json.RawMessage) (any, error) {
+			retryCalled.Store(true)
+			return map[string]any{"stage": "retrying"}, nil
+		},
+	}
+	socket, err := controlSocket()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ready, done := make(chan struct{}), make(chan error, 1)
+	go func() { done <- control.Serve(ctx, socket, handlers, func() { close(ready) }) }()
+	<-ready
+
+	var out bytes.Buffer
+	if handled, err := fenControlCommand([]string{"runtime", "start"}, &out); !handled || err != nil || !retryCalled.Load() {
+		t.Fatalf("fen runtime start: handled=%v err=%v retryCalled=%v", handled, err, retryCalled.Load())
+	}
+	if handled, err := fenControlCommand([]string{"runtime", "unknown"}, &out); !handled || err == nil || !strings.Contains(err.Error(), "start") {
+		t.Fatalf("expected usage error mentioning start, got handled=%v err=%v", handled, err)
+	}
+
+	dead := &terminalChannel{err: errors.New("connection refused"), connectionFailed: true}
+	svcCtx, svcCancel := context.WithCancel(context.Background())
+	services := &daemonServices{ctx: svcCtx, cancel: svcCancel, epoch: 1, user: "owner", channel: dead}
+	services.config.RuntimeID = "rt-1"
+	if !dead.needsRecovery() || services.quiesceCloud(context.Background(), "owner", "rt-1", 1) != nil || services.channel != nil {
+		t.Fatal("dead channel recovery failed")
+	}
+	cancel()
+	<-done
+}
+
+func TestBoardSessionCreateAndStartAutoStart(t *testing.T) {
+	home := shortTempDir(t, "fen-board-start-")
+	t.Setenv("HOME", home)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	manager := account.New(ctx, serviceCredentials{}, "")
+	if err := manager.Restore(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var prepares atomic.Int32
+	conn, cause := "ready", ""
+	c := &controlplane.Controller{
+		Account: manager,
+		Prepare: func(_ context.Context, _ account.Principal, w io.Writer) error {
+			if prepares.Add(1) > 1 {
+				conn, cause = "ready", ""
+			}
+			_, _ = io.WriteString(w, `{"type":"runtime_progress","runtime_id":"rt-1","stage":"agents_installed","status":"ready"}`+"\n")
+			return nil
+		},
+		CloudConnection:  func(uint64) string { return conn },
+		UnreachableCause: func(uint64) string { return cause },
+		Services:         func() any { return map[string]any{"broker_ready": true} },
+		Additional:       map[string]control.Handler{},
+	}
+	installBoard(ctx, &daemonServices{home: home, account: manager}, c)
+	h := c.Handlers()
+	_, _ = h["runtime.ensure"](ctx, nil)
+	for deadline := time.Now().Add(3 * time.Second); c.RuntimeStatus().Stage != "ready"; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("runtime not ready: %+v", c.RuntimeStatus())
+		}
+	}
+
+	raw, _ := json.Marshal(map[string]any{"method": "POST", "path": "/v1/projects/p1/requests", "body": `{}`})
+	conn, cause = "unreachable", "stopped"
+	callCtx, cancelCall := context.WithTimeout(ctx, 200*time.Millisecond)
+	_, _ = h["board.call"](callCtx, raw)
+	cancelCall()
+	if prepares.Load() != 2 {
+		t.Fatalf("board.call session create did not auto-start (prepares=%d)", prepares.Load())
+	}
+
+	startRaw, _ := json.Marshal(map[string]any{"project": "p1", "agent": "claude", "message": "hi"})
+	conn, cause = "unreachable", "paused"
+	callCtx, cancelCall = context.WithTimeout(ctx, 200*time.Millisecond)
+	_, _ = h["sessions.start"](callCtx, startRaw)
+	cancelCall()
+	if prepares.Load() != 3 {
+		t.Fatalf("sessions.start did not auto-start (prepares=%d)", prepares.Load())
+	}
+
+	conn, cause = "unreachable", "billing_restricted"
+	var fault *control.Fault
+	if _, err := h["board.call"](ctx, raw); !errors.As(err, &fault) || fault.Code != "billing_restricted" || !strings.Contains(fault.Message, "Starter") {
+		t.Fatalf("expected billing_restricted fault, got %v", err)
+	}
+}
