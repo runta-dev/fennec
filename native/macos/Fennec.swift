@@ -252,7 +252,12 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         let script = FileManager.default.temporaryDirectory.appendingPathComponent("Fennec-" + UUID().uuidString + ".command")
         let quote: (String) -> String = { "'" + $0.replacingOccurrences(of: "'", with: "'\"'\"'") + "'" }
         let shell = getpwuid(getuid()).map { String(cString: $0.pointee.pw_shell) } ?? "/bin/zsh"
-        let contents = "#!/bin/sh\nrm -f -- \"$0\"\ncd \"$HOME\" || exit 1\nexec " + quote(shell) + " -lic " + quote(command) + "\n"
+        // The terminal's own shell prints "Last login" and echoes this file's
+        // temporary path (twice with a prompt) before the script runs, and puts
+        // the path in the window title. Clear the screen and scrollback and set
+        // a plain title first, so the window starts with the agent (FEN-1269).
+        let clear = "[ -t 1 ] && printf '\\033[H\\033[2J\\033[3J\\033]0;%s\\007' Fennec\n"
+        let contents = "#!/bin/sh\nrm -f -- \"$0\"\n" + clear + "cd \"$HOME\" || exit 1\nexec " + quote(shell) + " -lic " + quote(command) + "\n"
         let finish: (String) -> Void = { [weak self] status in
             DispatchQueue.main.async { self?.render("renderGetStartedTerminal", [["agent": agent, "status": status]]) }
         }

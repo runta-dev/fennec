@@ -56,7 +56,10 @@ that state changes.
    checklist uses the cloud catalogue, never the Mac's provider catalogue.
 3. **Start {agent} from your terminal.** One small **Open in Terminal** button
    types the command with restrained animation, then opens a new terminal via
-   the default application for a command file (Terminal.app fallback). Reduced
+   the default application for a command file (Terminal.app fallback). The
+   command file clears the screen and scrollback and titles the window
+   "Fennec" before starting the agent, so the window shows no "Last login",
+   temporary path or prompt echo. Reduced
    motion skips the typing. Only an actual cloud session completes the step;
    opening the terminal does not. Failure includes the manual command in its
    error text. No always-visible command tag or Copy row is shown. Terminal
