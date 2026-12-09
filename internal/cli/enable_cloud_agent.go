@@ -8,6 +8,7 @@ import (
 	"fennec/internal/control"
 	"fennec/internal/controlplane"
 	"fennec/internal/setup"
+	"fennec/internal/terminalstream"
 	"log"
 	"path/filepath"
 	"time"
@@ -124,9 +125,21 @@ func (s *daemonServices) configureConfirmedAgent(ctx context.Context, epoch uint
 	// import, Magpie takes a moment to offer the new sign-in's models; wait
 	// for them, then keep the saved model when offered, else take the
 	// confirmed provider's first model, so Confirm ends configured (FEN-1265).
+	// The resident connection can drop and come back within the wait (a
+	// relay reconnect, seen on Jarvis 17:08:32): always use the live one.
+	live := func(ctx context.Context) (*terminalstream.Transport, error) {
+		if current := channel.peekAlive(); current != nil {
+			return current, nil
+		}
+		return channel.get(ctx)
+	}
 	if transport.Supports("model_catalog") {
 		list := func(ctx context.Context) ([]string, error) {
-			raw, err := transport.Operate(ctx, cloudops.Operation{Kind: "model_catalog"})
+			current, err := live(ctx)
+			if err != nil {
+				return nil, err
+			}
+			raw, err := current.Operate(ctx, cloudops.Operation{Kind: "model_catalog"})
 			if err != nil {
 				return nil, err
 			}
@@ -153,6 +166,9 @@ func (s *daemonServices) configureConfirmedAgent(ctx context.Context, epoch uint
 	}
 	if err := setup.SaveModelPreference(filepath.Join(s.home, ".config/fennec"), user, route.Agent, route.Model); err != nil {
 		return err
+	}
+	if current, err := live(ctx); err == nil && current.Supports("enable_agent") {
+		transport = current
 	}
 	started := time.Now()
 	raw, metrics, err := transport.OperateMeasured(ctx, cloudops.Operation{Kind: "enable_agent", Routes: []setup.AgentRoute{route}})
