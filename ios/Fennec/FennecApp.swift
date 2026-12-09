@@ -16,6 +16,9 @@ struct FennecApp: App {
         #endif
         Task.detached(priority: .userInitiated) { _ = L10n.messages }
         let app = AppModel()
+        #if DEBUG
+        UITestIdleProbe.startIfRequested()
+        #endif
         _app = State(initialValue: app)
         BackgroundRefresh.app = app
         Telemetry.shared.start()

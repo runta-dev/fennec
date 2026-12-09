@@ -47,7 +47,20 @@ done
 if [ "$resolve_ok" != 1 ]; then
   exit 74
 fi
-exec bash scripts/with-ios-simulator.sh "$device" xcodebuild \
+# Idle-wait diagnostics for UI tests (FEN-1251): when XCTest waits 60s for the
+# app to go idle, print the app's running animations and this computer's load.
+# Observation only. Off with FENNEC_IOS_IDLE_DIAG=0 or when only unit tests run.
+diag=()
+if [ "${FENNEC_IOS_IDLE_DIAG:-1}" != 0 ]; then
+  diag=(bash scripts/ios-idle-diag.sh "$run_dir")
+  for argument in "$@"; do
+    case "$argument" in -only-testing:*) diag=() ;; esac
+  done
+  for argument in "$@"; do
+    case "$argument" in -only-testing:FennecUITests*) diag=(bash scripts/ios-idle-diag.sh "$run_dir") ;; esac
+  done
+fi
+exec bash scripts/with-ios-simulator.sh "$device" ${diag[@]+"${diag[@]}"} xcodebuild \
   -project ios/Fennec.xcodeproj -scheme Fennec \
   -destination "platform=iOS Simulator,id=$device" \
   -derivedDataPath "$run_dir/DerivedData" -resultBundlePath "$run_dir/tests.xcresult" \
