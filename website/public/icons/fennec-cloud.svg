@@ -1,13 +1,18 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
-  <!-- Fennec Cloud: the Fennec fox (public/fennec.svg) in dark silhouette on a fox-orange cloud. -->
+  <!-- Fennec Cloud: the Fennec fox (public/fennec.svg) in front of a pale peach cloud. -->
   <defs>
-    <linearGradient id="fennec-cloud-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFBE5C"/><stop offset="1" stop-color="#F38D25"/></linearGradient>
+    <linearGradient id="fennec-cloud-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFF6EA"/><stop offset="1" stop-color="#FFD3A0"/></linearGradient>
   </defs>
-  <path d="M17 52a13 13 0 0 1-1.8-25.9A18 18 0 0 1 50 23.4 14.3 14.3 0 0 1 48 52Z" fill="url(#fennec-cloud-fill)"/>
-  <g transform="translate(17.3 22.4) scale(.46)">
-    <path d="M5 39V9c0-3 2-4 4-2l23 15L55 7c2-2 4-1 4 2v30L34 57c-1.2.9-2.8.9-4 0Z" fill="#1f1b18"/>
-    <path d="M5 39 30 22c1.2-.8 2.8-.8 4 0l25 17-25 18c-1.2.9-2.8.9-4 0Z" fill="#3d2b1c"/>
-    <circle cx="24" cy="40" r="3.2" fill="#FFD8A1"/>
-    <circle cx="40" cy="40" r="3.2" fill="#FFD8A1"/>
+  <path d="M17 54a13 13 0 0 1-1.8-25.9A18.5 18.5 0 0 1 50.5 24 15 15 0 0 1 48 54Z" fill="url(#fennec-cloud-fill)"/>
+  <g transform="translate(16.6 22) scale(.48)">
+    <path d="M5 39V9c0-3 2-4 4-2l23 15L55 7c2-2 4-1 4 2v30L34 57c-1.2.9-2.8.9-4 0Z" stroke="#FFE7C7" stroke-width="7" stroke-linejoin="round"/>
+    <path d="M5 39V9c0-3 2-4 4-2l23 15L55 7c2-2 4-1 4 2v30L34 57c-1.2.9-2.8.9-4 0Z" fill="#FFD8A1"/>
+    <path d="m8 6 24 16-12 9Z" fill="#FFB953"/>
+    <path d="m56 6-24 16 12 9Z" fill="#F7A136"/>
+    <path d="M5 39 30 22c1.2-.8 2.8-.8 4 0l25 17-25 18c-1.2.9-2.8.9-4 0Z" fill="#F38D25"/>
+    <path d="m5 39 27-17v36L30 57Z" fill="#FFA83F"/>
+    <circle cx="24" cy="40" r="2.6" fill="#3B332E"/>
+    <circle cx="40" cy="40" r="2.6" fill="#3B332E"/>
+    <ellipse cx="32" cy="52" rx="3.2" ry="3.3" fill="#3B332E"/>
   </g>
 </svg>
