@@ -27,7 +27,7 @@ const download = '/download/fennec/latest';
 const runtaPlans = 'https://dashboard.runta.com/usage?view=plans';
 const runtaPricing = 'https://runta.com/pricing/';
 type Plan = {
-  name: string; tagline: string; badge?: string; featured?: boolean;
+  name: string; tagline: string; badge?: string; featured?: boolean; glow?: boolean;
   price: string; per?: string;
   action: { label: string; href: string; primary?: boolean };
   features: string[];
@@ -42,7 +42,7 @@ const plans: Plan[] = [
   },
   {
     name: 'Pay as you go', tagline: 'Pay only for what you use',
-    price: 'Free start',
+    price: 'Free start', glow: true,
     action: { label: 'Get $50 credit free', href: 'https://dashboard.runta.com/login' },
     features: ['vCPU $0.0504 / vCPU-hour', 'Memory $0.0162 / GiB-hour', 'Disk $0.000108 / GiB-hour', 'Always on, even with your laptop closed', 'Your files and sessions are kept'],
   },
@@ -67,7 +67,7 @@ const plans: Plan[] = [
 ];
 
 function PlanCard({ p }: { p: Plan }) {
-  return <article className={'plan' + (p.featured ? ' is-featured' : '')} aria-labelledby={'plan-' + p.name}>
+  return <article className={'plan' + (p.featured ? ' is-featured' : '') + (p.glow ? ' is-glow' : '')} aria-labelledby={'plan-' + p.name}>
     <header className="plan-head">
       <h2 id={'plan-' + p.name}>{p.name}{p.badge && <span className="plan-badge">{p.badge}</span>}</h2>
       <p>{p.tagline}</p>

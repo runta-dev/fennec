@@ -35,9 +35,10 @@
 .plan { position: relative; }
 .plan::after { content: ""; position: absolute; inset: -1px; border-radius: inherit; padding: 1.5px; pointer-events: none; background: conic-gradient(from calc(var(--glow-angle, 0deg) - 130deg), transparent 0deg, #f28629 55deg, #fb923c 130deg, #f28629 205deg, transparent 260deg); -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; filter: drop-shadow(0 0 24px rgba(242, 134, 41, .8)); opacity: var(--glow-active, 0); transition: opacity .2s ease; }
 .plan { display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 24px; }
-/* The featured plan (Starter, Most popular): the same edge as the other
-   cards, a faint accent wash at the top of the card and a soft glow beneath it. */
-.plan.is-featured {
+/* The featured plan (Starter, Most popular) and Pay as you go: the same edge
+   as the other cards, a faint accent wash at the top of the card and a soft
+   glow beneath it. */
+.plan.is-featured, .plan.is-glow {
   background: linear-gradient(180deg, color-mix(in srgb, var(--plan-accent) 10%, var(--card)) 0%, var(--card) 42%);
   box-shadow: 0 18px 48px -24px color-mix(in srgb, var(--plan-accent) 60%, transparent);
 }
