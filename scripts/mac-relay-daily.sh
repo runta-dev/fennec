@@ -60,7 +60,9 @@ mv "$evidence/mac.log.tmp" "$evidence/mac.log"
 failure=power_collection_failed
 timeout 120 ssh "${ssh_args[@]}" "$host" bash -s > "$evidence/power.log.gz" 2> "$evidence/power.stderr" <<'POWER'
 set -euo pipefail
-pmset -g log | LC_ALL=C awk '$4 == "Sleep" || $4 == "Wake" || $4 == "DarkWake"' | gzip -c
+# Keep the real export header when retained history has no sleep/wake events.
+# The reporter ignores it; an empty event set must not fabricate power state.
+pmset -g log | LC_ALL=C awk '/^PM ASL data store:/ || $4 == "Sleep" || $4 == "Wake" || $4 == "DarkWake"' | gzip -c
 POWER
 failure=power_collection_corrupt
 [ -s "$evidence/power.log.gz" ]
