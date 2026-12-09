@@ -5,7 +5,7 @@
 ## Delivery
 
 - Work directly on `main` and push to `origin/main` unless the user asks for another workflow. Refresh `origin/main` before editing and again before pushing, integrate concurrent commits without overwriting them, commit only task-relevant changes, push fast-forward, and verify the remote commit matches yours. Keep the matching cloud and Mac worktrees in sync.
-- Run `make hooks` once per clone so the gofmt pre-push hook is active.
+- Run `make hooks` once per clone so the pre-push hook (gofmt on all pushes, `make check` on pushes to `main`) is active.
 - Do not compile or run tests in a feature or bug-fix thread, and do not wait for CI. Compilation belongs to the shared main batch build and complete tests to nightly (FEN-789, #3299). If your change breaks main or nightly, fix it promptly.
 - After pushing, stay active until the batch build is installed on the user's MacBook: `scripts/wait-delivered.sh <sha>`. Confirm the installed commit contains yours, then report resolved with the installed version and both commits. If the batch build fails, read its log and fix it. Resource or offline waits are progress, not failure (FEN-907, #4062). Documentation-only changes need no install. `ios/` changes upload to TestFlight from the thread without waiting for App Store processing.
 - There is no agent-side acceptance step: do not wait for screenshots, Jarvis capacity or nightly, and do not add screenshot, acceptance, delivery-status or follow-up scripts (FEN-847, #3533).
