@@ -43,7 +43,7 @@ const plans: Plan[] = [
   {
     name: 'Pay as you go', tagline: 'Pay only for what you use',
     price: '$50', per: '\u00a0free credit',
-    action: { label: 'Start free with $50 credit', href: 'https://dashboard.runta.com/login' },
+    action: { label: 'Get $50 credit free', href: 'https://dashboard.runta.com/login' },
     features: ['vCPU $0.0504 / vCPU-hour', 'Memory $0.0162 / GiB-hour', 'Disk $0.000108 / GiB-hour', 'Always on, even with your laptop closed', 'Your files and sessions are kept'],
   },
   {
