@@ -46,7 +46,14 @@
     "step": ["resolve", "resolve_discover", "resolve_start", "resolve_wait_ready", "resolve_ssh", "shell_check", "start_resident", "install_magpie", "start_magpie", "sync_accounts", "install_node", "install_agents", "recover_routes", "allocating", "migrating_credentials", "installing_session_service", "installing_magpie", "starting_magpie", "configuring_routes", "agents_installed", "unknown", "starting", "stopped", "health", "ready", "read", "busy", "retry_wait", "settling", "exhausted", "live", "history", "imported", "no_credentials", "no_model", "disabled", "offline", "checking", "latest", "found", "download", "retry", "verify", "unpack", "signature", "prepare", "waiting_for_install", "install", "not-bundle", "read-only", "uninstalled-location", "development-build", "not-writable", "capacity", "herdr", "terminal_binary", "cache_hit", "cache_miss", "daemon_restart", "unclean_restart", "rotation", "sleep_wake", "network_change", "channel_closed", "eof", "timeout", "reset", "probe_failed", "refresh_model_catalog", "save_preparation_checkpoint", "finalize_preparation", "check_connectivity", "code_expired", "poll_network", "other", "app", "denied", "uninstall", "cloud", "local", "interactive", "background", "thread", "relay_ssh", "relay_master", "relay_tunnel", "relay_probe", "relay_probe_rebuild"],
     "route": ["sign_in", "account", "runtime", "projects", "threads", "messages", "send", "computer"],
     "method": ["apple", "google", "github", "email", "browser"],
-    "surface": ["panel", "channel", "thread", "terminal", "settings", "onboarding", "other"]
+    "surface": ["panel", "channel", "thread", "terminal", "settings", "onboarding", "other"],
+    "session_agent": ["claude", "codex", "agy", "grok", "kimi", "cursor", "opencode", "pi", "zcode", "other"],
+    "session_exit": ["exited", "killed", "signaled", "holder_lost", "stopped_by_restart", "host_shutdown", "server_stop", "other"],
+    "session_kind": ["interactive", "thread"],
+    "service_trigger": ["unit_installed", "unit_changed", "binary_changed", "inactive_start", "process_start", "external", "systemd_stop", "system_shutdown", "signal", "unknown", "none"],
+    "service_caller": ["board_connect", "install_command"],
+    "service_end": ["none", "reboot", "stopped", "unclean", "sigterm", "sigint", "returned"],
+    "service_scope": ["system", "user", "process"]
   },
   "events": {
     "signed_in_snapshot": {
@@ -116,6 +123,18 @@
     "cloud_sessions_active": {
       "description": "Once an hour while any run, how many agent sessions are running on the cloud computer (FEN-1115): in_flight sessions of kind step (interactive or thread). Not sent when none run.",
       "fields": { "step": "enum:step", "in_flight": "number" }
+    },
+    "cloud_session_exited": {
+      "description": "An agent session on the cloud computer ended (FEN-1254), from the facts Herdr keeps for a finished terminal. step is the kind (interactive: a person's session; thread: a board thread's run), method the agent (session_agent), op Herdr's reason (session_exit: exited, killed by a stop request, signaled, holder_lost, stopped_by_restart, host_shutdown, server_stop), exit_code the exit code, status the signal number, duration_ms how long it ran. Never the title, folder, command line, output or session ID.",
+      "fields": { "step": "enum:session_kind", "method": "enum:session_agent", "op": "enum:session_exit", "exit_code": "number", "status": "number", "duration_ms": "number" }
+    },
+    "thread_service_started": {
+      "description": "The cloud computer's thread service started (FEN-1254). step is the trigger (service_trigger): Fennec's own install/repair code restarted it because the unit was first installed, its binary moved or other content changed, started it because it was inactive or (without systemd) not running, or external (nothing in Fennec asked: boot, systemd's own restart, the user manager starting). method is that Fennec caller (board_connect, install_command). op is how the previous run ended (service_end: stopped in order, unclean = killed or crashed without stopping, reboot, none = no earlier record). surface is how it is supervised (system unit, user unit, process). run_id is the binary's SHA-256 as a UUID (first 32 hex digits with UUID v4 version/variant bits). duration_ms is the time since the previous start on the same boot; attempts and in_flight are the kernel's (/proc/vmstat) and the computer's cgroup (memory.events) OOM kills since then.",
+      "fields": { "step": "enum:service_trigger", "method": "enum:service_caller", "op": "enum:service_end", "surface": "enum:service_scope", "duration_ms": "number", "attempts": "number", "in_flight": "number" }
+    },
+    "thread_service_stopped": {
+      "description": "The cloud computer's thread service stopped in order (FEN-1254). op is the signal that ended it (sigterm, sigint) or returned. step is who: a Fennec restart (its service_trigger reason, with method the caller), systemd_stop (systemd stopped the unit: systemctl stop/restart by someone else or the user manager exiting), system_shutdown, signal (a signal from outside systemd) or none. surface and run_id as thread_service_started; duration_ms is this run's uptime, attempts and in_flight the OOM kills during it.",
+      "fields": { "step": "enum:service_trigger", "method": "enum:service_caller", "op": "enum:service_end", "surface": "enum:service_scope", "duration_ms": "number", "attempts": "number", "in_flight": "number" }
     },
     "ui_hang": {
       "description": "The app's interface did not respond for at least 1 second.",

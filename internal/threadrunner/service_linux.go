@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"syscall"
 
@@ -31,17 +32,37 @@ func Systemd() bool {
 // EnsureService owns only the thread runner. Agent sessions remain owned by
 // herdr-core and survive a runner restart or a lost Mac transport.
 func EnsureService(ctx context.Context, home string) error {
+	return EnsureServiceFor(ctx, home, "board_connect")
+}
+
+// EnsureServiceFor is EnsureService for a named caller (board_connect or
+// install_command), recorded with any restart it causes (FEN-1254).
+func EnsureServiceFor(ctx context.Context, home, caller string) error {
 	binary, err := filepath.EvalSymlinks(filepath.Join(home, ".local/fennec/bin/fennec-terminal"))
 	if err != nil {
 		return err
 	}
 	if !Systemd() {
-		return ensureProcess(home, binary)
+		return ensureProcess(home, binary, caller)
 	}
-	return ensureUnit(ctx, home, binary)
+	return ensureUnit(ctx, home, binary, caller)
 }
 
-func ensureUnit(ctx context.Context, home, binary string) error {
+// restartReason says why a rewritten unit restarts the service: first
+// install, only the binary moved (an upgrade or a switch of the stable
+// link), or other unit content changed.
+func restartReason(old, unit []byte) string {
+	if len(old) == 0 {
+		return "unit_installed"
+	}
+	execLine := regexp.MustCompile(`(?m)^ExecStart=.*$`)
+	if bytes.Equal(execLine.ReplaceAll(old, nil), execLine.ReplaceAll(unit, nil)) {
+		return "binary_changed"
+	}
+	return "unit_changed"
+}
+
+func ensureUnit(ctx context.Context, home, binary, caller string) error {
 	name := "fennec-threads.service"
 	dir := "/etc/systemd/system"
 	args := []string{}
@@ -74,11 +95,13 @@ func ensureUnit(ctx context.Context, home, binary string) error {
 		if err := run("enable", name); err != nil {
 			return err
 		}
+		markRestart(home, caller, restartReason(old, unit))
 		return run("restart", name)
 	}
 	if run("is-active", "--quiet", name) == nil {
 		return nil
 	}
+	markRestart(home, caller, "inactive_start")
 	return run("start", name)
 }
 
@@ -128,7 +151,7 @@ func LockService(home string) (release func(), err error) {
 // ensureProcess starts "thread-service run" in its own session when no
 // runner holds the run lock. It is cheap enough to call on every board
 // connection, which also restarts a runner that exited.
-func ensureProcess(home, binary string) error {
+func ensureProcess(home, binary, caller string) error {
 	release, err := lockService(home)
 	if errors.Is(err, unix.EWOULDBLOCK) {
 		return nil
@@ -139,6 +162,7 @@ func ensureProcess(home, binary string) error {
 	// Release before starting so the child can take the lock. If two callers
 	// race here, the second runner finds the lock held and exits.
 	release()
+	markRestart(home, caller, "process_start")
 	command := exec.Command(binary, "thread-service", "run")
 	command.Dir = home
 	command.Env = append(os.Environ(), "HOME="+home, "PATH="+servicePath(home))

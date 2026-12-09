@@ -168,7 +168,7 @@ model decoding after a successful reply is outside this measurement.
 | Fennec Desktop | `project_switch`, `project_switch_fresh`, `channel_open`, `channel_open_fresh`, and the service's operations above for the requests it makes (in-flight timings are discarded when the app goes to background or the window is minimized/hidden) |
 | `fen` command line | the same service operations, as `client` = `cli` |
 | iOS | `app_started`, `login`, `channel_open`, `project_switch`, `message_send`, `projects_load`, `threads_load`, `messages_load`, `client_reply_received`, `client_reply_displayed` |
-| Cloud computer (`client` = `cloud`) | owner events ([Owner telemetry](owner-telemetry.md)), `cloud_session_started`, `cloud_sessions_active` |
+| Cloud computer (`client` = `cloud`) | owner events ([Owner telemetry](owner-telemetry.md)), `cloud_session_started`, `cloud_sessions_active`, `cloud_session_exited`, `thread_service_started`, `thread_service_stopped` |
 
 ### `cloud_session_started` and `cloud_sessions_active`
 
@@ -187,6 +187,48 @@ Desktop or a thread (FEN-1115).
   agent sessions of kind `step` (`interactive` or `thread`) are running.
 
 Never the agent, folder, prompt, title or session ID.
+
+### `cloud_session_exited`
+
+Sent by the cloud computer when one of its agent sessions ends (FEN-1254),
+from the facts Herdr keeps about a finished terminal. Analytics Engine has no
+free columns, so the fields reuse existing ones:
+
+| Field | Meaning | Values |
+| --- | --- | --- |
+| `step` | Kind of session | `interactive` (a person's session), `thread` (a board thread's run) |
+| `method` | The agent | `claude`, `codex`, `agy`, `grok`, `kimi`, `cursor`, `opencode`, `pi`, `zcode`, `other` |
+| `op` | Herdr's reason | `exited` (the program ended by itself), `killed` (a stop request), `signaled`, `holder_lost`, `stopped_by_restart`, `host_shutdown`, `server_stop`, `other` |
+| `exit_code` | Exit code, when it exited | number |
+| `status` | Signal number, when a signal ended it (9 = SIGKILL, 15 = SIGTERM) | number |
+| `duration_ms` | How long the session ran | number |
+
+Never the title, folder, command line, output or session ID. Herdr keeps a
+finished terminal for a day and the cloud computer looks every 30 seconds,
+so a session removed within 30 seconds of ending can be missed.
+
+### `thread_service_started` and `thread_service_stopped`
+
+Why the cloud computer's thread service (the board runner, also reported as
+`queue_service`) started or stopped (FEN-1254). Fennec's own install and
+repair code leaves a note naming itself and the reason just before it
+restarts or starts the service; the service keeps a record of its own run, so
+the next start can tell whether the previous one stopped in order.
+
+| Field | Meaning | Values |
+| --- | --- | --- |
+| `step` | What started or stopped it | Fennec itself: `unit_installed`, `binary_changed` (the service binary moved, such as an upgrade), `unit_changed`, `inactive_start` (it was not running), `process_start` (no systemd); otherwise `external` on start (boot, systemd's own restart, the user manager starting), and on stop `systemd_stop` (systemd stopped the unit: someone else's systemctl, or the user manager exiting), `system_shutdown`, `signal` (a signal from outside systemd), `unknown`, `none` |
+| `method` | Which Fennec code, when Fennec did it | `board_connect` (a device connecting to the board), `install_command` (`fennec-terminal thread-service install`) |
+| `op` | Started: how the previous run ended. Stopped: what ended this one | started: `stopped`, `unclean` (killed or crashed without stopping), `reboot`, `none` (no earlier record); stopped: `sigterm`, `sigint`, `returned` |
+| `surface` | How the service is supervised | `system` (systemd system unit), `user` (systemd user unit), `process` |
+| `run_id` | The service binary's SHA-256 as a UUID: its first 32 hex digits with the UUID v4 version and variant bits set | UUID |
+| `duration_ms` | Started: time since the previous start on the same boot. Stopped: this run's uptime | number |
+| `attempts` | OOM kills the kernel counted (`/proc/vmstat` `oom_kill`) since the previous start, or during this run | number |
+| `in_flight` | OOM kills in the computer's own cgroup (`memory.events`), the same way; absent where there is none | number |
+
+The version is the common `version` field. An `unclean` previous run with
+`attempts` above zero points at the out-of-memory killer; `unclean` with
+none points at another SIGKILL or a crash.
 
 ### The sign-in → cloud agent funnel
 

@@ -36,6 +36,12 @@ func WatchSessionTelemetry(ctx context.Context, home string) {
 		since = time.Now()
 		writeSessionMark(seen, since)
 	}
+	exitedPath := filepath.Join(home, ".local/fennec/telemetry-sessions-exited")
+	exitedSince := readSessionMark(exitedPath)
+	if exitedSince.IsZero() {
+		exitedSince = time.Now()
+		writeSessionMark(exitedPath, exitedSince)
+	}
 	runtime := NewLocalRuntime(home)
 	scan := time.NewTicker(sessionTelemetryEvery)
 	defer scan.Stop()
@@ -49,6 +55,18 @@ func WatchSessionTelemetry(ctx context.Context, home string) {
 			if next := reportSessionLaunches(home, since); next.After(since) {
 				since = next
 				writeSessionMark(seen, since)
+			}
+			if runtime.Query != nil {
+				listCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+				// all: finished terminals too, which Herdr keeps for a day.
+				raw, err := runtime.Query(listCtx, "terminal.list", map[string]any{"all": true})
+				cancel()
+				if err == nil {
+					if next := reportSessionExits(raw, exitedSince); next.After(exitedSince) {
+						exitedSince = next
+						writeSessionMark(exitedPath, exitedSince)
+					}
+				}
 			}
 		case <-count.C:
 			listCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
@@ -173,4 +191,75 @@ func readSessionMark(path string) time.Time {
 func writeSessionMark(path string, at time.Time) {
 	_ = os.MkdirAll(filepath.Dir(path), 0o700)
 	_ = os.WriteFile(path, []byte(strconv.FormatInt(at.UnixNano(), 10)), 0o600)
+}
+
+// FEN-1254: cloud_session_exited says how each agent session on the cloud
+// computer ended, from the facts Herdr keeps for a finished terminal (it
+// keeps finished terminals for a day, and this looks every 30 seconds): the
+// agent, its exit code or signal, Herdr's reason, how long it ran and
+// whether it was a person's session or a thread's. Never the title, folder,
+// command line, output or session ID.
+
+// sessionExitReasons are the reasons herdr-core records when a terminal
+// finishes (runtime.rs finish_reason and record_finish).
+var sessionExitReasons = map[string]bool{"exited": true, "killed": true, "signaled": true, "holder_lost": true, "stopped_by_restart": true, "host_shutdown": true, "server_stop": true}
+
+// sessionExitAgents are the agents reported by name; any other is "other".
+var sessionExitAgents = map[string]bool{"claude": true, "codex": true, "agy": true, "grok": true, "kimi": true, "cursor": true, "opencode": true, "pi": true, "zcode": true}
+
+// reportSessionExits records cloud_session_exited for each agent session in
+// Herdr's terminal.list result that finished after since, and returns the
+// newest finish time it saw.
+func reportSessionExits(raw json.RawMessage, since time.Time) time.Time {
+	var listing struct {
+		Terminals []struct {
+			ExitCode   *float64          `json:"exit_code"`
+			Signal     *float64          `json:"signal"`
+			Reason     string            `json:"reason"`
+			CreatedMS  float64           `json:"created_ms"`
+			FinishedMS float64           `json:"finished_ms"`
+			Labels     map[string]string `json:"labels"`
+		} `json:"terminals"`
+	}
+	if len(raw) > 4<<20 || json.Unmarshal(raw, &listing) != nil {
+		return since
+	}
+	newest := since
+	for _, row := range listing.Terminals {
+		if row.FinishedMS <= 0 {
+			continue
+		}
+		finished := time.UnixMilli(int64(row.FinishedMS))
+		if !finished.After(since) {
+			continue
+		}
+		if finished.After(newest) {
+			newest = finished
+		}
+		agent := row.Labels["fennec.agent"]
+		if row.Labels["fennec.session"] == "" || agent == "" || agent == ShellAgent {
+			continue
+		}
+		fields := telemetry.Fields{"step": "interactive", "method": "other", "op": "other"}
+		if row.Labels["fennec.request"] != "" {
+			fields["step"] = "thread"
+		}
+		if sessionExitAgents[agent] {
+			fields["method"] = agent
+		}
+		if sessionExitReasons[row.Reason] {
+			fields["op"] = row.Reason
+		}
+		if row.ExitCode != nil {
+			fields["exit_code"] = int64(*row.ExitCode)
+		}
+		if row.Signal != nil {
+			fields["status"] = int64(*row.Signal)
+		}
+		if row.CreatedMS > 0 && row.FinishedMS >= row.CreatedMS {
+			fields["duration_ms"] = int64(row.FinishedMS - row.CreatedMS)
+		}
+		telemetry.Record("cloud_session_exited", fields)
+	}
+	return newest
 }

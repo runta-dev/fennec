@@ -321,10 +321,24 @@ func run() (int, error) {
 		return 0, ownerUsageCommand(os.Args[2:])
 	}
 	if len(os.Args) == 3 && os.Args[1] == "thread-service" {
-		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
-		defer stop()
+		// Like signal.NotifyContext, but keeps which signal ended the run
+		// for thread_service_stopped (FEN-1254).
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		signals := make(chan os.Signal, 1)
+		signal.Notify(signals, syscall.SIGTERM, syscall.SIGINT)
+		defer signal.Stop(signals)
+		var received atomic.Value
+		go func() {
+			select {
+			case got := <-signals:
+				received.Store(got)
+				cancel()
+			case <-ctx.Done():
+			}
+		}()
 		if os.Args[2] == "install" {
-			return 0, threadrunner.EnsureService(ctx, home)
+			return 0, threadrunner.EnsureServiceFor(ctx, home, "install_command")
 		}
 		if os.Args[2] != "run" {
 			return 1, fmt.Errorf("invalid thread service command")
@@ -345,6 +359,17 @@ func run() (int, error) {
 			telemetry.Flush(flush)
 		}()
 		defer telemetry.Service(ctx)()
+		serviceRun := threadrunner.StartServiceRun(home)
+		defer func() {
+			ended := "returned"
+			switch received.Load() {
+			case syscall.SIGTERM:
+				ended = "sigterm"
+			case syscall.SIGINT:
+				ended = "sigint"
+			}
+			serviceRun.Stop(ended)
+		}()
 		// FEN-1115: agent sessions that run on this cloud computer.
 		go cloudruntime.WatchSessionTelemetry(ctx, home)
 		if err := setup.PruneTerminalBinaries(home); err != nil {
