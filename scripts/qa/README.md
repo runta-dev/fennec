@@ -122,7 +122,9 @@ particular keychain item would fix boot.
 
 The on-demand `.agent/skills/fennec-patrol` skill uses
 `~/.local/bin/fennec-test-slot acquire --persistent`, which launches
-`nohup tart run --vnc-experimental --no-audio fennec-patrol`. Disposable slots
+`nohup tart run --vnc-experimental --no-graphics --no-audio fennec-patrol`
+(`--no-graphics` keeps Tart from opening a Screen Sharing window that `tart stop`
+leaves behind, FEN-1261). Disposable slots
 first clone local `fennec-base`. Storage is local
 `~/.tart/vms/<name>/{config.json,disk.img,nvram.bin}`; `tart list` works.
 Tart 2.42.0 `Run.swift` opens `VMStorageLocal`; `VM.swift` calls

@@ -362,7 +362,11 @@ boot_vm_slot() {
   fi
 
   : > "$log_file"
-  nohup tart run --vnc-experimental --no-audio "$vm_name" >"$log_file" 2>&1 </dev/null &
+  # --no-graphics: without it Tart opens a Screen Sharing window on the VNC URL
+  # at every boot, and `tart stop` leaves that window behind, so dead viewer
+  # windows pile up on Jarvis's console (FEN-1261). Tart then logs "VNC server
+  # is running at vnc://…", which the parser below still matches.
+  nohup tart run --vnc-experimental --no-graphics --no-audio "$vm_name" >"$log_file" 2>&1 </dev/null &
   local tart_pid=$!
 
   local ip="" vnc_url="" vnc_pass="" vnc_port=""
