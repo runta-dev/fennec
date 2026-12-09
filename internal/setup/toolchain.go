@@ -4,8 +4,12 @@ package setup
 // the runtime user's home and need neither sudo nor a system package manager.
 const NodeSetupScript = `set -eu
 base="$HOME/.local/fennec"
-mkdir -p "$base" "$HOME/.local/bin"
+mkdir -p "$base" "$base/install-locks" "$HOME/.local/bin"
 export PATH="$HOME/.local/bin:$PATH"
+if command -v flock >/dev/null 2>&1; then
+ exec 9>"$base/install-locks/node.lock"
+ flock -w 180 9 || { echo 'Node installation is busy; retry preparation' >&2; exit 75; }
+fi
 case "$(uname -m)" in
  x86_64) arch=x64; fd_arch=x86_64; sum=c33c39ed9c80deddde77c960d00119918b9e352426fd604ba41638d6526a4744; fd_sum=d9bfa25ec28624545c222992e1b00673b7c9ca5eb15393c40369f10b28f9c932 ;;
  aarch64|arm64) arch=arm64; fd_arch=aarch64; sum=25ba95dfb96871fa2ef977f11f95ea90818c8fa15c0f2110771db08d4ba423be; fd_sum=4e8e596646d047d904f2c5ca74b39dccc69978b6e1fb101094e534b0b59c1bb0 ;;

@@ -393,9 +393,30 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 	}
 	json.NewEncoder(output).Encode(map[string]string{"type": "connector_ready", "runtime_id": runtime.ID})
 	// Fast ~5s onboarding critical path: verify guest capacity, start Herdr session
-	// daemon, and upload static Go fennec-terminal concurrently. Heavy Node.js +
-	// npm global agent CLI installations are offloaded after the UI workspace unlocks!
+	// daemon, and upload static Go fennec-terminal concurrently. Node.js and the
+	// primary onboarding agent CLIs (Codex, Claude Code) start warming in the
+	// background here without blocking session readiness.
+	var preinstall *earlyPreinstall
 	if !installationReady {
+		preCtx, cancelPreinstall := context.WithCancel(ctx)
+		preinstall = startEarlyPreinstall(
+			preCtx,
+			ids,
+			func(stepCtx context.Context) error {
+				return setup.Exec(stepCtx, connection, setup.NodeSetupScript)
+			},
+			func(stepCtx context.Context, a setup.Agent) error {
+				script, err := setup.EnsureAgentScript(a)
+				if err != nil {
+					return err
+				}
+				return setup.Exec(stepCtx, connection, script)
+			},
+		)
+		defer func() {
+			cancelPreinstall()
+			preinstall.wait()
+		}()
 		emit("installing_session_service", runtime.ID, "")
 		installDone := launchprofile.Begin("prepare.install")
 		type setupStep struct {
@@ -699,7 +720,11 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 	if !installationReady {
 		nodeDone := launchprofile.Begin("prepare.install.node")
 		timingStep("install_node")
-		err = setup.Exec(ctx, connection, setup.NodeSetupScript)
+		if preinstall != nil {
+			err = preinstall.waitNode(ctx)
+		} else {
+			err = setup.Exec(ctx, connection, setup.NodeSetupScript)
+		}
 		nodeDone()
 		if err != nil {
 			return failStep("install_node", runtime.ID, "Node setup failed", connection, err)
@@ -718,6 +743,12 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 			if accounts.AvailableAgents[a.ID] {
 				launchprofile.Record("prepare.binary_reused."+a.ID, time.Now(), 0)
 				return nil
+			}
+			if handled, waitErr := preinstall.waitAgent(ctx, a.ID); handled {
+				if waitErr == nil {
+					launchprofile.Record("prepare.binary_reused."+a.ID, time.Now(), 0)
+				}
+				return waitErr
 			}
 			defer launchprofile.Begin("prepare.binary_ensure." + a.ID)()
 			script, err := setup.EnsureAgentScript(a)

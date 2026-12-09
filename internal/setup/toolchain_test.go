@@ -103,3 +103,15 @@ func TestNodeSetupPreservesExistingNonFennecNode(t *testing.T) {
 		}
 	})
 }
+
+func TestNodeSetupUsesInstallLockWhenFlockPresent(t *testing.T) {
+	if _, err := exec.LookPath("flock"); err != nil {
+		t.Skip("flock not available")
+	}
+	home := t.TempDir()
+	runNodeSetupFixture(t, home)
+	lockPath := filepath.Join(home, ".local/fennec/install-locks/node.lock")
+	if _, err := os.Stat(lockPath); err != nil {
+		t.Fatalf("expected node.lock at %s: %v", lockPath, err)
+	}
+}
