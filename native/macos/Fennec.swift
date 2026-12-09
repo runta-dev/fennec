@@ -1890,23 +1890,6 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             }
             return
         }
-        // Provider sync consent: which providers' credentials may be copied to
-        // the cloud computer (get, allow, review, revoke). Names only.
-        if action.hasPrefix("cloud-credentials:"), let data = String(action.dropFirst(18)).data(using: .utf8), let params = (try? JSONSerialization.jsonObject(with: data)) as? [String:Any] {
-            let epoch = accountEpoch
-            guard authorized else { render("cloudCredentialsResponse", [["error": true]]); return }
-            control.call("cloud.credentials", params, timeout: 20) { [weak self] result in
-                guard let self, self.accountEpoch == epoch else { return }
-                switch result {
-                case .success(let value): self.render("cloudCredentialsResponse", [value])
-                case .failure(let error):
-                    let message = error.localizedDescription.trimmingCharacters(in: .whitespacesAndNewlines)
-                    let payload: [String: Any] = message.isEmpty ? ["error": true] : ["error": message]
-                    self.render("cloudCredentialsResponse", [payload])
-                }
-            }
-            return
-        }
         if action.hasPrefix("local-provider-imports:"), let data = String(action.dropFirst(23)).data(using: .utf8), let params = (try? JSONSerialization.jsonObject(with: data)) as? [String:Any] {
             let epoch = accountEpoch
             guard authorized else { render("localProviderImportsResponse", [["error": true]]); return }

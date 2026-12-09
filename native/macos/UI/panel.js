@@ -517,7 +517,6 @@ window.renderAgents = agents => {
   const list = document.querySelector('#agent-list');
   list.replaceChildren();
   if (authorized) {
-    window.loadCloudCredentials?.();
     window.loadLocalProviderImports?.();
   }
   // Agents that are not on this Mac stay out of the list unless they run on
@@ -651,8 +650,8 @@ window.renderAgents = agents => {
       if (enabled) {
         state.textContent = "[[i18n:ui.cloud_computer]]";
       }
-      const labels = {verification_failed:"[[i18n:ui.cloud_configuration_unconfirmed]]", configuration_failed:"[[i18n:ui.cloud_configuration_unconfirmed]]", model_unavailable:"[[i18n:ui.selected_model_unavailable]]", local_gateway_not_found:"[[i18n:ui.local_model_gateway_not_found]]", consent_required:"[[i18n:ui.cloud_credentials_needs_permission]]"};
-      detail.querySelector('.takeover-status').textContent = activeTakeoverAgents.has(agent.id) ? '' : route && route.status !== 'configured' ? (labels[route.status] || '') : enabled ? "[[i18n:ui.configuring_agent_models]]" : '';
+      const labels = {verification_failed:"[[i18n:ui.cloud_configuration_unconfirmed]]", configuration_failed:"[[i18n:ui.cloud_configuration_unconfirmed]]", model_unavailable:"[[i18n:ui.selected_model_unavailable]]", local_gateway_not_found:"[[i18n:ui.local_model_gateway_not_found]]"};
+      detail.querySelector('.takeover-status').textContent = !enabled || activeTakeoverAgents.has(agent.id) ? '' : route && route.status !== 'configured' ? (labels[route.status] || '') : enabled ? "[[i18n:ui.configuring_agent_models]]" : '';
 
       const statusNode = detail.querySelector('.takeover-status');
       if (!activeTakeoverAgents.has(agent.id)) {
@@ -1117,7 +1116,6 @@ window.renderProfile = (name, fallback = false) => {
 window.renderSignedOut = () => {
   window.resetSessionList?.();
   resetProviderManagement();
-  window.resetCloudCredentials?.();
   window.resetLocalProviderImports?.();
   disabledAgents.clear();
   cloudEnableConfirmedAgents.clear();
@@ -2077,7 +2075,6 @@ window.renderRouteResults = results => {
   routeResults = new Map(results.map(result => [result.agent, result]));
   for(const result of results){const key=result.agent+':cloud';if(nativeAccountStates.get(key)?.status==='unavailable'||previous.get(result.agent)?.status!==result.status){nativeAccountStates.delete(key);if(nativeModelRequests.get(result.agent)==='failed')nativeModelRequests.delete(result.agent);}}
   // Preparation records which providers the cloud agents use: ask again.
-  window.loadCloudCredentials?.(true);
   window.renderAgents(detectedAgents);
 };
 

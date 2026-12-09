@@ -26,6 +26,9 @@ func TestGetStartedUsesOneExplicitCloudConfirmation(t *testing.T) {
 	if strings.Contains(checklist, "toggle-takeover:") {
 		t.Fatal("checklist has a direct enable bypass")
 	}
+	if strings.Contains(panel, "cloud_credentials_needs_permission") || strings.Contains(providers, "cloud-credentials:") || strings.Contains(providers, "appendCloudCredentialSection") {
+		t.Fatal("a separate provider permission UI returned")
+	}
 	if strings.Contains(providers, "syncGatewayModelsFromProviders") {
 		t.Fatal("provider view overwrites cloud catalogue")
 	}
