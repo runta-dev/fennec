@@ -45,6 +45,27 @@ final class PermissionScroller: NSScroller {
     }
 }
 
+// Local benchmark timestamps never leave this Mac. Opt in before UI launch by
+// creating ~/.config/fennec/benchmark-onboarding; no credentials are logged.
+private enum OnboardingBenchmark {
+    static let root = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".config/fennec")
+    static let enabled = FileManager.default.fileExists(atPath: root.appendingPathComponent("benchmark-onboarding").path)
+    static let queue = DispatchQueue(label: "com.runta.fennec.onboarding-benchmark")
+    static func record(_ phase: String, attempt: String, at: Double = Date().timeIntervalSince1970 * 1000) {
+        guard enabled else { return }
+        let received = Date().timeIntervalSince1970 * 1000
+        queue.async {
+            let path = root.appendingPathComponent("logs/onboarding-benchmark.jsonl")
+            try? FileManager.default.createDirectory(at: path.deletingLastPathComponent(), withIntermediateDirectories: true)
+            if !FileManager.default.fileExists(atPath: path.path) { FileManager.default.createFile(atPath: path.path, contents: nil) }
+            guard let handle = try? FileHandle(forWritingTo: path) else { return }
+            defer { try? handle.close() }
+            guard var data = try? JSONSerialization.data(withJSONObject: ["phase":phase,"attempt":attempt,"at_ms":at,"received_ms":received]) else { return }
+            data.append(10); try? handle.seekToEnd(); try? handle.write(contentsOf: data)
+        }
+    }
+}
+
 final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavigationDelegate, UNUserNotificationCenterDelegate {
     private let control = ControlClient()
     private var hangWatch: HangWatch?
@@ -52,6 +73,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     // FEN-275: while the popup is hidden the timer polls state every 2 s, not
     // every 0.5 s; explicit refreshes still poll at once.
     private var lastTimerStatePoll = Date.distantPast
+    private var onboardingAttempt = ""
     private var stateLoading = false
     private var restartPending = false
 	private var controlReady = false
@@ -1087,10 +1109,12 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             loadTailnet(probe: popup.isVisible && visibleRefreshTab == "computers")
         }
         stateLoading = true
+        if !onboardingAttempt.isEmpty { OnboardingBenchmark.record("poll_start", attempt: onboardingAttempt) }
 	    let revision = viewRevision
         control.call("state.get") { [weak self] result in
             guard let self else { return }
             self.stateLoading = false
+            if !self.onboardingAttempt.isEmpty { OnboardingBenchmark.record("poll_reply", attempt: self.onboardingAttempt) }
 	        guard revision == self.viewRevision else {self.pollState();return}
             if case .failure = result { self.controlReady = false; return }
             guard case .success(let value) = result, let state = value as? [String:Any],
@@ -1098,9 +1122,11 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             guard data != self.lastState else { return }
             self.lastState = data
             self.applyState(state)
+            if !self.onboardingAttempt.isEmpty { OnboardingBenchmark.record("state_dispatched", attempt: self.onboardingAttempt) }
         }
     }
     private func applyState(_ state: [String:Any]) {
+        if OnboardingBenchmark.enabled { render("enableOnboardingBenchmark", [true]) }
 	    if let preferences=state["settings"] as? [String:Any] {
 	        if let dash=preferences["dashboard_url"] as? String, !dash.isEmpty { activeDashboardURL = dash }
 	        if preferences["initialized"] as? Bool != true {
@@ -2043,6 +2069,22 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         }
         if action.hasPrefix("visible-tab:") { visibleRefreshTab = String(action.dropFirst(12)); if visibleRefreshTab == "notifications" { loadAuditLog() }; if visibleRefreshTab == "sessions" { loadRuntimes() }; if visibleRefreshTab == "computers" { loadMetrics(); loadHostMetrics(); loadTailnet(probe: true) }; pollState(); renderRefreshActivity(); return }
         if action.hasPrefix("refresh:") { visibleRefreshTab = String(action.dropFirst(8)); if visibleRefreshTab == "sessions" { loadRuntimes() } else if visibleRefreshTab == "account" { loadBilling() } else if visibleRefreshTab == "computers" { loadMetrics(); loadHostMetrics(); loadTailnet(probe: true) } else if visibleRefreshTab == "notifications" { loadAuditLog() } else { refreshAgents() }; return }
+        if action.hasPrefix("onboarding-benchmark:") {
+            guard OnboardingBenchmark.enabled,
+                  let data = String(action.dropFirst(21)).data(using: .utf8),
+                  let value = (try? JSONSerialization.jsonObject(with: data)) as? [String:Any],
+                  let phase = value["phase"] as? String,
+                  let at = value["at_ms"] as? Double, at.isFinite,
+                  let attempt = value["attempt"] as? String, attempt.count <= 20,
+                  attempt.allSatisfy({ $0.isNumber }) else { return }
+            let phases = ["confirm", "configuring_end_dom", "configuring_end_paint_upper"] +
+                ["hidden", "step1", "choice", "configuring", "step3"].flatMap { state in ["dom", "frame", "paint_upper"].map { state + "_" + $0 } }
+            guard phases.contains(phase) else { return }
+            if phase == "confirm" { onboardingAttempt = attempt }
+            OnboardingBenchmark.record(phase, attempt: attempt, at: at)
+            if phase == "step3_paint_upper" { onboardingAttempt = "" }
+            return
+        }
         if action.hasPrefix("telemetry-event:"), let data = String(action.dropFirst(16)).data(using: .utf8), let params = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], let event = params["event"] as? String, !event.isEmpty {
             var payload: [String: Any] = ["client": "menubar", "event": event]
             if let fields = params["fields"] as? [String: Any] { payload["fields"] = fields }
@@ -2060,10 +2102,12 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         if action.hasPrefix("enable-agent:") {
             let agent = String(action.dropFirst(13))
             let epoch = accountEpoch
+            OnboardingBenchmark.record("bridge_receive", attempt: onboardingAttempt)
             viewRevision += 1
             render("renderAgentEnableResult", [["agent":agent,"status":"pending"]])
             control.call("takeover.set",["agent":agent,"enabled":true,"import_provider":true,"confirm_enable":true], timeout: 60) { [weak self] result in
                 guard let self, self.accountEpoch == epoch else { return }
+                OnboardingBenchmark.record("enable_reply", attempt: self.onboardingAttempt)
                 switch result {
                 case .success:
                     self.configureDefaultLoginItem()
