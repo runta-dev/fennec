@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -525,36 +526,90 @@ func (s *daemonServices) disableAgentCleanup(ctx context.Context, epoch uint64, 
 	// 2. When requested, revoke and prune this agent's model provider
 	// credentials from cloud Magpie.
 	if removeProvider && user != "" {
-		configDir := credentialConsentDir(s.home)
-		consent := setup.LoadCloudCredentialConsent(configDir, user)
-		seen := map[string]bool{}
-		addProvider := func(p string) {
-			if canonical := setup.CanonicalCredentialProvider(p); canonical != "" {
-				seen[canonical] = true
-			}
+		// FEN-1264: removing deletes the agent's sign-ins on the cloud too,
+		// not only the copies the Mac sent.
+		if err := s.removeCloudProvider(ctx, epoch, user, configAgent, configAgent, agentID); err != nil {
+			log.Printf("provider remove: agent=%s failed: %v", configAgent, err)
 		}
-		addProvider(configAgent)
-		for _, need := range consent.Needs {
-			for _, a := range need.Agents {
-				if a == configAgent || a == agentID {
-					addProvider(need.Provider)
-				}
-			}
-		}
-		if source, err := setup.GatherNativeAccounts(ctx, s.home, []string{configAgent}); err == nil {
-			for _, p := range setup.NativeAgentCredentialProviders(source, configAgent) {
-				addProvider(p)
-			}
-		}
-		providers := make([]string, 0, len(seen))
-		for p := range seen {
-			providers = append(providers, p)
-		}
-		sort.Strings(providers)
-		if len(providers) > 0 {
-			_, _ = setup.RevokeCloudCredentials(configDir, user, providers)
-		}
-		s.pruneCloudCredentialsNow(ctx, epoch, user)
 		go refreshCloudModelCatalog(context.Background(), s, c, nil)
 	}
+}
+
+// agentCredentialProviders are the consent providers (canonical) that carry
+// an agent's sign-ins: its own, what consent recorded it uses, and what its
+// sign-in on this Mac names.
+func (s *daemonServices) agentCredentialProviders(ctx context.Context, user string, agents ...string) []string {
+	consent := setup.LoadCloudCredentialConsent(credentialConsentDir(s.home), user)
+	seen := map[string]bool{}
+	add := func(p string) {
+		if canonical := setup.CanonicalCredentialProvider(p); canonical != "" {
+			seen[canonical] = true
+		}
+	}
+	for _, id := range agents {
+		if id == "" {
+			continue
+		}
+		add(id)
+		for _, need := range consent.Needs {
+			if slices.Contains(need.Agents, id) {
+				add(need.Provider)
+			}
+		}
+		if source, err := setup.GatherNativeAccounts(ctx, s.home, []string{id}); err == nil {
+			for _, p := range setup.NativeAgentCredentialProviders(source, id) {
+				add(p)
+			}
+		}
+	}
+	providers := make([]string, 0, len(seen))
+	for p := range seen {
+		providers = append(providers, p)
+	}
+	sort.Strings(providers)
+	return providers
+}
+
+// removeCloudProvider makes "Remove provider" a real removal (FEN-1264): the
+// Mac stops copying the provider (its consent grant is revoked, so only a new
+// import brings it back), the copies the Mac sent are pruned, and the cloud
+// deletes every credential of the provider and its agent, its own sign-ins
+// included, along with Magpie's hidden state for it. providerID is the Magpie
+// provider; agent is the agent whose sign-in it serves ("" for none).
+func (s *daemonServices) removeCloudProvider(ctx context.Context, epoch uint64, user, providerID, agent string, aliases ...string) error {
+	started := time.Now()
+	consentProviders := s.agentCredentialProviders(ctx, user, append([]string{providerID, agent}, aliases...)...)
+	if len(consentProviders) > 0 {
+		if _, err := setup.RevokeCloudCredentials(credentialConsentDir(s.home), user, consentProviders); err != nil {
+			return err
+		}
+	}
+	s.pruneCloudCredentialsNow(ctx, epoch, user)
+	s.mu.Lock()
+	channel, current := s.channel, s.epoch
+	s.mu.Unlock()
+	if channel == nil || current != epoch {
+		return fmt.Errorf("cloud computer is connecting")
+	}
+	transport := channel.peekAlive()
+	if transport == nil {
+		return fmt.Errorf("cloud computer is connecting")
+	}
+	if !transport.Supports("cloud_provider_remove") {
+		return fmt.Errorf("cloud computer is updating")
+	}
+	removal := setup.CloudProviderRemoval{Providers: []string{providerID}}
+	if agent != "" {
+		removal.Agents = []string{agent}
+	}
+	step, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	raw, err := transport.Operate(step, cloudops.Operation{Kind: "cloud_provider_remove", ProviderRemoval: &removal})
+	var report setup.CloudProviderRemovalReport
+	if err == nil && json.Unmarshal(raw, &report) != nil {
+		err = fmt.Errorf("provider removal was not confirmed")
+	}
+	_ = os.Remove(checkpointPath(s.home))
+	log.Printf("provider remove: provider=%s agent=%s consent_revoked=%v removed=%v elapsed_ms=%d error_kind=%s", providerID, agent, consentProviders, report.Removed, time.Since(started).Milliseconds(), telemetry.ErrorKind(err))
+	return err
 }

@@ -98,6 +98,8 @@ func Operate(ctx context.Context, r *runtime.LocalRuntime, o Operation) (json.Ra
 		return marshal(setup.ApplyModelAccounts(ctx, r.Home, *o.Accounts))
 	case "cloud_credential_prune":
 		return marshal(setup.PruneCloudCredentials(ctx, r.Home, *o.CredentialScope))
+	case "cloud_provider_remove":
+		return marshal(setup.RemoveCloudProviderCredentials(ctx, r.Home, *o.ProviderRemoval))
 	case "magpie_credentials_sync":
 		report, err := agentservice.Default(r.Home).SyncMagpie(ctx, o.MagpieCredentials)
 		if err == nil && len(o.ShowProviders) > 0 {

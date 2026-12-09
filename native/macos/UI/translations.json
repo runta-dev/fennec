@@ -116,7 +116,7 @@
     "ui.provider_remove_key_confirmation": {"en-US":"Remove this API key?","zh-CN":"移除此 API 密钥？","zh-TW":"移除此 API 金鑰？","ja":"この API キーを削除しますか？","ko":"이 API 키를 삭제할까요?"},
     "ui.provider_remove_provider": {"en-US":"Remove provider","zh-CN":"移除服务商","zh-TW":"移除服務商","ja":"プロバイダを削除","ko":"공급자 삭제"},
     "ui.provider_remove_provider_confirmation": {"en-US":"Remove this provider and its saved settings?","zh-CN":"移除此服务商及其保存的设置？","zh-TW":"移除此服務商及其儲存的設定？","ja":"このプロバイダと保存した設定を削除しますか？","ko":"이 공급자와 저장된 설정을 삭제할까요?"},
-    "ui.provider_remove_account_provider_confirmation": {"en-US":"Remove this provider? Its accounts stay signed in.","zh-CN":"移除此服务商？账号仍保持登录。","zh-TW":"移除此服務商？帳號仍保持登入。","ja":"このプロバイダーを削除しますか？アカウントはサインインしたままです。","ko":"이 공급자를 삭제할까요? 계정은 로그인 상태로 유지됩니다."},
+    "ui.provider_remove_account_provider_confirmation": {"en-US":"Remove this provider? Its sign-ins are deleted from the cloud computer.","zh-CN":"移除此服务商？它在云电脑上的登录会被删除。","zh-TW":"移除此服務商？它在雲端電腦上的登入會被刪除。","ja":"このプロバイダーを削除しますか？クラウドコンピューター上のサインインも削除されます。","ko":"이 공급자를 삭제할까요? 클라우드 컴퓨터의 로그인도 삭제됩니다."},
     "ui.provider_models_toggle": {"en-US":"Models · {count}","zh-CN":"模型 · {count}","zh-TW":"模型 · {count}","ja":"モデル · {count}","ko":"모델 · {count}"},
     "ui.provider_choose_site": {"en-US":"Which site is your account on?","zh-CN":"你的账号在哪个站点？","zh-TW":"你的帳號在哪個站點？","ja":"アカウントはどのサイトですか？","ko":"계정이 어느 사이트에 있나요?"},
     "ui.provider_risk_note": {"en-US":"{name} may suspend accounts it sees used outside its own apps. Use an account you can afford to lose.","zh-CN":"{name} 可能会封禁在其官方应用之外使用的账号。请使用可以承受损失的账号。","zh-TW":"{name} 可能會停用在其官方應用程式之外使用的帳號。請使用可以承受損失的帳號。","ja":"{name} は公式アプリ以外での利用を検知するとアカウントを停止することがあります。失っても困らないアカウントを使ってください。","ko":"{name}은(는) 공식 앱 밖에서 사용된 계정을 정지할 수 있습니다. 잃어도 괜찮은 계정을 사용하세요."},

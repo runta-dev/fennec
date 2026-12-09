@@ -50,6 +50,10 @@ type Operation struct {
 	// (FEN-1264): Magpie providers to show again after the sign-ins land, so
 	// one the cloud had hidden ("removed") serves its models. Last on the wire.
 	ShowProviders []string `json:"show_providers,omitempty"`
+	// ProviderRemoval carries cloud_provider_remove (FEN-1264): the
+	// providers the owner removed in Providers, whose credentials the cloud
+	// deletes. Last on the wire.
+	ProviderRemoval *setup.CloudProviderRemoval `json:"provider_removal,omitempty"`
 }
 
 // MaxListWait caps how long a list_wait may hold its answer.
@@ -87,6 +91,12 @@ func (o Operation) Validate() error {
 			return fmt.Errorf("credential scope required")
 		}
 		return setup.ValidateCloudCredentialScope(*o.CredentialScope)
+	}
+	if o.Kind == "cloud_provider_remove" {
+		if o.ProviderRemoval == nil {
+			return fmt.Errorf("provider removal required")
+		}
+		return setup.ValidateCloudProviderRemoval(*o.ProviderRemoval)
 	}
 	if o.Kind == "magpie_credentials_sync" {
 		return setup.ValidateMagpieCredentials(o.MagpieCredentials)

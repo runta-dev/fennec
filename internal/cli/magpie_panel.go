@@ -11,6 +11,7 @@ import (
 	"fennec/internal/setup"
 	"fennec/internal/terminalstream"
 	"fmt"
+	"log"
 	"net"
 	"regexp"
 	"strings"
@@ -116,6 +117,9 @@ func installMagpiePanel(ctx context.Context, s *daemonServices, c *controlplane.
 		if !same || current == nil {
 			return nil, fmt.Errorf("Provider account changed")
 		}
+		if params.Method == "POST" && params.Path == "/api/provider/delete" {
+			return removeProviderFromCloud(request, s, c, current, epoch, params.Body)
+		}
 		result, err := current.Call(request, params.Method, params.Path, params.Body)
 		if err != nil {
 			return nil, err
@@ -136,6 +140,72 @@ func installMagpiePanel(ctx context.Context, s *daemonServices, c *controlplane.
 		}
 		return result, nil
 	}
+}
+
+// removeProviderFromCloud is Providers' "Remove provider" (FEN-1264). Magpie
+// only hides an account provider (Codex, Claude Code, a plugin's sign-in) and
+// keeps its sign-ins, so importing it later wrote sign-ins into a hidden
+// provider with no models. Here removing deletes: each sign-in is signed out
+// through Magpie, Magpie removes the provider (moving agents off its models),
+// and the cloud then deletes every credential of it and its agent, with the
+// hidden state, while the Mac stops copying it until a new import.
+func removeProviderFromCloud(request context.Context, s *daemonServices, c *controlplane.Controller, panel *magpieweb.Local, epoch uint64, body json.RawMessage) (json.RawMessage, error) {
+	started := time.Now()
+	var in struct {
+		ID string `json:"id"`
+	}
+	if json.Unmarshal(body, &in) != nil || in.ID == "" {
+		return nil, fmt.Errorf("Unsupported provider operation")
+	}
+	var state struct {
+		Providers []struct {
+			ID      string `json:"id"`
+			Account *struct {
+				Agent  string `json:"agent"`
+				Logins []struct {
+					User string `json:"user"`
+				} `json:"logins"`
+			} `json:"account"`
+		} `json:"providers"`
+	}
+	raw, err := panel.Call(request, "GET", "/api/providers", nil)
+	if err != nil {
+		return nil, err
+	}
+	_ = json.Unmarshal(raw, &state)
+	agent, forgotten := "", 0
+	for _, provider := range state.Providers {
+		if provider.ID != in.ID || provider.Account == nil {
+			continue
+		}
+		agent = provider.Account.Agent
+		for _, login := range provider.Account.Logins {
+			payload, _ := json.Marshal(map[string]string{"agent": agent, "user": login.User})
+			if _, err := panel.Call(request, "POST", "/api/login/forget", payload); err != nil {
+				// The cloud removal below deletes it all the same.
+				log.Printf("provider remove: provider=%s sign-out through Magpie failed: %v", in.ID, err)
+				continue
+			}
+			forgotten++
+		}
+	}
+	if _, err := panel.Call(request, "POST", "/api/provider/delete", body); err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	user := s.user
+	s.mu.Unlock()
+	if user == "" {
+		return nil, fmt.Errorf("Cloud computer is connecting")
+	}
+	if err := s.removeCloudProvider(request, epoch, user, in.ID, agent); err != nil {
+		return nil, fmt.Errorf("The provider was removed from Magpie, but its credentials could not be deleted from the cloud computer: %v", err)
+	}
+	log.Printf("provider remove: provider=%s magpie_sign_outs=%d total_ms=%d", in.ID, forgotten, time.Since(started).Milliseconds())
+	refreshCtx, cancel := context.WithTimeout(request, 3*time.Second)
+	refreshCloudModelCatalog(refreshCtx, s, c, nil)
+	cancel()
+	return panel.Call(request, "GET", "/api/providers", nil)
 }
 
 // providerFault gives a failed provider operation its reason, such as
