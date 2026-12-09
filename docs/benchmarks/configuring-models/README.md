@@ -119,8 +119,11 @@ cloud route operation took 284 ms. It is not comparable to the canceled cold
 The same UI benchmark at 19:55:49 (UTC+8) failed before pressing Confirm:
 `Open the Get started agent confirmation dialog first`. Subsequent read-only
 inspection established `CGSSessionScreenIsLocked=Yes`. No optimized real-click
-result is claimed from this failed attempt. The owner has been asked to unlock
-Jarvis so the exact same tool/workload can complete the comparison.
+result is claimed from this failed attempt. Jarvis subsequently became accessible; the completed retest below supersedes
+this temporary blocker. A second attempt at 19:59:02 also failed before Confirm
+because Get started had been hidden. That preference was temporarily cleared
+through settings.set and the UI relaunched in the background for the test;
+Hide was restored afterward. Credentials, environment and theme were preserved.
 
 Build admission note: run the build-only phase via `build-exec`, then reuse the
 signed artifact for installation outside that build lease, retaining the
@@ -128,3 +131,25 @@ installer's install lock and build-idle gate. Running an installing script
 inside build-exec can wait on its own shared build lease. This run terminated
 only its own waiting installer after BUILD_OK, released its build lease, then
 reused the signed artifact; it did not terminate another build.
+
+### Completed real-click comparison
+
+At **20:00:51 (UTC+8)**, same Jarvis app/source, same tool and warm Codex
+Confirm workload, one completed sample:
+
+| Boundary | Baseline | Optimized |
+| --- | ---: | ---: |
+| Confirm AXPress to observed Get started `2 / 3` | 2762 ms | 2683 ms |
+| Backend import and configuration | 745 ms | 541 ms |
+| Model wait | 167 ms | 147 ms |
+| Resident configuration | 145 ms | 148 ms |
+
+Credential transport: request write 69.253 ms; response wait 158.317 ms,
+including remote work 7.193 ms. The UI ratio is **1.03x**, backend **1.38x**;
+one warm sample each cannot establish statistical improvement. Two cloud
+request/response operations, credential synchronization and AX observation
+remain. **The successful end-to-end path did not achieve 100x.** Only the
+controlled local-prerequisite path established a >100x improvement. Do not
+combine these boundaries or attribute FEN-1267's runtime preinstallation gains
+to this change. The installed code remains 85042b2e; later commits update only
+this report.
