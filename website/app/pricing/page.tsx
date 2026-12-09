@@ -49,13 +49,13 @@ const plans: Plan[] = [
   {
     name: 'Starter', tagline: 'Your agents’ own cloud home', badge: 'Most popular', featured: true,
     price: '$30', per: '/month',
-    action: { label: 'Start with Starter', href: runtaPlans, primary: true },
+    action: { label: 'Get Starter', href: runtaPlans, primary: true },
     features: ['Best for web development and light workloads', 'Up to 4 vCPU / 8 GiB', 'Disk up to 50 GiB', 'Max 4 dev boxes', 'Always on, even with your laptop closed', 'Your files and sessions are kept'],
   },
   {
     name: 'Pro', tagline: 'Double the resources',
     price: '$50', per: '/month',
-    action: { label: 'Start with Pro', href: runtaPlans },
+    action: { label: 'Get Pro', href: runtaPlans },
     features: ['Best for heavy jobs like compiling backends', 'Up to 8 vCPU / 16 GiB', 'Disk up to 100 GiB', 'Max 8 dev boxes', 'Always on, even with your laptop closed', 'Your files and sessions are kept', 'Faster builds and more agents at once'],
   },
   {

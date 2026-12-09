@@ -55,7 +55,7 @@
 .plan ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
 .plan li { display: flex; align-items: flex-start; gap: 10px; font-size: 15px; line-height: 1.4; }
 .plan li svg { flex-shrink: 0; margin-top: 2px; color: var(--plan-accent); }
-.plan-action { width: 100%; justify-content: center; margin-top: 18px; padding-inline: 12px; font-size: 14px; white-space: nowrap; }
+.plan-action { width: 100%; justify-content: center; margin-top: 18px; white-space: nowrap; }
 /* The featured plan's button is filled with the fox orange in both themes;
    dark text keeps it readable (white on this orange is too faint). */
 .pricing-page .plan.is-featured .plan-action.primary { background: #f28629; color: #111113; }
