@@ -138,8 +138,14 @@ test('schema columns cover every event field exactly once', () => {
   }
   for (const name of Object.keys(schema.events)) assert.match(name, /^[a-z]+(_[a-z]+)+$/, name);
   for (const [name, spec] of Object.entries(schema.events)) {
+    for (const [slot, field] of Object.entries(spec.columns ?? {})) {
+      assert.ok(schema.columns.blobs.includes(slot), `${name}.${slot}`);
+      assert.ok(spec.fields[field]?.startsWith('enum:'), `${name}.${field}`);
+      assert.ok(!Object.hasOwn(schema.common, slot), `${name}.${slot} overrides identity`);
+    }
+    const blobFields = schema.columns.blobs.map(slot => spec.columns?.[slot] ?? slot);
     for (const [field, kind] of Object.entries(spec.fields)) {
-      assert.ok(stored.has(field), `${name}.${field}`);
+      assert.equal([...blobFields, ...schema.columns.doubles].filter(value => value === field).length, 1, `${name}.${field}`);
       const column = schema.columns.doubles.includes(field) ? 'double' : 'blob';
       assert.equal(column, kind === 'number' || kind === 'bool' || kind === 'timestamp' ? 'double' : 'blob', `${name}.${field}`);
       if (kind.startsWith('enum:')) assert.ok(schema.enums[kind.slice(5)], kind);
