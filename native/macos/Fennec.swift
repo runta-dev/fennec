@@ -2174,9 +2174,15 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         case "open-remote-login": if let url = URL(string: "x-apple.systempreferences:com.apple.Sharing-Settings.extension") { NSWorkspace.shared.open(url) }
         case "export-logs": exportLogs()
         case "open-dashboard": if let url = URL(string: activeDashboardURL), url.scheme == "https" { NSWorkspace.shared.open(url) }
-        // Fennec plans and top-ups live on the Runta dashboard billing page.
+        // Fennec plans and top-ups live on the Runta dashboard.
         case "open-billing":
             if let base = URL(string: activeDashboardURL), base.scheme == "https" { NSWorkspace.shared.open(base.appendingPathComponent("billing")) }
+        case "open-plans":
+            if let base = URL(string: activeDashboardURL), base.scheme == "https",
+               var components = URLComponents(url: base.appendingPathComponent("usage"), resolvingAgainstBaseURL: false) {
+                components.queryItems = [URLQueryItem(name: "view", value: "plans")]
+                if let url = components.url { NSWorkspace.shared.open(url) }
+            }
         case "update-check": mutate("update.check") { [weak self] success,value in if success,let value { self?.render("renderUpdateState",[value]) } else { self?.lastState = nil; self?.pollState() } }
         case "update-download": mutate("update.download") { [weak self] success,value in if success,let value { self?.render("renderUpdateState",[value]) } else { self?.lastState = nil; self?.pollState() } }
         case "update-install": mutate("update.install") { [weak self] success,value in if success,let value { self?.render("renderUpdateState",[value]) } else { self?.render("renderUpdateInstallFailed") } }

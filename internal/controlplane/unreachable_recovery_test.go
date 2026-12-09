@@ -178,8 +178,15 @@ func TestLaunchAutoStartsStoppedAndPausedNeverBackground(t *testing.T) {
 	}{{"billing_restricted", false}, {"stopped", true}} {
 		conn, cause, failBilling = "unreachable", tc.cause, tc.fail
 		var fault *control.Fault
-		if _, err := h["sessions.launch"](ctx, raw); !errors.As(err, &fault) || fault.Code != "billing_restricted" || !strings.Contains(fault.Message, "Fennec > Account > Choose a Runta saving plan") || !strings.Contains(fault.Message, "Starter") || !strings.Contains(fault.Message, "without the app") || !strings.Contains(fault.Message, "/usage?view=plans") || !strings.Contains(fault.Message, "/billing") {
+		if _, err := h["sessions.launch"](ctx, raw); !errors.As(err, &fault) || fault.Code != "billing_restricted" || strings.Contains(fault.Message, "Fennec > Account > Choose a Runta saving plan") || !strings.Contains(fault.Message, "https://dashboard.runta.com/usage?view=plans") || !strings.Contains(fault.Message, "https://dashboard.runta.com/billing") || !strings.Contains(fault.Message, "fen runtime start") {
 			t.Fatalf("case %+v: expected billing_restricted fault, got %v", tc, err)
 		}
+	}
+
+	if got := BillingRestrictedMessage("https://dashboard.runta.xyz/"); !strings.Contains(got, "https://dashboard.runta.xyz/usage?view=plans") || !strings.Contains(got, "https://dashboard.runta.xyz/billing") || strings.Contains(got, "Fennec > Account") {
+		t.Fatalf("custom dashboard URL: got %q", got)
+	}
+	if got := BillingRestrictedMessage(""); !strings.Contains(got, "https://dashboard.runta.com/usage?view=plans") || !strings.Contains(got, "https://dashboard.runta.com/billing") {
+		t.Fatalf("default dashboard URL: got %q", got)
 	}
 }

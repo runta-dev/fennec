@@ -53,9 +53,9 @@ func TestClassifyAndMessageEveryUnreachableState(t *testing.T) {
 		{"deleted", runta.Runtime{Status: "deleted"}, nil, nil, "deleted", []string{"deleted", "recreated"}},
 		{"deleted_404", runta.Runtime{}, &runta.APIError{Status: http.StatusNotFound, Code: "not_found"}, nil, "deleted", []string{"deleted", "recreated"}},
 		{"failed", runta.Runtime{Status: "failed"}, nil, nil, "failed", []string{"failed", "fen runtime retry"}},
-		{"billing_402", runta.Runtime{}, &runta.APIError{Status: http.StatusPaymentRequired, Code: "balance_exhausted"}, nil, "billing_restricted", []string{"Fennec > Account > Choose a Runta saving plan", "Starter", "Pro", "without the app", "/usage?view=plans", "/billing", "fen runtime start"}},
-		{"billing_code", runta.Runtime{Status: "stopped", ErrorCode: "billing_restricted"}, nil, nil, "billing_restricted", []string{"Fennec > Account > Choose a Runta saving plan", "Starter", "Pro", "/billing"}},
-		{"billing_snapshot", runta.Runtime{Status: "stopped"}, nil, map[string]any{"access_state": "restricted", "billing_notice": "exhausted"}, "billing_restricted", []string{"Fennec > Account > Choose a Runta saving plan", "Starter", "Pro", "/billing"}},
+		{"billing_402", runta.Runtime{}, &runta.APIError{Status: http.StatusPaymentRequired, Code: "balance_exhausted"}, nil, "billing_restricted", []string{"choose a Runta saving plan at", "/usage?view=plans", "/billing", "fen runtime start"}},
+		{"billing_code", runta.Runtime{Status: "stopped", ErrorCode: "billing_restricted"}, nil, nil, "billing_restricted", []string{"choose a Runta saving plan at", "/usage?view=plans", "/billing"}},
+		{"billing_snapshot", runta.Runtime{Status: "stopped"}, nil, map[string]any{"access_state": "restricted", "billing_notice": "exhausted"}, "billing_restricted", []string{"choose a Runta saving plan at", "/usage?view=plans", "/billing"}},
 		{"network_503", runta.Runtime{}, &runta.APIError{Status: http.StatusServiceUnavailable}, nil, "", []string{"Fennec can't reach your cloud computer right now; it reconnects automatically, so try again shortly"}},
 		{"network_running", runta.Runtime{Status: "running"}, nil, nil, "", []string{"Fennec can't reach your cloud computer right now; it reconnects automatically, so try again shortly"}},
 	}
@@ -68,6 +68,9 @@ func TestClassifyAndMessageEveryUnreachableState(t *testing.T) {
 			t.Fatalf("%s: got cause %q, want %q", tc.name, cause, tc.wantCause)
 		} else {
 			msg := unreachableRuntimeMessage(cause, home)
+			if cause == "billing_restricted" && strings.Contains(msg, "Fennec > Account") {
+				t.Fatalf("%s: message %q still points to in-app Account plan UI", tc.name, msg)
+			}
 			for _, sub := range tc.wantMsg {
 				if !strings.Contains(msg, sub) {
 					t.Fatalf("%s: message %q missing %q", tc.name, msg, sub)
@@ -174,7 +177,7 @@ func TestBoardSessionCreateAndStartAutoStart(t *testing.T) {
 
 	conn, cause = "unreachable", "billing_restricted"
 	var fault *control.Fault
-	if _, err := h["board.call"](ctx, raw); !errors.As(err, &fault) || fault.Code != "billing_restricted" || !strings.Contains(fault.Message, "Starter") {
+	if _, err := h["board.call"](ctx, raw); !errors.As(err, &fault) || fault.Code != "billing_restricted" || strings.Contains(fault.Message, "Fennec > Account") || !strings.Contains(fault.Message, "/usage?view=plans") || !strings.Contains(fault.Message, "/billing") {
 		t.Fatalf("expected billing_restricted fault, got %v", err)
 	}
 }

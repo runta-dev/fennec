@@ -266,13 +266,14 @@ console.log('PASS full-screen sign-in splash, peeking mascot setup stage, and fa
   console.log('PASS onboarding stays hidden for signed-in users outside first-time setup');
 }
 
-// 7. Billing-restricted onboarding opens the embedded plan view, falling back
-// to open-billing only when openPlans is unavailable.
+// 7. Billing-restricted onboarding and Desktop credit_notice open the Runta
+// dashboard plans/billing pages in the browser instead of the in-app plan view.
 {
   const sent = [];
   let plansOpened = 0;
   const localNodes = {};
   for (const key of Object.keys(nodes)) localNodes[key] = makeNode('div');
+  localNodes['#onboarding-secondary-btn'] = makeNode('button');
   let localStage = null;
   const localBody = makeNode('body');
   localBody.append = el => { localStage = el; };
@@ -286,13 +287,23 @@ console.log('PASS full-screen sign-in splash, peeking mascot setup stage, and fa
   });
   vm.runInContext(source, ctx);
   ctx.window.showOnboardingPreview('billing');
+  assert.equal(localNodes['#onboarding-action-btn'].textContent, '[[i18n:ui.choose_a_plan]]');
   localNodes['#onboarding-action-btn'].onclick();
-  assert.equal(plansOpened, 1, 'onboarding billing action opens embedded plan view');
-  assert.equal(localStage.hidden, true, 'onboarding overlay hides when opening plan view');
-  assert.equal(sent.length, 0, 'in-app plan view avoids external browser link');
-  delete ctx.window.openPlans;
+  assert.equal(plansOpened, 0, 'onboarding billing action avoids in-app plan view');
+  assert.equal(localStage.hidden, false, 'onboarding overlay stays open so user can retry');
+  assert.equal(sent.pop(), 'open-plans', 'onboarding Choose a plan opens <dashboard>/usage?view=plans');
+  localNodes['#onboarding-secondary-btn'].onclick();
+  assert.equal(sent.pop(), 'retry-runtime', 'onboarding Retry stays wired to retry-runtime');
+  ctx.lastBillingPayload = { plan: 'starter' };
   ctx.window.showOnboardingPreview('billing');
+  assert.equal(localNodes['#onboarding-action-btn'].textContent, '[[i18n:ui.add_credits]]');
   localNodes['#onboarding-action-btn'].onclick();
-  assert.equal(sent.pop(), 'open-billing', 'falls back to open-billing when openPlans is unavailable');
-  console.log('PASS onboarding billing action opens in-app plan picker with browser fallback');
+  assert.equal(plansOpened, 0, 'onboarding active-plan action avoids in-app plan view');
+  assert.equal(sent.pop(), 'open-billing', 'onboarding active-plan user opens <dashboard>/billing');
+  const mainChannel = fs.readFileSync('desktop/src/app/main_channel.rs', 'utf8');
+  const creditNotice = mainChannel.slice(mainChannel.indexOf('fn credit_notice('), mainChannel.indexOf('fn archived_project_bar('));
+  assert.ok(creditNotice.includes('"/usage?view=plans"') && creditNotice.includes('cx.open_url(&plans_url)'), 'Desktop credit_notice opens <dashboard>/usage?view=plans in browser');
+  assert.ok(creditNotice.includes('"/billing"') && creditNotice.includes('cx.open_url(&billing_url)'), 'Desktop credit_notice keeps opening <dashboard>/billing for add credits');
+  assert.ok(!creditNotice.includes('billing-plans'), 'Desktop credit_notice no longer opens in-app billing-plans');
+  console.log('PASS onboarding and Desktop credit_notice open Runta dashboard plans/billing in browser');
 }

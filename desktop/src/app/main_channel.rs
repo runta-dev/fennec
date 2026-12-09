@@ -1650,6 +1650,15 @@ impl FennecWindow {
 
     pub(crate) fn show_plan_picker() { readiness::open_menubar_panel(Some("billing-plans")); }
 
+    fn billing_dashboard_url(dashboard: Option<&str>, path: &str) -> String {
+        let base = dashboard
+            .map(str::trim)
+            .filter(|u| u.starts_with("https://") && u.len() > "https://".len())
+            .unwrap_or("https://dashboard.runta.com")
+            .trim_end_matches('/');
+        format!("{base}{path}")
+    }
+
     pub(super) fn credit_notice(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let billing = self.app_preferences.billing.as_ref()?;
         let stage = billing["billing_notice"].as_str()?.to_owned();
@@ -1670,7 +1679,8 @@ impl FennecWindow {
             .replace("{date}", billing["plan_period_end"].as_str().unwrap_or("").get(..10).unwrap_or(""));
         let dismissible = matches!(stage.as_str(), "low" | "critical" | "plan_ending");
         let topup = matches!(stage.as_str(), "exhausted" | "plan_exhausted");
-        let dashboard = self.app_preferences.dashboard_url.clone();
+        let billing_url = Self::billing_dashboard_url(self.app_preferences.dashboard_url.as_deref(), "/billing");
+        let plans_url = Self::billing_dashboard_url(self.app_preferences.dashboard_url.as_deref(), "/usage?view=plans");
         Some(v_flex().w_full().flex_none().px(px(18.0)).py(px(12.0)).gap(px(8.0))
             .bg(c("orange").opacity(0.08)).border_b_1().border_color(c("orange").opacity(0.25))
             .child(div().text_size(px(13.0)).child(title))
@@ -1687,9 +1697,9 @@ impl FennecWindow {
                         }));
                     }))))
                 .when(topup, |actions| actions.child(div().id("credit-topup").cursor_pointer().text_size(px(12.0)).child(t("add_credits"))
-                    .on_click(move |_, _, cx| { if let Some(base) = &dashboard { cx.open_url(&format!("{}/billing", base.trim_end_matches('/'))); } })))
+                    .on_click(move |_, _, cx| cx.open_url(&billing_url))))
                 .when(key != "credit_manual" && key != "credit_plan_exhausted", |actions| actions.child(div().id("credit-choose-plan").cursor_pointer().text_size(px(12.0)).text_color(c("orange")).child(t("choose_a_plan"))
-                    .on_click(|_, _, _| readiness::open_menubar_panel(Some("billing-plans"))))))
+                    .on_click(move |_, _, cx| cx.open_url(&plans_url)))))
             .into_any_element())
     }
 

@@ -1467,7 +1467,7 @@ window.renderPreparation = state => {
     const topUp = document.createElement('button');
     // Someone who has a plan and used up its hours needs credits, not a plan.
     topUp.textContent = lastBillingPayload && lastBillingPayload.plan ? "[[i18n:ui.add_credits]]" : "[[i18n:ui.choose_a_plan]]";
-    topUp.onclick = () => lastBillingPayload?.plan ? send('open-billing') : window.openPlans();
+    topUp.onclick = () => send(lastBillingPayload?.plan ? 'open-billing' : 'open-plans');
     panel.append(topUp);
   }
   if (updateRequired) {

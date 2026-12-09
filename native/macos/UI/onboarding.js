@@ -625,24 +625,12 @@
     }
 
     if (isBilling) {
-      // No credits: open the embedded Starter/Pro plan picker in-app, falling
-      // back to the billing dashboard when the plan view is unavailable.
+      // No credits: send the user to the Runta dashboard plans view (or
+      // billing when they already have a plan), then let them retry here.
       actionBtn.hidden = false;
-      actionBtn.textContent = t('[[i18n:ui.choose_a_plan]]');
-      actionBtn.onclick = () => {
-        if (typeof window.openPlans === 'function') {
-          setupDismissedForSession = true;
-          signedInTransition = false;
-          stopStoryCarousel();
-          stopFoxLoop();
-          resetProgressBar();
-          stage.hidden = true;
-          setMainChromeHidden(false);
-          window.openPlans();
-        } else {
-          send('open-billing');
-        }
-      };
+      const hasPlan = !!lastBillingPayload?.plan;
+      actionBtn.textContent = t(hasPlan ? '[[i18n:ui.add_credits]]' : '[[i18n:ui.choose_a_plan]]');
+      actionBtn.onclick = () => send(hasPlan ? 'open-billing' : 'open-plans');
       if (secondaryBtn) {
         secondaryBtn.hidden = false;
         secondaryBtn.textContent = t('[[i18n:ui.retry]]');
