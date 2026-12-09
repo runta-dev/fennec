@@ -734,6 +734,18 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 		}
 	}
 	timingStep("install_agents")
+	// Resolve local prerequisites before the download queue. Re-read the
+	// preferences and grants because Confirm may have happened during setup.
+	routes, err = setup.ApplyModelPreferences(credentialConsentDir(home), inputs.credentials.user, routes)
+	if err != nil {
+		return failStep("route_prerequisites", runtime.ID, "Cannot read model preferences", connection, err)
+	}
+	currentConsent := credentialScope{consent: setup.LoadCloudCredentialConsent(credentialConsentDir(home), inputs.credentials.user)}
+	for i := range routes {
+		if prefs.magpieFor(routes[i].Agent) && currentConsent.routeBlocked(routes[i].Model) {
+			routes[i].Problem = "consent_required"
+		}
+	}
 	err = prepareAgentsIndependently(ctx, versions, routes,
 		func(ctx context.Context, a setup.Agent) (err error) {
 			started := time.Now()

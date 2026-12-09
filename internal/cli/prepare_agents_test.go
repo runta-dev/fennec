@@ -155,3 +155,18 @@ func TestResidentStreamInstallExitMarksOnlyThatAgent(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestKnownRouteProblemDoesNotDownloadOrConfigure(t *testing.T) {
+	for _, status := range []string{"consent_required", "model_selection_required", "local_gateway_not_found"} {
+		t.Run(status, func(t *testing.T) {
+			var got []setup.RouteResult
+			err := prepareAgentsIndependently(context.Background(), []setup.Agent{{ID: "codex"}}, []setup.AgentRoute{{Agent: "codex", Problem: status}}, func(context.Context, setup.Agent) error { t.Fatal("download for a locally blocked route"); return nil }, func(context.Context, setup.AgentRoute) ([]setup.RouteResult, error) {
+				t.Fatal("remote configuration for a locally blocked route")
+				return nil, nil
+			}, func(r []setup.RouteResult) { got = append(got, r...) })
+			if err != nil || len(got) != 1 || got[0].Status != status {
+				t.Fatal(got, err)
+			}
+		})
+	}
+}

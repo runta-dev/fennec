@@ -5,6 +5,8 @@ import (
 	"fennec/internal/commandstream"
 	"fennec/internal/setup"
 	"fmt"
+	"log"
+	"time"
 )
 
 // Partial completion must not revoke a peer already verified in this preparation.
@@ -40,6 +42,15 @@ func prepareAgentsIndependently(ctx context.Context, agents []setup.Agent, route
 	completed := make(chan completion, len(agents))
 	slots := make(chan struct{}, 4)
 	for i, a := range agents {
+		queued := time.Now()
+		// A known configuration problem needs no binary or remote operation.
+		// Publish before admission: unrelated downloads must not make a missing
+		// model or consent look like an in-progress configuration.
+		if routes[i].Problem != "" {
+			log.Printf("session preparation agent=%s step=route_prerequisites elapsed_ms=%d status=%s", a.ID, time.Since(queued).Milliseconds(), routes[i].Problem)
+			completed <- completion{results: []setup.RouteResult{{Agent: routes[i].Agent, Model: routes[i].Model, Status: routes[i].Problem}}}
+			continue
+		}
 		go func(a setup.Agent, route setup.AgentRoute) {
 			select {
 			case slots <- struct{}{}:
@@ -48,6 +59,7 @@ func prepareAgentsIndependently(ctx context.Context, agents []setup.Agent, route
 				return
 			}
 			defer func() { <-slots }()
+			log.Printf("session preparation agent=%s step=queue elapsed_ms=%d", a.ID, time.Since(queued).Milliseconds())
 			if err := ctx.Err(); err != nil {
 				completed <- completion{err: err}
 				return
@@ -68,7 +80,9 @@ func prepareAgentsIndependently(ctx context.Context, agents []setup.Agent, route
 				completed <- completion{err: err}
 				return
 			}
+			started := time.Now()
 			result, err := configure(ctx, route)
+			log.Printf("session preparation agent=%s step=configure elapsed_ms=%d", a.ID, time.Since(started).Milliseconds())
 			if err != nil && ctx.Err() == nil {
 				// A failed route is not evidence that another agent is unusable.
 				// Shared cancellation remains fatal, but preserve peer results.
