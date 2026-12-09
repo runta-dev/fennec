@@ -34,7 +34,7 @@ set -eu
 . "$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)/macos-install-identity.sh"
 # A step that fails under set -e (a compile error, say) would end the log
 # without a result line, and dev-install-wait.sh would wait out its timeout.
-trap 'rc=$?; if [ -n "${state_dir:-}" ]; then rm -f "$state_dir/install-waiting-idle" 2>/dev/null || true; fi; if [ "${record_active:-0}" = 1 ]; then record_build finish --exit-code "$rc" --failure "build exited before publishing artifact" || true; fi; if [ -n "${pool_slot:-}" ] && [ "${pool_released:-0}" != 1 ]; then pool_event "finished:$rc"; fi; if [ -n "${recorder:-}" ]; then rm -f "$recorder"; fi; if [ "$rc" -ne 0 ]; then echo "FAILED: exit $rc"; fi' EXIT
+trap 'rc=$?; if [ "${install_pending_owned:-0}" = 1 ]; then rm -f "$state_dir/install-waiting-idle" "$HOME/.cache/fennec/build-install.pending" 2>/dev/null || true; fi; if [ "${record_active:-0}" = 1 ]; then record_build finish --exit-code "$rc" --failure "build exited before publishing artifact" || true; fi; if [ -n "${pool_slot:-}" ] && [ "${pool_released:-0}" != 1 ]; then pool_event "finished:$rc"; fi; if [ -n "${recorder:-}" ]; then rm -f "$recorder"; fi; if [ "$rc" -eq 75 ]; then echo "DEFERRED: installation will retry without stopping running commands"; elif [ "$rc" -ne 0 ]; then echo "FAILED: exit $rc"; fi' EXIT
 trap 'exit 143' TERM
 trap 'exit 130' INT
 
@@ -181,6 +181,7 @@ main() {
     fi
   fi
 
+  wait_builds_idle
   install_app
   verify
   printf '%s\n' "$sha" > "$state_dir/installed-commit"
@@ -291,17 +292,38 @@ check_signature() {
   step "signature ok, version $version"
 }
 
+# Called only by the install.lock owner, after no-op/downgrade checks.
+# Keep the existing install lock and hold this separate exclusive lease through
+# verification. Builds hold shared leases; pending prevents writer starvation.
+wait_builds_idle() {
+  mkdir -p "$HOME/.cache/fennec"
+  install_pending_owned=1
+  printf '%s\n' "$$" > "$HOME/.cache/fennec/build-install.pending"
+  printf '%s\n' "$$" > "$state_dir/install-waiting-idle"
+  exec 6>>"$HOME/.cache/fennec/build-install.lock"
+  limit=${FENNEC_DEV_BUILD_WAIT_SECONDS:-900}
+  case "$limit" in ''|*[!0-9]*) limit=900 ;; esac
+  deadline=$(( $(date +%s) + limit ))
+  step "pausing new build-exec work; waiting up to ${limit}s for running builds"
+  until perl -MFcntl=:flock -e 'open(my $h, ">&=", 6) or die "$!"; flock($h, LOCK_EX|LOCK_NB) or exit 75'; do
+    if [ "$(date +%s)" -ge "$deadline" ]; then
+      step "deferring installation; running builds retain their leases"
+      exit 75
+    fi
+    sleep 2
+  done
+}
+
 wait_relay_idle() {
   limit=${FENNEC_DEV_IDLE_WAIT_SECONDS:-120}
   case "$limit" in ''|*[!0-9]*) limit=120 ;; esac
-  [ "$limit" -gt 0 ] || return 0
   [ -x "$installed_app/Contents/MacOS/fen" ] || return 0
   idle_marker="$state_dir/install-waiting-idle"
   waited=0
   while :; do
-    status_json=$("$installed_app/Contents/MacOS/fen" daemon status 2>/dev/null || true)
+    status_json=$("$installed_app/Contents/MacOS/fen" daemon status 6>&- 2>/dev/null || true)
     active=$(printf '%s' "$status_json" | plutil -extract relay_active_commands raw -o - - 2>/dev/null || true)
-    case "$active" in ''|*[!0-9]*) break ;; esac
+    case "$active" in ''|*[!0-9]*) step "deferring installation; relay activity is unknown"; exit 75 ;; esac
     if [ "$active" -eq 0 ]; then
       if [ "$waited" -gt 0 ]; then
         step "relay commands became idle after ${waited}s"
@@ -313,18 +335,18 @@ wait_relay_idle() {
       step "waiting up to ${limit}s for $active active relay command(s) to finish before restart"
     fi
     if [ "$waited" -ge "$limit" ]; then
-      step "proceeding with restart after ${waited}s wait ($active relay command(s) still active)"
-      break
+      step "deferring installation after ${waited}s wait ($active relay command(s) still active)"
+      exit 75
     fi
     sleep 2
     waited=$((waited + 2))
   done
-  rm -f "$idle_marker" 2>/dev/null || true
+  # Keep pending visible until installation and verification finish.
 }
 
 install_app() {
   step "preparing session service while the installed app remains available"
-  "$app/Contents/MacOS/fen" prepare-session-update "$app/Contents/Resources" 7>&- 8>&- 9>&- ||
+  "$app/Contents/MacOS/fen" prepare-session-update "$app/Contents/Resources" 6>&- 7>&- 8>&- 9>&- ||
     step "session service prewarm unavailable; startup will prepare it"
   if [ -d "$installed_app" ]; then
     backup="/Applications/Fennec.before-$tag-$(date +%m%d).app"
@@ -364,9 +386,9 @@ install_app() {
   rm -rf "$installed_app"
   ditto "$app" "$installed_app"
   if [ "${FENNEC_DEV_BACKGROUND:-0}" = 1 ]; then
-    open -g "$installed_app" --args --background 7>&- 8>&- 9>&-
+    open -g "$installed_app" --args --background 6>&- 7>&- 8>&- 9>&-
   else
-    open "$installed_app" 7>&- 8>&- 9>&-
+    open "$installed_app" 6>&- 7>&- 8>&- 9>&-
   fi
   step "installed and opened"
 }
@@ -375,7 +397,7 @@ verify() {
   check_bundle_signatures "$installed_app" || fail "installed signing identities do not match"
   expected=$(cat "$installed_app/Contents/Resources/control-build-id")
   i=0
-  until "$installed_app/Contents/MacOS/fen" daemon status 2>/dev/null | grep -q "$expected"; do
+  until "$installed_app/Contents/MacOS/fen" daemon status 6>&- 2>/dev/null | grep -q "$expected"; do
     [ $i -lt 90 ] || fail "daemon build_id did not become $expected"
     sleep 2
     i=$((i + 1))
@@ -391,7 +413,7 @@ verify() {
 }
 
 startup_ready() {
-  startup=$("$installed_app/Contents/MacOS/fen" status 2>/dev/null) || return 1
+  startup=$("$installed_app/Contents/MacOS/fen" status 6>&- 2>/dev/null) || return 1
   [ "$(printf '%s' "$startup" | plutil -extract account.status raw -o - - 2>/dev/null)" = authorized ] &&
     [ "$(printf '%s' "$startup" | plutil -extract services.connector.stage raw -o - - 2>/dev/null)" = connected ]
 }

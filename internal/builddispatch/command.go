@@ -455,6 +455,21 @@ func remoteScript(base string, s source, slots int, submodules bool, command []s
 	}
 	return `set -eu
 export PATH="$HOME/.cargo/bin:$HOME/go/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/go/bin:/usr/local/bin:$PATH"
+# The shared lease covers checkout preparation and the complete command.
+# Recheck pending after locking: a load sample can race an installer.
+if [ "$(uname -s)" = Darwin ]; then
+  mkdir -p "$HOME/.cache/fennec"
+  exec 6>>"$HOME/.cache/fennec/build-install.lock"
+  perl -MFcntl=:flock -e 'open(my $h, ">&=", 6) or die "$!"; flock($h, LOCK_SH|LOCK_NB) or exit 75' || exit 75
+  pending=$(cat "$HOME/.cache/fennec/build-install.pending" 2>/dev/null || true)
+  case "$pending" in
+    ''|*[!0-9]*) ;;
+    *) if kill -0 "$pending" 2>/dev/null; then
+         echo 'fennec: this worker has a development installation pending' >&2
+         exit 75
+       fi ;;
+  esac
+fi
 base="$HOME"/` + quote(base) + `
 cd "$base"
 slot=

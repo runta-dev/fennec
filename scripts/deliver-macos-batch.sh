@@ -276,11 +276,14 @@ ssh_mac 60 "cd ~/repos/runta-dev/fennec-delivery && { FENNEC_BUILD_DESKTOP=1 FEN
 # dev-install-wait.sh answers at once from the finished log.
 deadline=$(( $(date +%s) + 1800 ))
 until result=$(ssh_mac 1500 "~/repos/runta-dev/fennec-delivery/scripts/dev-install-wait.sh $install_log 1400") &&
-  printf '%s\n' "$result" | grep -qE '^(INSTALL_OK|SKIP|FAILED)'; do
+  printf '%s\n' "$result" | grep -qE '^(INSTALL_OK|SKIP|DEFERRED|FAILED)'; do
   [ "$(date +%s)" -lt "$deadline" ] || { log "install on $mac did not finish in 30 minutes"; exit 75; }
   sleep 20
 done
 case "$result" in
+  DEFERRED*)
+    log "installation deferred for active work; retrying on the next tick: $sha"
+    exit 75 ;;
   FAILED*)
     echo $((failures + 1)) > "$state/failures-$sha"
     # Logged, not a unit failure: the timer keeps running for the next package.

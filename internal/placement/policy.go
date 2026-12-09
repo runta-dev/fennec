@@ -133,7 +133,7 @@ func Slots(m *tailnet.Metrics) int {
 // someone may be using it.
 func HasRoom(w Worker) bool {
 	m := w.Metrics
-	if !valid(m) || w.Active >= Slots(m) {
+	if !valid(m) || m.DevInstallPending || w.Active >= Slots(m) {
 		return false
 	}
 	if m.DiskTotal > 0 && m.DiskTotal >= m.DiskUsed && m.DiskTotal-m.DiskUsed < minDiskFree {
@@ -148,7 +148,7 @@ func HasRoom(w Worker) bool {
 // must bound reserved runs to one per worker.
 func ReservedRoom(w Worker) bool {
 	m := w.Metrics
-	if !valid(m) {
+	if !valid(m) || m.DevInstallPending {
 		return false
 	}
 	if m.DiskTotal > 0 && m.DiskTotal >= m.DiskUsed && m.DiskTotal-m.DiskUsed < minDiskFree {
