@@ -1463,6 +1463,14 @@
       "ja": "ログを書き出す",
       "ko": "로그 내보내기"
     },
+    "ui.report_issue": {
+      "en-US": "Report an issue",
+      "en-GB": "Report an issue",
+      "zh-CN": "报告问题",
+      "zh-TW": "回報問題",
+      "ja": "問題を報告",
+      "ko": "문제 신고"
+    },
     "ui.share_analytics": {
       "en-US": "Share analytics",
       "en-GB": "Share analytics",

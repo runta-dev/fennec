@@ -2370,3 +2370,5 @@ window.renderLogExportResult=outcome=>{
  button.disabled=false;button.setAttribute('aria-busy','false');
  document.querySelector('#export-logs-status').textContent=outcome==='saved'?"[[i18n:ui.export_logs_saved]]":outcome==='failed'?"[[i18n:ui.export_logs_retry]]":'';
 };
+const reportIssueURL='https://discord.com/channels/1511895462859509860/1576052196133310464';
+document.querySelector('#report-issue').onclick=()=>send('update-open-url:'+JSON.stringify({url:reportIssueURL}));
