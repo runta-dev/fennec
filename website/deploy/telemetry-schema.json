@@ -28,7 +28,7 @@
     "test": "fennec_telemetry_test"
   },
   "columns": {
-    "$comment": "Where each field is stored in Workers Analytics Engine. A field an event does not have is stored as an empty string or -1. Columns are only ever appended, never reused. index1 is a random value made by the receiver for each event, not a field: Analytics Engine thins out writes that share an index, and a random one keeps every event. Queries still weight rows by _sample_interval.",
+    "$comment": "Where each field is stored in Workers Analytics Engine. A field an event does not have is stored as an empty string or -1. Column positions never change. Event-specific columns aliases reuse existing slots without changing historical meanings. index1 is a random value made by the receiver for each event, not a field: Analytics Engine thins out writes that share an index, and a random one keeps every event. Queries still weight rows by _sample_interval.",
     "index1": "random",
     "blobs": ["event", "client", "version", "channel", "os", "arch", "install_id", "session_id", "op", "outcome", "error", "step", "route", "surface", "method", "user_id", "project_id", "message_id", "run_id", "message_kind"],
     "doubles": ["schema", "duration_ms", "status", "exit_code", "attempts", "first", "retrying", "occurred_at_ms", "calls_started", "calls_completed", "calls_with_usage", "missing_usage", "usage_written", "retry_delay_ms", "in_flight", "last_completion_ms", "instrumentation", "accounts", "magpie", "runtime_state"]
@@ -53,9 +53,17 @@
     "service_trigger": ["unit_installed", "unit_changed", "binary_changed", "inactive_start", "process_start", "external", "systemd_stop", "system_shutdown", "signal", "unknown", "none"],
     "service_caller": ["board_connect", "install_command"],
     "service_end": ["none", "reboot", "stopped", "unclean", "sigterm", "sigint", "returned"],
-    "service_scope": ["system", "user", "process"]
+    "service_scope": ["system", "user", "process"],
+    "onboarding_step": ["signed_in", "cloud_ready", "agent_enabled", "first_cloud_session"],
+    "toggle_action": ["enable", "disable"],
+    "toggle_result": ["confirm", "cancel"],
+    "session_location": ["local", "cloud"],
+    "created_kind": ["interactive", "background", "thread"]
   },
   "events": {
+    "onboarding_step": {"description": "Onboarding milestone observed by FEN-1258. Agent is present for agent_enabled and first_cloud_session.", "fields": {"step": "enum:onboarding_step", "agent": "enum:session_agent"}, "columns": {"method": "agent"}},
+    "agent_cloud_toggle": {"description": "Agent cloud toggle consent decision, not evidence of successful enablement.", "fields": {"agent": "enum:session_agent", "action": "enum:toggle_action", "result": "enum:toggle_result"}, "columns": {"method": "agent", "op": "action", "outcome": "result"}},
+    "agent_session_created": {"description": "Confirmed cloud terminal creation, or local interactive dispatch accepted before exec. No shell, management command, prompt, path or session identity.", "fields": {"agent": "enum:session_agent", "location": "enum:session_location", "step": "enum:created_kind"}, "columns": {"method": "agent", "surface": "location"}},
     "signed_in_snapshot": {
       "description": "Daily signed-in state, including restored sessions, distinct from an interactive login. Stable Mac/CLI only, once per installation per Singapore calendar day, with account ID.",
       "fields": {}

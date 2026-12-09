@@ -151,6 +151,7 @@ func Run(arguments []string, output io.Writer) error {
 		if err != nil {
 			return err
 		}
+		recordLocalSession(arguments[1], arguments[3:])
 		return syscall.Exec(arguments[2], append([]string{arguments[2]}, arguments[3:]...), env)
 	case "shell-init":
 		if len(arguments) != 2 {

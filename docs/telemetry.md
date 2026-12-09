@@ -623,3 +623,91 @@ These keep the data comparable over time and keep this page true.
 - **Nothing personal.** Apart from `user_id`, no field may hold free text,
   identifiers of a person or their data, or anything listed under
   [What is never collected](#what-is-never-collected).
+
+
+## Usage inventory and onboarding (FEN-1259)
+
+The receiver's `website/deploy/telemetry-schema.json` is the complete event and
+field inventory. This audit retains the operation, owner/reply, updater,
+preparation, relay, credential-import and service lifecycle families: they still
+answer reliability or latency questions. No free text is added.
+
+| Family | Existing coverage | Gap / decision |
+| --- | --- | --- |
+| Login / daily snapshots | `operation_finished` (`op=login`, `outcome=ok`), `signed_in_snapshot`, account-bearing activity | Include restored and older signed-in accounts; missing UUIDs cannot be recovered. |
+| Preparation | successful `operation_finished` (`op=preparation`); anonymous `preparation_usable` / `preparation_step` | Anonymous timings must remain anonymous; never join them to a person. |
+| Cloud selection | successful `agent_location`, `agent_location_snapshot` | Existing cloud configuration is evidence of enablement; a consent click alone is not. |
+| Session launches | `cloud_session_started` (`step=interactive/background/thread`) | Launch journal intent, no harness, can include failed starts; retain as historical requests, never sum with creation events. |
+| Session activity / exits | `cloud_sessions_active`, `cloud_session_exited` | Heartbeats and exits are not daily creations. Retain for activity/reliability. |
+| Old project/message/reply funnel | operation and owner/reply events | Retire as the primary onboarding funnel; keep events for latency and historical readiness evidence. |
+| `queue_service` heartbeat | legacy thread-service health | Candidate for removal after consumers migrate to `thread_service_started/stopped`; not removed while older clients/queries use it. |
+
+### New event contract
+
+| Event | Fields | Existing AE slots |
+| --- | --- | --- |
+| `onboarding_step` (FEN-1258 sender) | `step=signed_in/cloud_ready/agent_enabled/first_cloud_session`; `agent` on the last two | step → blob12, agent → blob15 |
+| `agent_cloud_toggle` (FEN-1258 sender) | `agent`, `action=enable/disable`, `result=confirm/cancel` | agent → blob15, action → blob9, result → blob10 |
+| `agent_session_created` | `agent`, `location=local/cloud`, `step=interactive/background/thread` | agent → blob15, location → blob14, step → blob12 |
+
+`agent` is allowlisted: claude, codex, agy, pi, kimi, cursor, opencode, grok,
+zcode, other. Schema 2 and all 20 blob / 20 double positions remain unchanged.
+The per-event `columns` aliases only select sanitized enum fields. Other event
+meanings in those slots do not change. Common account UUID, installation,
+client, version and environment retain the existing privacy/opt-out behavior.
+Never send titles, paths, command arguments, content, credentials or session IDs.
+
+Cloud creation comes from confirmed Herdr terminal records (`terminal.list all`),
+not the pre-spawn journal. A separate persisted creation-time watermark starts
+at installation of this observer, scans every 30 seconds, and includes terminals
+that already finished. Shells and native-login terminals are excluded. Reattach
+and repeated scans do not create another event. First install does not backfill.
+As with the existing observers, delivery is best effort: disabled telemetry,
+crashes, failed mark writes, a full sender queue or terminals pruned while the
+resident is offline can lose or repeat observations. No exactly-once guarantee.
+
+Local coverage is interactive dispatch through Fennec, handed to the existing
+Mac daemon immediately before exec, with a 100 ms local-socket budget. It is
+not a confirmed agent conversation: an exec failure can overcount. Direct native
+CLI launches, bypassed/headless subprocesses, management/help/version commands,
+missing daemons and telemetry opt-out are not observed. No arguments leave the
+process. Cloud and local rows stay separate in the dashboard.
+
+### Dashboard and historical interpretation
+
+`https://dashboard.fennec/#onboarding` shows cumulative steps through the chosen
+end date, Users and evidence Events, plus every retained account UUID and its
+furthest observed stage (explicit `onboarding_step` or inferred). This panel alone
+includes pre-0.5.45 retained rows to avoid dropping old signed-in accounts;
+other panels retain the existing version floor. Environment and explicit
+client/channel/platform filters apply. Internal/test accounts remain included.
+Any account-bearing activity proves sign-in. Successful cloud preparation or
+legacy project/message/reply activity supports cloud-ready; cloud selection or
+cloud session activity supports enabled; launch requests support an inferred
+first session. A new confirmed cloud creation also supports completion.
+Toggle confirm/cancel alone never advances the funnel. These are reached
+milestones, not current enabled/disabled settings. Events count supporting
+observations and can support more than one step; Users deduplicate by account.
+
+`#agent-sessions` shows UTC+8 receipt-day session totals by harness/location and
+by account/harness/location/kind. These are daily, not cumulative. Legacy cloud
+requests are a separate table with unknown harness, never added to confirmed
+creations. Empty new-event data means no observations, not zero usage.
+Counts use `_sample_interval`; distinct users are sampled observations.
+
+Analytics Engine retains only three months. The list includes all identifiable
+signed-in users in retained telemetry, not a lifetime registered-account roster.
+Unknown-account login counts remain visible and cannot be assigned by guessing;
+no email/database lookup is introduced. Previously dropped versions, opted-out
+users and expired rows cannot be reconstructed. At the 10,000-row query cap the
+panel reports unavailable rather than silently presenting partial totals.
+
+### Version availability
+
+Existing cloud launch requests began with FEN-1115; FEN-1159 fixes restart
+replays. Exit harness data begins with FEN-1254, but cannot be substituted for
+creation-day counts. `agent_session_created` starts with the first Mac release
+containing FEN-1259 (and its installed cloud terminal), not with server deployment.
+`onboarding_step` / `agent_cloud_toggle` start with the release containing
+FEN-1258. At implementation time the latest stable release is recorded in the
+FEN-1259 delivery report; do not assign a future release number before publication.

@@ -42,6 +42,12 @@ func WatchSessionTelemetry(ctx context.Context, home string) {
 		exitedSince = time.Now()
 		writeSessionMark(exitedPath, exitedSince)
 	}
+	createdPath := filepath.Join(home, ".local/fennec/telemetry-sessions-created")
+	createdSince := readSessionMark(createdPath)
+	if createdSince.IsZero() {
+		createdSince = time.Now()
+		writeSessionMark(createdPath, createdSince)
+	}
 	runtime := NewLocalRuntime(home)
 	scan := time.NewTicker(sessionTelemetryEvery)
 	defer scan.Stop()
@@ -62,6 +68,10 @@ func WatchSessionTelemetry(ctx context.Context, home string) {
 				raw, err := runtime.Query(listCtx, "terminal.list", map[string]any{"all": true})
 				cancel()
 				if err == nil {
+					if next := reportCreatedSessions(raw, createdSince); next.After(createdSince) {
+						createdSince = next
+						writeSessionMark(createdPath, createdSince)
+					}
 					if next := reportSessionExits(raw, exitedSince); next.After(exitedSince) {
 						exitedSince = next
 						writeSessionMark(exitedPath, exitedSince)
@@ -260,6 +270,45 @@ func reportSessionExits(raw json.RawMessage, since time.Time) time.Time {
 			fields["duration_ms"] = int64(row.FinishedMS - row.CreatedMS)
 		}
 		telemetry.Record("cloud_session_exited", fields)
+	}
+	return newest
+}
+
+// reportCreatedSessions uses confirmed terminals, including those already finished,
+// instead of launch intents. A separate watermark avoids replaying old launches.
+func reportCreatedSessions(raw json.RawMessage, since time.Time) time.Time {
+	var listing struct {
+		Terminals []struct {
+			CreatedMS float64           `json:"created_ms"`
+			Labels    map[string]string `json:"labels"`
+		} `json:"terminals"`
+	}
+	if len(raw) > 4<<20 || json.Unmarshal(raw, &listing) != nil {
+		return since
+	}
+	newest := since
+	for _, row := range listing.Terminals {
+		created := time.UnixMilli(int64(row.CreatedMS))
+		if row.CreatedMS <= 0 || !created.After(since) {
+			continue
+		}
+		if created.After(newest) {
+			newest = created
+		}
+		agent := row.Labels["fennec.agent"]
+		if row.Labels["fennec.session"] == "" || agent == "" || agent == ShellAgent || row.Labels[LoginLabel] != "" {
+			continue
+		}
+		if !sessionExitAgents[agent] {
+			agent = "other"
+		}
+		kind := "interactive"
+		if row.Labels["fennec.request"] != "" {
+			kind = "thread"
+		} else if row.Labels[BackgroundLabel] == "1" {
+			kind = "background"
+		}
+		telemetry.Record("agent_session_created", telemetry.Fields{"agent": agent, "location": "cloud", "step": kind})
 	}
 	return newest
 }
