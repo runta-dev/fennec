@@ -2198,10 +2198,14 @@ window.renderHerdrSessions = terminals => {
   let title=value.trim();
   // Codex includes an animated terminal spinner before its OSC title.
   if(agent==='codex')title=title.replace(/^[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏](?:\s+|$)/u,'').trim();
+  // Pi puts "π - " before its title; the row's icon already says it is Pi.
+  if(agent==='pi')title=title.replace(/^π(?:\s*[-–—:·|]\s*|\s+|$)/u,'').trim();
   if(typeof sessionID==='string' && sessionID){
    const esc=sessionID.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
    title=title.replace(new RegExp('\\s*[|·]\\s*'+esc+'\\s*$','i'),'').trim();
-   if(title.toLowerCase()===sessionID.toLowerCase())return '';
+   // Before its first message a Pi session has only its name ("petal-attic"),
+   // which still tells sessions apart better than "Untitled".
+   if(title.toLowerCase()===sessionID.toLowerCase())return agent==='pi'?sessionID:'';
   }
   title=title.replace(/\s*[|·]\s*(?:[a-f0-9]{24,64}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}|[a-f0-9][a-f0-9-]{7,63}(?:\.{3}|…))\s*$/i,'').trim();
   return /^(?:[a-f0-9]{24,64}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}|[a-f0-9][a-f0-9-]{7,63}(?:\.{3}|…))$/i.test(title)?'':title;

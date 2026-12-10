@@ -152,6 +152,16 @@ func (r *LocalRuntime) List(ctx context.Context) (json.RawMessage, error) {
 				}
 			}
 		}
+		// Pi's own title only repeats the session's folder; name it after the
+		// first message instead, as the other agents name theirs.
+		if isPi(row) {
+			title, _ := row["title"].(string)
+			if cwd, ok := row["cwd"].(string); ok && piDefaultTitle(title, cwd) {
+				if named := PiTitle(r.Home, cwd); named != "" {
+					row["title"] = named
+				}
+			}
+		}
 		rows[i] = row
 	}
 	if extra := r.listCodexAppServerRows(ctx, rows); len(extra) > 0 {
