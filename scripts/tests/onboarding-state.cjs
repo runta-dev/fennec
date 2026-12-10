@@ -115,9 +115,19 @@ assert.equal(stageEl.hidden, false);
 assert.equal(nodes['#onboarding-signin'].hidden, true);
 assert.equal(nodes['#onboarding-setup'].hidden, false);
 assert.equal(nodes['#onboarding-bar-fill'].style.width, '62%');
+assert.equal(nodes['#onboarding-stage-text'].hidden, false);
+assert.equal(nodes['#onboarding-stage-text'].textContent, '[[i18n:ui.cloud_setup_no_sign_ins_copied]]');
+
+// 2b. Error/offline replaces the reassurance line with the actionable status.
+context.window.renderPreparation({ stage: 'failed', status: 'runtime_preparation_failed' });
+assert.equal(nodes['#onboarding-stage-text'].hidden, false);
+assert.equal(nodes['#onboarding-stage-text'].textContent, '[[i18n:ui.environment_preparation_failed]]');
+context.window.renderPreparation({ stage: 'connecting', status: '' });
+assert.equal(nodes['#onboarding-stage-text'].textContent, '[[i18n:ui.cloud_setup_no_sign_ins_copied]]');
 
 // 3. Core workspace readiness (agents_installed) smoothly exits onboarding into main UI.
 context.window.renderPreparation({ stage: 'agents_installed', status: 'ready' });
+assert.equal(nodes['#onboarding-stage-text'].hidden, true);
 assert.equal(stageEl.hidden, true, 'onboarding exits once core cloud workspace is ready');
 assert.equal(bodyEl.classList.contains('is-onboarding'), false);
 

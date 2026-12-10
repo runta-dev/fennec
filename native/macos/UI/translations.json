@@ -1840,11 +1840,12 @@
       "zh-TW": "雲電腦中的所有工作階段、檔案和資料都將永久刪除。"
     },
     "ui.allocating_cloud_computer": {
-      "en-US": "Allocating cloud computer",
-      "ja": "クラウドコンピューターを確保中",
-      "ko": "클라우드 컴퓨터 할당 중",
-      "zh-CN": "正在分配云电脑",
-      "zh-TW": "正在配置雲端電腦"
+      "en-GB": "Creating your cloud computer",
+      "en-US": "Creating your cloud computer",
+      "ja": "クラウドコンピューターを作成中",
+      "ko": "클라우드 컴퓨터 생성 중",
+      "zh-CN": "正在创建云电脑",
+      "zh-TW": "正在建立雲端電腦"
     },
     "ui.allow_in_system_settings": {
       "en-US": "Allow in System Settings",
@@ -1980,11 +1981,12 @@
       "zh-TW": "無法讀取本機模型"
     },
     "ui.checking_cloud_agents": {
-      "en-US": "Checking cloud agents",
-      "ja": "クラウドエージェントを確認中",
-      "ko": "큼라우드 에이전트 확인 중",
-      "zh-CN": "正在确认云端智能体",
-      "zh-TW": "正在確認雲端智慧代理"
+      "en-GB": "Checking cloud tools",
+      "en-US": "Checking cloud tools",
+      "ja": "クラウドツールを確認中",
+      "ko": "클라우드 도구 확인 중",
+      "zh-CN": "正在检查云端工具",
+      "zh-TW": "正在檢查雲端工具"
     },
     "ui.checking_latest_cloud_versions": {
       "en-US": "Checking latest cloud versions",
@@ -2309,11 +2311,12 @@
       "zh-TW": "正在設定智慧代理模型"
     },
     "ui.configuring_model_plugins": {
-      "en-US": "Configuring model plugins",
-      "ja": "モデルプラグインを設定中",
-      "ko": "모델 플러그인 설정 중",
-      "zh-CN": "正在配置模型插件",
-      "zh-TW": "正在設定模型外掛"
+      "en-GB": "Preparing cloud tools",
+      "en-US": "Preparing cloud tools",
+      "ja": "クラウドツールを準備中",
+      "ko": "클라우드 도구 준비 중",
+      "zh-CN": "正在准备云端工具",
+      "zh-TW": "正在準備雲端工具"
     },
     "ui.confirm_this_code_in_your_browser": {
       "en-US": "Confirm this code in your browser: ",
@@ -2589,11 +2592,12 @@
       "zh-TW": "正在偵測智慧代理版本"
     },
     "ui.discovering_available_agents": {
-      "en-US": "Discovering available agents",
-      "ja": "利用可能なエージェントを検出中",
-      "ko": "사용 가능한 에이전트 확인 중",
-      "zh-CN": "正在发现可用智能体",
-      "zh-TW": "正在發現可用智慧代理"
+      "en-GB": "Checking installed tools",
+      "en-US": "Checking installed tools",
+      "ja": "インストール済みツールを確認中",
+      "ko": "설치된 도구 확인 중",
+      "zh-CN": "正在检查已安装的工具",
+      "zh-TW": "正在檢查已安裝的工具"
     },
     "ui.disk": {
       "en-US": "Disk",
@@ -2638,11 +2642,12 @@
       "zh-TW": "雲端電腦準備失敗"
     },
     "ui.environment_started_agent_installation_pending": {
-      "en-US": "Environment started; agent installation pending",
-      "ja": "環境起動済み・エージェントのインストール待ち",
-      "ko": "환경 시작됨 · 에이전트 설치 대기 중",
-      "zh-CN": "环境已启动，等待安装智能体",
-      "zh-TW": "環境已啟動，等待安裝智慧代理"
+      "en-GB": "Cloud computer started; installing tools",
+      "en-US": "Cloud computer started; installing tools",
+      "ja": "クラウドコンピューターを起動しました・ツールをインストール中",
+      "ko": "클라우드 컴퓨터 시작됨 · 도구 설치 중",
+      "zh-CN": "云电脑已启动，正在安装工具",
+      "zh-TW": "雲端電腦已啟動，正在安裝工具"
     },
     "ui.error": {
       "en-US": "Error",
@@ -2722,11 +2727,12 @@
       "zh-TW": "正在安裝大模型閘道"
     },
     "ui.installing_model_gateway": {
-      "en-US": "Installing model gateway",
-      "ja": "モデルゲートウェイをインストール中",
-      "ko": "모델 게이트웨이 설치 중",
-      "zh-CN": "正在安装大模型网关",
-      "zh-TW": "正在安裝大模型閘道"
+      "en-GB": "Installing cloud tools",
+      "en-US": "Installing cloud tools",
+      "ja": "クラウドツールをインストール中",
+      "ko": "클라우드 도구 설치 중",
+      "zh-CN": "正在安装云端工具",
+      "zh-TW": "正在安裝雲端工具"
     },
     "ui.installing_opencode": {
       "en-US": "Installing OpenCode",
@@ -2827,11 +2833,12 @@
       "zh-TW": "正在載入…"
     },
     "ui.loading_model_configuration": {
-      "en-US": "Loading model configuration",
-      "ja": "モデル設定を読み込み中",
-      "ko": "모델 설정 불러오는 중",
-      "zh-CN": "正在读取模型配置",
-      "zh-TW": "正在讀取模型設定"
+      "en-GB": "Preparing cloud tools",
+      "en-US": "Preparing cloud tools",
+      "ja": "クラウドツールを準備中",
+      "ko": "클라우드 도구 준비 중",
+      "zh-CN": "正在准备云端工具",
+      "zh-TW": "正在準備雲端工具"
     },
     "ui.loading_settings": {
       "en-US": "Loading settings",
@@ -2862,11 +2869,12 @@
       "zh-TW": "記憶體"
     },
     "ui.migrating_model_credentials": {
-      "en-US": "Migrating model credentials",
-      "ja": "モデル認証情報を移行中",
-      "ko": "모델 인증 정보 이전 중",
-      "zh-CN": "正在迁移模型凭据",
-      "zh-TW": "正在移轉模型憑證"
+      "en-GB": "Getting your cloud computer ready",
+      "en-US": "Getting your cloud computer ready",
+      "ja": "クラウドコンピューターの準備を進めています",
+      "ko": "클라우드 컴퓨터 준비 중",
+      "zh-CN": "正在准备你的云电脑",
+      "zh-TW": "正在準備你的雲端電腦"
     },
     "ui.model": {
       "en-US": "Model",
@@ -3165,11 +3173,12 @@
       "zh-TW": "正在準備…"
     },
     "ui.preparing_session_service": {
-      "en-US": "Preparing session service",
-      "ja": "セッションサービスを準備中",
-      "ko": "세션 서비스 준비 중",
-      "zh-CN": "正在准备会话服务",
-      "zh-TW": "正在準備工作階段服務"
+      "en-GB": "Setting up cloud sessions",
+      "en-US": "Setting up cloud sessions",
+      "ja": "クラウドセッションを準備中",
+      "ko": "클라우드 세션 준비 중",
+      "zh-CN": "正在准备云端会话",
+      "zh-TW": "正在準備雲端工作階段"
     },
     "ui.quit": {
       "en-US": "Quit",
@@ -3179,11 +3188,12 @@
       "zh-TW": "結束"
     },
     "ui.reading_sign_in_credentials": {
-      "en-US": "Reading sign-in credentials",
-      "ja": "ログイン情報を読み込み中",
-      "ko": "로그인 정보 읽는 중",
-      "zh-CN": "正在读取登录凭证",
-      "zh-TW": "正在讀取登入憑證"
+      "en-GB": "Checking your cloud computer",
+      "en-US": "Checking your cloud computer",
+      "ja": "クラウドコンピューターを確認中",
+      "ko": "클라우드 컴퓨터 확인 중",
+      "zh-CN": "正在检查云电脑",
+      "zh-TW": "正在檢查雲端電腦"
     },
     "ui.ready_to_enable": {
       "en-US": "Ready to enable",
@@ -3322,11 +3332,12 @@
       "zh-TW": "重新啟動 ChatGPT"
     },
     "ui.restoring_model_accounts": {
-      "en-US": "Restoring model accounts",
-      "ja": "モデルアカウントを復元中",
-      "ko": "모델 계정 복원 중",
-      "zh-CN": "正在恢复模型账户",
-      "zh-TW": "正在恢復模型帳戶"
+      "en-GB": "Getting your cloud computer ready",
+      "en-US": "Getting your cloud computer ready",
+      "ja": "クラウドコンピューターの準備を進めています",
+      "ko": "클라우드 컴퓨터 준비 중",
+      "zh-CN": "正在准备你的云电脑",
+      "zh-TW": "正在準備你的雲端電腦"
     },
     "ui.retry": {
       "en-US": "Retry",
@@ -3757,11 +3768,12 @@
       "zh-TW": "正在啟動大模型閘道"
     },
     "ui.starting_model_gateway": {
-      "en-US": "Starting model gateway",
-      "ja": "モデルゲートウェイを起動中",
-      "ko": "모델 게이트웨이 시작 중",
-      "zh-CN": "正在启动大模型网关",
-      "zh-TW": "正在啟動大模型閘道"
+      "en-GB": "Starting cloud tools",
+      "en-US": "Starting cloud tools",
+      "ja": "クラウドツールを起動中",
+      "ko": "클라우드 도구 시작 중",
+      "zh-CN": "正在启动云端工具",
+      "zh-TW": "正在啟動雲端工具"
     },
     "ui.starting_session": {
       "en-US": "Starting session…",
@@ -4017,11 +4029,12 @@
       "zh-TW": "透過啟動工作階段使用雲端電腦"
     },
     "ui.verifying_cloud_computer_resources": {
-      "en-US": "Verifying cloud computer resources",
-      "ja": "クラウドコンピューターのリソースを確認中",
-      "ko": "클라우드 컴퓨터 리소스 확인 중",
-      "zh-CN": "正在确认云电脑资源",
-      "zh-TW": "正在確認雲電腦資源"
+      "en-GB": "Checking your cloud computer",
+      "en-US": "Checking your cloud computer",
+      "ja": "クラウドコンピューターを確認中",
+      "ko": "클라우드 컴퓨터 확인 중",
+      "zh-CN": "正在检查云电脑",
+      "zh-TW": "正在檢查雲端電腦"
     },
     "ui.view": {
       "en-US": "View",
@@ -4060,11 +4073,12 @@
       "zh-TW": "等待接管服務"
     },
     "ui.waiting_for_model_gateway_configuration": {
-      "en-US": "Waiting for model gateway configuration",
-      "ja": "モデルゲートウェイの設定待ち",
-      "ko": "모델 게이트웨이 설정 대기 중",
-      "zh-CN": "等待配置大模型网关",
-      "zh-TW": "等待設定大模型閘道"
+      "en-GB": "Finishing cloud computer setup",
+      "en-US": "Finishing cloud computer setup",
+      "ja": "クラウドコンピューターの設定を完了中",
+      "ko": "클라우드 컴퓨터 설정 마무리 중",
+      "zh-CN": "正在完成云电脑准备",
+      "zh-TW": "正在完成雲端電腦準備"
     },
     "ui.waiting_for_model_provider_selection": {
       "en-US": "Waiting for model selection",
@@ -4491,6 +4505,22 @@
       "ko": "클라우드 컴퓨터를 설정하는 중…",
       "zh-CN": "正在准备你的云电脑…",
       "zh-TW": "正在準備你的雲端電腦…"
+    },
+    "ui.finishing_cloud_computer_setup": {
+      "en-GB": "Finishing cloud computer setup",
+      "en-US": "Finishing cloud computer setup",
+      "ja": "クラウドコンピューターの設定を完了中",
+      "ko": "클라우드 컴퓨터 설정 마무리 중",
+      "zh-CN": "正在完成云电脑准备",
+      "zh-TW": "正在完成雲端電腦準備"
+    },
+    "ui.cloud_setup_no_sign_ins_copied": {
+      "en-GB": "No agent sign-ins are copied until you choose",
+      "en-US": "No agent sign-ins are copied until you choose",
+      "ja": "あなたが選択するまでエージェントのサインイン情報はコピーされません",
+      "ko": "직접 선택하기 전까지 에이전트 로그인 정보는 복사되지 않습니다",
+      "zh-CN": "在你选择之前，不会复制任何智能体登录信息",
+      "zh-TW": "在你選擇之前，不會複製任何智慧代理登入資訊"
     },
     "ui.sign_in_again_to_enable_billing_access": {
       "en-GB": "Sign in again to authorize billing access",

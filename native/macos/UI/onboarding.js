@@ -616,13 +616,10 @@
       syncProgressTarget(st, { paused: isOffline });
     }
     barFill?.classList.toggle('is-error', isFailed && !isBilling);
-    // Let UI explain itself during normal setup; only surface actionable error/offline note.
-    if (isFailed || isOffline) {
-      stageText.hidden = false;
-      stageText.textContent = stageLabel(st, prepState.status || '');
-    } else {
-      stageText.hidden = true;
-    }
+    stageText.hidden = false;
+    stageText.textContent = (isFailed || isOffline)
+      ? stageLabel(st, prepState.status || '')
+      : t('[[i18n:ui.cloud_setup_no_sign_ins_copied]]');
 
     if (isBilling) {
       // No credits: send the user to the Runta dashboard plans view (or

@@ -261,3 +261,12 @@ t('without Codex, Claude Code or Antigravity, step 2 offers the other installed 
   s.ctx.detectedAgents = [pi, opencode]; s.ctx.renderPreparation({ stage: 'agents_installed', session_service_ready: 'true' }); s.prefs({});
   assert.deepEqual(s.card.byClass('gs-chip').map(c => c.textContent), ['Pi', 'OpenCode']);
 });
+
+t('step 1 shows calm setup copy for migrating_credentials and configuring_routes', () => {
+  const s = load(); s.ctx.detectedAgents = [codex]; s.prefs({});
+  s.ctx.fennecPreparationStage = 'migrating_credentials'; s.ctx.renderPreparation({ stage: 'migrating_credentials' });
+  assert.match(s.card.byClass('gs-note')[0].textContent, /ui\.migrating_model_credentials/);
+  s.ctx.fennecPreparationStage = 'configuring_routes'; s.ctx.renderPreparation({ stage: 'configuring_routes' });
+  assert.match(s.card.byClass('gs-note')[0].textContent, /ui\.finishing_cloud_computer_setup/);
+  assert.doesNotMatch(s.card.byClass('gs-note')[0].textContent, /ui\.configuring_agent_models/);
+});

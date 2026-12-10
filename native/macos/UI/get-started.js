@@ -163,7 +163,7 @@
       installing_session_service: '[[i18n:ui.preparing_session_service]]',
       migrating_credentials: '[[i18n:ui.migrating_model_credentials]]',
       starting_magpie: '[[i18n:ui.starting_model_gateway]]',
-      configuring_routes: '[[i18n:ui.configuring_agent_models]]',
+      configuring_routes: '[[i18n:ui.finishing_cloud_computer_setup]]',
       offline: '[[i18n:ui.offline_waiting_for_network]]',
       failed: '[[i18n:ui.environment_preparation_failed]]',
       disabled: '[[i18n:ui.cloud_computer_is_not_ready]]',

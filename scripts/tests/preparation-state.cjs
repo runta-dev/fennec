@@ -129,3 +129,45 @@ assert.equal(messages.pop(),'open-billing','active-plan user opens <dashboard>/b
 const swift=fs.readFileSync('native/macos/Fennec.swift','utf8');
 assert.ok(swift.includes('case "open-plans":')&&swift.includes('appendingPathComponent("usage")')&&swift.includes('URLQueryItem(name: "view", value: "plans")'),'Fennec.swift open-plans opens <dashboard>/usage?view=plans');
 console.log('PASS billing-restricted unreachable opens Runta dashboard plans/billing in browser');
+
+// Ask 1, 2, 3: calm cloud setup stage labels, reassurance line, and complete translations.
+{
+ const catalog=JSON.parse(fs.readFileSync('native/macos/UI/translations.json','utf8')).messages;
+ const locales=[...new Set(Object.values(catalog).flatMap(row=>Object.keys(row)))].sort();
+ const alarming=/\b(migrat\w*|credentials?|sync\w*|restor\w*|accounts?|gateway)\b/i;
+ const fullStops=['.',String.fromCharCode(0x3002),String.fromCharCode(0xff0e)];
+ const validateEntry=entry=>{
+  for(const locale of locales){
+   const text=(entry?.[locale]||'').trim();
+   if(!text)return `missing ${locale}`;
+   if(fullStops.some(s=>text.endsWith(s)))return `trailing period in ${locale}`;
+  }
+  return null;
+ };
+ const stages=['allocating','checking_resources','installing_session_service','installing_magpie','starting_magpie','migrating_credentials','restoring_model_accounts','configuring_routes','installing_model_plugins','discovering_providers','detecting_versions','syncing_versions','runtime_ready'];
+ const checkedKeys=new Set(['ui.reading_sign_in_credentials','ui.waiting_for_model_gateway_configuration','ui.cloud_setup_no_sign_ins_copied']);
+ for(const stage of stages){
+  context.window.renderPreparation({stage});
+  const token=panel.children[0].children[0].textContent;
+  const key=token.match(/^\[\[i18n:(.+)\]\]$/)?.[1];
+  assert.ok(key,`stage ${stage} uses an i18n token`);
+  checkedKeys.add(key);
+  const en=catalog[key]?.['en-US']||'';
+  assert.ok(en&&!alarming.test(en),`stage ${stage} label must be calm, got ${JSON.stringify(en)}`);
+  const notes=panel.children.filter(x=>x.tag==='p');
+  assert.equal(notes.length,1,`active stage ${stage} shows one reassurance line`);
+  assert.equal(notes[0].textContent,'[[i18n:ui.cloud_setup_no_sign_ins_copied]]');
+ }
+ // Ask 1 key failure: alarming copy is rejected and configuring_routes stays separate from per-agent config.
+ assert.equal(alarming.test('Migrating model credentials'),true);
+ context.window.renderPreparation({stage:'configuring_routes'});
+ assert.equal(panel.children[0].children[0].textContent,'[[i18n:ui.finishing_cloud_computer_setup]]');
+ // Ask 2 key failure: failed/offline preparation does not render the active-setup reassurance line.
+ context.window.renderPreparation({stage:'failed'});
+ assert.ok(!panel.children.some(x=>x.tag==='p'&&x.textContent==='[[i18n:ui.cloud_setup_no_sign_ins_copied]]'));
+ // Ask 3 happy path + key failure: every touched key covers all locales without trailing periods.
+ for(const key of checkedKeys)assert.equal(validateEntry(catalog[key]),null,key);
+ assert.match(validateEntry({'en-US':'No agent sign-ins are copied until you choose'}),/^missing /);
+ assert.match(validateEntry({...catalog['ui.cloud_setup_no_sign_ins_copied'],'en-US':'No agent sign-ins are copied until you choose.'}),/trailing period/);
+ console.log('PASS calm cloud setup copy, reassurance line, and translations');
+}
