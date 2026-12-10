@@ -223,7 +223,7 @@ func serveLaunchBroker(ctx context.Context, home string, configuration func() br
 			return launcher.LaunchReceipt{}, launcher.NotStarted(err)
 		}
 		if request.CloudWorkspace {
-			if intent, err = resumeLocalSession(operation, channel, intent); err != nil {
+			if intent, err = resumeCloudSession(operation, channel, intent); err != nil {
 				return launcher.LaunchReceipt{}, err
 			}
 			request.Arguments = intent.Arguments
@@ -251,45 +251,7 @@ func serveLaunchBroker(ctx context.Context, home string, configuration func() br
 			done := telemetry.BeginOnboarding("session_request", intent.Agent)
 			defer func() { done(resultErr) }()
 		}
-		defer launchprofile.Begin("plan.prepare")()
-		config := configuration()
-		request, err := brokerRequest(config, intent)
-		if err != nil {
-			return launcher.LaunchPlan{}, launcher.NotStarted(err)
-		}
-		if !request.CloudWorkspace {
-			return launcher.LaunchPlan{}, fmt.Errorf("direct terminal requires cloud workspace")
-		}
-		if intent, err = resumeLocalSession(operation, channel, intent); err != nil {
-			return launcher.LaunchPlan{}, err
-		}
-		native := *brokerCloudLaunch(config, request, intent)
-		if err := native.Validate(); err != nil {
-			return launcher.LaunchPlan{}, err
-		}
-		control := ""
-		if intent.Cold {
-			if err := computer.Authorize(operation, config.RuntimeID); err != nil {
-				return launcher.LaunchPlan{}, err
-			}
-		} else {
-			control = shared.ControlPath()
-		}
-		if err := journal.Reserve(operation, intent); err != nil {
-			return launcher.LaunchPlan{}, err
-		}
-		streamPath := ""
-		if !intent.Cold {
-			transport, err := channel.get(operation)
-			if err != nil {
-				return launcher.LaunchPlan{}, err
-			}
-			streamPath, err = offerTerminal(ctx, transport, filepath.Dir(config.Socket), native)
-			if err != nil {
-				return launcher.LaunchPlan{}, err
-			}
-		}
-		return launcher.LaunchPlan{RuntimeID: config.RuntimeID, SessionID: intent.RequestID, Agent: intent.Agent, Device: config.Device, Launch: &native, ControlPath: control, StreamPath: streamPath}, nil
+		return planBrokerLaunch(ctx, operation, configuration(), intent, journal, computer, shared, channel)
 	}, func() error {
 		// Terminal integration is reconciled and reported on its own. A
 		// startup file Fennec can't write must not stop the cloud handoff.
@@ -322,6 +284,52 @@ func serveLaunchBroker(ctx context.Context, home string, configuration func() br
 		}
 		return json.NewEncoder(output).Encode(map[string]string{"type": "broker_ready"})
 	})
+}
+
+// resumeCloudSession resolves a native resume request on the Mac and moves its
+// conversation to the cloud computer. Tests replace the transfer.
+var resumeCloudSession = resumeLocalSession
+
+// planBrokerLaunch prepares a direct terminal launch for a client intent.
+func planBrokerLaunch(ctx, operation context.Context, config brokerConfiguration, intent launcher.LaunchIntent, journal *launcher.LaunchJournal, computer cloudComputer, shared *launcher.SharedConnection, channel *terminalChannel) (launcher.LaunchPlan, error) {
+	defer launchprofile.Begin("plan.prepare")()
+	request, err := brokerRequest(config, intent)
+	if err != nil {
+		return launcher.LaunchPlan{}, launcher.NotStarted(err)
+	}
+	if !request.CloudWorkspace {
+		return launcher.LaunchPlan{}, fmt.Errorf("direct terminal requires cloud workspace")
+	}
+	if intent, err = resumeCloudSession(operation, channel, intent); err != nil {
+		return launcher.LaunchPlan{}, err
+	}
+	native := *brokerCloudLaunch(config, request, intent)
+	if err := native.Validate(); err != nil {
+		return launcher.LaunchPlan{}, err
+	}
+	control := ""
+	if intent.Cold {
+		if err := computer.Authorize(operation, config.RuntimeID); err != nil {
+			return launcher.LaunchPlan{}, err
+		}
+	} else {
+		control = shared.ControlPath()
+	}
+	if err := journal.Reserve(operation, intent); err != nil {
+		return launcher.LaunchPlan{}, err
+	}
+	streamPath := ""
+	if !intent.Cold {
+		transport, err := channel.get(operation)
+		if err != nil {
+			return launcher.LaunchPlan{}, err
+		}
+		streamPath, err = offerTerminal(ctx, transport, filepath.Dir(config.Socket), native)
+		if err != nil {
+			return launcher.LaunchPlan{}, err
+		}
+	}
+	return launcher.LaunchPlan{RuntimeID: config.RuntimeID, SessionID: intent.RequestID, Agent: intent.Agent, Device: config.Device, Launch: &native, ControlPath: control, StreamPath: streamPath}, nil
 }
 
 var brokerProjectCommand = exec.CommandContext
