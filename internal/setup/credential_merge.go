@@ -671,7 +671,7 @@ func ReceiveCredentials(home string, input io.Reader) (CredentialMigrationReport
 		}
 	}
 	if signIns {
-		noticeSignIns(filepath.Join(root, "providers.json"))
+		noticeMagpieWrites(home)
 	}
 	state, _ := json.Marshal(baseline)
 	if err := atomicCredential(marker, state); err != nil {
@@ -682,19 +682,6 @@ func ReceiveCredentials(home string, input io.Reader) (CredentialMigrationReport
 		_ = os.Rename(auth, auth+".revoked")
 	}
 	return report, nil
-}
-
-// noticeSignIns has the cloud's Magpie gateway see sign-ins written behind
-// its back now (FEN-1264). It keeps its catalog for a minute unless the
-// time or size of providers.json, its settings or its model cache moves,
-// and logins.json is not among them: Codex imported after Remove provider
-// offered no model for about 56 s. providers.json keeps its bytes.
-func noticeSignIns(providers string) {
-	if info, err := os.Lstat(providers); err != nil || !info.Mode().IsRegular() {
-		return
-	}
-	now := time.Now()
-	_ = os.Chtimes(providers, now, now)
 }
 
 // revokedCodexFolder says whether the cloud's record of a Codex account is a

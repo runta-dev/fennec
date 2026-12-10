@@ -48,8 +48,9 @@ func confirmedAgentRoute(home, user, agent string, providers []string, source se
 }
 
 // Magpie lists a just-imported sign-in's models within a few seconds; a
-// fresh cloud computer can take longer while it installs its agents.
-var confirmedModelWait, confirmedModelPoll = 20 * time.Second, 500 * time.Millisecond
+// fresh cloud computer can take longer while it installs its agents and
+// fetches the account's first model list.
+var confirmedModelWait, confirmedModelPoll = 30 * time.Second, 500 * time.Millisecond
 
 // waitForConfirmedModels lists the cloud gateway's models until one belongs
 // to a confirmed provider, or wait runs out. It returns the last list seen.
@@ -201,7 +202,9 @@ func (s *daemonServices) configureConfirmedAgent(ctx context.Context, epoch uint
 				status = route.Problem
 			}
 			s.mergeAndPublishRouteResult(epoch, runtimeID, c, setup.RouteResult{Agent: route.Agent, Status: status})
-			return &control.Fault{Code: status, Message: "The cloud computer offers no model from this sign-in yet"}
+			// The import itself was confirmed before this wait: say so, and
+			// what to do, instead of asking for the same import again.
+			return &control.Fault{Code: status, Message: "Sign-in imported, but the cloud computer has not listed its models yet. Try again in a minute"}
 		}
 		route.Model, route.Problem = picked, ""
 	}

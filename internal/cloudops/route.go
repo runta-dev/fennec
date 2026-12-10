@@ -93,6 +93,9 @@ func Operate(ctx context.Context, r *runtime.LocalRuntime, o Operation) (json.Ra
 	case "native_credential_watch":
 		return marshal(agentservice.Default(r.Home).WatchCredentials(ctx, *o.CredentialWatch))
 	case "model_catalog":
+		// A list fetched since the last read reaches the gateway now, not
+		// up to a minute later (FEN-1285).
+		setup.NoticeModelLists(r.Home)
 		return marshal(setup.LocalGatewayModels(ctx))
 	case "model_accounts":
 		return marshal(setup.ApplyModelAccounts(ctx, r.Home, *o.Accounts))

@@ -45,6 +45,8 @@ func EnableCloudAgent(ctx context.Context, home string, route AgentRoute) ([]Rou
 	}
 	log.Printf("agent enable: agent=%s stage=binary elapsed_ms=%d", route.Agent, time.Since(started).Milliseconds())
 	started = time.Now()
+	// The sign-in's model list may have arrived while the agent installed.
+	NoticeModelLists(home)
 	results, err := ReconcileLocalRoutes(ctx, home, []AgentRoute{route})
 	log.Printf("agent enable: agent=%s stage=configure elapsed_ms=%d error=%v", route.Agent, time.Since(started).Milliseconds(), err)
 	return results, err

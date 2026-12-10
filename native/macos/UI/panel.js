@@ -2348,7 +2348,7 @@ window.renderAgentToggleResult = result => {
   const action = agentToggles.get(key)?.action || result.action;
   if (result.ok) agentToggles.delete(key);
   else {
-    const reasons = {credentials_required: "[[i18n:ui.agent_toggle_sign_in_first]]", not_ready: "[[i18n:ui.agent_toggle_not_ready]]", provider_remove_failed: "[[i18n:ui.agent_toggle_remove_failed]]"};
+    const reasons = {credentials_required: "[[i18n:ui.agent_toggle_sign_in_first]]", not_ready: "[[i18n:ui.agent_toggle_not_ready]]", provider_remove_failed: "[[i18n:ui.agent_toggle_remove_failed]]", model_unavailable: "[[i18n:ui.agent_toggle_models_pending]]"};
     agentToggles.set(key, {error: reasons[result.code] || result.error || "[[i18n:ui.agent_toggle_failed]]", failed: action, code: result.code});
   }
   pendingAgentRender = false;

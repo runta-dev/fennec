@@ -19,11 +19,13 @@ function panel() {
   vm.runInContext(toggles.replace('const agentToggles', 'var agentToggles') + catalog, context);
   return context;
 }
-const failure = {agent: 'codex', action: 'enable', ok: false, code: 'model_unavailable', error: 'The cloud computer offers no model from this sign-in yet'};
+const failure = {agent: 'codex', action: 'enable', ok: false, code: 'model_unavailable', error: 'Sign-in imported, but the cloud computer has not listed its models yet. Try again in a minute'};
+// The row shows the translated reason for this code (FEN-1285).
+const shown = '[[i18n:ui.agent_toggle_models_pending]]';
 
 let p = panel();
 p.window.renderAgentToggleResult(failure);
-assert.equal(p.agentToggles.get('codex').error, failure.error);
+assert.equal(p.agentToggles.get('codex').error, shown);
 p.window.renderModelCatalog(['codex/gpt-5.6'], []);
 assert.equal(p.agentToggles.has('codex'), false, 'the failure stayed after the models arrived');
 console.log('PASS a no-model failure clears when the models arrive');
@@ -40,5 +42,5 @@ p.window.renderAgentToggleResult(failure);
 Object.assign(p, {agent: {id: 'codex'}, enabled: false, route: undefined});
 vm.runInContext('var failed = agentToggles.get(agent.id);\n' + settle, p);
 p.window.renderModelCatalog([], []);
-assert.equal(p.agentToggles.get('codex').error, failure.error, 'a real failure must stay until something changed');
+assert.equal(p.agentToggles.get('codex').error, shown, 'a real failure must stay until something changed');
 console.log('PASS a failure stays while nothing changed');

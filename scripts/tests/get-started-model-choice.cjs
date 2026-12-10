@@ -62,14 +62,16 @@ t('step 2 never lists models to pick, even when the cloud has some', () => {
   assert.doesNotMatch(text, /choose_a_model/);
   assert.doesNotMatch(text, /ui\.retry/);
   assert.equal(s.card.byClass('gs-chip').filter(c => /gpt-6/.test(c.textContent)).length, 0);
-  assert.match(text, /cloud_models_empty_import/);
+  assert.match(text, /cloud_models_pending_import/);
 });
 
 t('no cloud model says why and imports the Mac sign-in again', () => {
   let imported = null;
   const s = failedCodex('model_unavailable', []);
   s.ctx.toggleAgentRunInCloud = (agent, options) => { imported = [agent.id, options.confirm]; };
-  assert.match(s.card.textContent, /cloud_models_empty_import/);
+  // FEN-1285: the import was confirmed; only its models are late.
+  assert.match(s.card.textContent, /cloud_models_pending_import/);
+  assert.doesNotMatch(s.card.textContent, /cloud_models_empty_import/);
   const fix = s.card.byClass('gs-fix')[0];
   assert.match(fix.textContent, /import_from_this_mac/);
   fix.click();

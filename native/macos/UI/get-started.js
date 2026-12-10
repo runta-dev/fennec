@@ -176,9 +176,12 @@
   // model by itself (enable_cloud_agent.go), so step 2 never lists models
   // (FEN-1265, 17:48). A model problem left after Confirm means the cloud has
   // no model from this sign-in: say so and import the Mac's sign-in again.
-  function noModelBody(agent) {
+  // model_unavailable comes after a confirmed import whose models were not
+  // listed in time (FEN-1285): say the import worked and when to try again.
+  function noModelBody(agent, failed) {
     const body = el('div', 'gs-body');
-    const note = el('p', 'gs-note', translate('[[i18n:ui.cloud_models_empty_import]]').replace('{agent}', agent.name.split(' / ')[0]));
+    const copy = failed === 'model_unavailable' ? '[[i18n:ui.cloud_models_pending_import]]' : '[[i18n:ui.cloud_models_empty_import]]';
+    const note = el('p', 'gs-note', translate(copy).replace(/\{agent\}/g, agent.name.split(' / ')[0]));
     note.setAttribute('role', 'alert');
     const fix = el('button', 'gs-fix', '[[i18n:ui.import_from_this_mac]]'); fix.type = 'button';
     fix.onclick = () => { trackWait(''); window.toggleAgentRunInCloud?.(agent, { confirm: true }); render(); };
@@ -188,7 +191,7 @@
 
   function waitingBody(waiting, failed) {
     if (waiting === 'configuration' && pendingShown && ['model_unavailable', 'model_selection_required', 'consent_required'].includes(failed)) {
-      return noModelBody(pendingShown);
+      return noModelBody(pendingShown, failed);
     }
     const body = el('div', 'gs-body');
     if (waiting) {
