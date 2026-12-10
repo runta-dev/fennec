@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
-	"path/filepath"
 	"time"
 
 	"fennec/internal/account"
@@ -38,9 +37,16 @@ func (s *daemonServices) runDailySnapshots(ctx context.Context) {
 	ticker := time.NewTicker(15 * time.Second)
 	defer ticker.Stop()
 	for {
-		if s.account.Snapshot().Status == account.StatusAuthorized {
+		snap := s.account.Snapshot()
+		if snap.Status == account.StatusAuthorized {
 			telemetry.RecordDailySnapshot("signed_in_snapshot", nil)
-			if location, known := agentLocationSnapshot(s.home); known {
+			s.mu.Lock()
+			user := ""
+			if s.epoch == snap.Epoch {
+				user = s.user
+			}
+			s.mu.Unlock()
+			if location, known := agentLocationSnapshot(s.home, user); known {
 				telemetry.RecordDailySnapshot("agent_location_snapshot", telemetry.Fields{"step": location})
 			}
 		}
@@ -52,14 +58,18 @@ func (s *daemonServices) runDailySnapshots(ctx context.Context) {
 	}
 }
 
-func agentLocationSnapshot(home string) (string, bool) {
+func agentLocationSnapshot(home, user string) (string, bool) {
+	chatgptPath := chatgptStatePath(home, user)
+	if chatgptPath == "" {
+		return "", false
+	}
 	var takeover cloudtarget.TakeoverPreferences
 	var desktop struct {
 		Enabled bool `json:"enabled"`
 	}
 	for path, target := range map[string]any{
-		cloudtarget.TakeoverPreferencesPath(home):          &takeover,
-		filepath.Join(home, ".config/fennec/chatgpt.json"): &desktop,
+		cloudtarget.TakeoverPreferencesPath(home): &takeover,
+		chatgptPath: &desktop,
 	} {
 		data, err := os.ReadFile(path)
 		if errors.Is(err, os.ErrNotExist) {

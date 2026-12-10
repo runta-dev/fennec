@@ -114,3 +114,30 @@ func TestTrashDetectionIgnoresAbandonedUpdate(t *testing.T) {
 		t.Fatal("a removed application was not detected beside an abandoned update")
 	}
 }
+
+func TestRemoveChatGPTStateFilesRemovesPerUserAndLegacyFiles(t *testing.T) {
+	home := t.TempDir()
+	userA := chatgptStatePath(home, "user-a")
+	userB := chatgptStatePath(home, "user-b")
+	legacy := filepath.Join(home, ".config/fennec/chatgpt.json")
+	keep := filepath.Join(filepath.Dir(userA), "models.json")
+	for _, path := range []string{userA, userB, legacy, keep} {
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(`{}`), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	removeChatGPTStateFiles(home)
+
+	for _, gone := range []string{userA, userB, legacy} {
+		if _, err := os.Lstat(gone); !os.IsNotExist(err) {
+			t.Errorf("%s still present", gone)
+		}
+	}
+	if _, err := os.Stat(keep); err != nil {
+		t.Errorf("sibling file removed: %v", err)
+	}
+}

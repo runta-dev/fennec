@@ -131,9 +131,11 @@ Codex Desktop (ChatGPT.app, `com.openai.codex`) uses a different mechanism.
 `chatgptBridge.enableLocked` serves a loopback WebSocket and runs
 `launchctl setenv CODEX_APP_SERVER_WS_URL ws://127.0.0.1:<port>/fennec/<token>`
 in the user's launchd domain, then restarts a running ChatGPT.app with
-`open -b com.openai.codex --env CODEX_APP_SERVER_WS_URL=...`. The variable is
-deliberately kept when the daemon stops and is removed only when the user
-moves Codex Desktop back to this Mac (`disableLocked`).
+`open -b com.openai.codex --env CODEX_APP_SERVER_WS_URL=...`. Bridge state is
+stored per account at `~/.config/fennec/users/<sha256(user id)>/chatgpt.json`
+(keyed by `runtime_id`). The variable is deliberately kept when the daemon
+stops and is removed only when the user moves Codex Desktop back to this Mac
+(`disableLocked`).
 
 ### Artifacts Fennec leaves on the Mac
 
@@ -536,7 +538,7 @@ Implemented (Fennec 0.5.3):
 
 Not yet implemented: the single manifest (existing records are still
 `shell-files.json`, the new `shell-created.json`, the entry sidecars and
-`chatgpt.json`), recording an earlier `CODEX_APP_SERVER_WS_URL` value, entry
+`~/.config/fennec/users/<sha256(user id)>/chatgpt.json`), recording an earlier `CODEX_APP_SERVER_WS_URL` value, entry
 discovery through the user's shell resolution and version-manager install
 directories, FSEvents-driven reconciliation, coverage in the Agents tab, and
 the agent-side notice.

@@ -142,19 +142,27 @@ func cleanupAfterRemoval() error {
 // bridge variable leaves launchd, and a ChatGPT.app still started with it is
 // quit (gracefully, as Quit does) and reopened without it.
 func restoreCodexDesktop(ctx context.Context, home string) {
-	if runtime.GOOS != "darwin" {
-		return
-	}
-	out, _ := exec.CommandContext(ctx, "/bin/launchctl", "getenv", chatgptEnvironment).Output()
-	if value := strings.TrimSpace(string(out)); strings.HasPrefix(value, "ws://127.0.0.1:") && strings.Contains(value, chatgptPathPrefix) {
-		if err := exec.CommandContext(ctx, "/bin/launchctl", "unsetenv", chatgptEnvironment).Run(); err != nil {
-			cleanupLog(home, "launchctl unsetenv failed: "+err.Error())
+	if runtime.GOOS == "darwin" {
+		out, _ := exec.CommandContext(ctx, "/bin/launchctl", "getenv", chatgptEnvironment).Output()
+		if value := strings.TrimSpace(string(out)); strings.HasPrefix(value, "ws://127.0.0.1:") && strings.Contains(value, chatgptPathPrefix) {
+			if err := exec.CommandContext(ctx, "/bin/launchctl", "unsetenv", chatgptEnvironment).Run(); err != nil {
+				cleanupLog(home, "launchctl unsetenv failed: "+err.Error())
+			}
+		}
+		if restarted, err := restartChatGPT(ctx, ""); err != nil {
+			cleanupLog(home, "ChatGPT restart: "+err.Error())
+		} else if restarted {
+			cleanupLog(home, "ChatGPT reopened without the bridge")
 		}
 	}
-	if restarted, err := restartChatGPT(ctx, ""); err != nil {
-		cleanupLog(home, "ChatGPT restart: "+err.Error())
-	} else if restarted {
-		cleanupLog(home, "ChatGPT reopened without the bridge")
+	removeChatGPTStateFiles(home)
+}
+
+func removeChatGPTStateFiles(home string) {
+	if matches, err := filepath.Glob(filepath.Join(home, ".config/fennec/users/*/chatgpt.json")); err == nil {
+		for _, match := range matches {
+			_ = os.Remove(match)
+		}
 	}
 	_ = os.Remove(filepath.Join(home, ".config/fennec/chatgpt.json"))
 }

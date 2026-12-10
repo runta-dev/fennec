@@ -41,24 +41,29 @@ func TestAgentLocationTelemetry(t *testing.T) {
 func TestAgentLocationSnapshotUsesSavedSelection(t *testing.T) {
 	t.Setenv("FENNEC_RUNTA_ENV", "prod")
 	for _, scenario := range []struct {
-		name, takeover, desktop, want string
-		known                         bool
+		name, user, takeover, desktop, otherDesktop, legacyDesktop, want string
+		known                                                            bool
 	}{
-		{name: "new installation", want: "local", known: true},
-		{name: "restored cloud", takeover: `{"runtime_id":"saved","agents":["claude"]}`, want: "cloud", known: true},
-		{name: "local", takeover: `{"agents":[]}`, want: "local", known: true},
-		{name: "unknown agent", takeover: `{"agents":["unknown"]}`, want: "local", known: true},
-		{name: "desktop cloud", desktop: `{"enabled":true,"token":"never sent"}`, want: "cloud", known: true},
-		{name: "desktop local", desktop: `{"enabled":false}`, want: "local", known: true},
-		{name: "damaged preferences", takeover: `broken`},
-		{name: "damaged desktop", desktop: `broken`},
+		{name: "new installation", user: "user-a", want: "local", known: true},
+		{name: "restored cloud", user: "user-a", takeover: `{"runtime_id":"saved","agents":["claude"]}`, want: "cloud", known: true},
+		{name: "local", user: "user-a", takeover: `{"agents":[]}`, want: "local", known: true},
+		{name: "unknown agent", user: "user-a", takeover: `{"agents":["unknown"]}`, want: "local", known: true},
+		{name: "desktop cloud", user: "user-a", desktop: `{"enabled":true,"token":"never sent"}`, want: "cloud", known: true},
+		{name: "desktop local", user: "user-a", desktop: `{"enabled":false}`, want: "local", known: true},
+		{name: "ignores other account and legacy", user: "user-a", otherDesktop: `{"enabled":true}`, legacyDesktop: `{"enabled":true}`, want: "local", known: true},
+		{name: "unbound account", user: "", otherDesktop: `{"enabled":true}`, legacyDesktop: `{"enabled":true}`},
+		{name: "damaged preferences", user: "user-a", takeover: `broken`},
+		{name: "damaged desktop", user: "user-a", desktop: `broken`},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			home := t.TempDir()
-			for path, data := range map[string]string{
+			files := map[string]string{
 				cloudtarget.TakeoverPreferencesPath(home):          scenario.takeover,
-				filepath.Join(home, ".config/fennec/chatgpt.json"): scenario.desktop,
-			} {
+				chatgptStatePath(home, "user-a"):                   scenario.desktop,
+				chatgptStatePath(home, "user-b"):                   scenario.otherDesktop,
+				filepath.Join(home, ".config/fennec/chatgpt.json"): scenario.legacyDesktop,
+			}
+			for path, data := range files {
 				if data == "" {
 					continue
 				}
@@ -69,7 +74,7 @@ func TestAgentLocationSnapshotUsesSavedSelection(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			location, known := agentLocationSnapshot(home)
+			location, known := agentLocationSnapshot(home, scenario.user)
 			if location != scenario.want || known != scenario.known {
 				t.Fatalf("snapshot = %q, %v; want %q, %v", location, known, scenario.want, scenario.known)
 			}
