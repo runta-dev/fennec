@@ -14,7 +14,7 @@
     "user_id": "Your Fennec account ID (a UUID), only while you are signed in. Never your email or name. Added in schema 2.",
     "project_id": "Random telemetry-only UUID, never the board project slug.",
     "message_id": "Random telemetry-only UUID for the accepted channel message.",
-    "run_id": "Random UUID for one owner execution; a retry makes a new run ID. For message_kind=session, a UUID-formatted terminal identity digest. For relay_disconnected, relay_reconnect_step, and relay_reconnected, a random outage ID linking one outage's drop, reconnect rounds, and recovery (docs/telemetry.md).",
+    "run_id": "Random UUID for one owner execution; a retry makes a new run ID. For message_kind=session, a UUID-formatted terminal identity digest. For relay_disconnected, relay_reconnect_step, and relay_reconnected, a random outage ID linking one outage's drop, reconnect rounds, and recovery (docs/telemetry.md). For onboarding_action with step first_cloud_session and for cloud_session_started, agent_session_created and cloud_session_exited, the random attempt ID of one Open in Terminal click in Get started (FEN-1316); it is not the session ID.",
     "occurred_at_ms": "Client occurrence time in Unix milliseconds. Analytics Engine timestamp is collector receipt time.",
     "instrumentation": "1 identifies senders with owner lifecycle support; absent on older schema-2 builds."
   },
@@ -63,10 +63,10 @@
     "created_kind": ["interactive", "background", "thread"]
   },
   "events": {
-    "onboarding_action": {"required": ["user_id", "step", "action"], "description": "Account-attributed onboarding interaction or operation. retry_delay_ms is time since previous onboarding action in this sender/account; duration_ms is operation or visible dwell time. No free text.","fields": {"step": "enum:onboarding_detail","action": "enum:onboarding_action","agent": "enum:session_agent","error": "enum:error","duration_ms": "number","retry_delay_ms": "number","attempts": "number"},"columns": {"method": "agent","outcome": "action"}},
+    "onboarding_action": {"required": ["user_id", "step", "action"], "description": "Account-attributed onboarding interaction or operation. retry_delay_ms is time since previous onboarding action in this sender/account; duration_ms is operation or visible dwell time. For step first_cloud_session, run_id is the random attempt ID of one Open in Terminal click (FEN-1316): on its submit, on success when it carries run_id (the system terminal opened the command; the milestone's own success has no run_id) and on failed. No free text.","fields": {"step": "enum:onboarding_detail","action": "enum:onboarding_action","agent": "enum:session_agent","error": "enum:error","duration_ms": "number","retry_delay_ms": "number","attempts": "number"},"columns": {"method": "agent","outcome": "action"}},
     "onboarding_step": {"description": "Onboarding milestone observed by FEN-1258. Agent is present for agent_enabled and first_cloud_session.", "fields": {"step": "enum:onboarding_step", "agent": "enum:session_agent"}, "columns": {"method": "agent"}},
     "agent_cloud_toggle": {"description": "Agent cloud toggle consent decision, not evidence of successful enablement.", "fields": {"agent": "enum:session_agent", "action": "enum:toggle_action", "result": "enum:toggle_result"}, "columns": {"method": "agent", "op": "action", "outcome": "result"}},
-    "agent_session_created": {"description": "Confirmed cloud terminal creation, or local interactive dispatch accepted before exec. No shell, management command, prompt, path or session identity.", "fields": {"agent": "enum:session_agent", "location": "enum:session_location", "step": "enum:created_kind"}, "columns": {"method": "agent", "surface": "location"}},
+    "agent_session_created": {"description": "Confirmed cloud terminal creation, or local interactive dispatch accepted before exec. No shell, management command, prompt, path or session identity. run_id is set only for a cloud session opened by Get started's Open in Terminal: that click's random attempt ID (FEN-1316).", "fields": {"agent": "enum:session_agent", "location": "enum:session_location", "step": "enum:created_kind"}, "columns": {"method": "agent", "surface": "location"}},
     "signed_in_snapshot": {
       "description": "Daily signed-in state, including restored sessions, distinct from an interactive login. Stable Mac/CLI only, once per installation per Singapore calendar day, with account ID.",
       "fields": {}
@@ -128,7 +128,7 @@
       "fields": { "step": "enum:step", "duration_ms": "number", "outcome": "enum:outcome", "error": "enum:error", "accounts": "number", "magpie": "bool" }
     },
     "cloud_session_started": {
-      "description": "An agent session was launched on the cloud computer (FEN-1115), whichever device or app started it; sent by the cloud computer's resident. step is interactive (a person's agent session), background (an agent a program started without a terminal, such as Codex Desktop's) or thread (a board thread's run). Login shells are not counted. Never the agent, folder, prompt, title or session ID.",
+      "description": "An agent session was launched on the cloud computer (FEN-1115), whichever device or app started it; sent by the cloud computer's resident. step is interactive (a person's agent session), background (an agent a program started without a terminal, such as Codex Desktop's) or thread (a board thread's run). Login shells are not counted. Never the agent, folder, prompt, title or session ID. run_id is set only for a session opened by Get started's Open in Terminal: that click's random attempt ID (FEN-1316).",
       "fields": { "step": "enum:step" }
     },
     "cloud_sessions_active": {
@@ -136,7 +136,7 @@
       "fields": { "step": "enum:step", "in_flight": "number" }
     },
     "cloud_session_exited": {
-      "description": "An agent session on the cloud computer ended (FEN-1254), from the facts Herdr keeps for a finished terminal. step is the kind (interactive: a person's session; thread: a board thread's run), method the agent (session_agent), op Herdr's reason (session_exit: exited, killed by a stop request, signaled, holder_lost, stopped_by_restart, host_shutdown, server_stop), exit_code the exit code, status the signal number, duration_ms how long it ran. Never the title, folder, command line, output or session ID.",
+      "description": "An agent session on the cloud computer ended (FEN-1254), from the facts Herdr keeps for a finished terminal. step is the kind (interactive: a person's session; thread: a board thread's run), method the agent (session_agent), op Herdr's reason (session_exit: exited, killed by a stop request, signaled, holder_lost, stopped_by_restart, host_shutdown, server_stop), exit_code the exit code, status the signal number, duration_ms how long it ran; these are on every exit, so a session that ends within a minute is read from duration_ms with its reason beside it. run_id is set only for a session opened by Get started's Open in Terminal: that click's random attempt ID (FEN-1316). Never the title, folder, command line, output or session ID.",
       "fields": { "step": "enum:session_kind", "method": "enum:session_agent", "op": "enum:session_exit", "exit_code": "number", "status": "number", "duration_ms": "number" }
     },
     "thread_service_started": {

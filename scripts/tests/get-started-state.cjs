@@ -113,6 +113,22 @@ t('step 3 opens the agent in the terminal and checks the terminal once, not on e
   assert.equal(s.sent.at(-1), 'get-started-terminal:codex');
 });
 
+t('Open in Terminal carries one attempt ID on submit, the native action and the opened receipt', () => {
+  const s = step3(); s.ctx.matchMedia = () => ({ matches: true });
+  const attempt = '3f2b8c1e-5a7d-4e9f-8b1c-2d3e4f5a6b7c'; const events = [];
+  s.ctx.crypto = { randomUUID: () => attempt.toUpperCase() };
+  s.ctx.emitTelemetryEvent = (event, fields) => events.push({ event, ...fields });
+  s.card.byClass('gs-open-terminal')[0].click(); s.timers.at(-1)();
+  assert.equal(s.sent.at(-1), 'get-started-terminal:codex:' + attempt);
+  s.ctx.renderGetStartedTerminal({ agent: 'codex', status: 'opened', attempt });
+  assert.deepEqual(events.map(e => [e.step, e.action, e.run_id]), [['first_cloud_session', 'submit', attempt], ['first_cloud_session', 'success', attempt]]);
+  const f = step3(); f.ctx.matchMedia = () => ({ matches: true }); const failed = [];
+  f.ctx.crypto = { randomUUID: () => attempt }; f.ctx.emitTelemetryEvent = (event, fields) => failed.push(fields);
+  f.card.byClass('gs-open-terminal')[0].click(); f.timers.at(-1)();
+  f.ctx.renderGetStartedTerminal({ agent: 'codex', status: 'denied', attempt });
+  assert.deepEqual(failed.map(e => [e.action, e.run_id, e.error]), [['submit', attempt, undefined], ['failed', attempt, 'refused']]);
+});
+
 t('covered terminal shows nothing more', () => {
   const s = step3(); s.ctx.renderTerminalCoverage({ agents: { codex: { coverage: 'covered_by_function' } } });
   assert.equal(s.card.byClass('gs-problem').length, 0); assert.equal(s.card.byClass('gs-fix').length, 0);

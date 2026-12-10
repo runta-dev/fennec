@@ -20,6 +20,11 @@ import (
 // cloud_session_started and, once an hour, how many agent sessions are
 // running as cloud_sessions_active. Only the kind of session and counts are
 // sent: never the agent, folder, prompt, title or session ID.
+//
+// FEN-1316: a session opened by Get started's Open in Terminal carries that
+// click's random attempt ID as the fennec.attempt label; it is sent as
+// run_id on the session's started, created and exited events, so they can
+// be joined with the click. Other sessions send no run_id.
 
 // sessionTelemetryEvery is how often launch records are looked at.
 var sessionTelemetryEvery = 30 * time.Second
@@ -123,9 +128,18 @@ func reportSessionLaunches(home string, since time.Time) time.Time {
 		if kind == "" {
 			continue
 		}
-		telemetry.Record("cloud_session_started", telemetry.Fields{"step": kind})
+		telemetry.Record("cloud_session_started", withAttempt(telemetry.Fields{"step": kind}, launch.Labels))
 	}
 	return newest
+}
+
+// withAttempt adds the launching click's attempt ID as run_id when labels
+// carry a valid one (FEN-1316).
+func withAttempt(fields telemetry.Fields, labels map[string]string) telemetry.Fields {
+	if attempt := labels[AttemptLabel]; ValidAttempt(attempt) {
+		fields["run_id"] = attempt
+	}
+	return fields
 }
 
 // launchKind is the step of a cloud session: interactive (a person's agent
@@ -208,7 +222,9 @@ func writeSessionMark(path string, at time.Time) {
 // keeps finished terminals for a day, and this looks every 30 seconds): the
 // agent, its exit code or signal, Herdr's reason, how long it ran and
 // whether it was a person's session or a thread's. Never the title, folder,
-// command line, output or session ID.
+// command line, output or session ID. These reason fields are on every exit,
+// so a session that ends within its first minute (FEN-1316) is told apart by
+// duration_ms with op, exit_code and status beside it.
 
 // sessionExitReasons are the reasons herdr-core records when a terminal
 // finishes (runtime.rs finish_reason and record_finish).
@@ -269,7 +285,7 @@ func reportSessionExits(raw json.RawMessage, since time.Time) time.Time {
 		if row.CreatedMS > 0 && row.FinishedMS >= row.CreatedMS {
 			fields["duration_ms"] = int64(row.FinishedMS - row.CreatedMS)
 		}
-		telemetry.Record("cloud_session_exited", fields)
+		telemetry.Record("cloud_session_exited", withAttempt(fields, row.Labels))
 	}
 	return newest
 }
@@ -308,7 +324,7 @@ func reportCreatedSessions(raw json.RawMessage, since time.Time) time.Time {
 		} else if row.Labels[BackgroundLabel] == "1" {
 			kind = "background"
 		}
-		telemetry.Record("agent_session_created", telemetry.Fields{"agent": agent, "location": "cloud", "step": kind})
+		telemetry.Record("agent_session_created", withAttempt(telemetry.Fields{"agent": agent, "location": "cloud", "step": kind}, row.Labels))
 	}
 	return newest
 }

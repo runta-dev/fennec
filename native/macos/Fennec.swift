@@ -276,7 +276,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         }
     }
 
-    private func openGetStartedTerminal(agent: String, command: String) {
+    private func openGetStartedTerminal(agent: String, command: String, attempt: String = "") {
         // Launch Services honors the user's .command terminal association.
         // Opening a document never types into an existing terminal window.
         let script = FileManager.default.temporaryDirectory.appendingPathComponent("Fennec-" + UUID().uuidString + ".command")
@@ -287,9 +287,12 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         // the path in the window title. Clear the screen and scrollback and set
         // a plain title first, so the window starts with the agent (FEN-1269).
         let clear = "[ -t 1 ] && printf '\\033[H\\033[2J\\033[3J\\033]0;%s\\007' Fennec\n"
-        let contents = "#!/bin/sh\nrm -f -- \"$0\"\n" + clear + "cd \"$HOME\" || exit 1\nexec " + quote(shell) + " -lic " + quote(command) + "\n"
+        // FEN-1316: the click's attempt ID (a validated random UUID) reaches the
+        // agent command through its environment, never the visible command line.
+        let mark = attempt.isEmpty ? "" : "export FENNEC_LAUNCH_ATTEMPT=" + quote(attempt) + "\n"
+        let contents = "#!/bin/sh\nrm -f -- \"$0\"\n" + clear + "cd \"$HOME\" || exit 1\n" + mark + "exec " + quote(shell) + " -lic " + quote(command) + "\n"
         let finish: (String) -> Void = { [weak self] status in
-            DispatchQueue.main.async { self?.render("renderGetStartedTerminal", [["agent": agent, "status": status]]) }
+            DispatchQueue.main.async { self?.render("renderGetStartedTerminal", [["agent": agent, "status": status, "attempt": attempt]]) }
         }
         do {
             try Data(contents.utf8).write(to: script, options: .atomic)
@@ -2004,10 +2007,13 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             return
         }
         if action.hasPrefix("get-started-terminal:") {
-            let agent = String(action.dropFirst("get-started-terminal:".count))
+            // FEN-1316: "<agent>" or "<agent>:<attempt>", the click's random ID.
+            let parts = action.dropFirst("get-started-terminal:".count).split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
+            let agent = parts.first ?? ""
+            let attempt = parts.count > 1 && parts[1].range(of: "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$", options: .regularExpression) != nil ? parts[1] : ""
             let commands = ["codex":"codex", "claude":"claude", "agy":"agy", "pi":"pi", "kimi":"kimi", "cursor":"cursor-agent", "opencode":"opencode", "grok":"grok", "zcode":"zcode"]
             guard let command = commands[agent] else { return }
-            openGetStartedTerminal(agent: agent, command: command)
+            openGetStartedTerminal(agent: agent, command: command, attempt: attempt)
             return
         }
         if action.hasPrefix("copy-text:") {

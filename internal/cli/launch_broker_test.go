@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"fennec/internal/launcher"
+	cloudruntime "fennec/internal/runtime"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -149,5 +150,21 @@ func TestBrokerCloudLaunchCarriesBackground(t *testing.T) {
 	intent.Background = false
 	if brokerCloudLaunch(brokerConfiguration{}, launchProjectRequest{}, intent).Background {
 		t.Fatal("interactive run marked background")
+	}
+}
+
+// FEN-1316: the Get started click's attempt ID reaches the cloud launch as a
+// label; a run without one, or with a malformed one, sets no label.
+func TestBrokerCloudLaunchCarriesAttempt(t *testing.T) {
+	const attempt = "3f2b8c1e-5a7d-4e9f-8b1c-2d3e4f5a6b7c"
+	intent := launcher.LaunchIntent{RequestID: "graceful-copper", Agent: "claude", Attempt: attempt}
+	if got := brokerCloudLaunch(brokerConfiguration{}, launchProjectRequest{}, intent).Labels[cloudruntime.AttemptLabel]; got != attempt {
+		t.Fatalf("attempt label = %q", got)
+	}
+	for _, bad := range []string{"", "not-an-id"} {
+		intent.Attempt = bad
+		if labels := brokerCloudLaunch(brokerConfiguration{}, launchProjectRequest{}, intent).Labels; len(labels) != 0 {
+			t.Fatalf("labels for %q = %v", bad, labels)
+		}
 	}
 }

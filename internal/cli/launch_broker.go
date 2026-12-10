@@ -47,7 +47,12 @@ type brokerConfiguration struct {
 
 // brokerCloudLaunch is the cloud computer's launch for a Mac run.
 func brokerCloudLaunch(config brokerConfiguration, request launchProjectRequest, intent launcher.LaunchIntent) *cloudruntime.LocalLaunch {
-	return &cloudruntime.LocalLaunch{ID: intent.RequestID, Agent: intent.Agent, LocalDirectory: request.Directory, Device: config.Device, Arguments: intent.Arguments, Hooks: intent.Hooks, ClaudeSettings: intent.ClaudeSettings, Background: intent.Background}
+	launch := &cloudruntime.LocalLaunch{ID: intent.RequestID, Agent: intent.Agent, LocalDirectory: request.Directory, Device: config.Device, Arguments: intent.Arguments, Hooks: intent.Hooks, ClaudeSettings: intent.ClaudeSettings, Background: intent.Background}
+	if cloudruntime.ValidAttempt(intent.Attempt) {
+		// FEN-1316: lets the cloud computer's session telemetry name the click.
+		launch.Labels = map[string]string{cloudruntime.AttemptLabel: intent.Attempt}
+	}
+	return launch
 }
 
 // Roots and agent enablement arrive only from the parent-owned pipe. A local

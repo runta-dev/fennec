@@ -78,7 +78,22 @@ func shellCommand(home string) ([]string, string) {
 
 // LaunchLabels are the labels a launch may set besides fennec.session and
 // fennec.agent.
-var LaunchLabels = map[string]bool{"fennec.workspace": true, "fennec.project": true, "fennec.request": true, "fennec.mac_device": true, "fennec.mac_wait": true}
+var LaunchLabels = map[string]bool{"fennec.workspace": true, "fennec.project": true, "fennec.request": true, "fennec.mac_device": true, "fennec.mac_wait": true, AttemptLabel: true}
+
+// AttemptLabel carries the random ID of the click that started a session
+// (FEN-1316: Get started's Open in Terminal), so the cloud computer's
+// cloud_session_started and cloud_session_exited can be joined with that
+// click's telemetry. It is not the session ID and names nothing.
+const AttemptLabel = "fennec.attempt"
+
+// AttemptEnv is how the click's ID reaches the agent command it opens.
+const AttemptEnv = "FENNEC_LAUNCH_ATTEMPT"
+
+var attemptPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
+
+// ValidAttempt reports whether id is a lower-case random (version 4) UUID,
+// the only form an attempt ID is accepted, relayed or reported in.
+func ValidAttempt(id string) bool { return attemptPattern.MatchString(id) }
 
 var workspaceIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
 
@@ -99,7 +114,7 @@ const BackgroundLabel = "fennec.background"
 func launchLabels(request LocalLaunch) map[string]string {
 	labels := map[string]string{"fennec.session": request.ID, "fennec.agent": request.Agent}
 	for key, value := range request.Labels {
-		if LaunchLabels[key] && value != "" && len(value) <= 128 && !strings.ContainsAny(value, "\x00\r\n=") {
+		if LaunchLabels[key] && value != "" && len(value) <= 128 && !strings.ContainsAny(value, "\x00\r\n=") && (key != AttemptLabel || ValidAttempt(value)) {
 			labels[key] = value
 		}
 	}

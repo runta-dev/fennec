@@ -79,12 +79,42 @@ Onboarding uses FEN-1259's retained-history milestones, with explicit and legacy
 inferred evidence. New-account milestone backlog is limited to accounts first
 observed in the last 24 hours. Detailed starts/submits in the last 24 hours are
 matched against completion/cancel/close/skip and downstream completion evidence;
-UI clicks alone do not imply an operation pending. There is no attempt ID, so
-missing next events are investigation candidates, never proof of a product bug.
+UI clicks alone do not imply an operation pending. Outside the first-session
+attempts below there is no attempt ID, so missing next events are investigation
+candidates, never proof of a product bug.
 `first_cloud_session` is a once-per-account milestone: retained completion also
 settles a later terminal-button submit. It does not settle later `session_*`
 operations, whose completion still has to follow their start. A terminal-button
 submit without any session evidence remains an investigation candidate.
+
+First-session attempts (FEN-1316): each Open in Terminal click makes a random
+attempt ID, sent as `run_id` (`blob19`) on the click's `onboarding_action`
+`first_cloud_session` `submit`, on the terminal receipt (`success` with a
+`run_id` = the system terminal opened the command; `failed` with `error`), and
+on the `cloud_session_started`, `agent_session_created` and
+`cloud_session_exited` of the cloud session that command launches. When a
+`run_id` is present the watch joins these by attempt over the last 24 hours:
+
+- `--report` lists them under `onboarding.attempts`: submit time, terminal
+  receipt, started/created times and the exit (`reason`, `exit_code`, `signal`,
+  `duration_ms`, `quick` = under 60 seconds, `abnormal` = not a clean exit 0).
+  Times are device time (`occurred_at_ms`), falling back to receipt time.
+- A `first_cloud_session` `success` is no longer completion by itself: with a
+  `run_id` it is only the terminal receipt, and the milestone's own success
+  arrives with `onboarding_step`, which retained completion already covers.
+- A submit whose attempt has a started, created or exited session is settled.
+  One without says what was seen in `evidence`, e.g. `attempt 3f2b8c1e:
+  terminal opened; cloud session not observed`.
+- An attempt whose session ended within 60 seconds for a reason other than a
+  clean exit (nonzero exit code, a signal, or a Herdr reason other than
+  `exited`) is reported at once under the step `first_cloud_session_quick_exit`.
+  A clean exit 0 within a minute can be the person leaving and only appears in
+  the report.
+
+Attempt IDs exist only for clicks from a Mac build and a cloud computer that
+both contain FEN-1316; older builds, Copy clicks and sessions started any other
+way have none, and the account-level rules above still apply to them. The ID is
+random and is not the session ID; no output, prompt or command line is sent.
 Old-version coverage, sampling, disabled telemetry, delayed indexing beyond the
 settling allowance, and accounts absent from retained history remain limitations.
 

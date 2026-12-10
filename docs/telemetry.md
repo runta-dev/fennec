@@ -188,6 +188,11 @@ Desktop or a thread (FEN-1115).
 
 Never the agent, folder, prompt, title or session ID.
 
+FEN-1316: a session opened by Get started's Open in Terminal also carries
+`run_id`, the random attempt ID of that click (see
+[First cloud session attempts](#first-cloud-session-attempts)). Every other
+session sends no `run_id`.
+
 ### `cloud_session_exited`
 
 Sent by the cloud computer when one of its agent sessions ends (FEN-1254),
@@ -815,6 +820,47 @@ launches use the shared backend after cloud upgrade. Daily session counts remain
 FEN-1262: Get started terminal actions use `onboarding_action` with
 `step=first_cloud_session`, the selected `agent`, and `action=submit` for
 Open in Terminal or `action=click` for Copy. Opening failures use `action=failed`
-and `error=refused/unavailable`. Opening a terminal is not success: the existing
+and `error=refused/unavailable`. Opening a terminal is not the milestone: the existing
 real cloud-session observation emits completion. These controls are excluded
 from the generic checklist click observer to avoid counting both paths alike.
+
+#### First cloud session attempts
+
+FEN-1316: FEN-1315 could not tell what happened after an Open in Terminal
+click: an opened terminal sent nothing, and the cloud computer's session
+events could not be tied to the click. Each click now makes one random
+attempt ID (UUID v4), sent as `run_id` (`blob19`, an existing column):
+
+| Where | Event | Meaning |
+| --- | --- | --- |
+| Mac | `onboarding_action` `first_cloud_session` / `submit` | The click |
+| Mac | `onboarding_action` `first_cloud_session` / `success` **with** `run_id` | The system terminal opened the agent command (a receipt, new) |
+| Mac | `onboarding_action` `first_cloud_session` / `failed` | The terminal could not be opened (`error` `refused` / `unavailable`) |
+| Cloud computer | `cloud_session_started`, `agent_session_created` | The session this click's command launched / its confirmed terminal |
+| Cloud computer | `cloud_session_exited` | How it ended: `op` (Herdr's reason), `exit_code`, `status` (signal), `duration_ms` |
+
+`first_cloud_session` / `success` **without** `run_id` is still the milestone
+(a live cloud session seen by the menu bar app); only rows with `run_id` are
+terminal receipts. The exit's reason fields are sent for every session, so an
+exit within the first minute is `duration_ms < 60000` on the attempt's
+`cloud_session_exited`; no conversation, output or command line is sent.
+
+The ID is made in the panel, written into the temporary `.command` file as the
+environment variable `FENNEC_LAUNCH_ATTEMPT` (never on the visible command
+line), read and removed from the environment by the agent command, and put on
+the cloud terminal as the label `fennec.attempt`. It names nothing: it is not
+the session ID and is used for nothing but these events. Only a lower-case
+UUID v4 is accepted at each hop. A session started any other way, a Copy
+click, or a cloud computer or Mac older than this change has no `run_id`, and
+an agent that runs on the Mac starts no cloud session at all.
+
+```sql
+SELECT blob19 AS attempt, blob1 AS event, blob2 AS client, blob10 AS action, blob9 AS reason,
+       double4 AS exit_code, double3 AS signal, double2 AS duration_ms,
+       IF(double8 > 0, double8, toUnixTimestamp(timestamp) * 1000) AS at_ms
+FROM fennec_telemetry
+WHERE blob16 = '<account ID>' AND blob19 != ''
+  AND ((blob1 = 'onboarding_action' AND blob12 = 'first_cloud_session')
+    OR blob1 IN ('cloud_session_started', 'agent_session_created', 'cloud_session_exited'))
+ORDER BY attempt, at_ms
+```

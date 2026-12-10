@@ -32,6 +32,10 @@ type LaunchIntent struct {
 	Cold           bool                        `json:"cold,omitempty"`
 	// Background: started with no terminal attached (runtime.LocalLaunch.Background).
 	Background bool `json:"background,omitempty"`
+	// Attempt is the random ID of the Get started click that opened this
+	// command (runtime.AttemptEnv, FEN-1316); empty for every other run. Only
+	// a valid one is relayed; a bad one never fails the launch.
+	Attempt string `json:"attempt,omitempty"`
 }
 type BrokerReply struct {
 	Receipt *LaunchReceipt `json:"receipt,omitempty"`

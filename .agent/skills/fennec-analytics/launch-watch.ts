@@ -46,6 +46,40 @@ async function interval(query: Query, dataset: string, filter: string, from: num
   return { from: local(from), to: local(to), minutes: (to - from) / 60000, active_accounts: active.filter(r => r.account).length, anonymous_events: active.filter(r => !r.account).reduce((n,r) => n + Number(r.events), 0), errors, slow };
 }
 
+// FEN-1316: one Open in Terminal click makes a random attempt ID, sent as
+// run_id (blob19) on the click's submit, the terminal's opened/failed receipt
+// and the started, created and exited events of the cloud session it opens.
+const QUICK_EXIT = 60000;
+async function attempts(query: Query, dataset: string, filter: string, to: number) {
+  const found = await rows(query, `SELECT blob19 AS attempt, blob1 AS event, blob16 AS account, blob10 AS action, blob11 AS error, blob15 AS agent, blob9 AS reason, blob5 AS platform, blob3 AS version, MIN(timestamp) AS received, MIN(double8) AS occurred_ms, MAX(double2) AS duration_ms, MAX(double4) AS exit_code, MAX(double3) AS signal FROM ${dataset} WHERE ${filter} AND blob19 != '' AND timestamp >= ${time(to - 24 * HOUR)} AND timestamp < ${time(to)} AND ((blob1 = 'onboarding_action' AND blob12 = 'first_cloud_session') OR blob1 IN ('cloud_session_started','agent_session_created','cloud_session_exited')) GROUP BY attempt, event, account, action, error, agent, reason, platform, version`);
+  const result = new Map<string, Row>();
+  // Device time orders one attempt's events; receipt time can trail by a batch.
+  const at = (r: Row) => Number(r.occurred_ms) > 0 ? Number(r.occurred_ms) : ms(r.received);
+  for (const r of found) {
+    const a = result.get(r.attempt) || { attempt: r.attempt, account: '', agent: '', submit: null, terminal: null, terminal_at: null, started: null, created: null, exited: null };
+    result.set(r.attempt, a);
+    if (r.account) a.account ||= r.account;
+    if (r.event === 'onboarding_action') {
+      // Only the Mac names the click's agent and build.
+      a.agent = r.agent || a.agent; a.platform = r.platform; a.version = r.version;
+      if (r.action === 'submit') a.submit = at(r);
+      if (r.action === 'success') { a.terminal = 'opened'; a.terminal_at = at(r); }
+      if (r.action === 'failed') { a.terminal = 'failed/' + (r.error || 'unknown'); a.terminal_at = at(r); }
+    }
+    if (r.event === 'cloud_session_started') a.started = at(r);
+    if (r.event === 'agent_session_created') a.created = at(r);
+    if (r.event === 'cloud_session_exited') {
+      const duration = Number(r.duration_ms), code = Number(r.exit_code), signal = Number(r.signal);
+      a.exited = { at: at(r), reason: r.reason || 'unknown', exit_code: code >= 0 ? code : null, signal: signal >= 0 ? signal : null, duration_ms: duration >= 0 ? duration : null };
+      a.exited.quick = duration >= 0 && duration < QUICK_EXIT;
+      // A clean exit can be the person leaving; anything else ended the session for them.
+      a.exited.abnormal = a.exited.reason !== 'exited' || (a.exited.exit_code !== null && a.exited.exit_code !== 0) || a.exited.signal !== null;
+    }
+  }
+  return [...result.values()].sort((a,b) => (b.submit || b.started || 0) - (a.submit || a.started || 0));
+}
+const attemptEvidence = (a: Row) => `attempt ${a.attempt.slice(0,8)}: terminal ${a.terminal || 'receipt not observed'}; cloud session ${a.exited ? `exited (${a.exited.reason}, code ${a.exited.exit_code ?? 'none'}, signal ${a.exited.signal ?? 'none'}, ${a.exited.duration_ms ?? 'unknown'} ms)` : a.started || a.created ? 'started, exit not observed' : 'not observed'}`;
+
 async function onboarding(query: Query, dataset: string, filter: string, to: number, stalledMinutes: number) {
   const explicit = (s: string) => `(blob1 = 'onboarding_step' AND blob12 = '${s}')`;
   const session = `(${explicit('first_cloud_session')} OR blob1 = 'cloud_session_started' OR (blob1 = 'agent_session_created' AND blob14 = 'cloud'))`;
@@ -60,6 +94,8 @@ async function onboarding(query: Query, dataset: string, filter: string, to: num
   completion.forEach((c,i) => fields.push(`MAX(IF(${c}, timestamp, toDateTime('1970-01-01 00:00:00'))) AS completion${i}`));
   const users = await rows(query, `SELECT blob16 AS account, MAX(timestamp) AS last_seen, ${fields.join(', ')} FROM ${dataset} WHERE ${filter} AND blob16 != '' AND timestamp < ${time(to)} GROUP BY account`);
   const details = await rows(query, `SELECT blob16 AS account, blob12 AS step, blob15 AS agent, blob10 AS action, blob11 AS error, blob5 AS platform, blob3 AS version, MIN(timestamp) AS first_seen, MAX(timestamp) AS last_seen, SUM(_sample_interval) AS events, MAX(double2) AS max_ms FROM ${dataset} WHERE ${filter} AND blob16 != '' AND timestamp >= ${time(to - 24 * HOUR)} AND timestamp < ${time(to)} AND blob1 = 'onboarding_action' GROUP BY account, step, agent, action, error, platform, version`);
+  const tries = await attempts(query, dataset, filter, to);
+  const latestAttempt = (account: string, agent?: string) => tries.find(a => a.account === account && a.submit && (!agent || a.agent === agent));
   const totals = stages.map(step => ({ step, users: users.filter(r => ms(r[step]) < to).length }));
   const stalled: Row[] = [];
   for (const u of users) {
@@ -70,7 +106,7 @@ async function onboarding(query: Query, dataset: string, filter: string, to: num
     // Only recently first-observed users qualify as a new onboarding backlog.
     // Historical stages are still reported, never treated as confirmed failures.
     if (stage !== stages.at(-1) && ms(u.signed_in) >= to - 24 * HOUR && u.minutes_without_next >= stalledMinutes)
-      stalled.push({ account: u.account, step: stage, since: u.since, minutes: u.minutes_without_next, platform: details.find(r=>r.account===u.account)?.platform || 'unknown', version: details.find(r=>r.account===u.account)?.version || 'unknown', evidence: 'milestone; next not observed' });
+      stalled.push({ account: u.account, step: stage, since: u.since, minutes: u.minutes_without_next, platform: details.find(r=>r.account===u.account)?.platform || 'unknown', version: details.find(r=>r.account===u.account)?.version || 'unknown', evidence: 'milestone; next not observed' + (stage === 'agent_enabled' && latestAttempt(u.account) ? '; ' + attemptEvidence(latestAttempt(u.account)!) : '') });
   }
   const groups = new Map<string, Row[]>();
   for (const r of details) {
@@ -82,7 +118,10 @@ async function onboarding(query: Query, dataset: string, filter: string, to: num
     if (!starts.length) continue;
     const start = starts.sort((a,b) => ms(b.last_seen) - ms(a.last_seen))[0];
     const at = ms(start.last_seen);
-    const closed = group.some(r => ['success','cancel','close','skip'].includes(r.action) && ms(r.last_seen) >= at);
+    // A first_cloud_session success can be the terminal-opened receipt
+    // (FEN-1316), which is not completion; the milestone's own success comes
+    // with onboarding_step and settles through retained completion below.
+    const closed = group.some(r => (r.action === 'success' ? start.step !== 'first_cloud_session' : ['cancel','close','skip'].includes(r.action)) && ms(r.last_seen) >= at);
     const user = users.find(u => u.account === start.account);
     // This is a once-per-account milestone, not a new session attempt. The
     // terminal button can be clicked after cloud-side completion was observed
@@ -92,9 +131,20 @@ async function onboarding(query: Query, dataset: string, filter: string, to: num
     const agentCompleted = phase === 1 && details.some(r => r.account === start.account && r.agent === start.agent && r.step === 'agent_enabled' && r.action === 'success' && ms(r.last_seen) >= at);
     const progressed = agentCompleted || (user && (ms(user['completion'+phase]) >= at || ms(user.completion2) >= at));
     if (closed || progressed || to - at < stalledMinutes * 60000) continue;
-    stalled.push({ account: start.account, step: start.step, platform: start.platform, version: start.version, agent: start.agent, since: local(at), minutes: Math.floor((to-at)/60000), evidence: 'latest action; completion not observed' });
+    const tried = start.step === 'first_cloud_session' ? latestAttempt(start.account, start.agent) : undefined;
+    // The attempt's own session is completion evidence even where account-level
+    // rows are missing; without an attempt ID the account-level rule stands.
+    if (tried && (tried.started || tried.created || tried.exited)) continue;
+    stalled.push({ account: start.account, step: start.step, platform: start.platform, version: start.version, agent: start.agent, since: local(at), minutes: Math.floor((to-at)/60000), evidence: 'latest action; completion not observed' + (tried ? '; ' + attemptEvidence(tried) : '') });
   }
-  return { totals, users, details, stalled };
+  // A first-session attempt whose cloud session ended within a minute for a
+  // reason other than a clean exit is a candidate at once: it did start.
+  for (const a of tries) {
+    if (!a.account || !a.submit || !a.exited?.quick || !a.exited.abnormal) continue;
+    stalled.push({ account: a.account, step: 'first_cloud_session_quick_exit', platform: a.platform || 'unknown', version: a.version || 'unknown', agent: a.agent, since: local(a.exited.at), minutes: Math.floor((to - a.exited.at) / 60000), evidence: attemptEvidence(a) });
+  }
+  const correlated = tries.map(a => ({ ...a, submit: a.submit && local(a.submit), terminal_at: a.terminal_at && local(a.terminal_at), started: a.started && local(a.started), created: a.created && local(a.created), exited: a.exited && { ...a.exited, at: local(a.exited.at) } }));
+  return { totals, users, details, stalled, attempts: correlated };
 }
 
 function errorsByKind(input: Row[]) {

@@ -257,22 +257,31 @@
     return body;
   }
 
-  let terminalLaunch = {agent: '', state: '', text: ''};
+  let terminalLaunch = {agent: '', state: '', text: '', attempt: ''};
   let terminalAnimation = null;
-  const terminalEvent = (agent, action, extra = {}) => window.emitTelemetryEvent?.('onboarding_action', {
-    step: 'first_cloud_session', action, agent: window.telemetryAgentId?.(agent) || agent, ...extra,
+  // FEN-1316: one random ID per Open in Terminal click. It rides on the
+  // click's submit and on the terminal's opened/failed receipt as run_id, and
+  // reaches the cloud session this click starts, so the four can be joined.
+  const validAttempt = id => typeof id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id);
+  const newAttempt = () => {
+    try { const id = crypto.randomUUID().toLowerCase(); return validAttempt(id) ? id : ''; } catch { return ''; }
+  };
+  const terminalEvent = (agent, action, attempt, extra = {}) => window.emitTelemetryEvent?.('onboarding_action', {
+    step: 'first_cloud_session', action, agent: window.telemetryAgentId?.(agent) || agent,
+    ...(validAttempt(attempt) ? {run_id: attempt} : {}), ...extra,
   });
   function openTerminal(agent) {
     if (['typing', 'opening', 'opened'].includes(terminalLaunch.state)) return;
-    terminalEvent(agent.id, 'submit');
-    terminalLaunch = {agent: agent.id, state: 'typing', text: ''};
+    const attempt = newAttempt();
+    terminalEvent(agent.id, 'submit', attempt);
+    terminalLaunch = {agent: agent.id, state: 'typing', text: '', attempt};
     render();
     const command = commandOf(agent.id);
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     let index = 0;
     const advance = () => {
       if (!authorized || !activeTakeoverAgents.has(agent.id)) {
-        clearTimeout(terminalAnimation); terminalLaunch = {agent:'', state:'', text:''}; render(); return;
+        clearTimeout(terminalAnimation); terminalLaunch = {agent:'', state:'', text:'', attempt:''}; render(); return;
       }
       if (index < command.length && !reduced) {
         terminalLaunch.text = command.slice(0, ++index);
@@ -284,14 +293,18 @@
       terminalLaunch.text = command + ' ↵';
       terminalLaunch.state = 'opening';
       render();
-      terminalAnimation = setTimeout(() => send('get-started-terminal:' + agent.id), reduced ? 0 : 180);
+      terminalAnimation = setTimeout(() => send('get-started-terminal:' + agent.id + (attempt ? ':' + attempt : '')), reduced ? 0 : 180);
     };
     advance();
   }
   window.renderGetStartedTerminal = value => {
     if (!value || value.agent !== terminalLaunch.agent) return;
     terminalLaunch.state = ['opened', 'denied'].includes(value.status) ? value.status : 'failed';
-    if (terminalLaunch.state !== 'opened') terminalEvent(value.agent, 'failed', {error: value.status === 'denied' ? 'refused' : 'unavailable'});
+    const attempt = validAttempt(value.attempt) ? value.attempt : terminalLaunch.attempt;
+    // The receipt says only that the system terminal opened the command; the
+    // first_cloud_session milestone still needs a live cloud session.
+    if (terminalLaunch.state === 'opened') { if (attempt) terminalEvent(value.agent, 'success', attempt); }
+    else terminalEvent(value.agent, 'failed', attempt, {error: value.status === 'denied' ? 'refused' : 'unavailable'});
     render();
   };
 
