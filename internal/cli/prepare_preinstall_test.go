@@ -122,3 +122,49 @@ func TestEarlyPreinstallCancelReturnsPromptly(t *testing.T) {
 		t.Fatal("preinstall did not exit after cancellation")
 	}
 }
+
+func TestEarlyPreinstallStartRemainingSkipsNodeWaitForVendorAgents(t *testing.T) {
+	nodeRelease := make(chan struct{})
+	cursorDone := make(chan struct{})
+	opencodeStarted := make(chan struct{})
+
+	p := startEarlyPreinstall(
+		context.Background(),
+		[]string{"codex", "cursor", "opencode"},
+		func(ctx context.Context) error {
+			<-nodeRelease
+			return nil
+		},
+		func(ctx context.Context, a setup.Agent) error {
+			if a.ID == "cursor" {
+				close(cursorDone)
+			}
+			if a.ID == "opencode" {
+				close(opencodeStarted)
+			}
+			return nil
+		},
+	)
+	defer p.wait()
+
+	p.startRemaining(context.Background(), []string{"cursor", "opencode"})
+
+	select {
+	case <-cursorDone:
+	case <-time.After(time.Second):
+		t.Fatal("vendor agent cursor waited for node instead of starting immediately")
+	}
+	select {
+	case <-opencodeStarted:
+		t.Fatal("npm agent opencode started before node finished")
+	case <-time.After(20 * time.Millisecond):
+	}
+
+	close(nodeRelease)
+	if handled, err := p.waitAgent(context.Background(), "opencode"); !handled || err != nil {
+		t.Fatalf("waitAgent(opencode) = (%v, %v), want (true, nil)", handled, err)
+	}
+	if handled, err := p.waitAgent(context.Background(), "cursor"); !handled || err != nil {
+		t.Fatalf("waitAgent(cursor) = (%v, %v), want (true, nil)", handled, err)
+	}
+}

@@ -13,6 +13,7 @@ import (
 	"fennec/internal/control"
 	"fennec/internal/runta"
 	"fennec/internal/setup"
+	"fennec/internal/telemetry"
 	"fmt"
 	"io"
 	"log"
@@ -294,9 +295,30 @@ func (c *Controller) ensureRuntime(_ context.Context, _ json.RawMessage) (any, e
 						c.lastFailureKey = ""
 						c.consecutiveFailures = 0
 					}
+					if stepKey := repeatedStepFailureKey(err); stepKey != "" {
+						if stepKey == c.lastStepFailureKey {
+							c.consecutiveStepFailures++
+						} else {
+							c.lastStepFailureKey = stepKey
+							c.consecutiveStepFailures = 1
+						}
+						elapsed := time.Duration(0)
+						if !c.preparation.started.IsZero() {
+							elapsed = time.Since(c.preparation.started)
+						}
+						if retryable && (c.consecutiveStepFailures >= maxRepeatedStepFailureRetries || (c.consecutiveStepFailures >= 2 && elapsed >= maxRepeatedStepFailureDuration)) {
+							retryable = false
+							log.Printf("cloud computer preparation %d: stopping automatic retries after %d consecutive failures in %s (%s elapsed)", generation, c.consecutiveStepFailures, stepKey, elapsed.Round(time.Millisecond))
+						}
+					} else {
+						c.lastStepFailureKey = ""
+						c.consecutiveStepFailures = 0
+					}
 				} else {
 					c.lastFailureKey = ""
 					c.consecutiveFailures = 0
+					c.lastStepFailureKey = ""
+					c.consecutiveStepFailures = 0
 				}
 				c.runtimeRetry = retryable
 				c.preparation.failed(err, ctx.Err(), retryable)
@@ -313,6 +335,8 @@ func (c *Controller) ensureRuntime(_ context.Context, _ json.RawMessage) (any, e
 		} else {
 			c.lastFailureKey = ""
 			c.consecutiveFailures = 0
+			c.lastStepFailureKey = ""
+			c.consecutiveStepFailures = 0
 			c.runtime.Offline = false
 			c.runtime.Error = ""
 			c.runtime.Stage = "ready"
@@ -394,6 +418,8 @@ func (c *Controller) retryRuntime(ctx context.Context, raw json.RawMessage) (any
 	}
 	c.lastFailureKey = ""
 	c.consecutiveFailures = 0
+	c.lastStepFailureKey = ""
+	c.consecutiveStepFailures = 0
 	c.runtime.Stage = "retrying"
 	c.mu.Unlock()
 	return c.ensureRuntime(ctx, raw)
@@ -525,6 +551,8 @@ func (c *Controller) Start(ctx context.Context) {
 						c.mu.Lock()
 						c.lastFailureKey = ""
 						c.consecutiveFailures = 0
+						c.lastStepFailureKey = ""
+						c.consecutiveStepFailures = 0
 						c.mu.Unlock()
 					}
 					c.mu.Lock()
@@ -587,8 +615,31 @@ const maxFailureRetryDelay = time.Minute
 
 // maxDeterministicFailureRetries caps consecutive automatic retries when the
 // same deterministic setup failure repeats, so the UI surfaces the failing
-// step and a Retry button instead of looping every minute forever (FEN-702).
-const maxDeterministicFailureRetries = 5
+// step and a Retry button instead of looping every minute forever (FEN-702,
+// FEN-1292).
+const maxDeterministicFailureRetries = 3
+
+// maxRepeatedStepFailureRetries caps consecutive automatic retries when the
+// same preparation step keeps failing with the same error kind (including
+// network or timeout errors while online), so preparation surfaces an
+// actionable failure and Retry button instead of burning ~20 minutes
+// (FEN-1292).
+const maxRepeatedStepFailureRetries = 3
+
+// maxRepeatedStepFailureDuration caps cumulative wall-clock time spent
+// automatically retrying the same failing step after at least two passes.
+const maxRepeatedStepFailureDuration = 5 * time.Minute
+
+func repeatedStepFailureKey(err error) string {
+	if err == nil || errors.Is(err, context.Canceled) {
+		return ""
+	}
+	var stepErr *setup.StepError
+	if !errors.As(err, &stepErr) || stepErr.Step == "" {
+		return ""
+	}
+	return fmt.Sprintf("%s:%s", stepErr.Step, telemetry.ErrorKind(err))
+}
 
 func deterministicFailureKey(err error) string {
 	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {

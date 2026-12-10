@@ -397,8 +397,10 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 	// primary onboarding agent CLIs (Codex, Claude Code) start warming in the
 	// background here without blocking session readiness.
 	var preinstall *earlyPreinstall
+	var preCtx context.Context
 	if !installationReady {
-		preCtx, cancelPreinstall := context.WithCancel(ctx)
+		var cancelPreinstall context.CancelFunc
+		preCtx, cancelPreinstall = context.WithCancel(ctx)
 		preinstall = startEarlyPreinstall(
 			preCtx,
 			ids,
@@ -406,11 +408,7 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 				return setup.Exec(stepCtx, connection, setup.NodeSetupScript)
 			},
 			func(stepCtx context.Context, a setup.Agent) error {
-				script, err := setup.EnsureAgentScript(a)
-				if err != nil {
-					return err
-				}
-				return setup.Exec(stepCtx, connection, script)
+				return installAgentBounded(stepCtx, connection, a)
 			},
 		)
 		defer func() {
@@ -519,6 +517,22 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 			}
 			return nil
 		}
+	}
+	// Overlap remaining eligible agent installs with Magpie setup and
+	// credential sync now that coreSteps and shared_services_ready are done
+	// and the checkpoint fast path did not match (FEN-1292).
+	if preinstall != nil {
+		var remaining []string
+		for _, route := range routes {
+			if route.Problem != "" {
+				continue
+			}
+			if prefs.magpieFor(route.Agent) && inputs.credentials.routeBlocked(route.Model) {
+				continue
+			}
+			remaining = append(remaining, route.Agent)
+		}
+		preinstall.startRemaining(preCtx, remaining)
 	}
 	// gatewayUp is false only when a Mac without Magpie could not install the
 	// cloud gateway (a computer without a persistent systemd user manager,
@@ -763,11 +777,7 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 				return waitErr
 			}
 			defer launchprofile.Begin("prepare.binary_ensure." + a.ID)()
-			script, err := setup.EnsureAgentScript(a)
-			if err != nil {
-				return err
-			}
-			return setup.Exec(ctx, connection, script)
+			return installAgentBounded(ctx, connection, a)
 		},
 		func(ctx context.Context, route setup.AgentRoute) ([]setup.RouteResult, error) {
 			defer launchprofile.Begin("prepare.route." + route.Agent)()

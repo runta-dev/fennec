@@ -170,3 +170,22 @@ func TestKnownRouteProblemDoesNotDownloadOrConfigure(t *testing.T) {
 		})
 	}
 }
+
+func TestIsolatedAgentInstallErrorMarksOnlyThatAgent(t *testing.T) {
+	var results []string
+	err := prepareAgentsIndependently(context.Background(), []setup.Agent{{ID: "zcode"}, {ID: "claude"}}, []setup.AgentRoute{{Agent: "zcode"}, {Agent: "claude"}}, func(_ context.Context, a setup.Agent) error {
+		if a.ID == "zcode" {
+			return &isolatedAgentInstallError{err: &ssh.ExitMissingError{}}
+		}
+		return nil
+	}, func(_ context.Context, r setup.AgentRoute) ([]setup.RouteResult, error) {
+		return []setup.RouteResult{{Agent: r.Agent, Status: "configured"}}, nil
+	}, func(r []setup.RouteResult) { results = append(results, r[0].Agent+":"+r[0].Status) })
+	if err != nil {
+		t.Fatalf("isolated agent install error failed preparation: %v", err)
+	}
+	sort.Strings(results)
+	if got := strings.Join(results, ","); got != "claude:configured,zcode:installation_failed" {
+		t.Fatal(got)
+	}
+}

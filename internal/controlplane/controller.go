@@ -42,10 +42,13 @@ type Controller struct {
 	// FEN-620: the preparation in flight was cancelled because the network
 	// went offline (cancelInFlightOffline), not by a person or a teardown.
 	runtimeOfflineCancel bool
-	// FEN-702: stop looping forever when the same deterministic preparation
-	// error repeats consecutively; reset on success, manual retry, or reconnect.
-	lastFailureKey      string
-	consecutiveFailures int
+	// FEN-702 / FEN-1292: stop looping forever when the same preparation error
+	// or step+error kind repeats consecutively; reset on success, manual retry,
+	// or reconnect.
+	lastFailureKey          string
+	consecutiveFailures     int
+	lastStepFailureKey      string
+	consecutiveStepFailures int
 	// preparation times one preparation, across its retries, for telemetry.
 	preparation       preparationTiming
 	runtimeGeneration uint64

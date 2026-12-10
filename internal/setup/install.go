@@ -63,7 +63,7 @@ fi
 mkdir -p "$HOME/.local/fennec/agent-versions" "$HOME/.local/fennec/agents/bin"
 stage=$(mktemp -d "$HOME/.local/fennec/agent-versions/` + id + `-latest.XXXXXX")
 trap 'rm -rf -- "$stage"' EXIT HUP INT TERM
-npm install --global --no-audit --no-fund --loglevel=error --prefix "$stage" -- ` + pkg + `@latest
+NPM_CONFIG_FETCH_TIMEOUT=60000 NPM_CONFIG_FETCH_RETRIES=2 NPM_CONFIG_FETCH_RETRY_MINTIMEOUT=2000 NPM_CONFIG_FETCH_RETRY_MAXTIMEOUT=10000 npm install --global --no-audit --no-fund --loglevel=error --prefix "$stage" -- ` + pkg + `@latest
 actual=$("$stage/bin/` + id + `" --version)
 printf '%s\n' "$actual" | grep -Eq '(^|[[:space:]])v?[0-9]+\.[0-9]+\.[0-9]+'
 # Keep the verified prefix: existing processes may still use older installations.
