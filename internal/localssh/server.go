@@ -228,6 +228,7 @@ func RunWithApproval(ctx context.Context, directory string, input io.Reader, out
 	if err != nil {
 		return err
 	}
+	defer listener.Close()
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	paired := func(key ssh.PublicKey) bool { return authorizedKey(filepath.Join(directory, "authorized_keys"), key) }
@@ -489,7 +490,11 @@ func RunWithApproval(ctx context.Context, directory string, input io.Reader, out
 		}
 		cancel()
 	}()
-	go func() { <-ctx.Done(); server.Close() }()
+	go func() {
+		<-ctx.Done()
+		_ = listener.Close()
+		server.Close()
+	}()
 	if broker.Drain != nil {
 		go func() {
 			select {
@@ -501,8 +506,10 @@ func RunWithApproval(ctx context.Context, directory string, input io.Reader, out
 			}
 		}()
 	}
-	broker.emit(Event{Type: "listening", Address: listener.Addr().String(), Fingerprint: crypto.FingerprintSHA256(signer.PublicKey())})
-	err = server.Serve(listener)
+	if ctx.Err() == nil {
+		broker.emit(Event{Type: "listening", Address: listener.Addr().String(), Fingerprint: crypto.FingerprintSHA256(signer.PublicKey())})
+		err = server.Serve(listener)
+	}
 	if broker.Drain != nil && broker.Drain.Draining() {
 		select {
 		case <-ctx.Done():
