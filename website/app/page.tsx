@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { ArrowRight, ArrowUpRight, Download, Github, Check, Smartphone } from 'lucide-react';
 import WorkflowArchitecture from '../components/WorkflowArchitecture';
 import MagpieArchitecture from '../components/MagpieArchitecture';
@@ -121,7 +121,7 @@ export default function Home() {
 
       <aside className="computer-use-aside" data-reveal><div><strong>Every layer can be yours.</strong><p>Run Fennec on Runta Cloud or on a Linux server you host. Fully self-hosted needs no Runta account.</p></div><a className="text-link" href="/self-hosted/">Explore Self-hosted <ArrowUpRight size={15}/></a></aside>
 
-      <section className="faq-section" id="faq" data-reveal><h2>A few things to know.</h2><div>{[
+      <section className="faq-section" id="faq" data-reveal><h2>A few things to know.</h2><div>{([
         ['Which agents does it support?', 'Cloud execution is available for ' + agents.map(a => a.name).join(', ') + '. Cursor CLI uses cursor-agent; your Cursor editor command stays unchanged.'],
         ['Can I use my existing model account?', 'Yes. Fennec synchronizes supported native agent credentials into isolated cloud configuration. Magpie is optional for model routing and selection. Cursor CLI uses its native account. For OpenCode 2 accounts, use Magpie: credentials stored only in its database are not yet synchronized.'],
         ['Where does the work actually run?', 'The agent loop (model calls and orchestration) runs on the cloud computer, or on a self-hosted Linux server. Most of the workload, including commands, builds, and file reads and writes, runs on your own machines: your Mac and any connected worker computers.'],
@@ -131,7 +131,10 @@ export default function Home() {
         ['Can I keep my terminal tools and shortcuts?', 'Yes. Keep tmux, cmux, Herdr, Rex, and your terminal workflow. Fennec supports clipboard image paste in supported cloud agent terminals, input prediction for supported terminal input, and approved cmux hooks for cloud Codex sessions.'],
         ['Does Fennec support self-hosting?', 'Yes. A self-hosted deployment runs on a Linux server with Docker instead of a Runta cloud computer, with no Runta account. Your Mac connects to it directly over SSH. See the Self-hosted page for setup instructions.'],
         ['Are cloud and model usage included?', 'No. Cloud compute is billed through your Runta account, and model usage depends on your provider’s plan or usage billing. They are separate from the macOS companion.'],
-      ].map(([q, a]) => <details key={q}><summary>{q}<span className="faq-plus" aria-hidden="true">+</span></summary><p>{a}</p></details>)}</div></section>
+        ['What part of Fennec is open source?', 'The Mac app, the iPhone app, and the self-hosted image. The Runta cloud infrastructure that hosts Fennec Cloud is proprietary.'],
+        ['How can I contribute to Fennec?', <>Open a pull request on <a href={repo}>GitHub</a> and follow <a href={repo + '/blob/main/DEVELOP.md'}>DEVELOP.md</a>.</>],
+        ['What license does Fennec use?', 'The Apache License 2.0, so you can use Fennec commercially. Keep the Fennec and Runta branding.'],
+      ] as [string, ReactNode][]).map(([q, a]) => <details key={q}><summary>{q}<span className="faq-plus" aria-hidden="true">+</span></summary><p>{a}</p></details>)}</div></section>
 
       <section className="final-cta" data-reveal><img className="final-cta-fox" src="/fennec.svg" width="72" height="72" alt="Fennec"/><h2>Give your agents an always-on home.</h2><p>Close your laptop. Your sessions keep going.</p><Start/></section>
     </main>
