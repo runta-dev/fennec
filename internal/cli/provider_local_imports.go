@@ -505,10 +505,9 @@ func (s *daemonServices) importAgentProviderOnDemand(ctx context.Context, epoch 
 	return nil
 }
 
-// disableAgentCleanup stops all running cloud sessions for agentID and, when
-// removeProvider is true, removes its model provider credentials through cloud
-// Magpie.
-func (s *daemonServices) disableAgentCleanup(ctx context.Context, epoch uint64, agentID string, removeProvider bool, c *controlplane.Controller) error {
+// disableAgentCleanup stops all running cloud sessions for agentID and removes
+// its model provider credentials through cloud Magpie.
+func (s *daemonServices) disableAgentCleanup(ctx context.Context, epoch uint64, agentID string, c *controlplane.Controller) error {
 	configAgent := agentID
 	if configAgent == agent.CodexDesktopID {
 		configAgent = "codex"
@@ -552,9 +551,9 @@ func (s *daemonServices) disableAgentCleanup(ctx context.Context, epoch uint64, 
 			cancel()
 		}
 	}
-	// 2. When requested, revoke and prune this agent's model provider
-	// credentials from cloud Magpie.
-	if removeProvider && user != "" {
+	// 2. Revoke and prune this agent's model provider credentials from cloud
+	// Magpie.
+	if user != "" {
 		// FEN-1264: removing deletes the agent's sign-ins on the cloud too,
 		// not only the copies the Mac sent.
 		err := s.removeCloudProvider(ctx, epoch, user, configAgent, configAgent, agentID)

@@ -2149,13 +2149,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             return
         }
         if action.hasPrefix("disable-agent:") {
-            let raw = String(action.dropFirst(14))
-            var agent = raw
-            var removeProvider = true
-            if let data = raw.data(using: .utf8), let payload = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], let id = payload["agent"] as? String {
-                agent = id
-                if let remove = payload["remove_provider"] as? Bool { removeProvider = remove }
-            }
+            let agent = String(action.dropFirst(14))
             // FEN-1264: the row stays busy until this returns, so the result
             // is reported either way, with the reason on failure.
             let epoch = accountEpoch
@@ -2164,7 +2158,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
                 render("renderAgentToggleResult", [["agent":agent,"action":"disable","ok":false,"code":"not_ready"]])
                 return
             }
-            control.call("takeover.set",["agent":agent,"enabled":false,"cleanup":true,"remove_provider":removeProvider], timeout: 60) { [weak self] result in
+            control.call("takeover.set",["agent":agent,"enabled":false,"cleanup":true], timeout: 60) { [weak self] result in
                 guard let self, self.accountEpoch == epoch else { return }
                 switch result {
                 case .success:
