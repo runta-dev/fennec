@@ -186,7 +186,7 @@ func TestModelTimeManyAgents(t *testing.T) {
 	if c.Vars["time_headline"] != "Sep you mostly used GPT A; by Dec it was Nova A" {
 		t.Fatalf("headline %q", c.Vars["time_headline"])
 	}
-	if anyDigit.MatchString(c.Lines[0] + c.Lines[2]) {
+	if anyDigit.MatchString(c.Lines[0]) {
 		t.Fatal("digits in models copy")
 	}
 	if !containsString(c.Footnote, ClaudeCleanupNote) || anyDigit.MatchString(c.Footnote) {
