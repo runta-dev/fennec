@@ -136,6 +136,7 @@ func (b *chatgptBridge) url() string {
 func (b *chatgptBridge) run(ctx context.Context) {
 	b.mu.Lock()
 	b.ctx = ctx
+	b.clearLegacyLocked()
 	if b.path != "" && b.pref.Enabled {
 		b.enableLocked()
 	}
@@ -147,6 +148,24 @@ func (b *chatgptBridge) run(ctx context.Context) {
 		b.listener = nil
 	}
 	b.mu.Unlock()
+}
+
+func (b *chatgptBridge) clearLegacyLocked() {
+	if b.home == "" {
+		return
+	}
+	legacy := filepath.Join(b.home, ".config/fennec/chatgpt.json")
+	if _, err := os.Stat(legacy); err != nil {
+		return
+	}
+	unset, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := b.launchctl(unset, "unsetenv", chatgptEnvironment); err != nil {
+		b.envError = "launchctl unsetenv failed"
+		return
+	}
+	b.envError = ""
+	_ = os.Remove(legacy)
 }
 
 // bind scopes the bridge to user and runtimeID under

@@ -239,8 +239,9 @@ func waitBridgeRunning(t *testing.T, bridge *chatgptBridge) {
 func TestChatGPTBridgeScopedPerAccountAndRuntime(t *testing.T) {
 	home := t.TempDir()
 	// Legacy global chatgpt.json must not carry into any account or runtime.
+	legacyPath := filepath.Join(home, ".config/fennec/chatgpt.json")
 	legacy := chatgptPreference{Enabled: true, Port: chatgptDefaultPort, Token: bridgeTestToken}
-	if err := writePrivateJSON(filepath.Join(home, ".config/fennec/chatgpt.json"), legacy); err != nil {
+	if err := writePrivateJSON(legacyPath, legacy); err != nil {
 		t.Fatal(err)
 	}
 
@@ -257,6 +258,12 @@ func TestChatGPTBridgeScopedPerAccountAndRuntime(t *testing.T) {
 	go bridge.run(ctx)
 	waitBridgeRunning(t, bridge)
 
+	if unsetCount != 1 {
+		t.Fatalf("legacy cleanup unsetenv calls = %d, want 1", unsetCount)
+	}
+	if _, err := os.Stat(legacyPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("legacy file still present after cleanup: err=%v", err)
+	}
 	if enabled, listening := bridge.location(); enabled || listening {
 		t.Fatalf("unbound bridge location = (%v, %v), want (false, false)", enabled, listening)
 	}
@@ -268,6 +275,9 @@ func TestChatGPTBridgeScopedPerAccountAndRuntime(t *testing.T) {
 
 	if err := bridge.bind("user-a", "rt-1"); err != nil {
 		t.Fatal(err)
+	}
+	if unsetCount != 1 {
+		t.Fatalf("unsetenv calls after bind = %d, want 1", unsetCount)
 	}
 	if enabled, listening := bridge.location(); enabled || listening {
 		t.Fatalf("new account location = (%v, %v), want (false, false)", enabled, listening)
@@ -301,6 +311,9 @@ func TestChatGPTBridgeScopedPerAccountAndRuntime(t *testing.T) {
 	if err := restarted.bind("user-a", "rt-1"); err != nil {
 		t.Fatal(err)
 	}
+	if unsetCount != 1 {
+		t.Fatalf("unsetenv calls after restart = %d, want 1", unsetCount)
+	}
 	if enabled, listening := restarted.location(); !enabled || !listening {
 		t.Fatalf("restarted same-runtime location = (%v, %v), want (true, true)", enabled, listening)
 	}
@@ -312,9 +325,31 @@ func TestChatGPTBridgeScopedPerAccountAndRuntime(t *testing.T) {
 	if enabled, listening := restarted.location(); enabled || listening {
 		t.Fatalf("new runtime location = (%v, %v), want (false, false)", enabled, listening)
 	}
-	if unsetCount == 0 {
-		t.Fatal("runtime switch did not call launchctl unsetenv")
+	if unsetCount != 2 {
+		t.Fatalf("unsetenv calls after runtime switch = %d, want 2", unsetCount)
 	}
+
+	t.Run("no legacy file", func(t *testing.T) {
+		freshHome := t.TempDir()
+		var freshUnsets int
+		freshBridge := newChatGPTBridge(freshHome, &daemonServices{})
+		freshBridge.launchctl = func(_ context.Context, args ...string) error {
+			if len(args) >= 2 && args[0] == "unsetenv" && args[1] == chatgptEnvironment {
+				freshUnsets++
+			}
+			return nil
+		}
+		freshCtx, freshCancel := context.WithCancel(context.Background())
+		defer freshCancel()
+		go freshBridge.run(freshCtx)
+		waitBridgeRunning(t, freshBridge)
+		if err := freshBridge.bind("user-a", "rt-1"); err != nil {
+			t.Fatal(err)
+		}
+		if freshUnsets != 0 {
+			t.Fatalf("unsetenv calls without legacy file = %d, want 0", freshUnsets)
+		}
+	})
 }
 
 func TestChatGPTBridgeDisablesOnLogoutAndAccountSwitch(t *testing.T) {
