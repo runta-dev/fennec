@@ -326,6 +326,7 @@ var (
 	claudeLegacyIDPattern = regexp.MustCompile(`^claude-(\d{1,2})(?:[.-](\d{1,2}))?-([a-z]+)(?:-([a-z0-9-]+))?$`)
 	claudeContextPattern  = regexp.MustCompile(`(?i)\b\d+[km]\b`)
 	claudeVersionPattern  = regexp.MustCompile(`\b\d+(?:\.\d+)?\b`)
+	claudeLabelIDPattern  = regexp.MustCompile(`\bclaude-[a-zA-Z0-9._-]+(?:\[1m\])?`)
 )
 
 func parseClaudeModelID(id string) claudeModelInfo {
@@ -374,6 +375,17 @@ func claudeWith1M(label string, ctx1M bool) string {
 		return label + " (1M)"
 	}
 	return label
+}
+
+func claudeLabelModelID(label string, ctx1M bool) string {
+	id := nativeModelID("claude", strings.TrimRight(claudeLabelIDPattern.FindString(label), "."))
+	if !strings.HasPrefix(id, "claude-") {
+		return ""
+	}
+	if ctx1M && !strings.HasSuffix(id, "[1m]") {
+		id += "[1m]"
+	}
+	return id
 }
 
 func claudeModelDisplayName(id, label string) string {
@@ -438,6 +450,7 @@ func claudeNativeModels(cfg map[string]any, raw []byte) []NativeModelChoice {
 	env, _ := cfg["env"].(map[string]any)
 	denied, entitledSet := map[string]bool{}, map[string]bool{}
 	labels, descs := map[string]string{}, map[string]string{}
+	optionLabels, optionDescs := map[string]string{}, map[string]string{}
 	var entitledIDs, optionIDs []string
 	for _, a := range access {
 		id := nativeModelID("claude", a.Name)
@@ -471,30 +484,15 @@ func claudeNativeModels(cfg map[string]any, raw []byte) []NativeModelChoice {
 		optionIDs = append(optionIDs, id)
 		if m.Label != "" {
 			labels[id] = m.Label
+			optionLabels[id] = m.Label
 		}
 		if d := strings.TrimSpace(m.Description); d != "" {
 			descs[id] = d
+			optionDescs[id] = d
 		}
 	}
 
 	allIDs := append(optionIDs, entitledIDs...)
-	type familyKey struct {
-		family string
-		ctx1M  bool
-	}
-	latest := map[familyKey]claudeModelInfo{}
-	for _, id := range allIDs {
-		info := parseClaudeModelID(id)
-		if !info.okay || info.variant != "" {
-			continue
-		}
-		k := familyKey{info.family, info.ctx1M}
-		p, ok := latest[k]
-		if !ok || info.major > p.major || (info.major == p.major && (info.minor > p.minor || (info.minor == p.minor && ((info.date == 0 && p.date != 0) || (info.date != 0 && p.date != 0 && info.date > p.date))))) {
-			latest[k] = info
-		}
-	}
-
 	seen, deduped := map[string]bool{}, map[string]bool{}
 	resolveAlias := func(alias string) NativeModelChoice {
 		base := strings.TrimSuffix(alias, "[1m]")
@@ -503,39 +501,34 @@ func claudeNativeModels(cfg map[string]any, raw []byte) []NativeModelChoice {
 		if !strings.HasPrefix(pinned, "claude-") {
 			pinned = ""
 		}
-		resolved := pinned
-		if resolved != "" && ctx1M && !strings.HasSuffix(resolved, "[1m]") {
-			resolved += "[1m]"
-		}
-		if resolved == "" {
-			if best, ok := latest[familyKey{base, ctx1M}]; ok {
-				resolved = best.id
-			} else if ctx1M {
-				if best, ok := latest[familyKey{base, false}]; ok {
-					resolved = best.id + "[1m]"
-				}
+		if pinned != "" {
+			resolved := pinned
+			if ctx1M && !strings.HasSuffix(resolved, "[1m]") {
+				resolved += "[1m]"
 			}
-		}
-		if resolved != "" {
 			deduped[resolved] = true
 			name, desc := claudeModelDisplayName(resolved, labels[resolved]), resolved
 			if parseClaudeModelID(resolved).family != base {
 				name = fmt.Sprintf("%s (%s)", title, claudeWith1M(name, ctx1M))
 			}
-			if pinned == "" && descs[alias] != "" {
-				desc = descs[alias]
-			} else if descs[resolved] != "" {
+			if descs[resolved] != "" {
 				desc = descs[resolved]
 			}
 			return NativeModelChoice{ID: alias, Name: name, Description: desc, Provider: "anthropic"}
 		}
-		if label := strings.TrimSpace(labels[alias]); label != "" && claudeHasVersion(label) {
-			return NativeModelChoice{ID: alias, Name: claudeWith1M(label, ctx1M), Description: descs[alias], Provider: "anthropic"}
+		if label := strings.TrimSpace(optionLabels[alias]); label != "" {
+			resolved := claudeLabelModelID(label, ctx1M)
+			if resolved != "" {
+				deduped[resolved] = true
+			}
+			if resolved != "" || claudeHasVersion(label) {
+				return NativeModelChoice{ID: alias, Name: claudeWith1M(label, ctx1M), Description: optionDescs[alias], Provider: "anthropic"}
+			}
 		}
 		if ctx1M {
-			return NativeModelChoice{ID: alias, Name: title + " (1M) · latest", Description: descs[alias], Provider: "anthropic"}
+			return NativeModelChoice{ID: alias, Name: title + " (1M) · latest", Description: optionDescs[alias], Provider: "anthropic"}
 		}
-		return NativeModelChoice{ID: alias, Name: title + " · latest", Description: descs[alias], Provider: "anthropic"}
+		return NativeModelChoice{ID: alias, Name: title + " · latest", Description: optionDescs[alias], Provider: "anthropic"}
 	}
 
 	var choices []NativeModelChoice
