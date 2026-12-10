@@ -2404,17 +2404,14 @@ function confirmEnableAgent(agent, proceed, onCancel) {
 function confirmDisableAgent(agent, proceed, onCancel) {
   const tr = text => (typeof translate === 'function' ? translate(text) : text);
   const name = agent.name.split(' / ')[0];
+  // Disabling always removes the agent's provider credentials from the cloud computer.
   confirmChatGPT({
     title: tr("[[i18n:ui.disable_agent_title]]").replace('{agent}', name),
     body: tr("[[i18n:ui.disable_agent_body]]").replace('{agent}', name),
-    checkbox: {
-      label: tr("[[i18n:ui.disable_agent_effect_credentials]]").replace('{agent}', name),
-      checked: true,
-    },
     action: tr("[[i18n:ui.disable_agent_confirm]]"),
     danger: true,
     onCancel,
-  }, proceed);
+  }, () => proceed(true));
 }
 
 function confirmChatGPT(copy, proceed) {

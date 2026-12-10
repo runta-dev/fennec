@@ -3072,13 +3072,6 @@
       "zh-CN": "终止 {agent} 在云端运行的所有会话",
       "zh-TW": "終止 {agent} 在雲端執行的所有工作階段"
     },
-    "ui.disable_agent_effect_credentials": {
-      "en-US": "Remove {agent} model provider credentials from your cloud computer",
-      "ja": "クラウドコンピュータから {agent} のモデルプロバイダー認証情報を削除します",
-      "ko": "클라우드 컴퓨터에서 {agent} 모델 공급자 자격 증명을 제거합니다",
-      "zh-CN": "移除 {agent} 对应模型服务商在云电脑上的权限",
-      "zh-TW": "移除 {agent} 對應模型服務商在雲端電腦上的權限"
-    },
     "ui.no_agents_on_mac": {
       "en-US": "No coding agents on this Mac yet",
       "ja": "このMacにはまだコーディングエージェントがありません",
