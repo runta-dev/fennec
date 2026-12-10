@@ -31,6 +31,11 @@ func confirmedAgentRoute(home, user, agent string, providers []string, source se
 		}
 	} else {
 		route = setup.ConfiguredAgentRoutes(home, []setup.Agent{{ID: agent, Version: "latest"}})[0]
+		if route.Model == "" {
+			if model := nativeConfiguredGatewayModel(agent, source); model != "" {
+				route.Model, route.Problem = model, ""
+			}
+		}
 	}
 	routes, err := setup.ApplyModelPreferences(credentialConsentDir(home), user, []setup.AgentRoute{route})
 	if err != nil {

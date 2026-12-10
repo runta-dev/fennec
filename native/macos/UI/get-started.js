@@ -146,6 +146,7 @@
     return ({
       login_required: '[[i18n:ui.sign_in_again_to_continue_setup]]',
       credentials_required: '[[i18n:ui.sign_in_to_the_agents_you_want_to_use_on_your_mac_then_retry]]',
+      provider_import_unsupported: '[[i18n:ui.agent_toggle_import_unsupported]]',
       credentials_unavailable: '[[i18n:ui.sign_in_to_the_agents_you_want_to_use_on_your_mac_then_retry]]',
       model_selection_required: '[[i18n:ui.choose_a_model]]',
       model_unavailable: '[[i18n:ui.choose_a_model]]',

@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fennec/internal/agent"
+	"fennec/internal/agentcmd"
 	"fennec/internal/cloudops"
 	"fennec/internal/control"
 	"fennec/internal/controlplane"
@@ -183,6 +184,10 @@ func nativeAgentToMagpieFiles(agentID string, source setup.ModelAccountsRequest)
 		fileKey = "grok/auth.json"
 	case "zcode":
 		fileKey = "zcode/credentials.json"
+	case "opencode":
+		return openCodeToMagpieFiles(source)
+	case "pi":
+		return piToMagpieFiles(source)
 	default:
 		return nil
 	}
@@ -421,10 +426,37 @@ func (s *daemonServices) importAgentProviderOnDemand(ctx context.Context, epoch 
 	} else {
 		nativeErr = err
 	}
+	nativeOnly := agentcmd.NativeOnly(configAgent)
+	var rawMagpieFiles map[string]string
+	if !nativeOnly {
+		rawMagpieFiles = nativeAgentToMagpieFiles(configAgent, nativeSource)
+	}
+	view := setup.NativeAccountFromFiles(configAgent, nativeSource.Files)
 	if configAgent == "pi" || configAgent == "opencode" {
 		routes := setup.ConfiguredAgentRoutes(s.home, []setup.Agent{{ID: configAgent, Version: "latest"}})
-		if len(routes) == 1 {
+		if len(routes) == 1 && routes[0].Model != "" {
 			addProvider(providerOfModel(routes[0].Model))
+		}
+		if len(seen) == 0 {
+			for _, p := range setup.NativeAgentCredentialProviders(nativeSource, configAgent) {
+				if !strings.EqualFold(p, "magpie") {
+					addProvider(p)
+				}
+			}
+		}
+		if len(seen) == 0 {
+			for _, p := range importedMagpieProviders(rawMagpieFiles) {
+				if !strings.EqualFold(p, "magpie") {
+					addProvider(p)
+				}
+			}
+		}
+		if len(seen) == 0 {
+			for _, acct := range view.Accounts {
+				if !strings.EqualFold(acct.Provider, "magpie") {
+					addProvider(acct.Provider)
+				}
+			}
 		}
 	} else {
 		nativeProviders := setup.NativeAgentCredentialProviders(nativeSource, configAgent)
@@ -444,14 +476,35 @@ func (s *daemonServices) importAgentProviderOnDemand(ctx context.Context, epoch 
 			return err
 		}
 	}
+	// Native-only agents (agy, cursor) never route through cloud Magpie; they
+	// sync their own credentials directly via native credential sync.
+	if nativeOnly {
+		if view.Status != "signed_in" {
+			kind := "auth"
+			if nativeErr != nil {
+				kind = telemetry.ErrorKind(nativeErr)
+			}
+			telemetry.Onboarding("credential_import", "failed", configAgent, telemetry.Fields{"error": kind})
+			return &control.Fault{Code: "credentials_required", Message: "Sign in to the agent first"}
+		}
+		s.resendNativeSignIn(configAgent)
+		_ = os.Remove(checkpointPath(s.home))
+		telemetry.Onboarding("credential_import", "succeeded", configAgent, nil)
+		return nil
+	}
 	// The confirmed agent's own sign-in is the primary source. A local
 	// gateway with empty stores must not suppress that import.
-	files := nativeAgentToMagpieFiles(configAgent, nativeSource)
-	files, _ = setup.ScopeMagpieStores(files, providers, setup.LoadCloudCredentialConsent(configDir, user))
+	consent := setup.LoadCloudCredentialConsent(configDir, user)
+	files, _ := setup.ScopeMagpieStores(rawMagpieFiles, providers, consent)
+	if !hasImportableMagpieCredentials(files) {
+		files = nil
+	}
 	if len(files) == 0 && installedMagpie(s.home, "/Applications", agent.ExecutableSearchPath(s.home)) {
 		if local, err := setup.GatherMagpieCredentials(s.home); err == nil {
-			consent := setup.LoadCloudCredentialConsent(configDir, user)
-			files, _ = setup.ScopeMagpieStores(local, providers, consent)
+			scoped, _ := setup.ScopeMagpieStores(local, providers, consent)
+			if hasImportableMagpieCredentials(scoped) {
+				files = scoped
+			}
 		}
 	}
 	// Confirm authorizes this scoped payload. When the wanted model is known,
@@ -486,6 +539,9 @@ func (s *daemonServices) importAgentProviderOnDemand(ctx context.Context, epoch 
 			return err
 		}
 		s.resendNativeSignIn(configAgent)
+	} else if view.Status == "signed_in" {
+		telemetry.Onboarding("credential_import", "failed", configAgent, telemetry.Fields{"error": "provider"})
+		return &control.Fault{Code: "provider_import_unsupported", Message: "Couldn't import this sign-in automatically. Add the provider in Providers"}
 	} else {
 		kind := "auth"
 		if nativeErr != nil {
