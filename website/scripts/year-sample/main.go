@@ -4,7 +4,7 @@
 // with Agents page (website/public/year/*.webp). It writes synthetic Codex,
 // Claude Code and Cursor logs for one made-up Conductor year (2B tokens) into
 // a temporary home, runs them through the real wrapped.Collect and
-// render.Write, and converts six of the PNG cards to webp with local Chrome.
+// render.Write, and converts the PNG cards to webp with local Chrome.
 // Every number is demo data, not a real person.
 //
 // -persona all regenerates every card on the page in one go:
@@ -79,6 +79,7 @@ var siteCards = map[string]string{
 	"words":           "words.webp",
 	"crew":            "crew.webp",
 	"rhythm":          "rhythm.webp",
+	"models":          "models.webp",
 	"models_by_agent": "models-by-agent.webp",
 	"persona":         "persona.webp",
 	"notes":           "notes.webp",
