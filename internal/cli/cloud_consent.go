@@ -16,6 +16,7 @@ import (
 	"golang.org/x/text/width"
 
 	"fennec/internal/agent"
+	"fennec/internal/byoc"
 	"fennec/internal/launcher"
 	"fennec/internal/localization"
 	uiassets "fennec/native/macos/UI"
@@ -86,8 +87,8 @@ func (consentDeclined) Error() string { return "cloud launch not started" }
 func (consentDeclined) ExitCode() int { return 130 }
 
 // cloudConsentGate runs before a cloud launch from a terminal. It returns nil
-// to continue in the cloud. Switching back persists Run location: This Mac
-// exactly like the menu bar does and replaces this process with the local
+// to continue in the cloud. Switching back turns Run in cloud off exactly
+// like the menu bar's switch does and replaces this process with the local
 // CLI; cancelling returns consentDeclined.
 func cloudConsentGate(home, agentID, entry string, args []string) error {
 	if os.Getenv("FENNEC_SKIP_CLOUD_CONSENT") == "1" || cloudConsentAccepted(home, agentID) {
@@ -178,13 +179,16 @@ func consentLocale(home string) string {
 }
 
 type cloudConsentCopy struct {
-	badge, title, body, proceed, switchBack string
-	pathLabel                               string
-	path                                    []string
-	keys, choose                            string
-	switched, unsaved, notStarted           string
-	unicode                                 bool
-	color                                   consentColor
+	// badge says whose cloud computer it is: Runta Cloud, or Self-hosted with
+	// the paired server's host as badgeHost (FEN-1279).
+	badge, badgeHost                 string
+	title, body, proceed, switchBack string
+	pathLabel                        string
+	path                             []string
+	keys, choose                     string
+	switched, unsaved, notStarted    string
+	unicode                          bool
+	color                            consentColor
 }
 
 func loadCloudConsentCopy(home, agentID string, utf8 bool) cloudConsentCopy {
@@ -200,14 +204,22 @@ func loadCloudConsentCopy(home, agentID string, utf8 bool) cloudConsentCopy {
 	}
 	hint := text("ui.cloud_consent_switch_back_hint")
 	label, _, _ := strings.Cut(hint, "{path}")
+	// The hint ends at the menu bar's switch, named with what to do to it
+	// (FEN-1258 replaced Run location with the Run in cloud switch).
+	turnOff := strings.ReplaceAll(text("ui.cloud_consent_turn_off"), "{name}", text("ui.run_in_cloud"))
+	badge, badgeHost := text("ui.cloud_consent_runta_cloud"), ""
+	if pairing, err := byoc.Load(home); err == nil {
+		badge, badgeHost = text("ui.self_hosted"), pairing.Host
+	}
 	c := cloudConsentCopy{
-		badge:      text("ui.cloud_computer"),
+		badge:      badge,
+		badgeHost:  badgeHost,
 		title:      text("ui.cloud_consent_title"),
 		body:       text("ui.cloud_consent_body"),
 		proceed:    text("ui.cloud_consent_continue"),
 		switchBack: text("ui.cloud_consent_switch_back"),
 		pathLabel:  label,
-		path:       []string{text("ui.cloud_consent_menu_bar"), text("ui.agents"), name, text("ui.run_location"), text("ui.this_mac")},
+		path:       []string{text("ui.cloud_consent_menu_bar"), text("ui.agents"), name, turnOff},
 		keys:       text("ui.cloud_consent_keys"),
 		choose:     text("ui.cloud_consent_choose"),
 		switched:   text("ui.cloud_consent_switched"),
@@ -247,12 +259,13 @@ func detectConsentColor() consentColor {
 	return color16
 }
 
-// SGR sequences for the panel's four roles. The badge and the selected row
-// carry their own background and foreground, so they read on dark and light
-// terminals alike.
+// SGR sequences for the panel's roles. The badge and the selected row carry
+// their own background and foreground, so they read on dark and light
+// terminals alike; the Fennec title is bold in the terminal's own foreground.
 func (c consentColor) sgr(role string) string {
 	table := map[string][3]string{
 		"border": {"33", "38;5;208", "38;2;243;141;37"},
+		"brand":  {"1", "1", "1"},
 		"badge":  {"44;97", "48;5;75;38;5;16", "48;2;90;169;255;38;2;11;21;38"},
 		"select": {"7", "48;5;208;38;5;16", "48;2;243;141;37;38;2;27;18;8"},
 		"muted":  {"90", "38;5;245", "38;2;139;139;149"},
@@ -369,7 +382,9 @@ func consentPanelWidth(c cloudConsentCopy, separator string, columns int) (int, 
 }
 
 // renderCloudConsent draws the panel for a terminal columns wide: at most 78
-// columns, indented one column when the terminal has room for it.
+// columns, indented one column when the terminal has room for it. An empty
+// row comes first, so the title bar is not pressed against the shell prompt
+// (user@host) above it (FEN-1279).
 func renderCloudConsent(c cloudConsentCopy, columns, selected int, local bool) []string {
 	topLeft, topRight, bottomLeft, bottomRight, line, side, pointer, separator := "╭", "╮", "╰", "╯", "─", "│", "›", " › "
 	if !c.unicode {
@@ -379,19 +394,31 @@ func renderCloudConsent(c cloudConsentCopy, columns, selected int, local bool) [
 	inner := panel - 2
 	textLimit := inner - 4
 	colored := c.color != colorNone
-	badge := "[" + c.badge + "]"
-	if colored {
-		badge = " " + c.badge + " "
-	}
 	border := func(text string) string { return c.paint("border", text) }
 	left, title, tail := topLeft+line+" ", "Fennec", " "+line+topRight
-	fill := panel - textWidth(left) - textWidth(title) - 1 - textWidth(badge) - textWidth(tail) - 1
-	if fill < 1 {
-		// A long translated badge doesn't fit a narrow top border: leave it out.
-		badge = ""
-		fill = max(1, panel-textWidth(left)-textWidth(title)-textWidth(tail)-2)
+	// The badge with the self-hosted server's host, then without it; a badge
+	// that still doesn't fit a narrow top border is left out.
+	labels := []string{c.badge}
+	if c.badgeHost != "" {
+		dot := " · "
+		if !c.unicode {
+			dot = " - "
+		}
+		labels = []string{c.badge + dot + c.badgeHost, c.badge}
 	}
-	rows := []string{indent + border(left) + title + border(" "+strings.Repeat(line, fill)+" ") + c.paint("badge", badge) + border(tail)}
+	badge, fill := "", max(1, panel-textWidth(left)-textWidth(title)-textWidth(tail)-2)
+	for _, label := range labels {
+		candidate := "[" + label + "]"
+		if colored {
+			candidate = " " + label + " "
+		}
+		// Keep at least four border cells between the title and the badge.
+		if room := panel - textWidth(left) - textWidth(title) - 1 - textWidth(candidate) - textWidth(tail) - 1; room >= 4 {
+			badge, fill = candidate, room
+			break
+		}
+	}
+	rows := []string{"", indent + border(left) + c.paint("brand", title) + border(" "+strings.Repeat(line, fill)+" ") + c.paint("badge", badge) + border(tail)}
 	row := func(content string, used int, lead string) string {
 		pad := inner - textWidth(lead) - used
 		if pad < 0 {

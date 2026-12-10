@@ -2044,10 +2044,12 @@
     "ui.cloud_consent_switch_back": {"en-US":"Switch back to This Mac","en-GB":"Switch back to This Mac","zh-CN":"改回本机运行","zh-TW":"改回本機執行","ja":"このMacに戻す","ko":"이 Mac으로 되돌리기"},
     "ui.cloud_consent_switch_back_hint": {"en-US":"Switch back anytime: {path}","en-GB":"Switch back anytime: {path}","zh-CN":"之后可以在这里切回本机：{path}","zh-TW":"之後可以在這裡切回本機：{path}","ja":"いつでもここで戻せます：{path}","ko":"언제든 여기서 되돌릴 수 있습니다: {path}"},
     "ui.cloud_consent_menu_bar": {"en-US":"Menu bar","en-GB":"Menu bar","zh-CN":"菜单栏","zh-TW":"選單列","ja":"メニューバー","ko":"메뉴 막대"},
+    "ui.cloud_consent_turn_off": {"en-US":"turn off {name}","en-GB":"turn off {name}","zh-CN":"关闭{name}","zh-TW":"關閉{name}","ja":"{name}をオフ","ko":"{name} 끄기"},
+    "ui.cloud_consent_runta_cloud": {"en-US":"Runta Cloud","en-GB":"Runta Cloud","zh-CN":"Runta Cloud","zh-TW":"Runta Cloud","ja":"Runta Cloud","ko":"Runta Cloud"},
     "ui.cloud_consent_keys": {"en-US":"↑↓ Select · Enter Confirm · Esc Quit","en-GB":"↑↓ Select · Enter Confirm · Esc Quit","zh-CN":"↑↓ 选择 · Enter 确认 · Esc 退出","zh-TW":"↑↓ 選擇 · Enter 確認 · Esc 退出","ja":"↑↓ 選択 · Enter 確定 · Esc 終了","ko":"↑↓ 선택 · Enter 확인 · Esc 종료"},
     "ui.cloud_consent_choose": {"en-US":"Choose [1]","en-GB":"Choose [1]","zh-CN":"请选择 [1]","zh-TW":"請選擇 [1]","ja":"選択 [1]","ko":"선택 [1]"},
     "ui.cloud_consent_switched": {"en-US":"{agent} now runs on This Mac","en-GB":"{agent} now runs on This Mac","zh-CN":"{agent} 已改为在本机运行","zh-TW":"{agent} 已改為在本機執行","ja":"{agent} はこのMacで実行されるようになりました","ko":"이제 {agent}은(는) 이 Mac에서 실행됩니다"},
-    "ui.cloud_consent_switch_unsaved": {"en-US":"Couldn't save the run location. {agent} runs on This Mac this time","en-GB":"Couldn't save the run location. {agent} runs on This Mac this time","zh-CN":"运行位置没能保存，本次在本机运行 {agent}","zh-TW":"執行位置未能儲存，本次在本機執行 {agent}","ja":"実行場所を保存できませんでした。今回は {agent} をこのMacで実行します","ko":"실행 위치를 저장하지 못했습니다. 이번에는 이 Mac에서 {agent}을(를) 실행합니다"},
+    "ui.cloud_consent_switch_unsaved": {"en-US":"Couldn't turn off Run in cloud. {agent} runs on This Mac this time","en-GB":"Couldn't turn off Run in cloud. {agent} runs on This Mac this time","zh-CN":"云端运行没能关闭，本次在本机运行 {agent}","zh-TW":"雲端執行未能關閉，本次在本機執行 {agent}","ja":"「クラウドで実行」をオフにできませんでした。今回は {agent} をこのMacで実行します","ko":"클라우드에서 실행을 끄지 못했습니다. 이번에는 이 Mac에서 {agent}을(를) 실행합니다"},
     "ui.cloud_consent_not_started": {"en-US":"Not started","en-GB":"Not started","zh-CN":"未启动","zh-TW":"未啟動","ja":"開始していません","ko":"시작하지 않았습니다"},
     "ui.cloud_computer": {
       "en-US": "Cloud computer",

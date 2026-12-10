@@ -106,7 +106,9 @@ Three layers route a local command to the cloud computer:
    panel before anything is created in the cloud (`internal/cli/cloud_consent.go`,
    FEN-1201): the agent will run on the cloud computer, keeps running while
    the Mac sleeps or is offline, and can be switched back in the menu bar
-   (Agents, the agent, Run location: This Mac). Continue records the agent in
+   (Agents, the agent, turn off Run in cloud). The title bar's badge says
+   whose computer it is: Runta Cloud, or Self-hosted with the paired
+   server's host (FEN-1279). Continue records the agent in
    `~/.config/fennec/cloud-consent.json` and the panel does not return for it,
    also after switching to This Mac and back; raising `cloudConsentVersion`
    shows it to everyone again. "Switch back to This Mac" calls `takeover.set`
