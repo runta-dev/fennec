@@ -279,3 +279,82 @@ func TestUpgradeRestartDrainDistinguishesPreservedAndInterrupted(t *testing.T) {
 		t.Fatalf("unexpected upgrade_restart_records: %+v", result.UpgradeRestartRecords)
 	}
 }
+
+func TestAlwaysAwakePowerLogSpanClassifiesOnlineWithoutSleepEvents(t *testing.T) {
+	dir := t.TempDir()
+	start := time.Date(2026, 12, 9, 10, 0, 0, 0, time.FixedZone("UTC+8", 8*3600))
+	online := true
+	var mac bytes.Buffer
+	for i, healthy := range []bool{true, false, true} {
+		at := start.Add(time.Duration(i*10) * time.Second)
+		reason := ""
+		if !healthy {
+			reason = "timeout"
+		}
+		data, err := json.Marshal(sample{Schema: 1, Device: "device", Started: at.Add(-time.Second), Finished: at, Healthy: healthy, NetworkOnline: &online, Reason: reason})
+		if err != nil {
+			t.Fatal(err)
+		}
+		mac.WriteString(samplePrefix)
+		mac.Write(data)
+		mac.WriteByte('\n')
+	}
+	macPath := filepath.Join(dir, "mac.log")
+	cloudPath := filepath.Join(dir, "cloud.log")
+	powerPath := filepath.Join(dir, "power.log")
+	if err := os.WriteFile(macPath, mac.Bytes(), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cloudPath, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	// Retained pmset history spans the outage with zero Sleep/Wake events.
+	powerFull := "PM ASL data store: /var/log/powermanagement\n" +
+		"2026-12-03 09:39:54 +0800 Assertions          \tPID 1640(Amphetamine) Created PreventUserIdleSystemSleep\n" +
+		"2026-12-09 10:05:00 +0800 Assertions          \tPID 1640(Amphetamine) Summary\n"
+	if err := os.WriteFile(powerPath, []byte(powerFull), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var output bytes.Buffer
+	if err := Command([]string{
+		"--mac-log", macPath,
+		"--cloud-log", cloudPath,
+		"--power-log", powerPath,
+		"--device", "device",
+		"--window", "30s",
+		"--end", start.Add(25 * time.Second).Format(time.RFC3339),
+	}, &output); err != nil {
+		t.Fatal(err)
+	}
+	var result report
+	if err := json.Unmarshal(output.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if result.ObservedOnline != 1 || result.ObservedUnknown != 0 || !result.Complete {
+		t.Fatalf("always-awake power log span did not classify online: %+v", result)
+	}
+	// Incomplete power history starting after the outage must remain unknown.
+	powerLate := "PM ASL data store: /var/log/powermanagement\n" +
+		"2026-12-09 10:01:00 +0800 Assertions          \tPID 1640(Amphetamine) Summary\n"
+	if err := os.WriteFile(powerPath, []byte(powerLate), 0600); err != nil {
+		t.Fatal(err)
+	}
+	output.Reset()
+	if err := Command([]string{
+		"--mac-log", macPath,
+		"--cloud-log", cloudPath,
+		"--power-log", powerPath,
+		"--device", "device",
+		"--window", "30s",
+		"--end", start.Add(25 * time.Second).Format(time.RFC3339),
+	}, &output); err != nil {
+		t.Fatal(err)
+	}
+	result = report{}
+	if err := json.Unmarshal(output.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if result.ObservedOnline != 0 || result.ObservedUnknown != 1 || result.Complete {
+		t.Fatalf("late power log span was not kept unknown: %+v", result)
+	}
+}

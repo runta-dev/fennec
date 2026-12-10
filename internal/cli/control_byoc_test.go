@@ -283,3 +283,47 @@ func TestFenCloudBYOCOverControlSocket(t *testing.T) {
 		t.Fatal("unpair left a principal")
 	}
 }
+
+type flakyCredentials struct {
+	failCount int32
+	err       error
+	token     string
+	calls     atomic.Int32
+}
+
+func (c *flakyCredentials) Read(context.Context) (string, error) {
+	n := c.calls.Add(1)
+	if n <= c.failCount {
+		return "", c.err
+	}
+	return c.token, nil
+}
+func (c *flakyCredentials) Write(context.Context, string) error { return nil }
+func (c *flakyCredentials) Delete(context.Context) error        { return nil }
+
+func TestRestorePrincipalWithRetryRecoversTransientError(t *testing.T) {
+	prevInitial, prevMax := restoreRetryInitialDelay, restoreRetryMaxDelay
+	restoreRetryInitialDelay = time.Millisecond
+	restoreRetryMaxDelay = 2 * time.Millisecond
+	t.Cleanup(func() {
+		restoreRetryInitialDelay = prevInitial
+		restoreRetryMaxDelay = prevMax
+	})
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	home := t.TempDir()
+	creds := &flakyCredentials{failCount: 2, err: errors.New("credential helper failed"), token: "runta-token"}
+	manager := account.New(ctx, creds, "http://127.0.0.1:1")
+	restorePrincipalWithRetry(ctx, home, manager)
+	if manager.Snapshot().Status != "authorized" || creds.calls.Load() != 3 {
+		t.Fatalf("expected recovery on 3rd attempt, got status=%s calls=%d", manager.Snapshot().Status, creds.calls.Load())
+	}
+
+	denied := &flakyCredentials{failCount: 5, err: errors.New("keychain status -128"), token: "runta-token"}
+	deniedManager := account.New(ctx, denied, "http://127.0.0.1:1")
+	restorePrincipalWithRetry(ctx, home, deniedManager)
+	if deniedManager.Snapshot().Status != "signed_out" || denied.calls.Load() != 1 {
+		t.Fatalf("user-canceled Keychain read must not retry, got status=%s calls=%d", deniedManager.Snapshot().Status, denied.calls.Load())
+	}
+}

@@ -122,7 +122,7 @@ func Link(ctx context.Context, api *runta.Client, config LinkConfig, emit func(s
 	for ctx.Err() == nil {
 		if config.Network != nil && !config.Network.Online() {
 			emit("offline", alias)
-			if config.Network.WaitOnline(ctx) != nil {
+			if waitOnlineWithHealthSamples(ctx, config, device) != nil {
 				return nil
 			}
 			delay = time.Second
@@ -152,7 +152,7 @@ func Link(ctx context.Context, api *runta.Client, config LinkConfig, emit func(s
 		}
 		if config.Network != nil && !config.Network.Refresh() {
 			emit("offline", alias)
-			if config.Network.WaitOnline(ctx) != nil {
+			if waitOnlineWithHealthSamples(ctx, config, device) != nil {
 				return nil
 			}
 			delay = time.Second

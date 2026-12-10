@@ -220,20 +220,94 @@ func (c *byocControl) unpair(_ context.Context, raw json.RawMessage) (any, error
 	return c.snapshot(), nil
 }
 
+var (
+	restoreAttemptTimeout    = 120 * time.Second
+	restoreRetryInitialDelay = 5 * time.Second
+	restoreRetryMaxDelay     = 60 * time.Second
+)
+
+func isTerminalRestoreError(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := err.Error()
+	// errSecUserCanceled (-128) or errSecAuthFailed (-25293): the user explicitly
+	// denied Keychain access; retrying would repeatedly re-prompt.
+	return strings.Contains(msg, "keychain status -128") || strings.Contains(msg, "keychain status -25293")
+}
+
 // restorePrincipal resumes the principal the Mac used last: the paired
 // self-hosted computer when a pairing record exists, otherwise the stored
 // Runta account. An unreadable record restores neither, so nothing silently
 // targets a different computer; unpairing clears it.
 func restorePrincipal(ctx context.Context, home string, manager *account.Manager) {
+	_ = restorePrincipalAttempt(ctx, home, manager)
+}
+
+func restorePrincipalAttempt(ctx context.Context, home string, manager *account.Manager) error {
 	p, err := byoc.Load(home)
 	switch {
 	case err == nil:
 		if _, err := manager.Pair(p.MachineID); err != nil {
 			log.Printf("self-hosted cloud computer pairing not restored: %v", err)
 		}
+		return nil
 	case errors.Is(err, byoc.ErrNotPaired):
-		_ = manager.Restore(ctx)
+		if err := manager.Restore(ctx); err != nil {
+			log.Printf("account credential restore failed: %v", err)
+			return err
+		}
+		return nil
 	default:
 		log.Printf("self-hosted cloud computer pairing is unreadable: %v", err)
+		return nil
+	}
+}
+
+// restorePrincipalWithRetry runs startup principal restoration and retries
+// transient credential-store errors with bounded backoff while the account
+// remains in credentials_unavailable, so a slow or transiently unavailable
+// Keychain during daemon restart does not leave the Mac Relay disconnected.
+func restorePrincipalWithRetry(ctx context.Context, home string, manager *account.Manager) {
+	attempt := func() error {
+		attemptCtx, cancel := context.WithTimeout(ctx, restoreAttemptTimeout)
+		defer cancel()
+		return restorePrincipalAttempt(attemptCtx, home, manager)
+	}
+	err := attempt()
+	if err == nil || isTerminalRestoreError(err) {
+		return
+	}
+	delay := restoreRetryInitialDelay
+	retries := 0
+	for ctx.Err() == nil {
+		snap := manager.Snapshot()
+		if snap.Status != "signed_out" || snap.Error != "credentials_unavailable" {
+			return
+		}
+		failedEpoch := snap.Epoch
+		timer := time.NewTimer(delay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return
+		case <-timer.C:
+		}
+		snap = manager.Snapshot()
+		if snap.Status != "signed_out" || snap.Error != "credentials_unavailable" || snap.Epoch != failedEpoch {
+			return
+		}
+		retries++
+		err = attempt()
+		if err == nil {
+			log.Printf("account credential restore recovered after %d retries", retries)
+			return
+		}
+		if isTerminalRestoreError(err) {
+			return
+		}
+		if delay < restoreRetryMaxDelay {
+			delay = min(delay*2, restoreRetryMaxDelay)
+		}
 	}
 }

@@ -156,9 +156,7 @@ func serveControl(arguments []string) error {
 		go services.runDailySnapshots(ctx)
 		go func() {
 			defer launchprofile.Begin("account.restore")()
-			restore, cancel := context.WithTimeout(ctx, 120*time.Second)
-			defer cancel()
-			restorePrincipal(restore, home, manager)
+			restorePrincipalWithRetry(ctx, home, manager)
 		}()
 	})
 }

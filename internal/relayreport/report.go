@@ -64,6 +64,15 @@ type powerEvent struct {
 	Asleep bool
 }
 
+type powerSpan struct {
+	Start time.Time
+	End   time.Time
+}
+
+func (s powerSpan) covers(at time.Time) bool {
+	return !s.Start.IsZero() && !s.End.IsZero() && !s.Start.After(at) && !s.End.Before(at)
+}
+
 type upgradeRestartCommands struct {
 	Drains      int `json:"drains"`
 	Preserved   int `json:"preserved"`
@@ -223,10 +232,23 @@ func Command(args []string, output io.Writer) error {
 		}
 	}
 	var powerEvents []powerEvent
+	var powerRange powerSpan
 	if *power != "" {
 		result.Sources = append(result.Sources, *power)
 		err = scanFile(*power, func(line string) error {
 			fields := strings.Fields(line)
+			if len(fields) < 4 {
+				return nil
+			}
+			at, parseErr := time.Parse("2006-01-02 15:04:05 -0700", strings.Join(fields[:3], " "))
+			if parseErr == nil {
+				if powerRange.Start.IsZero() || at.Before(powerRange.Start) {
+					powerRange.Start = at
+				}
+				if powerRange.End.IsZero() || at.After(powerRange.End) {
+					powerRange.End = at
+				}
+			}
 			if len(fields) < 5 {
 				return nil
 			}
@@ -236,9 +258,8 @@ func Command(args []string, output io.Writer) error {
 			if fields[4] == "Requests" {
 				return nil
 			}
-			at, err := time.Parse("2006-01-02 15:04:05 -0700", strings.Join(fields[:3], " "))
-			if err != nil {
-				return err
+			if parseErr != nil {
+				return parseErr
 			}
 			powerEvents = append(powerEvents, powerEvent{At: at, Asleep: fields[3] == "Sleep"})
 			return nil
@@ -253,7 +274,7 @@ func Command(args []string, output io.Writer) error {
 			result.UpgradeRestartRecords[event.Name]++
 		}
 	}
-	analyze(&result, samples, powerEvents, windows)
+	analyzeWithPowerSpan(&result, samples, powerEvents, powerRange, windows)
 	if *cloud == "" || result.Legacy["daemon_starts"] > 0 || result.Legacy["cloud_relay_starts"] > 0 || result.Legacy["link_ends"] > 0 || result.Legacy["handshake_retries"] > 0 || result.Legacy["exhausted_dials"] > 0 || result.Legacy["empty_pool_failures"] > 0 {
 		result.Complete = false
 		result.Online = nil
@@ -272,6 +293,10 @@ func Command(args []string, output io.Writer) error {
 }
 
 func analyze(result *report, samples []sample, power []powerEvent, restartSets ...[]restartWindow) {
+	analyzeWithPowerSpan(result, samples, power, powerSpan{}, restartSets...)
+}
+
+func analyzeWithPowerSpan(result *report, samples []sample, power []powerEvent, span powerSpan, restartSets ...[]restartWindow) {
 	var restarts []restartWindow
 	if len(restartSets) > 0 {
 		restarts = restartSets[0]
@@ -329,7 +354,7 @@ func analyze(result *report, samples []sample, power []powerEvent, restartSets .
 			}
 		}
 		if !entry.Healthy {
-			classification := classify(*entry, power)
+			classification := classify(*entry, power, span)
 			reason := entry.Reason
 			if overlapsRestartWindow(entry.Started, entry.Finished, restarts) {
 				reason = reasonUpgradeRestart
@@ -367,7 +392,7 @@ func analyze(result *report, samples []sample, power []powerEvent, restartSets .
 	}
 }
 
-func classify(entry sample, power []powerEvent) string {
+func classify(entry sample, power []powerEvent, span powerSpan) string {
 	var prior *powerEvent
 	for index := range power {
 		event := &power[index]
@@ -388,7 +413,7 @@ func classify(entry sample, power []powerEvent) string {
 	if entry.NetworkOnline != nil && !*entry.NetworkOnline {
 		return "offline"
 	}
-	if entry.NetworkOnline != nil && *entry.NetworkOnline && prior != nil {
+	if entry.NetworkOnline != nil && *entry.NetworkOnline && (prior != nil || span.covers(entry.Started)) {
 		return "online"
 	}
 	return "unknown"

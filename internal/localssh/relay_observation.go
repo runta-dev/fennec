@@ -42,6 +42,8 @@ func relayFailureReason(err error) string {
 	}
 }
 
+var offlineHealthSampleInterval = 30 * time.Second
+
 func recordRelayHealth(config LinkConfig, device string, started time.Time, err error) {
 	sample := relayHealthSample{Schema: 1, Device: device, Started: started, Finished: time.Now(), Healthy: err == nil, Reason: relayFailureReason(err)}
 	if config.Network != nil {
@@ -52,4 +54,46 @@ func recordRelayHealth(config LinkConfig, device string, started time.Time, err 
 	if marshalErr == nil {
 		log.Printf("device relay health sample: %s", data)
 	}
+}
+
+func recordOfflineRelayHealth(device string, at time.Time) {
+	offline := false
+	sample := relayHealthSample{
+		Schema:        1,
+		Device:        device,
+		Started:       at,
+		Finished:      at,
+		Healthy:       false,
+		NetworkOnline: &offline,
+		Reason:        "network_offline",
+	}
+	data, err := json.Marshal(sample)
+	if err == nil {
+		log.Printf("device relay health sample: %s", data)
+	}
+}
+
+func waitOnlineWithHealthSamples(ctx context.Context, config LinkConfig, device string) error {
+	recordOfflineRelayHealth(device, time.Now())
+	waitCtx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		ticker := time.NewTicker(offlineHealthSampleInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-waitCtx.Done():
+				return
+			case now := <-ticker.C:
+				if config.Network != nil && !config.Network.Online() {
+					recordOfflineRelayHealth(device, now)
+				}
+			}
+		}
+	}()
+	err := config.Network.WaitOnline(ctx)
+	cancel()
+	<-done
+	return err
 }
