@@ -84,7 +84,11 @@ async function onboarding(query: Query, dataset: string, filter: string, to: num
     const at = ms(start.last_seen);
     const closed = group.some(r => ['success','cancel','close','skip'].includes(r.action) && ms(r.last_seen) >= at);
     const user = users.find(u => u.account === start.account);
-    const phase = start.step.startsWith('session_') ? 2 : ['agent_enable','credential_import'].includes(start.step) ? 1 : 0;
+    // This is a once-per-account milestone, not a new session attempt. The
+    // terminal button can be clicked after cloud-side completion was observed
+    // but before the menu bar has rendered a live session (FEN-1315).
+    if (start.step === 'first_cloud_session' && user && ms(user.first_cloud_session) < to) continue;
+    const phase = start.step === 'first_cloud_session' || start.step.startsWith('session_') ? 2 : ['agent_enable','credential_import'].includes(start.step) ? 1 : 0;
     const agentCompleted = phase === 1 && details.some(r => r.account === start.account && r.agent === start.agent && r.step === 'agent_enabled' && r.action === 'success' && ms(r.last_seen) >= at);
     const progressed = agentCompleted || (user && (ms(user['completion'+phase]) >= at || ms(user.completion2) >= at));
     if (closed || progressed || to - at < stalledMinutes * 60000) continue;

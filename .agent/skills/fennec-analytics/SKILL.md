@@ -81,6 +81,10 @@ observed in the last 24 hours. Detailed starts/submits in the last 24 hours are
 matched against completion/cancel/close/skip and downstream completion evidence;
 UI clicks alone do not imply an operation pending. There is no attempt ID, so
 missing next events are investigation candidates, never proof of a product bug.
+`first_cloud_session` is a once-per-account milestone: retained completion also
+settles a later terminal-button submit. It does not settle later `session_*`
+operations, whose completion still has to follow their start. A terminal-button
+submit without any session evidence remains an investigation candidate.
 Old-version coverage, sampling, disabled telemetry, delayed indexing beyond the
 settling allowance, and accounts absent from retained history remain limitations.
 
