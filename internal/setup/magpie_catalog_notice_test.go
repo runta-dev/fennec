@@ -49,6 +49,18 @@ func TestNoticeModelListsMovesTheCatalogCacheWithoutProviders(t *testing.T) {
 	if !stamp().After(first) {
 		t.Fatal("a newly fetched model list did not move the catalog cache")
 	}
+	second := stamp()
+	codexHome := filepath.Join(home, ".local/fennec/native/codex")
+	if err := os.MkdirAll(codexHome, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(codexHome, "auth.json"), []byte(`{}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	NoticeModelLists(home)
+	if !stamp().After(second) {
+		t.Fatal("the agent's own cloud sign-in did not move the catalog cache")
+	}
 	if got, err := os.ReadFile(cache); err != nil || string(got) != `{}` {
 		t.Fatalf("the catalog cache changed: %q %v", got, err)
 	}

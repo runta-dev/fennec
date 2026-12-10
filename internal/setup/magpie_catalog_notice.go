@@ -61,8 +61,8 @@ func NoticeModelLists(home string) {
 	}
 }
 
-// modelListsMark changes whenever a sign-in store or a fetched model list is
-// written, created or removed.
+// modelListsMark changes whenever a sign-in store, a fetched model list or an
+// agent's own cloud sign-in is written, created or removed.
 func modelListsMark(home string) string {
 	mark := ""
 	add := func(path string) {
@@ -76,6 +76,19 @@ func modelListsMark(home string) string {
 	entries, _ := os.ReadDir(lists)
 	for _, entry := range entries {
 		add(filepath.Join(lists, entry.Name()))
+	}
+	// Magpie offers an agent's account only while the agent itself is signed
+	// in on the cloud. That file arrives a moment after logins.json, and a
+	// catalog built in between had no Codex model for about 30 s.
+	native := filepath.Join(home, ".local/fennec/native")
+	agents, _ := os.ReadDir(native)
+	for _, agent := range agents {
+		for _, name := range []string{"auth.json", ".credentials.json"} {
+			path := filepath.Join(native, agent.Name(), name)
+			if info, err := os.Lstat(path); err == nil && info.Mode().IsRegular() {
+				mark += fmt.Sprintf("%s/%s:%d:%d;", agent.Name(), name, info.ModTime().UnixNano(), info.Size())
+			}
+		}
 	}
 	return mark
 }

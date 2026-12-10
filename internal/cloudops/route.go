@@ -89,7 +89,10 @@ func Operate(ctx context.Context, r *runtime.LocalRuntime, o Operation) (json.Ra
 	// One Mac credential applied with the same rules and baseline as a full
 	// sync, and the long-lived watch that reports cloud refreshes to the Mac.
 	case "native_credential_set":
-		return marshal(agentservice.Default(r.Home).ApplyCredential(ctx, *o.Credential))
+		result, err := agentservice.Default(r.Home).ApplyCredential(ctx, *o.Credential)
+		// The gateway offers this agent's account once it is signed in here.
+		setup.NoticeModelLists(r.Home)
+		return marshal(result, err)
 	case "native_credential_watch":
 		return marshal(agentservice.Default(r.Home).WatchCredentials(ctx, *o.CredentialWatch))
 	case "model_catalog":
