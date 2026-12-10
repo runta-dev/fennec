@@ -45,44 +45,55 @@ export default function Home() {
       {YEAR_LIVE && <a className="year-banner" href="/year/"><b>New:</b> See Your Year with Agents 2026 <ArrowRight size={14}/></a>}
 
       <div className="demo-wrap hero-enter hero-delay-5"><Demo/></div>
-      <section className="supported-agents" aria-labelledby="supported-agents-title" data-reveal>
-        <h2 id="supported-agents-title">Keep your favorite tools.</h2>
-        <ul>{agents.map((a, i) => <li key={a.cmd} style={{ '--i': i } as CSSProperties}><img src={'/icons/' + a.icon} width="24" height="24" alt=""/>{a.name}</li>)}</ul>
-        <p className="terminal-tools">Keep your terminal <span className="terminal-tool"><img src="/icons/tmux.svg" width="18" height="18" alt=""/>tmux</span> <span className="terminal-tool"><img src="/icons/cmux.png" width="20" height="20" alt=""/>cmux</span> <span className="terminal-tool"><img src="/icons/herdr.png" width="20" height="20" alt=""/>Herdr</span> <span className="terminal-tool"><img src="/icons/rex.png" width="20" height="20" alt=""/>Rex</span> and your editor.</p>
+
+      <section className="landing-benefits landing-pillar" id="feels-local" aria-labelledby="feels-local-title">
+        <div className="landing-section-heading" data-reveal><h2 id="feels-local-title">Feels local.<br/><span>Keep your tools, files, and workflow.</span></h2></div>
+        <article className="benefit-row benefit-row-tools" data-reveal>
+          <div className="benefit-copy">
+            <h3>Keep your favorite tools.</h3>
+            <p className="terminal-tools">Keep your terminal <span className="terminal-tool"><img src="/icons/tmux.svg" width="18" height="18" alt=""/>tmux</span> <span className="terminal-tool"><img src="/icons/cmux.png" width="20" height="20" alt=""/>cmux</span> <span className="terminal-tool"><img src="/icons/herdr.png" width="20" height="20" alt=""/>Herdr</span> <span className="terminal-tool"><img src="/icons/rex.png" width="20" height="20" alt=""/>Rex</span> and your editor.</p>
+          </div>
+          <div className="supported-agents-grid" aria-label="Supported agents">
+            <ul>{agents.map((a, i) => <li key={a.cmd} style={{ '--i': i } as CSSProperties}><img src={'/icons/' + a.icon} width="20" height="20" alt=""/>{a.name}</li>)}</ul>
+          </div>
+        </article>
+        <article className="benefit-row" data-reveal>
+          <div className="benefit-copy"><h3>Your Mac, on your terms.</h3><p>Your agents run in the cloud, but they reach the files and tools on your Mac only as far as you allow: Ask for approval, Approve for me, or Full access.</p></div>
+          <PermissionShowcase/>
+        </article>
       </section>
 
-      <section className="landing-benefits" id="how-it-works" aria-labelledby="benefits-title">
-        <div className="landing-section-heading" data-reveal><h2 id="benefits-title">A home that never sleeps.</h2></div>
+      <section className="landing-benefits landing-pillar" id="one-place" aria-labelledby="one-place-title">
+        <div className="landing-section-heading" data-reveal><h2 id="one-place-title">One place.<br/><span>Every machine and session together.</span></h2></div>
         <article className="benefit-row" data-reveal>
-          <div className="benefit-copy"><h3>Always on.</h3><p>Close your laptop and the session is still there. The cloud computer keeps the work going and scales up or down with your workload.</p></div>
+          <div className="benefit-copy"><h3>Idle machines become agent computers.</h3><p>Add a spare MacBook, a Mac mini, or any other spare machine as a worker computer. The cloud computer sends builds and heavy jobs to whichever one is free, including iOS and macOS builds that need a Mac.</p></div>
+          <WorkerShowcase/>
+        </article>
+        <article className="benefit-row benefit-row-mobile" id="mobile" data-reveal>
+          <div className="benefit-copy mobile-copy">
+            <h3 id="mobile-title">Your sessions. Wherever you are.</h3>
+            <p>Check on your cloud agents from your iPhone and keep them moving.</p>
+            <ul className="mobile-features">
+              <li><Check size={16}/><strong>Every session at a glance</strong></li>
+              <li><Check size={16}/><strong>Follow replies and commands</strong></li>
+              <li><Check size={16}/><strong>Reply, stop, or start</strong></li>
+            </ul>
+            <div className="mobile-actions"><a className="button primary" href={appStore}><Smartphone size={17}/>Download on the App Store<ArrowUpRight size={16}/></a></div>
+          </div>
+          <figure className="mobile-stage" aria-label="Fennec for iPhone"><MobileShowcase/></figure>
+        </article>
+      </section>
+
+      <section className="landing-benefits landing-pillar" id="always-on" aria-labelledby="always-on-title">
+        <div className="landing-section-heading" data-reveal><h2 id="always-on-title">Always on.<br/><span>A home that never sleeps.</span></h2></div>
+        <article className="benefit-row" data-reveal>
+          <div className="benefit-copy"><h3>Cloud computer, 24/7.</h3><p>Close your laptop and the session is still there. The cloud computer keeps the work going and scales up or down with your workload.</p></div>
           <WorkflowArchitecture/>
         </article>
         <article className="benefit-row" data-reveal>
           <div className="benefit-copy"><h3>Same session. Same context.</h3><p>Close your laptop or detach anytime; the session keeps running in the cloud. Run <code>fen</code> to jump right back in.</p></div>
           <figure className="benefit-proof resume-proof"><code><span>›</span> fen<i className="terminal-cursor" aria-hidden="true"/></code><div className="resume-session"><img src="/icons/codex-color.svg" width="22" height="22" alt=""/><div><strong>Fix duplicate webhook deliveries</strong><span>Codex · maple-river</span></div><ArrowRight size={16}/></div></figure>
         </article>
-        <article className="benefit-row" data-reveal>
-          <div className="benefit-copy"><h3>Your Mac, on your terms.</h3><p>Your agents run in the cloud, but they reach the files and tools on your Mac only as far as you allow: Ask for approval, Approve for me, or Full access.</p></div>
-          <PermissionShowcase/>
-        </article>
-        <article className="benefit-row" data-reveal>
-          <div className="benefit-copy"><h3>Idle machines become agent computers.</h3><p>Add a spare MacBook, a Mac mini, or any other spare machine as a worker computer. The cloud computer sends builds and heavy jobs to whichever one is free, including iOS and macOS builds that need a Mac.</p></div>
-          <WorkerShowcase/>
-        </article>
-      </section>
-
-      <section className="landing-mobile" id="mobile" aria-labelledby="mobile-title" data-reveal>
-        <div className="mobile-copy">
-          <div className="landing-section-heading"><h2 id="mobile-title">Your sessions.<br/><span>Wherever you are.</span></h2></div>
-          <p>Check on your cloud agents from your iPhone and keep them moving.</p>
-          <ul className="mobile-features">
-            <li><Check size={16}/><strong>Every session at a glance</strong></li>
-            <li><Check size={16}/><strong>Follow replies and commands</strong></li>
-            <li><Check size={16}/><strong>Reply, stop, or start</strong></li>
-          </ul>
-          <div className="mobile-actions"><a className="button primary" href={appStore}><Smartphone size={17}/>Download on the App Store<ArrowUpRight size={16}/></a></div>
-        </div>
-        <figure className="mobile-stage" aria-label="Fennec for iPhone"><MobileShowcase/></figure>
       </section>
 
       <section className="landing-setup" id="get-started" aria-labelledby="setup-title" data-reveal>
