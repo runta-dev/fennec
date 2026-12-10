@@ -26,19 +26,34 @@ func TestPropertyMacRelayRetriesTransientHandshakeFailures(t *testing.T) {
 	proptest.Run(t, 8, func(t *testing.T, r *rand.Rand) {
 		failures := r.Intn(relayDialAttempts + 2)
 		kinds := make([]string, failures)
+		sides := make([]string, failures)
 		for i := range kinds {
 			kinds[i] = proptest.Pick(r, "closed", "refused", "unavailable", "deadline")
+			sides[i] = proptest.Pick(r, "data", "health", "both")
 		}
 		h := newMacServer(t, 0)
 		options := h.options()
 		dial := options.Dial
-		var attempts atomic.Int32
+		var retryIndex, dataAttempts atomic.Int32
+		options.Report = func(phase string, _ error) {
+			if strings.HasPrefix(phase, "dial retry ") {
+				retryIndex.Add(1)
+			}
+		}
 		options.Dial = func(ctx context.Context) (net.Conn, error) {
-			n := int(attempts.Add(1))
-			if n > failures {
+			role := relayDialRoleFromContext(ctx)
+			if role == relayDialData {
+				dataAttempts.Add(1)
+			}
+			idx := int(retryIndex.Load())
+			if idx >= failures {
 				return dial(ctx)
 			}
-			switch kinds[n-1] {
+			side := sides[idx]
+			if side != "both" && ((side == "data" && role != relayDialData) || (side == "health" && role != relayDialHealth)) {
+				return dial(ctx)
+			}
+			switch kinds[idx] {
 			case "closed":
 				conn, peer := socketPair(t)
 				peer.Close()
@@ -56,12 +71,12 @@ func TestPropertyMacRelayRetriesTransientHandshakeFailures(t *testing.T) {
 		out, stderr, err := run(t, client, "probe", "")
 		if failures < relayDialAttempts {
 			if err != nil || out != "ran probe\n" {
-				t.Fatalf("failures %v: out=%q stderr=%q err=%v", kinds, out, stderr, err)
+				t.Fatalf("failures %v sides %v: out=%q stderr=%q err=%v", kinds, sides, out, stderr, err)
 			}
 			return
 		}
-		if err == nil || !strings.Contains(stderr, "command was not started") || int(attempts.Load()) != relayDialAttempts {
-			t.Fatalf("failures %v: err=%v stderr=%q attempts=%d", kinds, err, stderr, attempts.Load())
+		if err == nil || !strings.Contains(stderr, "command was not started") || int(dataAttempts.Load()) != relayDialAttempts {
+			t.Fatalf("failures %v sides %v: err=%v stderr=%q attempts=%d", kinds, sides, err, stderr, dataAttempts.Load())
 		}
 		select {
 		case <-h.opened:

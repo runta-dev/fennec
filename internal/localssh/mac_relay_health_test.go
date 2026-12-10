@@ -3,6 +3,7 @@ package localssh
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"net"
 	"sync"
@@ -60,7 +61,8 @@ func TestMacRelayHealthSurvivesQueuedBulkTransfer(t *testing.T) {
 		if err != nil {
 			return nil, err
 		}
-		if count.Add(1) == 1 {
+		count.Add(1)
+		if relayDialRoleFromContext(ctx) == relayDialData {
 			return &pacedRelayConn{Conn: c, enabled: &pacing, closed: make(chan struct{})}, nil
 		}
 		return c, nil
@@ -204,7 +206,6 @@ func TestMacRelayHealthClosesTrulyUnresponsivePeer(t *testing.T) {
 	options := h.options()
 	dial := options.Dial
 	var stalled atomic.Bool
-	var count atomic.Int32
 	options.Dial = func(ctx context.Context) (net.Conn, error) {
 		if stalled.Load() {
 			<-ctx.Done()
@@ -214,7 +215,7 @@ func TestMacRelayHealthClosesTrulyUnresponsivePeer(t *testing.T) {
 		if err != nil {
 			return nil, err
 		}
-		if count.Add(1) == 2 {
+		if relayDialRoleFromContext(ctx) == relayDialHealth {
 			return &blackholeRelayConn{conn, &stalled}, nil
 		}
 		return conn, nil
@@ -268,9 +269,8 @@ func TestMacRelayHealthConnectionVerifiesHostKey(t *testing.T) {
 	wrong := newMacServer(t, 0)
 	options := trusted.options()
 	dial := options.Dial
-	var count atomic.Int32
 	options.Dial = func(ctx context.Context) (net.Conn, error) {
-		if count.Add(1) == 2 {
+		if relayDialRoleFromContext(ctx) == relayDialHealth {
 			return (&net.Dialer{}).DialContext(ctx, "tcp", wrong.mac)
 		}
 		return dial(ctx)
@@ -280,5 +280,137 @@ func TestMacRelayHealthConnectionVerifiesHostKey(t *testing.T) {
 	if c, err := u.dial(); err == nil {
 		c.Close()
 		t.Fatal("control connection accepted a different host identity")
+	}
+}
+
+func TestMacRelayDialsDataAndHealthInParallel(t *testing.T) {
+	h, _, _ := fullReverseHarness(t)
+	options := h.options()
+	dial := options.Dial
+	dataStarted := make(chan struct{})
+	healthStarted := make(chan struct{})
+	var dataOnce, healthOnce sync.Once
+	options.Dial = func(ctx context.Context) (net.Conn, error) {
+		switch relayDialRoleFromContext(ctx) {
+		case relayDialData:
+			dataOnce.Do(func() { close(dataStarted) })
+			select {
+			case <-healthStarted:
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		case relayDialHealth:
+			healthOnce.Do(func() { close(healthStarted) })
+			select {
+			case <-dataStarted:
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}
+		return dial(ctx)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	u := &macUpstream{ctx: ctx, options: options, pool: make(chan pooledSession, relayPoolSize)}
+	defer u.close()
+	client, err := u.dialOnce(ctx)
+	if err != nil {
+		t.Fatalf("parallel dialOnce failed: %v", err)
+	}
+	defer client.Close()
+	if !u.probeHealth(client, make(chan struct{})) {
+		t.Fatal("health probe failed after parallel cold handshake")
+	}
+}
+
+type closeTrackingConn struct {
+	net.Conn
+	closed *atomic.Bool
+}
+
+func (c *closeTrackingConn) Close() error {
+	c.closed.Store(true)
+	return c.Conn.Close()
+}
+
+func TestMacRelayParallelDialCleansUpSiblingOnFailure(t *testing.T) {
+	sentinel := errors.New("permanent handshake failure")
+	for _, failingRole := range []relayDialRole{relayDialData, relayDialHealth} {
+		t.Run("connected/"+string(failingRole), func(t *testing.T) {
+			h := newMacServer(t, 0)
+			options := h.options()
+			dial := options.Dial
+			siblingDialed := make(chan struct{})
+			var siblingOnce sync.Once
+			var siblingClosed atomic.Bool
+			options.Dial = func(ctx context.Context) (net.Conn, error) {
+				if relayDialRoleFromContext(ctx) == failingRole {
+					select {
+					case <-siblingDialed:
+					case <-ctx.Done():
+						return nil, ctx.Err()
+					}
+					return nil, sentinel
+				}
+				conn, err := dial(ctx)
+				if err != nil {
+					return nil, err
+				}
+				tracked := &closeTrackingConn{Conn: conn, closed: &siblingClosed}
+				siblingOnce.Do(func() { close(siblingDialed) })
+				return tracked, nil
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			u := &macUpstream{ctx: ctx, options: options, pool: make(chan pooledSession, relayPoolSize)}
+			defer u.close()
+			client, err := u.dialOnce(ctx)
+			if client != nil {
+				client.Close()
+				t.Fatal("dialOnce returned a client after sibling failure")
+			}
+			if !errors.Is(err, sentinel) {
+				t.Fatalf("err=%v, want %v", err, sentinel)
+			}
+			if !siblingClosed.Load() {
+				t.Fatal("sibling connection was leaked after parallel dial failure")
+			}
+		})
+		t.Run("blocked/"+string(failingRole), func(t *testing.T) {
+			h := newMacServer(t, 0)
+			options := h.options()
+			siblingEntered := make(chan struct{})
+			var siblingOnce sync.Once
+			var siblingCanceled atomic.Bool
+			options.Dial = func(ctx context.Context) (net.Conn, error) {
+				if relayDialRoleFromContext(ctx) == failingRole {
+					select {
+					case <-siblingEntered:
+					case <-ctx.Done():
+						return nil, ctx.Err()
+					}
+					return nil, sentinel
+				}
+				siblingOnce.Do(func() { close(siblingEntered) })
+				<-ctx.Done()
+				siblingCanceled.Store(true)
+				return nil, ctx.Err()
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			u := &macUpstream{ctx: ctx, options: options, pool: make(chan pooledSession, relayPoolSize)}
+			defer u.close()
+			client, err := u.dialOnce(ctx)
+			if client != nil {
+				client.Close()
+				t.Fatal("dialOnce returned a client after sibling failure")
+			}
+			if !errors.Is(err, sentinel) {
+				t.Fatalf("err=%v, want %v", err, sentinel)
+			}
+			if !siblingCanceled.Load() {
+				t.Fatal("sibling dial was not canceled after parallel dial failure")
+			}
+		})
 	}
 }

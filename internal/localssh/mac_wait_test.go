@@ -66,9 +66,14 @@ func TestMacRelayBlipWithinGraceRunsTheCommandWithoutAWait(t *testing.T) {
 	h := newMacServer(t, 0)
 	options := h.options()
 	dial := options.Dial
-	var attempts atomic.Int32
+	var failed atomic.Int32
+	options.Report = func(phase string, _ error) {
+		if strings.HasPrefix(phase, "dial retry ") || phase == "dial failed" {
+			failed.Add(1)
+		}
+	}
 	options.Dial = func(ctx context.Context) (net.Conn, error) {
-		if attempts.Add(1) <= 5 {
+		if failed.Load() < 5 {
 			return closedRelayConnection(t), nil
 		}
 		return dial(ctx)

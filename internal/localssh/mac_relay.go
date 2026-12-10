@@ -481,30 +481,99 @@ func transientRelayError(err error) bool {
 	return strings.Contains(message, "device relay unavailable") || strings.Contains(message, "device relay is not ready") || strings.Contains(message, "resident connector unavailable")
 }
 
+type relayDialRoleKey struct{}
+
+type relayDialRole string
+
+const (
+	relayDialData   relayDialRole = "data"
+	relayDialHealth relayDialRole = "health"
+)
+
+func withRelayDialRole(ctx context.Context, role relayDialRole) context.Context {
+	return context.WithValue(ctx, relayDialRoleKey{}, role)
+}
+
+func relayDialRoleFromContext(ctx context.Context) relayDialRole {
+	role, _ := ctx.Value(relayDialRoleKey{}).(relayDialRole)
+	return role
+}
+
 func (u *macUpstream) dialOnce(ctx context.Context) (*gossh.Client, error) {
-	client, err := u.dialSSH(ctx)
-	if err != nil {
-		return nil, err
-	}
-	stop := context.AfterFunc(ctx, func() { client.Close() })
-	registered, _, err := client.SendRequest(registerConnectionHealth, true, nil)
-	if err != nil {
-		stop()
-		client.Close()
-		return nil, err
-	}
-	control, err := u.dialSSH(ctx)
-	if !stop() || err != nil {
-		client.Close()
-		if control != nil {
-			control.Close()
+	attemptCtx, cancelAttempt := context.WithCancel(ctx)
+	defer cancelAttempt()
+
+	var (
+		errMu    sync.Mutex
+		firstErr error
+	)
+	fail := func(err error) {
+		errMu.Lock()
+		if firstErr == nil {
+			firstErr = err
 		}
-		if err == nil {
-			err = ctx.Err()
-		}
-		return nil, err
+		errMu.Unlock()
+		cancelAttempt()
 	}
-	u.health.Store(client, &macRelayHealth{client: control, registered: registered})
+
+	type controlResult struct {
+		client *gossh.Client
+		err    error
+	}
+	controlCh := make(chan controlResult, 1)
+	go func() {
+		control, err := u.dialSSH(withRelayDialRole(attemptCtx, relayDialHealth))
+		if err != nil {
+			fail(err)
+		}
+		controlCh <- controlResult{client: control, err: err}
+	}()
+
+	var (
+		client     *gossh.Client
+		registered bool
+		dataErr    error
+	)
+	client, dataErr = u.dialSSH(withRelayDialRole(attemptCtx, relayDialData))
+	if dataErr == nil {
+		stop := context.AfterFunc(attemptCtx, func() { client.Close() })
+		registered, _, dataErr = client.SendRequest(registerConnectionHealth, true, nil)
+		if !stop() {
+			client.Close()
+			client = nil
+			if dataErr == nil {
+				dataErr = attemptCtx.Err()
+			}
+		} else if dataErr != nil {
+			client.Close()
+			client = nil
+		}
+	}
+	if dataErr != nil {
+		fail(dataErr)
+	}
+
+	ctrl := <-controlCh
+	if ctx.Err() != nil {
+		if client != nil {
+			client.Close()
+		}
+		if ctrl.client != nil {
+			ctrl.client.Close()
+		}
+		return nil, ctx.Err()
+	}
+	if dataErr != nil || ctrl.err != nil {
+		if client != nil {
+			client.Close()
+		}
+		if ctrl.client != nil {
+			ctrl.client.Close()
+		}
+		return nil, firstErr
+	}
+
+	u.health.Store(client, &macRelayHealth{client: ctrl.client, registered: registered})
 	forwarded := client.HandleChannelOpen("forwarded-tcpip")
 	go func() {
 		for channel := range forwarded {
@@ -530,6 +599,8 @@ func (u *macUpstream) dialSSH(ctx context.Context) (*gossh.Client, error) {
 	if !stop() {
 		if err == nil {
 			connection.Close()
+		} else {
+			conn.Close()
 		}
 		return nil, ctx.Err()
 	}
