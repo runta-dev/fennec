@@ -119,6 +119,16 @@ func TestPreparationTelemetryResolvePhase(t *testing.T) {
 	if e := events[2]; e["step"] != "resolve" || e["runtime_state"] != nil {
 		t.Fatalf("unsplit resolve: %v", e)
 	}
+	// FEN-1313: a runtime that stopped is unavailable, not unknown.
+	stopped := &runta.RuntimeState{Status: "stopped", SSHEnabled: true}
+	c.preparation.failed(&setup.StepError{Step: "resolve", Err: &runta.ResolveError{
+		Phase: runta.ResolveWaitReady, Elapsed: 399 * time.Millisecond, Last: stopped,
+		Err: &runta.ReadyWaitError{Waited: 399 * time.Millisecond, Last: stopped,
+			Err: &runta.RuntimeStateError{Status: "stopped", Reason: runta.RuntimeReasonStopped}},
+	}}, nil, true)
+	if events := r.Take(); len(events) != 1 || events[0]["step"] != "resolve_wait_ready" || events[0]["error"] != "unavailable" || events[0]["runtime_state"].(float64) != 601 {
+		t.Fatalf("stopped: %v", events)
+	}
 	if got := runtimeStateCode(&runta.RuntimeState{Status: "relocating", SSHEnabled: true}); got != 9901 {
 		t.Fatalf("unknown status code: %d", got)
 	}

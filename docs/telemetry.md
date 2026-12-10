@@ -358,6 +358,13 @@ stopped, 7 failed, error or crashed, 8 unavailable, 9 deleting or deleted,
 99 anything else. For example 100 is running without SSH yet and 110 is
 running but degraded. It never carries the computer's ID.
 
+When the wait ends because of the computer's own state (stopped, paused,
+failed or deleted), `error` is `unavailable`, or `billing` when Runta holds
+the computer for billing; `runtime_state` says which state it was. Right
+after Fennec's start or resume was accepted, a state that still reads stopped
+or paused is waited through, so it is only reported when nothing is starting
+the computer (FEN-1313).
+
 ### `preparation_slow`
 
 Preparation has not finished 3 minutes after it started. Sent once per

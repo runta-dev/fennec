@@ -716,7 +716,93 @@ type ResolveError struct {
 func (e *ResolveError) Error() string { return e.Err.Error() }
 func (e *ResolveError) Unwrap() error { return e.Err }
 
-func (c *Client) WaitReady(ctx context.Context, id string, emit func(Runtime)) (resultErr error) {
+// Runtime state reasons: the controlled set of causes a RuntimeStateError
+// names. They are not raw API text, so they are safe to count.
+const (
+	RuntimeReasonStopped = "stopped" // shutdown or stopped, and no start is pending
+	RuntimeReasonPaused  = "paused"  // paused or suspended, and no resume is pending
+	RuntimeReasonFailed  = "failed"  // failed, error, crashed or unavailable
+	RuntimeReasonDeleted = "deleted" // deleted or deleting
+	RuntimeReasonBilling = "billing" // Runta refuses to run it until billing is settled
+)
+
+// RuntimeStateError is a WaitReady failure caused by the runtime's own state
+// rather than by reading it: the runtime will not become ready without
+// another action. Status is the status Runta reported and ErrorCode its error
+// code, both kept on this device; telemetry gets only TelemetryKind (FEN-1313).
+type RuntimeStateError struct {
+	Status    string
+	ErrorCode string
+	Reason    string
+}
+
+func (e *RuntimeStateError) Error() string {
+	switch e.Reason {
+	case RuntimeReasonBilling:
+		// BillingRestricted matches this text.
+		return "billing_restricted: " + e.ErrorCode
+	case RuntimeReasonStopped:
+		return "runtime stopped; explicit start required"
+	case RuntimeReasonPaused:
+		return "runtime paused; explicit resume required"
+	}
+	if e.ErrorCode != "" {
+		return fmt.Sprintf("runtime %s (%s)", e.Status, e.ErrorCode)
+	}
+	return "runtime " + e.Status
+}
+
+// TelemetryKind is the telemetry error value: billing for a billing hold,
+// otherwise unavailable.
+func (e *RuntimeStateError) TelemetryKind() string {
+	if e.Reason == RuntimeReasonBilling {
+		return "billing"
+	}
+	return "unavailable"
+}
+
+// runtimeStateError is the error for a runtime status that cannot become
+// ready by itself, or nil for a status that can (running, starting,
+// provisioning, creating and any status this client does not know).
+func runtimeStateError(r Runtime) *RuntimeStateError {
+	reason := ""
+	switch r.Status {
+	case "failed", "error", "crashed", "unavailable":
+		reason = RuntimeReasonFailed
+	case "deleted", "deleting":
+		reason = RuntimeReasonDeleted
+	case "shutdown", "stopped":
+		reason = RuntimeReasonStopped
+	case "paused", "suspended":
+		reason = RuntimeReasonPaused
+	default:
+		return nil
+	}
+	if r.ErrorCode == "balance_exhausted" || r.ErrorCode == "billing_restricted" {
+		reason = RuntimeReasonBilling
+	}
+	return &RuntimeStateError{Status: r.Status, ErrorCode: r.ErrorCode, Reason: reason}
+}
+
+// WaitReady waits, for at most 10 minutes, until the runtime runs healthy
+// with SSH enabled. A runtime that is stopped, paused, failed or deleted
+// fails at once with a *RuntimeStateError, because nothing is starting it.
+func (c *Client) WaitReady(ctx context.Context, id string, emit func(Runtime)) error {
+	return c.waitReady(ctx, id, emit, false)
+}
+
+// WaitReadyAfterStart is WaitReady for a runtime whose Start or Resume this
+// caller has just had accepted. Runta accepts the request before the
+// runtime's status moves, so the first reads can still say stopped or paused
+// (FEN-1312: about 400 ms after an accepted start). Those reads are waited
+// through, inside the same 10 minutes, until the status first moves on. After
+// that, or when the status is failed, deleted or held for billing, it fails
+// at once like WaitReady. It never sends Start or Resume itself.
+func (c *Client) WaitReadyAfterStart(ctx context.Context, id string, emit func(Runtime)) error {
+	return c.waitReady(ctx, id, emit, true)
+}
+
+func (c *Client) waitReady(ctx context.Context, id string, emit func(Runtime), startPending bool) (resultErr error) {
 	done := telemetry.BeginOnboarding("resolve_wait_ready", "")
 	defer func() { done(resultErr) }()
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
@@ -736,23 +822,15 @@ func (c *Client) WaitReady(ctx context.Context, id string, emit func(Runtime)) (
 		if emit != nil {
 			emit(r)
 		}
-		switch r.Status {
-		case "running":
-			if !r.Degraded && r.SSHEnabled {
-				return nil
-			}
-		case "failed", "error", "crashed", "unavailable", "deleted", "deleting":
-			if r.ErrorCode == "balance_exhausted" || r.ErrorCode == "billing_restricted" {
-				return fail(fmt.Errorf("billing_restricted: %s", r.ErrorCode))
-			}
-			if r.ErrorCode != "" {
-				return fail(fmt.Errorf("runtime %s (%s)", r.Status, r.ErrorCode))
-			}
-			return fail(fmt.Errorf("runtime %s", r.Status))
-		case "shutdown", "stopped":
-			return fail(fmt.Errorf("runtime stopped; explicit start required"))
-		case "paused", "suspended":
-			return fail(fmt.Errorf("runtime paused; explicit resume required"))
+		if r.Status == "running" && !r.Degraded && r.SSHEnabled {
+			return nil
+		}
+		if stateErr := runtimeStateError(r); stateErr == nil {
+			// The status moved on from stopped or paused, so a later
+			// stopped or paused is a real one.
+			startPending = false
+		} else if !startPending || (stateErr.Reason != RuntimeReasonStopped && stateErr.Reason != RuntimeReasonPaused) {
+			return fail(stateErr)
 		}
 		interval := c.PollInterval
 		if interval <= 0 {
