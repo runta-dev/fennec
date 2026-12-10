@@ -328,7 +328,7 @@ func plan(p wrapped.Persona) []sess {
 				}
 				s := sess{agent: agent, id: fmt.Sprintf("%s-%04d", agent, n)}
 				for k := 0; k < turns; k++ {
-					s.msgs = append(s.msgs, msg{when: t, text: prompt(rng, agent, k == 0, p.Chatty), model: model(agent, rng)})
+					s.msgs = append(s.msgs, msg{when: t, text: prompt(rng, agent, k == 0, p.Chatty), model: model(agent, t, rng)})
 					t = t.Add(time.Duration(4+rng.IntN(8)) * time.Minute)
 				}
 				out = append(out, s)
@@ -374,7 +374,7 @@ func planSolo(rng *rand.Rand, p wrapped.Persona, agent string) []sess {
 			turns := 4 + rng.IntN(4)
 			s := sess{agent: agent, id: fmt.Sprintf("%s-%04d", agent, n)}
 			for k := 0; k < turns; k++ {
-				s.msgs = append(s.msgs, msg{when: t, text: prompt(rng, agent, k == 0, p.Chatty), model: model(agent, rng)})
+				s.msgs = append(s.msgs, msg{when: t, text: prompt(rng, agent, k == 0, p.Chatty), model: model(agent, t, rng)})
 				t = t.Add(time.Duration(4+rng.IntN(5)) * time.Minute)
 			}
 			t = t.Add(12 * time.Minute)
@@ -403,15 +403,61 @@ func prompt(rng *rand.Rand, agent string, opening, chatty bool) string {
 	return strings.Join(w, " ")
 }
 
-func model(agent string, rng *rand.Rand) string {
+// model is the model agent ran at time when. A real year is not one flat mix:
+// new models ship and people move to them, some at once and some after a
+// while of trying both, so the models card's periods differ from each other.
+// Codex stays on Sol until Astra arrives in September. Claude Code goes from
+// Opus 4.5 (with some Sonnet) to Opus 5 in June, tries Fable from August, and
+// is on Opus 5.5 from October. Cursor is on GPT 5 for the first half, then
+// mostly left on Auto, and picks Astra up late. It draws from rng exactly as
+// before (once per Claude message), and takes the rest of its chance from the
+// timestamp, so the other cards' numbers do not move.
+func model(agent string, when time.Time, rng *rand.Rand) string {
+	day := when.YearDay()
+	h := (when.Minute() + when.Hour()*7 + day*3) % 10
 	switch agent {
 	case "codex":
-		return "gpt-5.6-sol"
-	case "claude":
-		if rng.IntN(10) < 7 {
-			return "claude-opus-4-5-20251101"
+		if day < 244 || day < 258 && h < 5 {
+			return "gpt-5.6-sol"
 		}
-		return "claude-sonnet-4-5-20250929"
+		return "gpt-6-astra"
+	case "claude":
+		r := rng.IntN(10)
+		switch {
+		case day < 152:
+			if r < 8 {
+				return "claude-opus-4-5-20251101"
+			}
+			return "claude-sonnet-4-5-20250929"
+		case day < 166:
+			if r < 5 {
+				return "claude-opus-4-5-20251101"
+			}
+			return "claude-opus-5"
+		case day < 274:
+			if day >= 213 && r < 3 {
+				return "claude-fable-5-2"
+			}
+			return "claude-opus-5"
+		}
+		if r < 1 {
+			return "claude-fable-5-2"
+		}
+		return "claude-opus-5-5"
+	case "cursor":
+		switch {
+		case day < 196:
+			return "gpt-5"
+		case day < 288:
+			if h < 7 {
+				return "default"
+			}
+			return "gpt-5"
+		}
+		if h < 5 {
+			return "default"
+		}
+		return "gpt-6-astra"
 	}
 	return "gpt-5"
 }
