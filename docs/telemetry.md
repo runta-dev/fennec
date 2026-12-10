@@ -455,9 +455,9 @@ when `attempts` = 1.
 | Field | Meaning |
 | --- | --- |
 | `step` | `relay_disconnected` / `relay_reconnected`: why it dropped (see below). `relay_reconnect_step`: setup stage (`relay_ssh`, `relay_master`, `relay_tunnel`, `relay_probe`, `relay_probe_rebuild`) |
-| `attempts` | `relay_disconnected` / `relay_reconnected`: how many drops (or recoveries) the event stands for, normally 1. `relay_reconnect_step`: 1-based round number in this outage |
-| `duration_ms` | `relay_disconnected`: total time connected before dropping. `relay_reconnect_step`: stage duration. `relay_reconnected`: total time offline |
-| `calls_started` | `relay_reconnected` only (when `attempts` = 1): cumulative reconnect rounds attempted during this outage |
+| `attempts` | `relay_disconnected` / `relay_reconnected`: how many drops (or recoveries) the event stands for, normally 1. `relay_reconnect_step`: 1-based round number in this outage (for a round run, the last round of the run) |
+| `duration_ms` | `relay_disconnected`: total time connected before dropping. `relay_reconnect_step`: stage duration (for a round run, the total time of its rounds, each from its start to its end). `relay_reconnected`: total time offline |
+| `calls_started` | `relay_reconnected` (when `attempts` = 1): cumulative reconnect rounds attempted during this outage. `relay_reconnect_step`: present only on a round run, the number of consecutive rounds it stands for |
 | `outcome`, `error` | `relay_reconnect_step` only: `ok`, `failed`, `timeout`, or `canceled`, and the classified failure reason (`timeout`, `refused`, `auth`, `canceled`, `network`, `unavailable`, `remote_command`, `invalid`, `unknown`) without hostnames, IPs, or raw stderr |
 | `run_id` | Random UUID v4 `outage_id` joining `relay_disconnected`, `relay_reconnect_step`, and `relay_reconnected` for the same outage (omitted on folded multi-outage summaries) |
 
@@ -465,10 +465,10 @@ Reconnect round stages (`relay_reconnect_step.step`):
 
 | `step` | Meaning |
 | --- | --- |
-| `relay_ssh` | Acquiring or handshaking the SSH connection to the cloud computer (`SharedSSH` or `Connect`) |
+| `relay_ssh` | Acquiring or handshaking the SSH connection to the cloud computer (`SharedSSH` or `Connect`). On a reconnect round that borrows the shared connection it includes one round trip that checks the connection still answers (FEN-1291) |
 | `relay_master` | Cloud resident `connector_prepare` / relay master bootstrap and pairing key setup |
 | `relay_tunnel` | Cold pairing/relay/alias setup (when needed) and opening the first reverse bridge |
-| `relay_probe` | First end-to-end health probe (`connector_health` -> cloud resident `ProbeMac`) |
+| `relay_probe` | First end-to-end health probe (`connector_health` -> cloud resident `ProbeMac`). A first probe that ran out of time is tried once more on the same link, so one round can carry two `relay_probe` events (FEN-1291) |
 | `relay_probe_rebuild` | First health probe failed specifically while rebuilding the replacement SSH ControlMaster (`ProbeMac` `rebuilding=true`) |
 
 Note that `ProbeMac` runs inside the cloud computer's resident (`fennec-terminal`):
@@ -497,9 +497,24 @@ drops. `relay_disconnected` and `relay_reconnected` are each sent at most 12
 times an hour; during a burst of drops the rest are added up and sent later,
 as one event per reason with their total `attempts` and `duration_ms`, so count
 drops with `SUM(attempts × _sample_interval)`, not rows. `relay_reconnect_step`
-is sent only for the first 5 rounds of each outage and at most 60 step events
-per hour, while `relay_reconnected.calls_started` still records the total
-rounds attempted during the outage. Sleep is detected from the gap between the
+stage events are sent only for the first 5 rounds of each outage and at most
+60 an hour, while `relay_reconnected.calls_started` still records the total
+rounds attempted during the outage.
+
+An outage that goes past those 5 rounds, or loses a stage event to the hourly
+budget, also reports every one of its rounds (from round 1) as round runs
+(FEN-1291), so a long recovery can be read back round by round. A round run is
+a `relay_reconnect_step` event with `calls_started`: that many consecutive
+rounds ended at the same stage (`step`: the first stage that failed, or
+`relay_probe` with `outcome` = `ok` for the round that verified the link) with
+the same `outcome` and `error`. `attempts` is the last round of the run, so the
+run covers rounds `attempts - calls_started + 1` to `attempts`, and
+`duration_ms` is their total time. A link that fails the same way round after
+round is therefore one event. Round runs have their own budget of 120 an hour;
+runs beyond it wait on this Mac (at most 256) and are sent later, so
+`timestamp` can be later than the rounds. Select stage events with
+`calls_started` unset (`double9 <= 0`) and round runs with `double9 >= 1`.
+Sleep is detected from the gap between the
 wall clock and the clock that stops while the Mac sleeps; no system logs are
 read. The service keeps the link's state in
 `~/.config/fennec/ssh/relay-link.json` on this Mac to tell a restart from a

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fennec/internal/cloudops"
+	"fennec/internal/launchprofile"
 	"fennec/internal/localssh"
 	"fennec/internal/terminalstream"
 	"fmt"
@@ -146,6 +147,43 @@ func (s *daemonServices) linkSSH(ctx context.Context, epoch uint64, runtimeID st
 		return nil, err
 	}
 	return client, nil
+}
+
+// verifyLinkTransport asks the shared resident connection for one round trip
+// before a relay reconnect round builds on it (FEN-1291). The relay has just
+// failed over this connection; one that died without closing still looks
+// alive, so the round would wait on it until the heartbeat retired it (10 s
+// idle plus 3 s, longer while stray packets arrive). A connection that does
+// not answer within topologyProbeTimeout is retired here, as after a route
+// change, so the channel reconnects now. A connection that is still starting
+// or suspended is left to the bootstrap and the channel as before.
+func (s *daemonServices) verifyLinkTransport(ctx context.Context, epoch uint64, runtimeID string) error {
+	s.mu.Lock()
+	valid := s.epoch == epoch && s.ctx != nil && s.ctx.Err() == nil && s.config.RuntimeID == runtimeID
+	channel := s.channel
+	s.mu.Unlock()
+	if !valid || channel == nil {
+		return nil
+	}
+	transport := channel.peekAlive()
+	if transport == nil || transport.Suspended() || !transport.IsReady() {
+		return nil
+	}
+	probe, cancel := context.WithTimeout(ctx, topologyProbeTimeout)
+	defer cancel()
+	err := transport.Probe(probe)
+	if err == nil {
+		return nil
+	}
+	if ctx.Err() != nil {
+		// The round itself was canceled (a network change): no evidence.
+		return ctx.Err()
+	}
+	if !transport.Suspended() {
+		launchprofile.Record("connection.retired_relay_round", time.Now(), 0)
+		transport.Abort()
+	}
+	return fmt.Errorf("shared cloud connection stopped answering: %w", err)
 }
 
 func (channel *terminalChannel) borrowSSH(ctx context.Context) (*ssh.Client, error) {

@@ -276,7 +276,7 @@ func TestLinkCooldownSuppressesRepeatedForcedRepair(t *testing.T) {
 	config.Health = func(context.Context, LinkHealth) error {
 		checks++
 		if checks <= 2 {
-			return fmt.Errorf("transient probe timeout")
+			return fmt.Errorf("transient probe failure")
 		}
 		return nil
 	}
@@ -432,5 +432,67 @@ func TestClassifyProbeErrorOmitsHostDetails(t *testing.T) {
 		if got := classifyProbeError(tc.err); got != tc.want {
 			t.Errorf("classifyProbeError(%v) = %q, want %q", tc.err, got, tc.want)
 		}
+	}
+}
+
+// A first probe that only ran out of time is retried on the same link, still
+// marked as the first; the link is not torn down and rebuilt for it (FEN-1291).
+func TestMonitorLinkRetriesFirstProbeTimeoutInPlace(t *testing.T) {
+	previous := linkProbeInterval
+	linkProbeInterval = time.Millisecond
+	defer func() { linkProbeInterval = previous }()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	var firsts []bool
+	config := LinkConfig{Health: func(_ context.Context, h LinkHealth) error {
+		firsts = append(firsts, h.First)
+		switch len(firsts) {
+		case 1:
+			return fmt.Errorf("Mac SSH probe failed (fresh=false, rebuilding=true, reason=timeout): context deadline exceeded")
+		case 2:
+			return nil
+		}
+		cancel()
+		return nil
+	}}
+	connected := 0
+	err := monitorLink(ctx, config, "aabbccdd", "Mac.local", func(stage, _ string) {
+		if stage == "connected" {
+			connected++
+		}
+	})
+	if !errors.Is(err, context.Canceled) || connected != 1 || len(firsts) != 3 || !firsts[0] || !firsts[1] || firsts[2] {
+		t.Fatalf("err=%v connected=%d first flags=%v", err, connected, firsts)
+	}
+}
+
+// The first probe of a new link is one cold connection through the master,
+// with the cold budget, and no separate fresh connection (FEN-1291).
+func TestProbeMacFirstUsesOneColdMasterConnection(t *testing.T) {
+	var calls []string
+	err := probeMac(context.Background(), t.TempDir(), LinkHealth{Device: "aabbccdd", First: true, Fresh: true}, func(ctx context.Context, args ...string) ([]byte, error) {
+		calls = append(calls, strings.Join(args, " "))
+		if deadline, ok := ctx.Deadline(); !ok || time.Until(deadline) < macFreshProbeTimeout-time.Second {
+			t.Error("first probe did not get the cold budget")
+		}
+		return []byte(args[len(args)-1] + "\n"), nil
+	})
+	if err != nil || len(calls) != 1 || strings.Contains(calls[0], "ControlPath=none") {
+		t.Fatalf("err=%v calls=%q", err, calls)
+	}
+}
+
+// A master that cannot answer the first probe is stopped and replaced once.
+func TestProbeMacFirstReplacesAStuckMaster(t *testing.T) {
+	var calls []string
+	err := probeMac(context.Background(), t.TempDir(), LinkHealth{Device: "aabbccdd", First: true, Fresh: true}, func(_ context.Context, args ...string) ([]byte, error) {
+		calls = append(calls, strings.Join(args, " "))
+		if len(calls) == 1 {
+			return nil, context.DeadlineExceeded
+		}
+		return []byte(args[len(args)-1] + "\n"), nil
+	})
+	if err != nil || len(calls) != 3 || !strings.Contains(calls[1], "-O stop") || strings.Contains(calls[2], "ControlPath=none") {
+		t.Fatalf("err=%v calls=%q", err, calls)
 	}
 }

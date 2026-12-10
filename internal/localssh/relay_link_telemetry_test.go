@@ -302,8 +302,9 @@ func TestRelayReconnectRoundCorrelationAndVolumeCap(t *testing.T) {
 	c.advance(5 * time.Minute)
 	m.Ended(fmt.Errorf("%w: exit status 255", errMacUnreachable))
 
-	// Run 8 rounds: first 5 emit relay_reconnect_step, rounds 6..8 are silent
-	// but still counted in relay_reconnected.calls_started.
+	// Run 8 rounds: the first 5 emit a relay_reconnect_step for each stage.
+	// The outage goes past them, so every round is also reported in runs of
+	// rounds that ended the same way (FEN-1291): 1-7 failed the probe, 8 passed.
 	for i := 1; i <= 8; i++ {
 		round := m.StartRound()
 		if round == nil {
@@ -312,6 +313,9 @@ func TestRelayReconnectRoundCorrelationAndVolumeCap(t *testing.T) {
 		round.RecordStep(RelayStepSSH, 120*time.Millisecond, nil)
 		if i < 8 {
 			round.RecordStep(RelayStepProbe, 4*time.Second, fmt.Errorf("Mac SSH probe failed (fresh=true, rebuilding=false, reason=refused): exit status 255"))
+			c.advance(5 * time.Second)
+			round.End()
+			round.End()
 		} else {
 			round.RecordStep(RelayStepProbe, 300*time.Millisecond, nil)
 			round.Finish()
@@ -322,15 +326,20 @@ func TestRelayReconnectRoundCorrelationAndVolumeCap(t *testing.T) {
 	var discOutage, recOutage string
 	var stepEvents int
 	var recRounds int
+	var runs []telemetry.Fields
 	for _, ev := range rawEvents {
 		switch ev.name {
 		case relayLinkEventDisconnected:
 			discOutage, _ = ev.fields["run_id"].(string)
 		case relayLinkEventReconnectStep:
-			stepEvents++
 			if ev.fields["run_id"] != discOutage {
 				t.Fatalf("step run_id = %v, want %q", ev.fields["run_id"], discOutage)
 			}
+			if _, run := ev.fields["calls_started"]; run {
+				runs = append(runs, ev.fields)
+				continue
+			}
+			stepEvents++
 			if ev.fields["attempts"].(int) > relayDetailRoundLimit {
 				t.Fatalf("emitted step for round %d beyond cap %d", ev.fields["attempts"], relayDetailRoundLimit)
 			}
@@ -350,6 +359,50 @@ func TestRelayReconnectRoundCorrelationAndVolumeCap(t *testing.T) {
 	}
 	if recRounds != 8 {
 		t.Fatalf("calls_started = %d, want 8", recRounds)
+	}
+	if len(runs) != 2 {
+		t.Fatalf("round runs = %v, want 2", runs)
+	}
+	failed, verified := runs[0], runs[1]
+	if failed["step"] != RelayStepProbe || failed["outcome"] != "failed" || failed["error"] != "refused" || failed["attempts"] != 7 || failed["calls_started"] != 7 || failed["duration_ms"] != int64(35000) {
+		t.Fatalf("failed rounds = %v", failed)
+	}
+	if verified["step"] != RelayStepProbe || verified["outcome"] != "ok" || verified["attempts"] != 8 || verified["calls_started"] != 1 {
+		t.Fatalf("verified round = %v", verified)
+	}
+	var saved relayLinkState
+	if raw, err := os.ReadFile(path); err != nil || json.Unmarshal(raw, &saved) != nil || len(saved.Runs) != 0 || len(saved.Unsent) != 0 {
+		t.Fatalf("runs left in state: %+v (%v)", saved, err)
+	}
+}
+
+// A recovery within the rounds that have stage events sends no round runs.
+func TestRelayShortRecoverySendsNoRoundRuns(t *testing.T) {
+	var runs int
+	record := func(name string, f telemetry.Fields) {
+		if _, run := f["calls_started"]; run && name == relayLinkEventReconnectStep {
+			runs++
+		}
+	}
+	c := newRelayClock()
+	m := newRelayLinkMetrics(filepath.Join(t.TempDir(), "relay-link.json"), nil, record, c.now)
+	m.Connected()
+	c.advance(time.Minute)
+	m.Ended(io.EOF)
+	for i := 1; i <= relayDetailRoundLimit; i++ {
+		round := m.StartRound()
+		round.RecordStep(RelayStepSSH, time.Millisecond, nil)
+		if i < relayDetailRoundLimit {
+			round.RecordStep(RelayStepMaster, time.Second, io.EOF)
+			round.End()
+			continue
+		}
+		round.RecordStep(RelayStepProbe, time.Second, nil)
+		round.Finish()
+		m.Connected()
+	}
+	if runs != 0 {
+		t.Fatalf("round runs = %d, want 0", runs)
 	}
 }
 

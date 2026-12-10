@@ -37,12 +37,18 @@ type LinkConfig struct {
 	Network      *connectivity.Monitor                   `json:"-"`
 	// Only the account-scoped daemon may supply a previously verified owner
 	// and borrow its connection. Neither can be supplied by serialized input.
-	VerifiedOwner string                                                            `json:"-"`
-	SharedSSH     func(context.Context) (*ssh.Client, error)                        `json:"-"`
-	Bootstrap     func(context.Context, LinkBootstrap) (LinkBootstrapResult, error) `json:"-"`
-	RelayDial     func(context.Context, string, int) (net.Conn, error)              `json:"-"`
-	RelayFailure  func(string, error)                                               `json:"-"`
-	Drain         *RelayDrain                                                       `json:"-"`
+	VerifiedOwner string                                     `json:"-"`
+	SharedSSH     func(context.Context) (*ssh.Client, error) `json:"-"`
+	// VerifyShared, when set, confirms with one round trip that the borrowed
+	// connection still answers, and retires it when it does not. Link calls it
+	// on reconnect rounds only: the link has just failed, and a connection that
+	// died without closing otherwise passes the borrow at once and then holds
+	// the relay bootstrap until its own heartbeat gives up (FEN-1291).
+	VerifyShared func(context.Context) error                                       `json:"-"`
+	Bootstrap    func(context.Context, LinkBootstrap) (LinkBootstrapResult, error) `json:"-"`
+	RelayDial    func(context.Context, string, int) (net.Conn, error)              `json:"-"`
+	RelayFailure func(string, error)                                               `json:"-"`
+	Drain        *RelayDrain                                                       `json:"-"`
 	// Metrics counts verified links and their drops for telemetry (FEN-1111).
 	Metrics *RelayLinkMetrics `json:"-"`
 }
@@ -187,6 +193,7 @@ func Link(ctx context.Context, api *runta.Client, config LinkConfig, emit func(s
 }
 func linkOnce(ctx context.Context, api *runta.Client, config LinkConfig, device, alias, hostKey, user string, emit func(string, string)) error {
 	round := config.Metrics.StartRound()
+	defer round.End()
 	setupDone := launchprofile.Begin("connector.setup")
 	setupCtx, cancelSetup := context.WithTimeout(ctx, 90*time.Second)
 	defer cancelSetup()
@@ -218,6 +225,12 @@ func linkOnce(ctx context.Context, api *runta.Client, config LinkConfig, device,
 		err = fmt.Errorf("shared cloud connection unavailable")
 		round.RecordStep(RelayStepSSH, time.Since(sshStart), err)
 		return err
+	}
+	if round != nil && config.SharedSSH != nil && config.VerifyShared != nil {
+		if err = config.VerifyShared(setupCtx); err != nil {
+			round.RecordStep(RelayStepSSH, time.Since(sshStart), err)
+			return err
+		}
 	}
 	lease := newLinkSSHLease(ctx, setupCtx, client, config.SharedSSH == nil)
 	defer lease.close()

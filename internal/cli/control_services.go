@@ -621,6 +621,7 @@ func (s *daemonServices) startLinkLocked() {
 	metrics := s.relayMetrics
 	config := localssh.LinkConfig{RuntimeID: runtimeID, LocalAddress: s.connectorAddress, Name: name, Directory: filepath.Join(s.home, ".config/fennec/ssh"), Network: s.network, VerifiedOwner: s.user, Drain: s.relayDrain, Metrics: metrics}
 	config.SharedSSH = func(ctx context.Context) (*ssh.Client, error) { return s.linkSSH(ctx, epoch, runtimeID) }
+	config.VerifyShared = func(ctx context.Context) error { return s.verifyLinkTransport(ctx, epoch, runtimeID) }
 	config.Bootstrap = func(ctx context.Context, request localssh.LinkBootstrap) (localssh.LinkBootstrapResult, error) {
 		return s.bootstrapLink(ctx, epoch, runtimeID, request)
 	}
@@ -632,7 +633,7 @@ func (s *daemonServices) startLinkLocked() {
 		return err
 	}
 	config.Notify = func(ctx context.Context, health localssh.LinkHealth) {
-		health.Fresh = false
+		health.Fresh, health.First = false, false
 		for ctx.Err() == nil {
 			step, cancel := context.WithTimeout(ctx, 15*time.Second)
 			result, err := s.connectorHealthOperation(step, epoch, runtimeID, "mac_online", health)
