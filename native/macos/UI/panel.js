@@ -2372,10 +2372,10 @@ window.toggleAgentRunInCloud = (agent, options = {}) => {
   }
   confirmDisableAgent(
     agent,
-    removeProvider => {
+    () => {
       window.emitTelemetryEvent('agent_cloud_toggle', {agent: telemetryAgent, action: 'disable', result: 'confirm'});
       startAgentToggle(agent, 'disable');
-      send('disable-agent:' + JSON.stringify({agent: agent.id, remove_provider: removeProvider}));
+      send('disable-agent:' + agent.id);
     },
     () => {
       window.emitTelemetryEvent('agent_cloud_toggle', {agent: telemetryAgent, action: 'disable', result: 'cancel'});
@@ -2406,10 +2406,6 @@ function confirmDisableAgent(agent, proceed, onCancel) {
   confirmChatGPT({
     title: tr("[[i18n:ui.disable_agent_title]]").replace('{agent}', name),
     body: tr("[[i18n:ui.disable_agent_body]]").replace('{agent}', name),
-    checkbox: {
-      label: tr("[[i18n:ui.disable_agent_effect_credentials]]").replace('{agent}', name),
-      checked: true,
-    },
     action: tr("[[i18n:ui.disable_agent_confirm]]"),
     danger: true,
     onCancel,
@@ -2428,7 +2424,7 @@ function confirmChatGPT(copy, proceed) {
     dialog.setAttribute('aria-describedby', 'codex-desktop-dialog-description');
     dialog.tabIndex = -1;
     dialog.setAttribute('autofocus', '');
-    dialog.innerHTML = '<div class="confirmation-dialog-head"><strong id="codex-desktop-dialog-title"></strong></div><p id="codex-desktop-dialog-description" class="confirmation-dialog-hint"></p><ol class="confirmation-dialog-list" hidden></ol><label class="confirmation-dialog-check" hidden><input type="checkbox"><span></span></label><div class="confirmation-dialog-actions"><button type="button" class="confirmation-dialog-cancel">[[i18n:ui.cloud_cancel]]</button><button type="button" class="confirmation-dialog-confirm"></button></div>';
+    dialog.innerHTML = '<div class="confirmation-dialog-head"><strong id="codex-desktop-dialog-title"></strong></div><p id="codex-desktop-dialog-description" class="confirmation-dialog-hint"></p><ol class="confirmation-dialog-list" hidden></ol><div class="confirmation-dialog-actions"><button type="button" class="confirmation-dialog-cancel">[[i18n:ui.cloud_cancel]]</button><button type="button" class="confirmation-dialog-confirm"></button></div>';
     document.body.append(dialog);
   }
   let confirmed = false;
@@ -2453,20 +2449,10 @@ function confirmChatGPT(copy, proceed) {
   } else {
     list.hidden = true;
   }
-  const checkWrap = dialog.querySelector('.confirmation-dialog-check');
-  const checkInput = checkWrap.querySelector('input');
-  const checkText = checkWrap.querySelector('span');
-  if (copy.checkbox) {
-    checkInput.checked = copy.checkbox.checked !== false;
-    checkText.textContent = copy.checkbox.label || '';
-    checkWrap.hidden = false;
-  } else {
-    checkWrap.hidden = true;
-  }
   const confirm = dialog.querySelector('.confirmation-dialog-confirm');
   confirm.textContent = copy.action;
   confirm.classList.toggle('is-danger', !!copy.danger);
-  confirm.onclick = () => { confirmed = true; const checked = copy.checkbox ? checkInput.checked : undefined; dialog.close(); proceed(checked); };
+  confirm.onclick = () => { confirmed = true; dialog.close(); proceed(); };
   if (!dialog.open) dialog.showModal();
   dialog.focus();
 }

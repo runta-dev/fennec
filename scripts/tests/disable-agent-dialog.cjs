@@ -37,27 +37,43 @@ function findDividerCopy(messages) {
   return hits;
 }
 
-// Ask 1 happy path: disabling any agent renders the concise body without layout wording.
-const { context, document, window } = loadPanel();
+// Plain confirmation dialog: title, concise body, Cancel and Confirm, no checkbox; Confirm sends disable-agent:<id>.
+const { context, document, window, sent } = loadPanel();
 context.translate = translateIn('en-US');
 context.closeMenu = () => {};
 vm.runInContext(`takeoverAgents = new Set(['claude', 'codex', 'cursor']);`, context);
 for (const agent of [{ id: 'claude', name: 'Claude Code' }, { id: 'codex', name: 'Codex' }, { id: 'cursor', name: 'Cursor CLI' }]) {
+  sent.length = 0;
   window.toggleAgentRunInCloud(agent);
-  assert.equal(document.querySelector('#codex-desktop-dialog-title').textContent, `Disable ${agent.name}?`);
-  assert.equal(document.querySelector('#codex-desktop-dialog-description').textContent, `Stops all cloud sessions running for ${agent.name}`);
+  const dialog = document.querySelector('#codex-desktop-dialog');
+  assert.equal(dialog.querySelector('#codex-desktop-dialog-title').textContent, `Disable ${agent.name}?`);
+  assert.equal(dialog.querySelector('#codex-desktop-dialog-description').textContent, `Stops all cloud sessions running for ${agent.name}`);
+  assert.equal(dialog.querySelector('.confirmation-dialog-list').hidden, true);
+  assert.equal(dialog.querySelector('.confirmation-dialog-check'), null);
+  assert.equal(dialog.querySelector('input[type="checkbox"]'), null);
+  assert.ok(dialog.querySelector('.confirmation-dialog-cancel'));
+  assert.equal(dialog.querySelector('.confirmation-dialog-confirm').textContent, 'Confirm');
+
+  dialog.querySelector('.confirmation-dialog-cancel').onclick();
+  assert.equal(sent.some(m => m.startsWith('disable-agent:')), false);
+
+  window.toggleAgentRunInCloud(agent);
+  dialog.querySelector('.confirmation-dialog-confirm').onclick();
+  assert.ok(sent.includes(`disable-agent:${agent.id}`), `expected disable-agent:${agent.id}, got ${sent}`);
+  assert.equal(sent.some(m => m.includes('remove_provider')), false);
 }
 
-// Ask 1 & 2 key failures: old divider wording, trailing period, or missing locale are rejected.
-assert.match(checkDisableBody({ ...catalog['ui.disable_agent_body'], 'en-US': 'Stops all cloud sessions running for {agent} and moves it to Disabled below the divider' }), /divider wording/);
+// Copy, locale, and dead-code invariants.
+assert.equal(checkDisableBody(catalog['ui.disable_agent_body']), null);
+assert.equal(Object.prototype.hasOwnProperty.call(catalog, 'ui.disable_agent_effect_credentials'), false);
 assert.match(checkDisableBody({ ...catalog['ui.disable_agent_body'], 'en-US': 'Stops all cloud sessions running for {agent}.' }), /trailing period/);
 assert.match(checkDisableBody({ 'en-US': 'Stops all cloud sessions running for {agent}' }), /^missing /);
-
-// Ask 2 happy path: all required locales satisfy placeholder, period, and wording rules.
-assert.equal(checkDisableBody(catalog['ui.disable_agent_body']), null);
-
-// Ask 3 happy path & key failure: no catalog copy mentions a divider, and synthetic hits are caught.
 assert.deepEqual(findDividerCopy(catalog), []);
 assert.deepEqual(findDividerCopy({ 'ui.sample': { 'en-US': 'Moves it below the divider' } }), ['ui.sample[en-US]']);
 
-console.log('PASS disable-agent dialog copy, locales, and divider scan');
+const swift = fs.readFileSync('native/macos/Fennec.swift', 'utf8');
+const disableBlock = swift.slice(swift.indexOf('if action.hasPrefix("disable-agent:")'), swift.indexOf('if action.hasPrefix("disable-agent:")') + 900);
+assert.match(disableBlock, /control\.call\("takeover\.set",\["agent":agent,"enabled":false,"cleanup":true\]/);
+assert.doesNotMatch(disableBlock, /remove_provider/);
+
+console.log('PASS disable-agent plain confirmation dialog, removed checkbox strings, and always-cleanup plumbing');

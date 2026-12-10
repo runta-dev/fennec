@@ -92,7 +92,6 @@ func (s *daemonServices) handlers(controller *controlplane.Controller) map[strin
 				Agent          string `json:"agent"`
 				Enabled        bool   `json:"enabled"`
 				Cleanup        bool   `json:"cleanup"`
-				RemoveProvider *bool  `json:"remove_provider"`
 				ImportProvider bool   `json:"import_provider"`
 				ConfirmEnable  bool   `json:"confirm_enable"`
 			}
@@ -114,8 +113,7 @@ func (s *daemonServices) handlers(controller *controlplane.Controller) map[strin
 			// result then says the credentials stayed (FEN-1264).
 			var removeErr error
 			if !request.Enabled && request.Cleanup {
-				removeProvider := request.RemoveProvider == nil || *request.RemoveProvider
-				removeErr = s.disableAgentCleanup(ctx, epoch, request.Agent, removeProvider, controller)
+				removeErr = s.disableAgentCleanup(ctx, epoch, request.Agent, controller)
 			}
 			defer func() {
 				if resultErr == nil && removeErr != nil {
