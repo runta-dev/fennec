@@ -3065,13 +3065,6 @@
       "zh-CN": "确认",
       "zh-TW": "確認"
     },
-    "ui.disable_agent_effect_sessions": {
-      "en-US": "Stop all cloud sessions running for {agent}",
-      "ja": "クラウドで実行中の {agent} セッションをすべて終了します",
-      "ko": "클라우드에서 실행 중인 {agent} 세션을 모두 종료합니다",
-      "zh-CN": "终止 {agent} 在云端运行的所有会话",
-      "zh-TW": "終止 {agent} 在雲端執行的所有工作階段"
-    },
     "ui.no_agents_on_mac": {
       "en-US": "No coding agents on this Mac yet",
       "ja": "このMacにはまだコーディングエージェントがありません",
