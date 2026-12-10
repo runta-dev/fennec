@@ -322,6 +322,9 @@ func registerControlApplication(ctx context.Context, services *daemonServices, e
 			env := runta.ActiveEnvironment(home)
 			if manager.Endpoint() != env.API {
 				services.close()
+				if services.chatgpt != nil {
+					_ = services.chatgpt.reset()
+				}
 				if err := sshcarrier.Revoke(home); err != nil {
 					return err
 				}

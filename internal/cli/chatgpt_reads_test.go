@@ -317,13 +317,18 @@ func TestChatGPTReadKey(t *testing.T) {
 func TestChatGPTReadsPersistPerMode(t *testing.T) {
 	directory := t.TempDir()
 	bridge := newChatGPTBridge(directory, &daemonServices{})
-	bridge.loadReadsLocked()
+	bridge.launchctl = func(context.Context, ...string) error { return nil }
+	if err := bridge.bind("user-a", "rt-1"); err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { waitReadsSaved(bridge) })
 	bridge.rememberRead("gateway", "configRequirements/read null", json.RawMessage(`{"requirements":null}`))
-	path := filepath.Join(directory, ".config/fennec/chatgpt-reads.json")
+	path := filepath.Join(filepath.Dir(chatgptStatePath(directory, "user-a")), "chatgpt-reads.json")
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		restarted := newChatGPTBridge(directory, &daemonServices{})
+		restarted.launchctl = func(context.Context, ...string) error { return nil }
+		restarted.path = chatgptStatePath(directory, "user-a")
 		restarted.loadReadsLocked()
 		t.Cleanup(func() { waitReadsSaved(restarted) })
 		if string(restarted.cachedRead("configRequirements/read null")) == `{"requirements":null}` {
