@@ -29,7 +29,7 @@ func TestPairDeviceReturnsQRAndApprovalLinks(t *testing.T) {
 		}
 		var body map[string]string
 		json.NewDecoder(r.Body).Decode(&body)
-		if body["client_id"] != "runta_crew" || body["device_name"] != "Fennec on iPhone" {
+		if body["client_id"] != "fennec" || body["device_name"] != "Fennec on iPhone" {
 			t.Errorf("authorization body = %v", body)
 		}
 		json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{

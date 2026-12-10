@@ -500,7 +500,7 @@ func (m *Manager) authorizeMethod(ctx context.Context, epoch uint64, method stri
 		wantHost = wantDash.Host
 	}
 	reqCtx, reqCancel := context.WithTimeout(ctx, authorizationTimeout)
-	status, err := m.post(reqCtx, "authorization", map[string]string{"client_id": "runta_crew", "device_name": "Fennec", "app_url": appURL}, &authorization)
+	status, err := m.post(reqCtx, "authorization", map[string]string{"client_id": "fennec", "device_name": "Fennec", "app_url": appURL}, &authorization)
 	reqCancel()
 	if ctx.Err() != nil {
 		return

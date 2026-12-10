@@ -48,7 +48,7 @@ func (m *Manager) PairDevice(parent context.Context, deviceName string) (Pairing
 		} `json:"data"`
 	}
 	dashboard := m.DashboardURL()
-	status, err := m.post(ctx, "authorization", map[string]string{"client_id": "runta_crew", "device_name": deviceName, "app_url": dashboard}, &authorization)
+	status, err := m.post(ctx, "authorization", map[string]string{"client_id": "fennec", "device_name": deviceName, "app_url": dashboard}, &authorization)
 	if err != nil && status == 0 {
 		return Pairing{}, fmt.Errorf("start authorization: %w", err)
 	}
