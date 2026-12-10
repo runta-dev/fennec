@@ -627,7 +627,7 @@ window.renderAgents = agents => {
     if (!agent.installed) state.textContent = "[[i18n:ui.not_installed]]";
     head.onclick = () => {
       expandedAgent = expandedAgent === agent.id ? null : agent.id;
-      if(expandedAgent && agentMagpie && !takeoverAgents.has(agent.id))loadLocalGatewayModel(configAgent);
+      if(expandedAgent && agentMagpie)refreshModelListOnExpand();
       if(expandedAgent && !agentMagpie){loadNativeAccount(configAgent,takeoverAgents.has(agent.id)?'cloud':'local');if(takeoverAgents.has(agent.id)&&nativeModelPicker)loadNativeModel(configAgent);}
       list.querySelectorAll('.agent-head').forEach(button => {
         const body = document.getElementById(button.getAttribute('aria-controls'));
@@ -785,14 +785,13 @@ window.renderAgents = agents => {
       }
       if (agentMagpie || (enabled && ['codex','claude','pi','kimi','zcode'].includes(configAgent))) {
         const native=nativeModelStates.get(configAgent);
-        const local=agentMagpie&&!enabled&&onboardingCloudAgent!==agent.id;const localModel=localGatewayModels.get(configAgent);
-        if(local && expandedAgent===agent.id && !localModel && !localGatewayPending.has(configAgent))loadLocalGatewayModel(configAgent);
         if(!agentMagpie && !native && expandedAgent===agent.id && !nativeModelRequests.has(configAgent))loadNativeModel(configAgent);
-        const localCatalogLookup=Array.isArray(localModel?.catalog)?new Map(localModel.catalog.map(m=>[m.id,m])):gatewayCatalogByID;
-        const models=agentMagpie ? (local ? (localModel?.models || []) : gatewayModels).map(id=>describeGatewayModel(id,local?localCatalogLookup:gatewayCatalogByID)) : native?.models || [{id:'',name:"[[i18n:ui.default]]"}];
-        const current=agentMagpie ? (local?localModel?.model:route?.model) || '' : native?.model || '';
+        // Agents rows always show the cloud computer's model list so it matches
+        // the Providers tab instead of leaking local ~/.config/magpie models (FEN-1286).
+        const models=agentMagpie ? gatewayModels.map(id=>describeGatewayModel(id,gatewayCatalogByID)) : native?.models || [{id:'',name:"[[i18n:ui.default]]"}];
+        const current=agentMagpie ? route?.model || '' : native?.model || '';
         const row=document.createElement('div');row.className='agent-model-row';
-        const cloudPending=agentMagpie&&!local&&models.length===0&&!window.cloudModelsMissing();
+        const cloudPending=agentMagpie&&models.length===0&&!window.cloudModelsMissing();
         const select=document.createElement('select');select.hidden=true;select.setAttribute('aria-label',"[[i18n:ui.model]]");
         for(const model of models){
           const option=document.createElement('option');
@@ -810,11 +809,10 @@ window.renderAgents = agents => {
         }
         select.value=current;
         const trigger=document.createElement('button');trigger.type='button';trigger.className='choice-trigger agent-model-trigger';trigger.setAttribute('aria-haspopup','listbox');trigger.setAttribute('aria-expanded','false');
-        trigger.disabled=modelSaving || (local && !localModel) || (!agentMagpie && !native && nativeModelRequests.get(configAgent)!=='failed') || models.length===0;
+        trigger.disabled=modelSaving || (!agentMagpie && !native && nativeModelRequests.get(configAgent)!=='failed') || models.length===0;
         const label=document.createElement('span');label.className='field-label';label.textContent="[[i18n:ui.model]]";
         const currentEntry=models.find(m=>m.id===current);
         const value=document.createElement('span');value.className='field-value';value.textContent= !agentMagpie && !native ? (nativeModelRequests.get(configAgent)==='failed'?"[[i18n:ui.retry]]":'') : currentEntry?.name || current || (agentMagpie?"[[i18n:ui.choose_a_model]]":"[[i18n:ui.default]]");
-        if(local&&localModel?.error)value.textContent="[[i18n:ui.retry]]";
         if(!agentMagpie && !native && nativeModelRequests.get(configAgent)==='pending')value.classList.add('setting-skeleton');
         if(cloudPending){value.textContent='';value.classList.add('setting-skeleton');value.setAttribute('aria-label',"[[i18n:ui.loading_settings]]");}
         let modelIconNode;
@@ -835,15 +833,15 @@ window.renderAgents = agents => {
         }
         const chevron=document.createElementNS('http://www.w3.org/2000/svg','svg');chevron.setAttribute('viewBox','0 0 16 16');chevron.innerHTML='<path d="m5 6 3 3 3-3"/>';
         trigger.append(label,value,modelIconNode,chevron);
-        trigger.onclick=()=>{if(local&&localModel?.error){loadLocalGatewayModel(configAgent);trigger.disabled=true;}else if(!agentMagpie && !native){loadNativeModel(configAgent);window.renderAgents(detectedAgents);}else openChoiceMenu(select,trigger,{optimistic:false});};
+        trigger.onclick=()=>{if(!agentMagpie && !native){loadNativeModel(configAgent);window.renderAgents(detectedAgents);}else openChoiceMenu(select,trigger,{optimistic:false});};
         trigger.onkeydown=event=>{if(['ArrowDown','ArrowUp'].includes(event.key)){event.preventDefault();trigger.click();}};
-        select.onchange=()=>{window.renderModelSaving(true);send('select-model:'+JSON.stringify({agent:configAgent,model:select.value,location:local?'local':'cloud'}));};
+        select.onchange=()=>{window.renderModelSaving(true);send('select-model:'+JSON.stringify({agent:configAgent,model:select.value,location:'cloud'}));};
         row.append(select,trigger);
         // An empty cloud catalog is not a choice: say why and offer the way out (FEN-1182).
         // Opening an agent asks for the model list again, so the picker is not left on the list from the last account change.
         if(agentMagpie&&expandedAgent===agent.id)refreshModelListOnExpand();
         let modelControlShown=false;
-        if(agentMagpie&&!local&&window.cloudModelsMissing())detail.append(cloudModelNotice(configAgent,agent.name.split(' / ')[0],agent));
+        if(agentMagpie&&window.cloudModelsMissing())detail.append(cloudModelNotice(configAgent,agent.name.split(' / ')[0],agent));
         // Without Magpie the picker lists the agent's own models; ZCode has only its default.
         else if(agentMagpie||configAgent!=='zcode'){detail.append(row);modelControlShown=true;}
         const selected=models.find(m=>m.id===current);
