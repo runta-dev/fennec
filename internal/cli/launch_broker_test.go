@@ -3,9 +3,11 @@ package cli
 import (
 	"context"
 	"fennec/internal/launcher"
+	cloudruntime "fennec/internal/runtime"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -149,5 +151,49 @@ func TestBrokerCloudLaunchCarriesBackground(t *testing.T) {
 	intent.Background = false
 	if brokerCloudLaunch(brokerConfiguration{}, launchProjectRequest{}, intent).Background {
 		t.Fatal("interactive run marked background")
+	}
+}
+
+type authorizingComputer struct{ cloudComputer }
+
+func (authorizingComputer) Authorize(context.Context, string) error { return nil }
+
+// `claude --continue` on a cloud takeover: the broker plans `--resume <id>`,
+// and the client completes the reservation with the intent it sent.
+func TestResumedPlanReceiptCompletesClientReservation(t *testing.T) {
+	directory, claudeHome, journalDirectory := t.TempDir(), t.TempDir(), t.TempDir()
+	conversation := "0b8c7d2e-4f1a-4b3c-9d5e-6f7a8b9c0d1e"
+	transcript := filepath.Join(claudeHome, "projects", cloudruntime.ClaudeProjectDirectory(directory), conversation+".jsonl")
+	if err := os.MkdirAll(filepath.Dir(transcript), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(transcript, []byte(`{"type":"user","uuid":"5a6b7c8d-1e2f-4a3b-8c4d-5e6f7a8b9c0d"}`+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	original := resumeCloudSession
+	t.Cleanup(func() { resumeCloudSession = original })
+	// The real resolution on the Mac, without the transfer to a cloud computer.
+	resumeCloudSession = func(_ context.Context, _ *terminalChannel, intent launcher.LaunchIntent) (launcher.LaunchIntent, error) {
+		bundle, args, err := cloudruntime.CollectLocalSession(claudeHome, intent.Agent, intent.Directory, intent.RequestID, intent.Arguments)
+		if err != nil || bundle == nil {
+			t.Fatal("local conversation not collected", err)
+		}
+		intent.Arguments = args
+		return intent, nil
+	}
+	config := brokerConfiguration{RuntimeID: "runtime", Device: "5d4282fd", Agents: []string{"claude"}, AutoProjects: true}
+	intent := launcher.LaunchIntent{RequestID: strings.Repeat("e", 32), Agent: "claude", Directory: directory, Arguments: []string{"--continue"}, Prepare: true, Cold: true}
+	journal := &launcher.LaunchJournal{Directory: journalDirectory}
+	plan, err := planBrokerLaunch(context.Background(), context.Background(), config, intent, journal, authorizingComputer{}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(plan.Launch.Arguments, []string{"--resume", conversation}) {
+		t.Fatalf("cloud launch arguments %q", plan.Launch.Arguments)
+	}
+	// What launcher.ExecutePlan and savePlanReceipt do once the cloud receipt arrives.
+	receipt := launcher.LaunchReceipt{RuntimeID: plan.RuntimeID, SessionID: plan.SessionID, Agent: plan.Agent, Address: "t1"}
+	if err := (&launcher.LaunchJournal{Directory: journalDirectory}).Complete(intent, receipt); err != nil {
+		t.Fatal("client could not complete its reservation:", err)
 	}
 }
