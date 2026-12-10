@@ -84,6 +84,7 @@ context.window.renderSignedOut();
 assert.equal(stageEl.hidden, false, 'onboarding splash visible when signed out');
 assert.equal(nodes['#onboarding-signin'].hidden, false);
 assert.equal(nodes['#onboarding-setup'].hidden, true);
+assert.equal(nodes['#onboarding-tagline'].textContent, '[[i18n:ui.onboarding_signin_tagline]]');
 assert.equal(bodyEl.classList.contains('is-onboarding'), true);
 nodes['#onboarding-login-btn'].onclick();
 assert.equal(sent.pop(), 'login');
@@ -114,9 +115,23 @@ context.window.renderPreparation({ stage: 'connecting', status: '' });
 assert.equal(stageEl.hidden, false);
 assert.equal(nodes['#onboarding-signin'].hidden, true);
 assert.equal(nodes['#onboarding-setup'].hidden, false);
+assert.equal(nodes['#onboarding-story-title'].textContent, '[[i18n:ui.onboarding_setup_tagline]]');
+assert.notEqual(nodes['#onboarding-story-title'].textContent, '[[i18n:ui.onboarding_signin_tagline]]');
 assert.equal(nodes['#onboarding-bar-fill'].style.width, '62%');
 assert.equal(nodes['#onboarding-stage-text'].hidden, false);
 assert.equal(nodes['#onboarding-stage-text'].textContent, '[[i18n:ui.cloud_setup_no_sign_ins_copied]]');
+
+// 2a. Setup stage tagline exists in all locales without trailing periods and keeps en-US exact.
+{
+  const catalog = JSON.parse(fs.readFileSync('native/macos/UI/translations.json', 'utf8')).messages;
+  const locales = [...new Set(Object.values(catalog).flatMap(row => Object.keys(row)))].sort();
+  const fullStops = ['.', String.fromCharCode(0x3002), String.fromCharCode(0xff0e)];
+  const checkEntry = entry => locales.find(l => !(entry?.[l] || '').trim() || fullStops.some(s => entry[l].trim().endsWith(s))) || null;
+  const entry = catalog['ui.onboarding_setup_tagline'];
+  assert.equal(entry['en-US'], 'Setting up your own cloud computer');
+  assert.equal(checkEntry(entry), null, 'ui.onboarding_setup_tagline covers all locales with no trailing period');
+  assert.equal(checkEntry({ ...entry, 'en-US': 'Setting up your own cloud computer.' }), 'en-US');
+}
 
 // 2b. Error/offline replaces the reassurance line with the actionable status.
 context.window.renderPreparation({ stage: 'failed', status: 'runtime_preparation_failed' });

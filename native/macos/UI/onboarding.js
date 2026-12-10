@@ -218,7 +218,7 @@
 
   function syncStorySlide() {
     const slot = storyIndex % termCommands.length;
-    storyTitle.textContent = t('[[i18n:ui.onboarding_signin_tagline]]');
+    storyTitle.textContent = t('[[i18n:ui.onboarding_setup_tagline]]');
     agentTiles.forEach((tile, idx) => tile.classList.toggle('is-active', idx === slot));
     if (termCmdEl) termCmdEl.textContent = termCommands[slot % termCommands.length];
     if (setupPane?.dataset) setupPane.dataset.beat = String(slot);

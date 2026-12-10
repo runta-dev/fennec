@@ -4426,6 +4426,14 @@
       "zh-CN": "离线",
       "zh-TW": "離線"
     },
+    "ui.onboarding_setup_tagline": {
+      "en-GB": "Setting up your own cloud computer",
+      "en-US": "Setting up your own cloud computer",
+      "ja": "あなた専用のクラウドコンピュータをセットアップ中",
+      "ko": "나만의 클라우드 컴퓨터를 설정하는 중",
+      "zh-CN": "正在准备你自己的云电脑",
+      "zh-TW": "正在準備你自己的雲端電腦"
+    },
     "ui.onboarding_signin_tagline": {
       "en-GB": "Run your coding agents in the cloud,\nconnected to your Mac",
       "en-US": "Run your coding agents in the cloud,\nconnected to your Mac",
