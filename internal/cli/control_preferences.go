@@ -74,6 +74,9 @@ func (s *daemonServices) handlers(controller *controlplane.Controller) map[strin
 			// account's.
 			s.boardScopes.clear(s.home)
 			clearDesktopBoardCaches(s.home)
+			if s.chatgpt != nil {
+				_ = s.chatgpt.reset()
+			}
 			s.mu.Lock()
 			defer s.mu.Unlock()
 			if err := launcher.PublishEnabled(filepath.Join(s.home, ".config/fennec/takeover.json"), nil); err != nil {

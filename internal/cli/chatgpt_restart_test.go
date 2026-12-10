@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"path/filepath"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -287,6 +286,9 @@ func daemonBridge(t *testing.T, ctx context.Context, home string, services *daem
 	t.Helper()
 	bridge := newChatGPTBridge(home, services)
 	bridge.launchctl = func(context.Context, ...string) error { return nil }
+	if err := bridge.bind("user-a", "rt-1"); err != nil {
+		t.Fatal(err)
+	}
 	go bridge.run(ctx)
 	deadline := time.Now().Add(5 * time.Second)
 	for {
@@ -328,8 +330,8 @@ func savedBridgeHome(t *testing.T) (string, string) {
 	port := probe.Addr().(*net.TCPAddr).Port
 	probe.Close()
 	home := t.TempDir()
-	pref := chatgptPreference{Enabled: true, Port: port, Token: bridgeTestToken, Upgrade: "HTTP/1.1 101 Switching Protocols\r\nupgrade: websocket\r\n", EarlyInput: true, Initialize: `{"from":"remembered"}`}
-	if err := writePrivateJSON(filepath.Join(home, ".config/fennec/chatgpt.json"), pref); err != nil {
+	pref := chatgptPreference{RuntimeID: "rt-1", Enabled: true, Port: port, Token: bridgeTestToken, Upgrade: "HTTP/1.1 101 Switching Protocols\r\nupgrade: websocket\r\n", EarlyInput: true, Initialize: `{"from":"remembered"}`}
+	if err := writePrivateJSON(chatgptStatePath(home, "user-a"), pref); err != nil {
 		t.Fatal(err)
 	}
 	return home, "127.0.0.1:" + strconv.Itoa(port)

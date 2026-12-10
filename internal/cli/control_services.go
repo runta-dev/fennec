@@ -162,10 +162,14 @@ func (s *daemonServices) initialize(lifecycle context.Context, computer cloudCom
 		return nil
 	}
 	old := s.cancel
+	oldUser := s.user
 	s.mu.Unlock()
 	if old != nil {
 		old()
 		s.workers.Wait()
+	}
+	if s.chatgpt != nil && oldUser != "" && oldUser != user {
+		_ = s.chatgpt.reset()
 	}
 	directory := filepath.Join(s.home, ".config/fennec/ssh")
 	if err := localssh.BindOwner(directory, user); err != nil {
@@ -268,7 +272,13 @@ func (s *daemonServices) prepare(ctx context.Context, principal account.Principa
 		}
 	}}
 	return prepareRuntime(ctx, computer, events, preparationRetainer{Runtime: func(resolved resolvedComputer) error {
-		return s.initialize(lifecycle, computer, epoch, resolved.Owner)
+		if err := s.initialize(lifecycle, computer, epoch, resolved.Owner); err != nil {
+			return err
+		}
+		if s.chatgpt != nil {
+			_ = s.chatgpt.bind(resolved.Owner, resolved.ID)
+		}
+		return nil
 	}, Inventory: func(ids []string) {
 		s.setInventory(epoch, true, ids)
 	}, Connection: func(runtimeID string, connection *ssh.Client) bool {
