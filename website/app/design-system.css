@@ -205,6 +205,8 @@
 :root .faq-section details { border: 1px solid var(--border); background: var(--surface); border-radius: 8px; margin-top: 8px; padding-inline: 16px; }
 :root .faq-section details summary { padding-block: 16px; }
 :root .faq-section details p { font-size: 14px; line-height: 1.6; }
+:root .faq-section details p a { color: var(--text); text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 3px; }
+:root .faq-section details p a:hover { opacity: 1; text-decoration-color: currentColor; }
 :root .final-cta { background: var(--bg); border-block: 1px solid var(--site-rule); }
 :root .final-cta h2 { font-size: clamp(40px, 5vw, 64px); font-weight: 400; line-height: 1; letter-spacing: -0.03em; }
 :root .final-cta-fox { animation: none; filter: none; }
