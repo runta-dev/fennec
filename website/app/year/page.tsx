@@ -37,7 +37,7 @@ const recapCards = [
   { id: 'words', src: '/year/words.webp', alt: 'Sample words card: Kimi says 91,825 words to me, more than The Great Gatsby' },
   { id: 'crew', src: '/year/crew.webp', alt: 'Sample crew card: Cursor says you run a whole crew, listing Cursor, Codex, Claude, and Kimi' },
   { id: 'rhythm', src: '/year/rhythm.webp', alt: 'Sample rhythm card: Codex says busiest hour Tuesday 10 AM' },
-  { id: 'models', src: '/year/models.webp', alt: 'Sample models card: the models used across the year' },
+  { id: 'models', src: '/year/models.webp', alt: 'Sample models card: most-used model GPT 5.6 Sol, 4 models tried, with each quarter split by model' },
   { id: 'models_by_agent', src: '/year/models-by-agent.webp', alt: 'Sample by-agent models card: The Matchmaker, 3 agents and 4 models' },
   { id: 'persona', src: '/year/persona.webp', alt: "Sample title card: Alex, you're the Conductor. Highlights: 2B tokens, 4 agents, and the tokens of work behind every word typed" },
   { id: 'notes', src: '/year/notes.webp', alt: 'Sample notes card: Your agents signed your card, with notes from Codex, Claude, and Cursor' },
