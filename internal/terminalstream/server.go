@@ -162,7 +162,7 @@ func serveWithIdleTimeout(ctx context.Context, input io.Reader, output io.Writer
 			observer(diag.snapshot(endedAt, activeSessions, relaySessions))
 		}
 	}()
-	capabilities := []string{"claude_settings_v1", "hook_bridge_v1", CapabilityViewHold, CapabilityImagePaste, CapabilityImageWebP, "probe_id", CapabilityTrafficPackets}
+	capabilities := []string{"claude_settings_v1", "hook_bridge_v1", CapabilityViewHold, CapabilityImagePaste, CapabilityImageWebP, "probe_id", CapabilityTrafficPackets, CapabilityScreenWindow}
 	if guard, ok := output.(interface{ TCPQueueGuarded() bool }); ok && guard.TCPQueueGuarded() {
 		capabilities = append(capabilities, CapabilityTCPOutputGuard)
 	}
@@ -276,6 +276,10 @@ func serveWithIdleTimeout(ctx context.Context, input io.Reader, output io.Writer
 					// for the egress ceiling (socketWindow). The shared
 					// scheduler still paces every bulk packet.
 					session.wire = newSocketWireWindow()
+					if frame.Target == SocketComputer && hasFeature(frame.Features, CapabilityScreenWindow) {
+						session.window = newWindowSize(screenWindow)
+						session.wire.screen = true
+					}
 				}
 				context.AfterFunc(sessionCtx, session.wire.close)
 			}

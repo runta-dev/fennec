@@ -13,11 +13,16 @@ type flowWindow struct {
 	mu        sync.Mutex
 	changed   *sync.Cond
 	available int
+	maximum   int
 	closed    bool
 }
 
 func newWindow() *flowWindow {
-	window := &flowWindow{available: Window}
+	return newWindowSize(Window)
+}
+
+func newWindowSize(size int) *flowWindow {
+	window := &flowWindow{available: size, maximum: size}
 	window.changed = sync.NewCond(&window.mu)
 	return window
 }
@@ -39,7 +44,7 @@ func (window *flowWindow) take(maximum int) int {
 func (window *flowWindow) add(count int) bool {
 	window.mu.Lock()
 	defer window.mu.Unlock()
-	if count <= 0 || count > Window-window.available || window.closed {
+	if count <= 0 || count > window.maximum-window.available || window.closed {
 		return false
 	}
 	window.available += count

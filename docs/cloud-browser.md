@@ -614,6 +614,16 @@ an unaffected concurrent screen. `TestLivePrivateScreen` uses an isolated
 Chromium profile and a local login fixture, then completes its attached form
 and verifies that the live viewer disconnects while Chromium stays running.
 
+## Repaint latency (FEN-1295)
+
+The viewer uses Tight JPEG quality 0 and compression 1. Negotiated computer
+sockets allow a larger bounded in-flight window; the traffic broker can raise
+its ceiling only after sustained egress evidence. In isolated Mac-to-cloud
+measurements, idle repaint p50/p95 improved from 737/892 to 466/581 ms and
+three-upload saturation from 913/1198 to 774/852 ms, 50 samples each. The
+compression change increases idle refresh traffic; it is not a total-bandwidth
+saving. See [methods, input checks and rollout limits](benchmarks/2026-12-10-cloud-repaint.md).
+
 ## Rebuilding the browser client
 
 Install `@novnc/novnc@1.5.0` and `esbuild@0.25.12` in a temporary directory.

@@ -68,7 +68,7 @@ test('inline preview never forwards clipboard or enables input on a click', asyn
 test('low bandwidth profile lowers JPEG bytes without raising CPU compression cost', async () => {
   const check = await client();
   assert.equal(check.rfb.qualityLevel, 0);
-  assert.equal(check.rfb.compressionLevel, 2);
+  assert.equal(check.rfb.compressionLevel, 1);
   check.context.window.fennecComputerQuality(6);
   assert.equal(check.rfb.qualityLevel, 6);
   check.context.window.fennecComputerQuality(-1);

@@ -120,20 +120,24 @@ func (z *zstream) inflate(compressed []byte, size int) ([]byte, error) {
 // compression levels, fences and continuous updates), so the server sends the
 // same kind of updates the Desktop gets.
 type rfbClient struct {
-	in           *countingReader
-	send         func([]byte) error
-	sent         int64
-	width        int
-	height       int
-	pixels       []byte // RGBA
-	streams      [4]zstream
-	continuous   bool
-	noContinuous bool // experiment: keep request/response updates
-	quality      int
-	compression  int
-	onRect       func(x, y, w, h int, end int64)
-	onUpdate     func(start, end int64, bytes int64)
-	sendMu       sync.Mutex
+	in            *countingReader
+	send          func([]byte) error
+	sent          int64
+	width         int
+	height        int
+	pixels        []byte // RGBA
+	streams       [4]zstream
+	continuous    bool
+	noContinuous  bool // experiment: keep request/response updates
+	quality       int
+	fineQuality   int
+	compression   int
+	updateStats   updateStats
+	fullRequests  int
+	deltaRequests int
+	onRect        func(x, y, w, h int, end int64)
+	onUpdate      func(start, end int64, bytes int64)
+	sendMu        sync.Mutex
 }
 
 func (c *rfbClient) write(data []byte) error {
@@ -226,6 +230,9 @@ func (c *rfbClient) handshake() error {
 		-307, // DesktopName
 		-239, // Cursor
 	}
+	if c.fineQuality > 0 {
+		encodings = append(encodings, -512+int32(c.fineQuality))
+	}
 	message := []byte{2, 0, 0, 0}
 	binary.BigEndian.PutUint16(message[2:], uint16(len(encodings)))
 	for _, encoding := range encodings {
@@ -238,6 +245,11 @@ func (c *rfbClient) handshake() error {
 }
 
 func (c *rfbClient) requestUpdate(incremental bool) error {
+	if incremental {
+		c.deltaRequests++
+	} else {
+		c.fullRequests++
+	}
 	message := []byte{3, 0, 0, 0, 0, 0, 0, 0, 0, 0}
 	if incremental {
 		message[1] = 1
@@ -344,6 +356,7 @@ func (c *rfbClient) loop() error {
 
 func (c *rfbClient) update() error {
 	start := c.in.offset - 1
+	c.updateStats = updateStats{Started: time.Now()}
 	header, err := c.read(3)
 	if err != nil {
 		return err
@@ -360,8 +373,18 @@ func (c *rfbClient) update() error {
 		if encoding == -224 {
 			break
 		}
+		before := c.in.offset
 		if err := c.rect(x, y, w, h, encoding); err != nil {
 			return fmt.Errorf("encoding %d: %w", encoding, err)
+		}
+		if encoding >= 0 {
+			c.updateStats.Rectangles++
+			c.updateStats.Pixels += w * h
+			if encoding == 7 {
+				c.updateStats.TightBytes += c.in.offset - before + 12
+			} else {
+				c.updateStats.OtherBytes += c.in.offset - before + 12
+			}
 		}
 		if encoding >= 0 && c.onRect != nil {
 			c.onRect(x, y, w, h, c.in.offset)
@@ -492,6 +515,7 @@ func (c *rfbClient) tight(x, y, w, h int) error {
 		if err != nil {
 			return err
 		}
+		c.updateStats.JPEGBytes += length
 		picture, err := jpeg.Decode(bufio.NewReader(bytes.NewReader(data)))
 		if err != nil {
 			return err

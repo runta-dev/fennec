@@ -76,6 +76,9 @@ func Run(ctx context.Context, home string) error {
 	}
 	defer listener.Close()
 	monitor := traffic.NewCapacityMonitor()
+	monitor.OnChange(func(config traffic.Config) {
+		fmt.Fprintf(os.Stderr, "traffic budget: root=%d bulk=%d bytes/s\n", config.BytesPerSecond, config.BulkBytesPerSecond)
+	})
 	return serve(ctx, listener, traffic.ConfigForCapacity(monitor.Detected()), 30*time.Second, monitor)
 }
 

@@ -32,6 +32,8 @@ import (
 	"fennec/internal/trafficbroker"
 	"flag"
 	"fmt"
+	"image"
+	"image/png"
 	"io"
 	"math"
 	"net"
@@ -43,6 +45,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -52,27 +55,32 @@ import (
 )
 
 var (
-	role        = flag.String("role", "client", "client, server or clock")
-	remote      = flag.String("remote", "", "absolute path of this program on the cloud computer")
-	home        = flag.String("home", "/root/.cache/computer-latency", "cloud: private home for the measured computer service")
-	profile     = flag.String("profile", "/var/lib/fennec-browser/.fennec-computer/latency-profile", "cloud: browser profile of the measured browser (never the shared one)")
-	samplesFlag = flag.String("samples", "type:30,click:15", "workloads and counts, in order")
-	uploads     = flag.Int("upload", 0, "cloud: concurrent bulk uploads to run during the measurement, like agents sending prompts")
-	animate     = flag.Bool("animate", false, "keep a corner of the page animating")
-	quality     = flag.Int("quality", 0, "JPEG quality level the viewer asks for (client.js)")
-	compression = flag.Int("compression", 2, "compression level the viewer asks for (client.js)")
-	gap         = flag.Duration("gap", 700*time.Millisecond, "idle time before each sample")
-	limit       = flag.Duration("sample-timeout", 20*time.Second, "give up on one sample after this long")
-	deadline    = flag.Duration("timeout", 20*time.Minute, "bound for the whole run")
-	output      = flag.String("out", "", "client: report path (JSON)")
-	label       = flag.String("label", "", "client: label stored in the report")
-	continuous  = flag.Bool("continuous", true, "viewer enables continuous updates when offered (noVNC does)")
-	ownBroker   = flag.Bool("own-broker", false, "cloud: pace this run with its own traffic broker built from this source (capacity probe included)")
-	warmup      = flag.Duration("warmup", 2*time.Second, "client: wait this long after the page appears before sampling")
-	budget      = flag.Int("budget", 0, "cloud: pace this run with its own traffic broker at this capacity (bytes/s) instead of the shared one")
-	source      = flag.String("source", "", "commit being measured (perf-guard reports)")
-	prefix      = flag.String("metric-prefix", "", "perf-guard metric name prefix (default mac.computer_ for client, computer.local_ for local)")
-	serviceEnv  = flag.String("service-env", "", "cloud: extra KEY=VALUE pairs (comma separated) for the measured computer service")
+	role           = flag.String("role", "client", "client, server or clock")
+	remote         = flag.String("remote", "", "absolute path of this program on the cloud computer")
+	home           = flag.String("home", "/root/.cache/computer-latency", "cloud: private home for the measured computer service")
+	profile        = flag.String("profile", "/var/lib/fennec-browser/.fennec-computer/latency-profile", "cloud: browser profile of the measured browser (never the shared one)")
+	samplesFlag    = flag.String("samples", "type:30,click:15", "workloads and counts, in order")
+	uploads        = flag.Int("upload", 0, "cloud: concurrent bulk uploads to run during the measurement, like agents sending prompts")
+	bulkStreams    = flag.Int("bulk-streams", 0, "concurrent file streams sharing the viewer's resident connection and broker")
+	capacityWarmup = flag.Duration("capacity-warmup", 0, "cloud: three uploads for this duration before idle sampling, to exercise sustained capacity detection")
+	animate        = flag.Bool("animate", false, "keep a corner of the page animating")
+	quality        = flag.Int("quality", 0, "JPEG quality level the viewer asks for (client.js)")
+	fineQuality    = flag.Int("fine-quality", 0, "diagnostic: TurboVNC fine JPEG quality (1-100), zero keeps ordinary quality levels")
+	framePNG       = flag.String("frame-png", "", "diagnostic: save the first changed page after decoding; do not use for latency acceptance")
+	compression    = flag.Int("compression", 1, "compression level the viewer asks for (client.js)")
+	gap            = flag.Duration("gap", 700*time.Millisecond, "idle time before each sample")
+	limit          = flag.Duration("sample-timeout", 20*time.Second, "give up on one sample after this long")
+	deadline       = flag.Duration("timeout", 20*time.Minute, "bound for the whole run")
+	output         = flag.String("out", "", "client: report path (JSON)")
+	label          = flag.String("label", "", "client: label stored in the report")
+	continuous     = flag.Bool("continuous", true, "viewer enables continuous updates when offered (noVNC does)")
+	ownBroker      = flag.Bool("own-broker", false, "cloud: pace this run with its own traffic broker built from this source (capacity probe included)")
+	warmup         = flag.Duration("warmup", 2*time.Second, "client: wait this long after the page appears before sampling")
+	budget         = flag.Int("budget", 0, "cloud: pace this run with its own traffic broker at this capacity (bytes/s) instead of the shared one")
+	source         = flag.String("source", "", "commit being measured (perf-guard reports)")
+	prefix         = flag.String("metric-prefix", "", "perf-guard metric name prefix (default mac.computer_ for client, computer.local_ for local)")
+	serviceEnv     = flag.String("service-env", "", "cloud: extra KEY=VALUE pairs (comma separated) for the measured computer service")
+	simulatedRTT   = flag.Duration("simulated-rtt", 0, "local diagnostic only: emulate propagation delay around the resident transport")
 )
 
 func main() {
@@ -206,10 +214,33 @@ func serve(ctx context.Context) error {
 		os.Rename(filepath.Join(*home, "info.json.tmp"), filepath.Join(*home, "info.json"))
 	}()
 	go sampleNetwork(ctx, filepath.Join(*home, "net.log"))
+	if *capacityWarmup > 0 {
+		warmCtx, cancel := context.WithTimeout(ctx, *capacityWarmup)
+		defer cancel()
+		for i := 0; i < 3; i++ {
+			go upload(warmCtx)
+		}
+	}
 	for i := 0; i < *uploads; i++ {
 		go upload(ctx)
 	}
 	return terminalstream.ServeWithSockets(ctx, os.Stdin, broker, nil, nil, nil, nil, func(ctx context.Context, target string) (net.Conn, error) {
+		if target == terminalstream.SocketPreview {
+			reader, writer := net.Pipe()
+			go func() {
+				defer writer.Close()
+				stop := context.AfterFunc(ctx, func() { writer.Close() })
+				defer stop()
+				data := make([]byte, 64<<10)
+				rand.Read(data)
+				for ctx.Err() == nil {
+					if _, err := writer.Write(data); err != nil {
+						return
+					}
+				}
+			}()
+			return reader, nil
+		}
 		if target != terminalstream.SocketComputer {
 			return nil, errors.New("only the browser socket is served")
 		}
@@ -408,28 +439,49 @@ type metricValues struct {
 	Values []float64 `json:"values"`
 }
 
+// Per-update evidence distinguishes a changed frame from the lossless refresh
+// that can still be draining when the next input is sent.
+type updateStats struct {
+	Started    time.Time `json:"started_at"`
+	Finished   time.Time `json:"finished_at"`
+	Bytes      int64     `json:"bytes"`
+	Rectangles int       `json:"rectangles"`
+	Pixels     int       `json:"pixels"`
+	TightBytes int64     `json:"tight_bytes"`
+	OtherBytes int64     `json:"other_bytes"`
+	JPEGBytes  int       `json:"jpeg_bytes"`
+	SampleSeq  int       `json:"sample_seq,omitempty"`
+}
+
 type report struct {
-	Kind         string                      `json:"kind"` // perf-guard judge input
-	Source       string                      `json:"source,omitempty"`
-	Host         string                      `json:"host,omitempty"`
-	At           string                      `json:"at"`
-	Metrics      map[string]metricValues     `json:"metrics"`
-	Label        string                      `json:"label"`
-	Boundary     string                      `json:"boundary"`
-	Started      string                      `json:"started_utc"`
-	Quality      int                         `json:"quality"`
-	Compression  int                         `json:"compression"`
-	Uploads      int                         `json:"concurrent_uploads"`
-	Animate      bool                        `json:"animate"`
-	Continuous   bool                        `json:"continuous_updates"`
-	Budget       int                         `json:"fixed_budget_bytes_per_s,omitempty"`
-	ClockOffset  float64                     `json:"clock_offset_ms"`
-	ClockRTT     float64                     `json:"clock_rtt_ms"`
-	ClockDrift   float64                     `json:"clock_offset_change_ms"`
-	EgressKBps   float64                     `json:"cloud_egress_kb_per_s"`
-	ReceivedKBps float64                     `json:"viewer_received_kb_per_s"`
-	Summary      map[string]map[string]stats `json:"summary"`
-	Samples      []*sample                   `json:"samples"`
+	Kind           string                      `json:"kind"` // perf-guard judge input
+	Source         string                      `json:"source,omitempty"`
+	Host           string                      `json:"host,omitempty"`
+	At             string                      `json:"at"`
+	Metrics        map[string]metricValues     `json:"metrics"`
+	Label          string                      `json:"label"`
+	Boundary       string                      `json:"boundary"`
+	Started        string                      `json:"started_utc"`
+	Quality        int                         `json:"quality"`
+	FineQuality    int                         `json:"fine_quality,omitempty"`
+	Compression    int                         `json:"compression"`
+	Uploads        int                         `json:"concurrent_uploads"`
+	Animate        bool                        `json:"animate"`
+	Continuous     bool                        `json:"continuous_updates"`
+	Budget         int                         `json:"fixed_budget_bytes_per_s,omitempty"`
+	ClockOffset    float64                     `json:"clock_offset_ms"`
+	ClockRTT       float64                     `json:"clock_rtt_ms"`
+	ClockDrift     float64                     `json:"clock_offset_change_ms"`
+	EgressKBps     float64                     `json:"cloud_egress_kb_per_s"`
+	ReceivedKBps   float64                     `json:"viewer_received_kb_per_s"`
+	Summary        map[string]map[string]stats `json:"summary"`
+	Samples        []*sample                   `json:"samples"`
+	Updates        []updateStats               `json:"updates,omitempty"`
+	FullRequests   int                         `json:"full_update_requests"`
+	DeltaRequests  int                         `json:"incremental_update_requests"`
+	BulkStreams    int                         `json:"bulk_streams"`
+	BulkKBps       float64                     `json:"bulk_kb_per_s"`
+	CapacityWarmup string                      `json:"capacity_warmup,omitempty"`
 }
 
 func dial(ctx context.Context) (*ssh.Client, error) {
@@ -549,7 +601,13 @@ func client(ctx context.Context) error {
 		workloads = append(workloads, workload{kind, n})
 	}
 	var link remoteLink
-	if *role == "local" {
+	if *role == "local" && *simulatedRTT > 0 {
+		simulated, err := startSimulated(ctx)
+		if err != nil {
+			return err
+		}
+		link = simulated
+	} else if *role == "local" {
 		local, err := startLocal(ctx)
 		if err != nil {
 			return err
@@ -583,6 +641,14 @@ func client(ctx context.Context) error {
 	}
 	result := report{Label: *label, Started: time.Now().UTC().Format(time.RFC3339), Quality: *quality, Compression: *compression, Uploads: *uploads, Animate: *animate, Continuous: *continuous, Budget: *budget, ClockOffset: offset, ClockRTT: clockRTT,
 		Boundary: "Mac: RFB key/pointer event written to the resident socket → end of the framebuffer update whose decoded pixels show the change (noVNC flips its display there). Excludes WKWebView canvas paint and display scan-out."}
+	if *role == "local" {
+		result.Boundary = "Cloud-local RFB input to complete framebuffer decode; excludes native UI paint."
+		if *simulatedRTT > 0 {
+			result.Boundary += " SIMULATED resident propagation RTT: " + simulatedRTT.String() + "; not a WAN measurement."
+		}
+	}
+	result.CapacityWarmup = capacityWarmup.String()
+	result.FineQuality = *fineQuality
 	conn, err := link.socket(ctx)
 	if err != nil {
 		return fmt.Errorf("socket: %w", err)
@@ -599,7 +665,7 @@ func client(ctx context.Context) error {
 		_, data, err := socket.ReadMessage()
 		return data, time.Now(), err
 	}}
-	viewer := &rfbClient{in: reader, quality: *quality, compression: *compression, noContinuous: !*continuous, send: func(data []byte) error { return socket.WriteMessage(websocket.BinaryMessage, data) }}
+	viewer := &rfbClient{in: reader, quality: *quality, fineQuality: *fineQuality, compression: *compression, noContinuous: !*continuous, send: func(data []byte) error { return socket.WriteMessage(websocket.BinaryMessage, data) }}
 	if err := viewer.handshake(); err != nil {
 		return fmt.Errorf("rfb: %w", err)
 	}
@@ -608,6 +674,7 @@ func client(ctx context.Context) error {
 	var current *sample
 	var expected [3]byte
 	matched := false
+	frameSaved := false
 	found := make(chan struct{})
 	done := make(chan struct{}, 1)
 	viewer.onRect = func(x, y, w, h int, end int64) {
@@ -633,6 +700,13 @@ func client(ctx context.Context) error {
 	viewer.onUpdate = func(start, end, size int64) {
 		mu.Lock()
 		defer mu.Unlock()
+		update := viewer.updateStats
+		update.Finished, update.Bytes = time.Now(), size
+		if current != nil && matched {
+			update.SampleSeq = current.Seq
+		}
+		result.Updates = append(result.Updates, update)
+		result.FullRequests, result.DeltaRequests = viewer.fullRequests, viewer.deltaRequests
 		if current == nil || !matched {
 			return
 		}
@@ -640,6 +714,22 @@ func client(ctx context.Context) error {
 		current.DoneAt = time.Now()
 		current.RectEnd = end
 		current.ArrivedAt = times.at(end)
+		if *framePNG != "" && !frameSaved && current.Kind == "click" {
+			frameSaved = true
+			picture := image.NewRGBA(image.Rect(0, 0, viewer.width, viewer.height))
+			copy(picture.Pix, viewer.pixels)
+			for i := 3; i < len(picture.Pix); i += 4 {
+				picture.Pix[i] = 255
+			}
+			file, err := os.Create(*framePNG)
+			if err == nil {
+				err = png.Encode(file, picture)
+				file.Close()
+			}
+			if err != nil {
+				fmt.Fprintln(os.Stderr, "frame snapshot:", err)
+			}
+		}
 		current = nil
 		done <- struct{}{}
 	}
@@ -653,6 +743,24 @@ func client(ctx context.Context) error {
 		return errors.New("marker never appeared")
 	}
 	time.Sleep(*warmup)
+	var bulkBytes atomic.Int64
+	for i := 0; i < *bulkStreams; i++ {
+		bulk, err := link.bulkSocket(ctx)
+		if err != nil {
+			return fmt.Errorf("bulk stream: %w", err)
+		}
+		defer bulk.Close()
+		go func() {
+			buffer := make([]byte, 64<<10)
+			for {
+				n, err := bulk.Read(buffer)
+				bulkBytes.Add(int64(n))
+				if err != nil {
+					return
+				}
+			}
+		}()
+	}
 	startBytes, startTime := reader.total, time.Now()
 	var samples []*sample
 	seq := 0
@@ -706,7 +814,10 @@ func client(ctx context.Context) error {
 			fmt.Fprintf(os.Stderr, "%s %d: %v\n", s.Kind, s.Index, s.DoneAt.Sub(s.SentAt).Round(time.Millisecond))
 		}
 	}
-	result.ReceivedKBps = float64(reader.total-startBytes) / 1024 / time.Since(startTime).Seconds()
+	endTime := time.Now()
+	result.ReceivedKBps = float64(reader.total-startBytes) / 1024 / endTime.Sub(startTime).Seconds()
+	result.BulkStreams = *bulkStreams
+	result.BulkKBps = float64(bulkBytes.Load()) / 1024 / time.Since(startTime).Seconds()
 	socket.Close()
 	offsetAfter, _, _ := link.clock(20)
 	result.ClockDrift = offsetAfter - offset
@@ -864,7 +975,19 @@ func client(ctx context.Context) error {
 			}),
 		}
 	}
-	result.EgressKBps = egress(string(netData))
+	// Exclude capacity warmup and clock calibration from workload throughput.
+	var workloadNet strings.Builder
+	for _, line := range strings.Split(string(netData), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) != 2 {
+			continue
+		}
+		at, _ := strconv.ParseInt(fields[0], 10, 64)
+		if float64(at)/1e6-offset >= ms(startTime) && float64(at)/1e6-offset <= ms(endTime) {
+			workloadNet.WriteString(line + "\n")
+		}
+	}
+	result.EgressKBps = egress(workloadNet.String())
 	// perf-guard: one value per sample; a sample that never showed counts as
 	// the timeout, so a stall can't hide as a missing value.
 	name := *prefix
@@ -1016,6 +1139,7 @@ type remoteLink interface {
 	read(name string) ([]byte, error)
 	clock(n int) (offset, rtt float64, err error)
 	socket(ctx context.Context) (net.Conn, error)
+	bulkSocket(ctx context.Context) (net.Conn, error)
 	close()
 }
 
@@ -1029,7 +1153,7 @@ func startRemote(ctx context.Context) (*sshLink, error) {
 	if err != nil {
 		return nil, fmt.Errorf("ssh: %w", err)
 	}
-	command := fmt.Sprintf("%s -role server -home %s -profile %s -upload %d -animate=%t -budget %d -own-broker=%t -timeout %s", *remote, *home, *profile, *uploads, *animate, *budget, *ownBroker, (*deadline + time.Minute).String())
+	command := fmt.Sprintf("%s -role server -home %s -profile %s -upload %d -animate=%t -budget %d -own-broker=%t -capacity-warmup %s -timeout %s", *remote, *home, *profile, *uploads, *animate, *budget, *ownBroker, capacityWarmup.String(), (*deadline + time.Minute).String())
 	if *serviceEnv != "" {
 		command += " -service-env " + *serviceEnv
 	}
@@ -1052,6 +1176,9 @@ func (l *sshLink) read(name string) ([]byte, error) {
 func (l *sshLink) clock(n int) (float64, float64, error) { return syncClock(l.client, n) }
 func (l *sshLink) socket(ctx context.Context) (net.Conn, error) {
 	return l.transport.DialSocket(ctx, terminalstream.SocketComputer, "")
+}
+func (l *sshLink) bulkSocket(ctx context.Context) (net.Conn, error) {
+	return l.transport.DialSocket(ctx, terminalstream.SocketPreview, "")
 }
 func (l *sshLink) close() { l.transport.Close(); l.client.Close() }
 
@@ -1099,5 +1226,8 @@ func (l *localLink) read(name string) ([]byte, error) {
 func (l *localLink) clock(int) (float64, float64, error) { return 0, 0, nil }
 func (l *localLink) socket(ctx context.Context) (net.Conn, error) {
 	return computer.DialService(ctx, *home)
+}
+func (l *localLink) bulkSocket(context.Context) (net.Conn, error) {
+	return nil, errors.New("bulk streams require the resident SSH path")
 }
 func (l *localLink) close() { l.cancel(); stopService(*home) }

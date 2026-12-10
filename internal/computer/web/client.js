@@ -100,10 +100,12 @@ async function connect(resume = false, retrying = false) {
   rfb.scaleViewport = true;
   rfb.resizeSession = false;
   // FEN-708: the lowest JPEG quality gets a changed page to the Mac in the
-  // fewest bytes; TigerVNC re-sends those regions losslessly once the screen
+  // fewest bytes; TigerVNC refreshes those regions at higher quality once it
   // is still, so text sharpens a moment later instead of arriving late.
   rfb.qualityLevel = 0;
-  rfb.compressionLevel = 2;
+  // FEN-1295: level 1 avoids TigerVNC pixel-comparison fragmentation.
+  // Larger JPEG regions reduced changed-page bytes on the measured workload.
+  rfb.compressionLevel = 1;
   rfb.addEventListener('connect', () => {
     lastCanvas = target.querySelector('canvas');
     framePoll = setInterval(() => {
