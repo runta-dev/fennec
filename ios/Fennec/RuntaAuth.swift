@@ -110,6 +110,12 @@ final class RuntaAuth {
 
     /// True while redeeming a QR code from Fennec on the Mac (no browser sheet).
     private(set) var pairing = false
+    /// redeem was called and its own snapshot has not been applied yet. An
+    /// older snapshot from the watcher (a restore still finishing, common
+    /// right after the QR code switched environments) must not end the
+    /// pairing: the sign-in page then showed a bare spinner instead of the
+    /// waiting panel (FEN-1282).
+    private var redeemStarting = false
 
     /// Why Runta is not answering while the QR sign-in waits ("network" or
     /// "server"), nil while it answers (account.Snapshot.PollError).
@@ -140,13 +146,18 @@ final class RuntaAuth {
         qrLogin = true
         lastPollError = nil
         pairing = true
+        redeemStarting = true
         let core = self.core
         Task.detached {
             do {
                 let snapshot = try goCall { core.redeem(pairingURL, error: $0) }
-                await MainActor.run { self.apply(snapshot) }
+                await MainActor.run {
+                    self.redeemStarting = false
+                    self.apply(snapshot)
+                }
             } catch {
                 await MainActor.run {
+                    self.redeemStarting = false
                     self.pairing = false
                     self.status = .failed("That isn't a Fennec sign-in code.")
                 }
@@ -397,7 +408,7 @@ final class RuntaAuth {
         if case .failed = status, status != previous, let failureDetail {
             Self.logger.error("\(failureDetail, privacy: .public)")
         }
-        if !isAuthorizing { pairing = false }
+        if !isAuthorizing, !redeemStarting { pairing = false }
         if status == .signedIn, previous != .signedIn { Task { await loadProfile() } }
         // Signed out (or the key was rejected): the cached list was this account's.
         if previous == .signedIn, status != .signedIn, status != .restoring { SessionStore.clearListCache(environment); WorkspaceStore.clearCache(environment) }
