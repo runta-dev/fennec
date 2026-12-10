@@ -118,6 +118,46 @@ func TestRedeemPollsUntilApproved(t *testing.T) {
 	}
 }
 
+// FEN-1282: the iPhone's waiting screen must be able to say that Runta is not
+// answering, instead of spinning until the code expires.
+func TestRedeemReportsUnansweredPollsUntilOneIsAnswered(t *testing.T) {
+	old := minPollInterval
+	minPollInterval = 50 * time.Millisecond
+	defer func() { minPollInterval = old }()
+	var polls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if polls.Add(1) < 3 {
+			w.WriteHeader(503)
+			return
+		}
+		w.WriteHeader(400)
+		json.NewEncoder(w).Encode(map[string]any{"error": "authorization_pending"})
+	}))
+	defer server.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	m := New(ctx, &memoryCredentials{}, server.URL)
+	m.Redeem("device-secret")
+	wait := func(want string) {
+		t.Helper()
+		deadline := time.Now().Add(20 * time.Second)
+		for m.Snapshot().PollError != want && time.Now().Before(deadline) {
+			time.Sleep(10 * time.Millisecond)
+		}
+		if state := m.Snapshot(); state.PollError != want || state.Status != "authorizing" {
+			t.Fatalf("poll error %q status %s, want %q while authorizing", state.PollError, state.Status, want)
+		}
+	}
+	wait("server")
+	for polls.Load() < 3 {
+		time.Sleep(10 * time.Millisecond)
+	}
+	wait("")
+	server.CloseClientConnections()
+	server.Close()
+	wait("network")
+}
+
 func TestParsePairingURLRejectsOtherLinks(t *testing.T) {
 	for _, raw := range []string{"https://example.com#code=x&api=y", "fennec://pair#code=x", "fennec://pair?code=x&api=y"} {
 		if _, _, err := ParsePairingURL(raw); err == nil {

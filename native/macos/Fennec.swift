@@ -2029,7 +2029,8 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
                     }
                     self.pairingApprovalURL = approve
                     self.render("renderPairing",[["qr":qr,"expires_at":pairing["expires_at"] as? String ?? ""]])
-                    // The dashboard, normally already signed in, approves the iPhone in one click.
+                    // The dashboard, normally already signed in, approves the iPhone: the
+                    // person confirms the code there and clicks Authorize.
                     NSWorkspace.shared.open(approve)
                 case .failure(let error):
                     let code = (error as NSError).userInfo["FennecCode"] as? String ?? ""

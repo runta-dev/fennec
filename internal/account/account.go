@@ -37,6 +37,11 @@ type Snapshot struct {
 	// Detail is what the sign-in provider said about Error, when it said
 	// anything (Supabase's error_description); never a token.
 	Detail string `json:"detail,omitempty"`
+	// PollError says why the last token poll got no answer while Status is
+	// "authorizing": "network" (Runta was not reached) or "server" (Runta
+	// answered 5xx, 429 or 408). Polling goes on; it is empty again once a
+	// poll is answered, so a waiting screen can say what is wrong (FEN-1282).
+	PollError string `json:"poll_error,omitempty"`
 }
 
 type Manager struct {
@@ -558,6 +563,17 @@ func (m *Manager) Redeem(deviceCode string) Snapshot {
 	return m.state
 }
 
+// setPollError publishes why token polls for epoch go unanswered ("" once
+// one is answered), only when that changes.
+func (m *Manager) setPollError(epoch uint64, kind string) {
+	m.mu.Lock()
+	if m.state.Epoch == epoch && m.state.Status == "authorizing" && m.state.PollError != kind {
+		m.state.PollError = kind
+		m.notifyLocked()
+	}
+	m.mu.Unlock()
+}
+
 // minPollInterval is the server's minimum between token polls (a variable
 // so tests can poll faster).
 var minPollInterval = 5 * time.Second
@@ -606,16 +622,20 @@ func (m *Manager) pollTokenFrom(ctx context.Context, epoch uint64, deviceCode st
 			// until it expires, instead of ending the sign-in (FEN-662).
 			if status == 0 || errors.Is(err, context.DeadlineExceeded) || (status < 500 && errors.Is(err, io.ErrUnexpectedEOF)) {
 				m.setLoginTimeoutReason(epoch, loginTimeoutPollNetwork)
+				m.setPollError(epoch, "network")
 			} else {
 				m.setLoginTimeoutReason(epoch, loginTimeoutOther)
+				m.setPollError(epoch, "server")
 			}
 			continue
 		}
 		m.loginPollAnswered(epoch)
 		if status >= 500 || status == http.StatusTooManyRequests || status == http.StatusRequestTimeout {
 			m.setLoginTimeoutReason(epoch, loginTimeoutOther)
+			m.setPollError(epoch, "server")
 			continue
 		}
+		m.setPollError(epoch, "")
 		if status >= 200 && status < 300 && response.Token != "" {
 			m.credentialsMu.Lock()
 			defer m.credentialsMu.Unlock()

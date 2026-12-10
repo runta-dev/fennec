@@ -1287,6 +1287,22 @@
       "en-US": "No QR code in that image.",
       "zh-CN": "这张图片中没有二维码。"
     },
+    "ios.pairing_open_again": {
+      "en-US": "No page in the browser? Click Open again on your Mac",
+      "zh-CN": "浏览器里没有授权页？在 Mac 上点击“重新打开”"
+    },
+    "ios.pairing_no_network": {
+      "en-US": "Can't reach Runta. Check this iPhone's internet connection",
+      "zh-CN": "无法连接 Runta，请检查这台 iPhone 的网络连接"
+    },
+    "ios.pairing_no_response": {
+      "en-US": "Runta isn't responding. Cancel and scan again in a few minutes",
+      "zh-CN": "Runta 暂时没有响应，请取消后过几分钟再扫一次"
+    },
+    "ios.pairing_expired": {
+      "en-US": "This code expired. Click Retry on your Mac and scan the new code",
+      "zh-CN": "二维码已过期。请在 Mac 上点击“重试”，再扫新的二维码"
+    },
     "ui.ok": {
       "en-US": "OK",
       "ja": "OK",

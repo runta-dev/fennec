@@ -132,7 +132,7 @@ Analytics Engine dataset, and analysis-sharing switch described here.
 | `route` | Kind of request, for `op` = `request` | `sign_in`, `account`, `runtime`, `projects`, `threads`, `messages`, `send`, `computer` |
 | `first` | For `project_create`: whether this was the first project created on this install; for `owner_reply_persisted`: whether this was the run's first saved reply | `true`, `false` |
 | `attempts` | For `preparation`: how many passes it took. For a failed browser `login`: how many token polls Runta answered after the code was shown (absent when it ended before the code came back, so the browser was never opened; FEN-1219) | number |
-| `method` | For `login`: how you signed in | `apple`, `google`, `github`, `email`, `browser` |
+| `method` | For `login`: how you signed in (`qr`: the iPhone scanned the Mac's code, FEN-1282) | `apple`, `google`, `github`, `email`, `browser`, `qr` |
 | `step` | Sub-classification for some operations: `login` timeout cause (`code_expired` when browser authorization was not completed before expiry, `poll_network` when token polling failed on network errors until expiry, `other` for server retryable errors or other timeouts; FEN-1113); a canceled `login`: who ended it, `app` for Cancel in the app (or `fen`, iPhone), `denied` for Deny on the Runta page in the browser, `uninstall` when an uninstall stopped it; FEN-1219); `update_download` last stage; `channel_open_fresh` and `project_switch_fresh` cache status (`cache_hit` or `cache_miss`) | see `enums.step` |
 
 Operations (`op`):
