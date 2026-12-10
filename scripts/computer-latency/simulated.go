@@ -72,8 +72,12 @@ func startSimulated(ctx context.Context) (*simulatedLink, error) {
 	if binary == "" {
 		binary, _ = os.Executable()
 	}
-	command := exec.CommandContext(ctx, binary, "-role", "server", "-home", *home, "-profile", *profile,
-		"-service-env", *serviceEnv, "-budget", strconv.Itoa(*budget), "-timeout", deadline.String())
+	args := []string{"-role", "server", "-home", *home, "-profile", *profile,
+		"-service-env", *serviceEnv, "-budget", strconv.Itoa(*budget), "-timeout", deadline.String()}
+	if *keepProfile {
+		args = append(args, "-keep-profile=true")
+	}
+	command := exec.CommandContext(ctx, binary, args...)
 	input, err := command.StdinPipe()
 	if err != nil {
 		cancel()
@@ -120,6 +124,7 @@ func (l *simulatedLink) close() {
 	l.cancel()
 	l.command.Wait()
 	stopService(*home)
+	removeTempProfile(*profile)
 	if *budget > 0 {
 		stopPID(filepath.Join(*home, "broker", "broker.pid"))
 	}

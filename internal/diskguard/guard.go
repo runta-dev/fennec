@@ -40,7 +40,11 @@ type Config struct {
 	CargoTargetPressureCapMB int64
 	NpmCacheCapMB            int64
 	MiseCachePressureCapMB   int64
+	UvCacheCapMB             int64
+	UvCachePressureCapMB     int64
+	BrowserComputerDir       string
 	LogMaxBytes              int64
+	RelayLogMaxBytes         int64
 	DryRun                   bool
 	ForcePressure            bool
 	// CriticalPressure is set when disk usage is >= 90% or free space is < 3 GiB
@@ -85,8 +89,20 @@ func (c Config) withDefaults() Config {
 	if c.MiseCachePressureCapMB <= 0 {
 		c.MiseCachePressureCapMB = 256
 	}
+	if c.UvCacheCapMB <= 0 {
+		c.UvCacheCapMB = 512
+	}
+	if c.UvCachePressureCapMB <= 0 {
+		c.UvCachePressureCapMB = 256
+	}
+	if c.BrowserComputerDir == "" {
+		c.BrowserComputerDir = defaultBrowserComputerDir
+	}
 	if c.LogMaxBytes <= 0 {
 		c.LogMaxBytes = 5 * 1024 * 1024
+	}
+	if c.RelayLogMaxBytes <= 0 {
+		c.RelayLogMaxBytes = 32 * 1024 * 1024
 	}
 	if c.Now == nil {
 		c.Now = time.Now
@@ -1317,6 +1333,38 @@ func RotateLogs(ctx context.Context, cfg Config) StepResult {
 		res.FreedBytes += freed
 		res.Removed++
 	}
+	now := cfg.Now()
+	relayKeepCap := cfg.RelayLogMaxBytes / 2
+	if relayKeepCap <= 0 {
+		relayKeepCap = 16 * 1024 * 1024
+	}
+	if relayLogs, err := filepath.Glob(filepath.Join(cfg.Home, ".local", "fennec", "relay-*", "log")); err == nil {
+		for _, rl := range relayLogs {
+			info, err := os.Stat(rl)
+			if err == nil && info.Size() > cfg.RelayLogMaxBytes {
+				if cfg.DryRun {
+					res.FreedBytes += info.Size() - relayKeepCap
+					res.Removed++
+				} else if freed, err := trimRelayLogInPlace(rl, now, relayLogRetainAge, relayKeepCap); err == nil && freed > 0 {
+					res.FreedBytes += freed
+					res.Removed++
+				}
+			}
+			rot := rl + ".1"
+			if rotInfo, err := os.Stat(rot); err == nil {
+				logCoversRetain := false
+				if first, ok := firstRelayLogTime(rl); ok && now.Sub(first) >= relayLogRetainAge {
+					logCoversRetain = true
+				}
+				if logCoversRetain || now.Sub(rotInfo.ModTime()) >= relayLog1ExpireAge {
+					if err := safeRemoveAll(rot, cfg.Home, cfg.DryRun); err == nil {
+						res.FreedBytes += rotInfo.Size()
+						res.Removed++
+					}
+				}
+			}
+		}
+	}
 	if !cfg.DryRun {
 		_, _ = cfg.RunCmd(ctx, "journalctl", "--vacuum-size=100M")
 	}
@@ -1357,7 +1405,10 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 		TrimCargoTargets(ctx, cfg, activePaths, pressure),
 		TrimGoCache(ctx, cfg, activePaths, pressure),
 		TrimPackageCaches(cfg, pressure),
+		TrimUvCache(ctx, cfg, activePaths, pressure),
 		CleanTmp(cfg, statuses, activePaths, pressure),
+		CleanBrowserTestProfiles(cfg, statuses, activePaths, pressure),
+		CleanMacRelayReports(cfg, activePaths, pressure),
 		TrimFinishedThreadCaches(ctx, cfg, statuses, activePaths),
 		CleanOldTerminalBinaries(cfg, activePaths),
 		TrimOldAgentVersions(cfg, activePaths),

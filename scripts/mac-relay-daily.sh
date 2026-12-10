@@ -80,13 +80,28 @@ gzip -dc "$evidence/power.log.gz" > "$evidence/power.log.tmp" 2>> "$evidence/pow
 [ -s "$evidence/power.log.tmp" ]
 mv "$evidence/power.log.tmp" "$evidence/power.log"
 failure=cloud_collection_failed
-cp "$cloud" "$evidence/cloud.log"
-read -r first_cloud _ < "$evidence/cloud.log"
+cloud_sources=()
+if [ -s "$cloud.1" ]; then
+  cloud_sources+=("$cloud.1")
+fi
+if [ -s "$cloud" ]; then
+  cloud_sources+=("$cloud")
+fi
+[ "${#cloud_sources[@]}" -gt 0 ]
+read -r first_cloud _ < "${cloud_sources[0]}"
 cloud_start=$(date -d "$first_cloud" +%s)
 if [ "$cloud_start" -gt "$((end_epoch - 86400))" ]; then
   failure=cloud_history_incomplete
   exit 75
 fi
+start_utc=$(date -u -d "@$((end_epoch - 86400 - 300))" +%Y-%m-%dT%H:%M:%S)
+end_utc=$(date -u -d "@$((end_epoch + 300))" +%Y-%m-%dT%H:%M:%S)
+LC_ALL=C awk -v s="$start_utc" -v e="$end_utc" '
+  {
+    ts = substr($1, 1, 19)
+    if (ts >= s && ts <= e) print
+  }
+' "${cloud_sources[@]}" > "$evidence/cloud.log"
 failure=report_failed
 cloud_for_report="$evidence/cloud.log"
 if [ "$(wc -c < "$evidence/cloud.log")" -gt 209715200 ]; then

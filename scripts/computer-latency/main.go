@@ -59,6 +59,7 @@ var (
 	remote         = flag.String("remote", "", "absolute path of this program on the cloud computer")
 	home           = flag.String("home", "/root/.cache/computer-latency", "cloud: private home for the measured computer service")
 	profile        = flag.String("profile", "/var/lib/fennec-browser/.fennec-computer/latency-profile", "cloud: browser profile of the measured browser (never the shared one)")
+	keepProfile    = flag.Bool("keep-profile", false, "cloud: keep the temporary browser profile directory after the run")
 	samplesFlag    = flag.String("samples", "type:30,click:15", "workloads and counts, in order")
 	uploads        = flag.Int("upload", 0, "cloud: concurrent bulk uploads to run during the measurement, like agents sending prompts")
 	bulkStreams    = flag.Int("bulk-streams", 0, "concurrent file streams sharing the viewer's resident connection and broker")
@@ -115,7 +116,9 @@ func main() {
 		return
 	}
 	flag.Parse()
-	ctx, cancel := context.WithTimeout(context.Background(), *deadline)
+	sigCtx, stopSig := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	defer stopSig()
+	ctx, cancel := context.WithTimeout(sigCtx, *deadline)
 	defer cancel()
 	var err error
 	switch *role {
@@ -154,8 +157,23 @@ type serverInfo struct {
 // stdout (through the shared traffic broker), a separate computer service in
 // *home with its own browser profile, the synthetic page, and optional
 // concurrent uploads.
+func isDisposableProfile(path string) bool {
+	clean := filepath.Clean(path)
+	return strings.HasPrefix(clean, "/var/lib/fennec-browser/.fennec-computer/") &&
+		clean != "/var/lib/fennec-browser/.fennec-computer" &&
+		clean != "/var/lib/fennec-browser/.fennec-computer/profile" &&
+		!strings.HasSuffix(clean, "/profile")
+}
+
+func removeTempProfile(path string) {
+	if *keepProfile || !isDisposableProfile(path) {
+		return
+	}
+	_ = os.RemoveAll(filepath.Clean(path))
+}
+
 func serve(ctx context.Context) error {
-	if !strings.HasPrefix(*profile, "/var/lib/fennec-browser/.fennec-computer/") || strings.HasSuffix(filepath.Clean(*profile), "/profile") {
+	if !isDisposableProfile(*profile) {
 		return errors.New("refusing to measure in the shared browser profile")
 	}
 	userHome, err := os.UserHomeDir()
@@ -197,6 +215,7 @@ func serve(ctx context.Context) error {
 		return err
 	}
 	defer broker.Close()
+	defer removeTempProfile(*profile)
 	defer stopService(*home)
 	if *budget > 0 {
 		defer stopPID(filepath.Join(brokerHome, "broker.pid"))
@@ -1154,6 +1173,9 @@ func startRemote(ctx context.Context) (*sshLink, error) {
 		return nil, fmt.Errorf("ssh: %w", err)
 	}
 	command := fmt.Sprintf("%s -role server -home %s -profile %s -upload %d -animate=%t -budget %d -own-broker=%t -capacity-warmup %s -timeout %s", *remote, *home, *profile, *uploads, *animate, *budget, *ownBroker, capacityWarmup.String(), (*deadline + time.Minute).String())
+	if *keepProfile {
+		command += " -keep-profile=true"
+	}
 	if *serviceEnv != "" {
 		command += " -service-env " + *serviceEnv
 	}
@@ -1191,7 +1213,7 @@ func startLocal(ctx context.Context) (*localLink, error) {
 	if err := os.MkdirAll(*home, 0700); err != nil {
 		return nil, err
 	}
-	if !strings.HasPrefix(*profile, "/var/lib/fennec-browser/.fennec-computer/") || strings.HasSuffix(filepath.Clean(*profile), "/profile") {
+	if !isDisposableProfile(*profile) {
 		return nil, errors.New("refusing to measure in the shared browser profile")
 	}
 	os.Setenv("FENNEC_COMPUTER_PROFILE", *profile)
@@ -1230,4 +1252,4 @@ func (l *localLink) socket(ctx context.Context) (net.Conn, error) {
 func (l *localLink) bulkSocket(context.Context) (net.Conn, error) {
 	return nil, errors.New("bulk streams require the resident SSH path")
 }
-func (l *localLink) close() { l.cancel(); stopService(*home) }
+func (l *localLink) close() { l.cancel(); stopService(*home); removeTempProfile(*profile) }
