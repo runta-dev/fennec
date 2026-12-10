@@ -300,6 +300,9 @@ func planBrokerLaunch(ctx, operation context.Context, config brokerConfiguration
 	if !request.CloudWorkspace {
 		return launcher.LaunchPlan{}, fmt.Errorf("direct terminal requires cloud workspace")
 	}
+	// The client completes the reservation with the intent it sent, so the
+	// journal keeps that one; the cloud computer runs the resumed intent.
+	requested := intent
 	if intent, err = resumeCloudSession(operation, channel, intent); err != nil {
 		return launcher.LaunchPlan{}, err
 	}
@@ -315,7 +318,7 @@ func planBrokerLaunch(ctx, operation context.Context, config brokerConfiguration
 	} else {
 		control = shared.ControlPath()
 	}
-	if err := journal.Reserve(operation, intent); err != nil {
+	if err := journal.Reserve(operation, requested); err != nil {
 		return launcher.LaunchPlan{}, err
 	}
 	streamPath := ""
