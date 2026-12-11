@@ -162,6 +162,35 @@ t('after Confirm, step 2 shows the sync in progress with the current stage until
   assert.deepEqual(progress(), []);
 });
 
+t('after a configured reply, a stale or interim missing-model route does not flash Import from this Mac while the pass runs', () => {
+  for (const status of ['consent_required', 'model_selection_required', 'model_unavailable']) {
+    const s = load(); s.ctx.detectedAgents = [codex]; s.prefs({});
+    s.ctx.fennecPreparationStage = 'agents_installed'; s.ctx.renderPreparation({ stage: 'agents_installed', runtime_id: 'A', session_service_ready: 'true' });
+    const importShown = () => s.card.byClass('gs-fix').some(b => b.textContent === '[[i18n:ui.import_from_this_mac]]');
+    const note = () => s.card.byClass('gs-step')[1].byClass('loading-shimmer').map(n => n.textContent);
+    s.ctx.routeResults.set('codex', { agent: 'codex', status }); // from the pass before Confirm
+    s.ctx.renderAgentEnableResult({ agent: 'codex', status: 'pending' });
+    s.ctx.takeoverAgents = new Set(['codex']); s.ctx.renderTakeover();
+    s.ctx.renderAgentEnableResult({ agent: 'codex', status: 'configured' });
+    assert.equal(importShown(), false, status + ': before the pass shows up');
+    assert.deepEqual(note(), ['[[i18n:ui.configuring_agent_models]]'], status);
+    s.ctx.fennecPreparationStage = 'installing_codex'; s.ctx.renderPreparation({ stage: 'installing_codex', runtime_id: 'A', session_service_ready: 'true' });
+    assert.equal(importShown(), false, status + ': while the pass runs');
+    assert.deepEqual(note(), ['[[i18n:ui.installing_codex]]'], status);
+    // The pass finished and the route still has no model: now offer the import.
+    s.ctx.fennecPreparationStage = 'agents_installed'; s.ctx.renderPreparation({ stage: 'agents_installed', runtime_id: 'A', session_service_ready: 'true' });
+    assert.equal(importShown(), true, status + ': after the pass');
+  }
+  // With no pass seen, the wait running out also shows it.
+  const s = load(); s.ctx.detectedAgents = [codex]; s.prefs({});
+  s.ctx.fennecPreparationStage = 'agents_installed'; s.ctx.renderPreparation({ stage: 'agents_installed', runtime_id: 'A', session_service_ready: 'true' });
+  s.ctx.routeResults.set('codex', { agent: 'codex', status: 'model_unavailable' });
+  s.ctx.takeoverAgents = new Set(['codex']); s.ctx.renderAgentEnableResult({ agent: 'codex', status: 'configured' });
+  assert.equal(s.card.byClass('gs-fix').length, 0);
+  s.timers.at(-1)();
+  assert.equal(s.card.byClass('gs-fix')[0].textContent, '[[i18n:ui.import_from_this_mac]]');
+});
+
 t('a selected agent with a configured route keeps step 2 open until it is active', () => {
   const s = load(); s.ctx.openAgentDetail = () => {};
   s.ctx.detectedAgents = [codex]; s.ctx.fennecPreparationStage = 'agents_installed'; s.ctx.renderPreparation({ stage: 'agents_installed', session_service_ready: 'true' });

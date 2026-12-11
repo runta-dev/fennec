@@ -41,7 +41,9 @@
   let waitStarted = 0;
   let waitStage = '';
   let enableResult = null;
-  window.renderAgentEnableResult = value => { enableResult = value; trackWait(''); render(); };
+  // Whether the preparation pass started by the last enable has been seen running.
+  let enablePassSeen = false;
+  window.renderAgentEnableResult = value => { enableResult = value; enablePassSeen = false; trackWait(''); render(); };
   // The agent step 2 is configuring.
   let pendingShown = null;
   let coverage = null; // last renderTerminalCoverage reply
@@ -539,8 +541,15 @@
     pendingShown = pendingAgent || null;
     const routeStatus = pendingAgent && (enableResult?.agent === pendingAgent.id && enableResult.status !== 'configured'
       ? enableResult.status : routeResults.get(pendingAgent.id)?.status);
+    // After a configured reply, route results stay stale (from before Confirm)
+    // or interim until the pass it started finishes: a missing model then is
+    // still in progress unless that pass ended or the wait ran out.
+    const syncing = enableResult?.status === 'configured' && pendingAgent?.id === enableResult.agent;
+    if (syncing && !['', 'agents_installed'].includes(stage) && !preparationFailed) enablePassSeen = true;
+    const passSettled = enablePassSeen && (stage === 'agents_installed' || preparationFailed);
+    const interim = syncing && !passSettled && !waitExpired && ['model_unavailable', 'model_selection_required', 'consent_required'].includes(routeStatus);
     const failed = waiting === 'agents' ? discovery === 'failed'
-      : waiting === 'configuration' ? (routeStatus && !['pending', 'configured', 'configuring'].includes(routeStatus) ? routeStatus : false)
+      : waiting === 'configuration' ? (routeStatus && !interim && !['pending', 'configured', 'configuring'].includes(routeStatus) ? routeStatus : false)
       : waiting === 'cloud' && preparationFailed;
     trackWait(waiting);
     if (running && !started) requestCoverage(false, active);
