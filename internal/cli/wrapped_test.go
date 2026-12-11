@@ -1029,3 +1029,186 @@ func TestWrappedDefaultRenderAvoidsDownloads(t *testing.T) {
 		t.Fatal("accepted Downloads as an implicit output directory")
 	}
 }
+
+func TestClassifyAskSkipTable(t *testing.T) {
+	runErr := func(stderr string) error {
+		return &askRunError{err: errors.New("exit 1"), stderr: stderr, exitCode: 1}
+	}
+	cases := []struct {
+		name       string
+		agent      string
+		err        error
+		raw        string
+		wantReason string
+		wantLabel  string
+		forbid     []string
+	}{
+		{
+			name:       "codex broken install usr local",
+			agent:      "codex",
+			err:        runErr("Error: spawn /usr/local/lib/node_modules/@openai/codex/vendor/aarch64-apple-darwin/codex/codex ENOENT"),
+			wantReason: wrapped.SkipBrokenInstall,
+			wantLabel:  "Codex install is broken, reinstall it",
+			forbid:     []string{"/usr/local", "node_modules", "aarch64"},
+		},
+		{
+			name:       "codex broken install users path",
+			agent:      "codex",
+			err:        runErr("Error: spawn /Users/alex/.nvm/versions/node/v22/lib/node_modules/@openai/codex/vendor/aarch64-apple-darwin/codex/codex ENOENT"),
+			wantReason: wrapped.SkipBrokenInstall,
+			wantLabel:  "Codex install is broken, reinstall it",
+			forbid:     []string{"/Users", "alex", ".nvm", "node_modules"},
+		},
+		{
+			name:       "other agent broken install uses agent name",
+			agent:      "claude",
+			err:        runErr("Error: spawn /opt/homebrew/lib/node_modules/claude/vendor/claude ENOENT"),
+			wantReason: wrapped.SkipBrokenInstall,
+			wantLabel:  "Claude install is broken, reinstall it",
+			forbid:     []string{"/opt/homebrew", "node_modules"},
+		},
+		{
+			name:       "not signed in 401",
+			agent:      "codex",
+			err:        runErr("HTTP 401 Unauthorized: please log in"),
+			wantReason: wrapped.SkipNotSignedIn,
+			wantLabel:  "Not signed in",
+		},
+		{
+			name:       "rate limited",
+			agent:      "claude",
+			err:        runErr("Error: HTTP 429 Too Many Requests: rate limit exceeded"),
+			wantReason: wrapped.SkipRateLimited,
+			wantLabel:  "Rate limited or out of quota",
+		},
+		{
+			name:       "model unavailable",
+			agent:      "codex",
+			err:        runErr("Error: model_not_found: gpt-5-pro"),
+			wantReason: wrapped.SkipModelUnavailable,
+			wantLabel:  "Model unavailable",
+		},
+		{
+			name:       "network error",
+			agent:      "cursor",
+			err:        runErr("Error: getaddrinfo ENOTFOUND api.cursor.sh"),
+			wantReason: wrapped.SkipNetwork,
+			wantLabel:  "Network error",
+		},
+		{
+			name:       "timeout stderr",
+			agent:      "claude",
+			err:        runErr("Error: request timed out waiting for response"),
+			wantReason: wrapped.SkipTimeout,
+			wantLabel:  "Timed out",
+		},
+		{
+			name:       "cli too old",
+			agent:      "claude",
+			err:        runErr("error: unknown option '--no-session-persistence'"),
+			wantReason: wrapped.SkipCLITooOld,
+			wantLabel:  "CLI too old, update it",
+		},
+		{
+			name:       "not signed in false positive on model unauthorized",
+			agent:      "codex",
+			err:        runErr("Error: model gpt-5-pro is unauthorized for this plan"),
+			wantReason: wrapped.SkipModelUnavailable,
+			wantLabel:  "Model unavailable",
+		},
+		{
+			name:       "not signed in false positive on generic unauthorized",
+			agent:      "cursor",
+			err:        runErr("Error: permission denied: unauthorized workspace path"),
+			wantReason: wrapped.SkipFailed,
+			wantLabel:  "Error: permission denied: unauthorized workspace path",
+		},
+		{
+			name:       "redacts tokens",
+			agent:      "claude",
+			err:        runErr("Error: bad header Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig sk-proj-1234567890abcdef"),
+			wantReason: wrapped.SkipFailed,
+			wantLabel:  "Error: bad header [redacted] [redacted]",
+			forbid:     []string{"eyJhbGci", "payload", "sk-proj-1234567890abcdef"},
+		},
+		{
+			name:       "redacts macOS user path",
+			agent:      "codex",
+			err:        runErr("Error: cannot read /Users/alex/.codex/config.toml"),
+			wantReason: wrapped.SkipFailed,
+			wantLabel:  "Error: cannot read [path]",
+			forbid:     []string{"/Users", "alex", "config.toml"},
+		},
+		{
+			name:       "redacts linux home path",
+			agent:      "codex",
+			err:        runErr("Error: cannot read /home/sam/.config/codex/state.db"),
+			wantReason: wrapped.SkipFailed,
+			wantLabel:  "Error: cannot read [path]",
+			forbid:     []string{"/home", "sam", "state.db"},
+		},
+		{
+			name:       "drops raw JSON blob",
+			agent:      "claude",
+			err:        runErr(`{"error":{"type":"server_error","message":"internal"}}`),
+			wantReason: wrapped.SkipFailed,
+			wantLabel:  "Couldn't answer",
+			forbid:     []string{"server_error", `{"error"`},
+		},
+		{
+			name:       "strips prompt text",
+			agent:      "claude",
+			err:        runErr("Error: rejected input: " + wrapped.AskPrompt),
+			wantReason: wrapped.SkipFailed,
+			wantLabel:  "Error: rejected input",
+			forbid:     []string{"greeting card", "Year with Agents"},
+		},
+		{
+			name:       "caps over-long line at 80 chars",
+			agent:      "cursor",
+			err:        runErr("Error: the local agent process exited unexpectedly while initializing the sandbox workspace environment on this machine"),
+			wantReason: wrapped.SkipFailed,
+		},
+		{
+			name:       "non-English falls back to generic English label",
+			agent:      "claude",
+			err:        runErr("\u9519\u8bef: \u670d\u52a1\u4e0d\u53ef\u7528"),
+			wantReason: wrapped.SkipFailed,
+			wantLabel:  "Couldn't answer",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			skip, logDetail := classifyAskSkip(tc.agent, tc.err, tc.raw, false, 90*time.Second)
+			if skip.Reason != tc.wantReason {
+				t.Fatalf("reason = %q, want %q (logDetail=%q)", skip.Reason, tc.wantReason, logDetail)
+			}
+			rows := wrapped.SkipHintRows([]wrapped.AskSkip{skip})
+			if len(rows) != 1 {
+				t.Fatalf("rows = %+v", rows)
+			}
+			label := rows[0].Error
+			if tc.wantLabel != "" && label != tc.wantLabel {
+				t.Fatalf("label = %q, want %q", label, tc.wantLabel)
+			}
+			if len(label) > 80 {
+				t.Fatalf("label exceeds 80 chars (%d): %q", len(label), label)
+			}
+			if tc.name == "caps over-long line at 80 chars" && !strings.HasSuffix(label, "...") {
+				t.Fatalf("expected truncated label ending with ..., got %q", label)
+			}
+			for _, bad := range tc.forbid {
+				if strings.Contains(label, bad) {
+					t.Errorf("card label leaks %q: %q", bad, label)
+				}
+				if strings.Contains(logDetail, bad) && tc.name != "drops raw JSON blob" {
+					t.Errorf("log detail leaks %q: %q", bad, logDetail)
+				}
+			}
+		})
+	}
+	if looksSignedOut("You chased down every unauthorized bug with calm focus.") {
+		t.Fatal("looksSignedOut misfired on normal quote containing unauthorized")
+	}
+}

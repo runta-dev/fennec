@@ -159,7 +159,8 @@ func RefreshStory(path string) error {
 	if err != nil {
 		return err
 	}
-	if bytes.Equal(page[start:end], js) {
+	head := upgradeDesktopSkipHint(page[:start])
+	if bytes.Equal(head, page[:start]) && bytes.Equal(page[start:end], js) {
 		return nil
 	}
 	tempName := ".wrapped-page-" + rand.Text()
@@ -168,7 +169,7 @@ func RefreshStory(path string) error {
 		return err
 	}
 	defer dir.Remove(tempName)
-	_, err = io.Copy(tmp, io.MultiReader(bytes.NewReader(page[:start]), bytes.NewReader(js), bytes.NewReader(page[end:])))
+	_, err = io.Copy(tmp, io.MultiReader(bytes.NewReader(head), bytes.NewReader(js), bytes.NewReader(page[end:])))
 	closeErr := tmp.Close()
 	if err != nil {
 		return err
@@ -177,4 +178,18 @@ func RefreshStory(path string) error {
 		return closeErr
 	}
 	return dir.Rename(tempName, name)
+}
+
+// upgradeDesktopSkipHint replaces CLI rerun hints in a cached page when the
+// desktop app reopens it, so a CLI-written or older page never tells an app
+// user to run the CLI.
+func upgradeDesktopSkipHint(head []byte) []byte {
+	desktop := []byte(`<div class="nskip-rerun">` + wrapped.SkipDesktopHint + `</div>`)
+	for _, cli := range [][]byte{
+		[]byte(`<div class="nskip-rerun">Then rerun <code>` + wrapped.SkipRerunCommand + `</code></div>`),
+		[]byte(`<div class="nskip-rerun">Then rerun <code>fen wrapped</code></div>`),
+	} {
+		head = bytes.ReplaceAll(head, cli, desktop)
+	}
+	return head
 }

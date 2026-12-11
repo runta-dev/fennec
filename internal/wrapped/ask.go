@@ -44,26 +44,45 @@ type AgentQuote struct {
 	Line  string `json:"line"`
 }
 
-// Skip reasons an asked agent can end with. The terminal prints the
-// detailed reason; the card only ever shows FriendlySkip.
+// Skip reasons an asked agent can end with. The terminal and app log record
+// the redacted detail; the card shows SkipHintRows / FriendlySkip.
 const (
-	SkipNotFound    = "not_found"
-	SkipNotSignedIn = "not_signed_in"
-	SkipTimeout     = "timeout"
-	SkipEmpty       = "empty"
-	SkipRejected    = "rejected"
-	SkipFailed      = "failed"
+	SkipNotFound         = "not_found"
+	SkipNotSignedIn      = "not_signed_in"
+	SkipBrokenInstall    = "broken_install"
+	SkipRateLimited      = "rate_limited"
+	SkipModelUnavailable = "model_unavailable"
+	SkipNetwork          = "network"
+	SkipTimeout          = "timeout"
+	SkipCLITooOld        = "cli_too_old"
+	SkipEmpty            = "empty"
+	SkipRejected         = "rejected"
+	SkipFailed           = "failed"
 )
 
 // AskSkip is an asked agent that returned no usable note.
 type AskSkip struct {
 	Agent  string `json:"agent"`
 	Reason string `json:"reason"`
+	Detail string `json:"detail,omitempty"`
 }
 
 // AgentName is the short name the cards and skip reasons use: Claude, not
 // Claude Code.
 func AgentName(agent string) string { return displayNames[agent] }
+
+// SkipBrokenInstallLabel names the broken-install message for an agent row,
+// e.g. "Codex install is broken, reinstall it".
+func SkipBrokenInstallLabel(agent string) string {
+	name := AgentName(agent)
+	if name == "" {
+		name = strings.TrimSpace(agent)
+	}
+	if name == "" {
+		return "Install is broken, reinstall it"
+	}
+	return name + " install is broken, reinstall it"
+}
 
 // AskLoginCommand is the vendor login argv the card can show, built from the
 // same BinaryName + NativeLoginCommand args as setup.native_login.go.
@@ -102,12 +121,26 @@ func FriendlySkip(s AskSkip) string {
 			return name + " isn't signed in, try `" + cmd + "`"
 		}
 		return "sign in to " + name
+	case SkipBrokenInstall:
+		return SkipBrokenInstallLabel(s.Agent)
+	case SkipRateLimited:
+		return name + " is rate limited or out of quota, rerun"
+	case SkipModelUnavailable:
+		return name + "'s model is unavailable, rerun"
+	case SkipNetwork:
+		return name + " hit a network error, rerun"
 	case SkipTimeout:
 		return name + " timed out, rerun"
+	case SkipCLITooOld:
+		return name + " CLI is too old, update it"
 	case SkipEmpty:
 		return name + " had nothing to say, rerun"
 	case SkipRejected:
 		return name + "'s note didn't fit the card, rerun"
+	case SkipFailed:
+		if detail := SanitizeSkipDetail(s.Detail); detail != "" {
+			return name + ": " + detail + ", rerun"
+		}
 	}
 	return name + " couldn't answer, rerun"
 }
@@ -143,8 +176,18 @@ func SkipErrorLabel(reason string) string {
 	switch reason {
 	case SkipNotSignedIn:
 		return "Not signed in"
+	case SkipBrokenInstall:
+		return "Install is broken, reinstall it"
+	case SkipRateLimited:
+		return "Rate limited or out of quota"
+	case SkipModelUnavailable:
+		return "Model unavailable"
+	case SkipNetwork:
+		return "Network error"
 	case SkipTimeout:
 		return "Timed out"
+	case SkipCLITooOld:
+		return "CLI too old, update it"
 	case SkipNotFound:
 		return "CLI not found"
 	case SkipEmpty:
@@ -156,9 +199,22 @@ func SkipErrorLabel(reason string) string {
 	}
 }
 
+func skipRowError(s AskSkip) string {
+	switch s.Reason {
+	case SkipBrokenInstall:
+		return SkipBrokenInstallLabel(s.Agent)
+	case SkipFailed:
+		if detail := SanitizeSkipDetail(s.Detail); detail != "" {
+			return detail
+		}
+	}
+	return SkipErrorLabel(s.Reason)
+}
+
 // SkipAction is what the HTML row shows after the error: a real login argv
-// (chip=true) from AskLoginCommand, plain "sign in" when that is empty, or
-// plain "rerun" for every other reason. Invents no argv.
+// (chip=true) from AskLoginCommand, plain "sign in" when that is empty,
+// empty when the error label already carries the action, or plain "rerun"
+// for every other reason. Invents no argv.
 func SkipAction(s AskSkip) (action string, chip bool) {
 	switch s.Reason {
 	case SkipNotSignedIn:
@@ -166,6 +222,8 @@ func SkipAction(s AskSkip) (action string, chip bool) {
 			return cmd, true
 		}
 		return "sign in", false
+	case SkipBrokenInstall, SkipCLITooOld:
+		return "", false
 	default:
 		return "rerun", false
 	}
@@ -174,8 +232,8 @@ func SkipAction(s AskSkip) (action string, chip bool) {
 // SkipHintRow is one failed agent's row on the HTML greeting card.
 type SkipHintRow struct {
 	Agent  string // agent id for the icon
-	Error  string // SkipErrorLabel
-	Action string // command, "sign in", or "rerun"
+	Error  string // skipRowError
+	Action string // command, "sign in", "rerun", or ""
 	Chip   bool   // true when Action is a <code> command
 }
 
@@ -190,12 +248,128 @@ func SkipHintRows(skips []AskSkip) []SkipHintRow {
 		action, chip := SkipAction(s)
 		out = append(out, SkipHintRow{
 			Agent:  s.Agent,
-			Error:  SkipErrorLabel(s.Reason),
+			Error:  skipRowError(s),
 			Action: action,
 			Chip:   chip,
 		})
 	}
 	return out
+}
+
+const maxSkipDetailChars = 80
+
+var (
+	skipSecretRe     = regexp.MustCompile(`(?i)(bearer\s+\S+|(api[_-]?key|access[_-]?key|token|secret|password|cookie|authorization|session)["']?\s*[=:]\s*(bearer\s+|basic\s+)?\S+|sk[-_][a-z0-9_-]{8,}|gh[pousr]_[a-z0-9]{8,}|github_pat_[a-z0-9_]{8,}|xox[baprs]-[a-z0-9-]{8,}|AKIA[0-9A-Z]{16}|eyJ[a-z0-9_-]{10,}(\.[a-z0-9_-]+)*|[a-z0-9_-]{32,})`)
+	skipHomeRe       = regexp.MustCompile(`(?i)(/Users/|/home/|/root\b|~/|[a-z]:\\Users\\)\S*`)
+	skipInlineJSONRe = regexp.MustCompile(`(\{[^}]*"[^"]+"\s*:.*|\[[^\]]*\{.*)`)
+	askPromptClauses = []string{
+		strings.ToLower(AskPromptMarker),
+		"you're writing a short note for this user's year with agents",
+		"like signing a friend's greeting card",
+		"say how it feels to work with them",
+		"keep it general: no dates, numbers, project names",
+		"plain text, one line, no quotes or markdown",
+	}
+)
+
+func firstNonEmptySkipLine(s string) string {
+	for _, line := range strings.Split(s, "\n") {
+		if t := strings.TrimSpace(line); t != "" {
+			return t
+		}
+	}
+	return ""
+}
+
+func stripAskPromptText(s string) string {
+	lower := strings.ToLower(s)
+	cut := len(s)
+	for _, clause := range askPromptClauses {
+		if idx := strings.Index(lower, clause); idx >= 0 && idx < cut {
+			cut = idx
+		}
+	}
+	if cut < len(s) {
+		s = strings.TrimRight(s[:cut], " :;,-\"'")
+	}
+	return s
+}
+
+// RedactSkipLine keeps a single error line safe for logs and terminals:
+// no tokens, cookies, bearer values, API keys, long secret-like strings,
+// home paths, or prompt text.
+func RedactSkipLine(s string) string {
+	s = firstNonEmptySkipLine(s)
+	if s == "" {
+		return ""
+	}
+	s = stripAskPromptText(s)
+	s = skipSecretRe.ReplaceAllString(s, "[redacted]")
+	s = skipHomeRe.ReplaceAllString(s, "[path]")
+	s = strings.TrimSpace(s)
+	if utf8.RuneCountInString(s) > 160 {
+		s = string([]rune(s)[:157]) + "..."
+	}
+	return s
+}
+
+// SanitizeSkipDetail turns an unclassified first error line into a short,
+// English-only fallback label for the card (<= 80 chars). Returns "" when
+// the line is raw JSON, non-English, or leaves no safe text after redaction.
+func SanitizeSkipDetail(s string) string {
+	s = firstNonEmptySkipLine(s)
+	if s == "" || strings.HasPrefix(s, "{") || strings.HasPrefix(s, "[") {
+		return ""
+	}
+	s = skipInlineJSONRe.ReplaceAllString(s, "")
+	s = stripAskPromptText(s)
+	s = skipSecretRe.ReplaceAllString(s, "[redacted]")
+	s = skipHomeRe.ReplaceAllString(s, "[path]")
+
+	var b strings.Builder
+	b.Grow(len(s))
+	for _, r := range s {
+		if unicode.IsLetter(r) && r > 0x7f {
+			return ""
+		}
+		switch r {
+		case '\u2018', '\u2019':
+			b.WriteByte('\'')
+		case '\u201c', '\u201d':
+			b.WriteByte('"')
+		case '\u2013', '\u2014':
+			b.WriteByte(' ')
+		default:
+			if r >= 0x20 && r <= 0x7e {
+				b.WriteRune(r)
+			} else if unicode.IsSpace(r) {
+				b.WriteByte(' ')
+			}
+		}
+	}
+	s = strings.Join(strings.Fields(b.String()), " ")
+	s = strings.TrimRight(s, " :;,-")
+	if s == "" || !hasMeaningfulSkipWords(s) {
+		return ""
+	}
+	if len(s) > maxSkipDetailChars {
+		s = strings.TrimRight(s[:maxSkipDetailChars-3], " :;,-") + "..."
+	}
+	return s
+}
+
+func hasMeaningfulSkipWords(s string) bool {
+	stripped := strings.ReplaceAll(s, "[redacted]", " ")
+	stripped = strings.ReplaceAll(stripped, "[path]", " ")
+	for _, tok := range strings.FieldsFunc(stripped, func(r rune) bool { return !((r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z')) }) {
+		switch strings.ToLower(tok) {
+		case "", "error", "err", "failed", "at", "in":
+			continue
+		default:
+			return true
+		}
+	}
+	return false
 }
 
 func lastUsedTime(s Stats) time.Time {

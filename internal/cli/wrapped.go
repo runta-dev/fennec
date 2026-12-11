@@ -17,7 +17,6 @@ import (
 	"strings"
 	"syscall"
 	"time"
-	"unicode/utf8"
 
 	"fennec/internal/wrapped"
 	"fennec/internal/wrapped/render"
@@ -44,6 +43,7 @@ type wrappedIO struct {
 	askTimeout       time.Duration
 	resolveAgent     func(agent string) bool
 	askAgent         func(ctx context.Context, agent, prompt string) (string, error)
+	onSkip           func(agent, reason, detail string)
 }
 
 // wrappedCommand builds the local year in review. It asks before reading;
@@ -582,9 +582,12 @@ func askLocalAgents(report *wrapped.Report, w wrappedIO, progress askProgress) {
 	}
 	var quotes []wrapped.AgentQuote
 	var skips []wrapped.AskSkip
-	skip := func(agent, reason, detail string) {
-		fmt.Fprintf(w.stderr, "%s skipped: %s\n", agentDisplayName(agent), detail)
-		skips = append(skips, wrapped.AskSkip{Agent: agent, Reason: reason})
+	skip := func(s wrapped.AskSkip, detail string) {
+		fmt.Fprintf(w.stderr, "%s skipped: %s\n", agentDisplayName(s.Agent), detail)
+		if w.onSkip != nil {
+			w.onSkip(s.Agent, s.Reason, detail)
+		}
+		skips = append(skips, s)
 	}
 	total := len(candidates)
 	for i, agent := range candidates {
@@ -601,8 +604,8 @@ func askLocalAgents(report *wrapped.Report, w wrappedIO, progress askProgress) {
 			quotes = append(quotes, wrapped.AgentQuote{Agent: agent, Line: line})
 			continue
 		}
-		reason, detail := askSkipReason(agent, err, raw, rejected, timeout)
-		skip(agent, reason, detail)
+		s, detail := classifyAskSkip(agent, err, raw, rejected, timeout)
+		skip(s, detail)
 	}
 	report.ApplyAskResults(quotes, skips)
 }
@@ -689,42 +692,187 @@ func runLocalAgentAskEnv(ctx context.Context, exe, agent, prompt string, env []s
 	return out, nil
 }
 
-// askSkipReason is the skip code for the card and the detailed reason for
-// the terminal. A failed process shows its exit code and first stderr line,
-// redacted.
+// askSkipReason returns the classified skip code and redacted detail.
 func askSkipReason(agent string, err error, raw string, rejected bool, timeout time.Duration) (string, string) {
+	skip, detail := classifyAskSkip(agent, err, raw, rejected, timeout)
+	return skip.Reason, detail
+}
+
+// classifyAskSkip maps an agent ask failure to a structured AskSkip (card) and
+// a redacted single-line detail (terminal stderr and wrapped-launch.log).
+func classifyAskSkip(agent string, err error, raw string, rejected bool, timeout time.Duration) (wrapped.AskSkip, string) {
 	var ar *askRunError
 	errors.As(err, &ar)
 	all := raw
 	if ar != nil {
 		all = ar.stdout + "\n" + ar.stderr
+	} else if err != nil {
+		all = raw + "\n" + err.Error()
 	}
 	switch {
 	case errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled):
-		return wrapped.SkipTimeout, "timed out after " + timeout.Round(time.Second).String()
-	case looksSignedOut(all):
-		return wrapped.SkipNotSignedIn, "not signed in"
+		return wrapped.AskSkip{Agent: agent, Reason: wrapped.SkipTimeout}, "timed out after " + timeout.Round(time.Second).String()
+	case err != nil && looksBrokenInstall(all):
+		return wrapped.AskSkip{Agent: agent, Reason: wrapped.SkipBrokenInstall}, exitLogDetail(ar, wrapped.SkipBrokenInstallLabel(agent))
 	case ar != nil && strings.Contains(ar.stderr, "is not installed"):
-		return wrapped.SkipNotFound, agentCLIName(agent) + " CLI not found"
+		return wrapped.AskSkip{Agent: agent, Reason: wrapped.SkipNotFound}, agentCLIName(agent) + " CLI not found"
+	case err != nil && looksCLITooOld(all):
+		return wrapped.AskSkip{Agent: agent, Reason: wrapped.SkipCLITooOld}, exitLogDetail(ar, "CLI too old, update it")
+	case err != nil && looksModelUnavailable(all):
+		return wrapped.AskSkip{Agent: agent, Reason: wrapped.SkipModelUnavailable}, exitLogDetail(ar, "model unavailable")
+	case err != nil && looksRateLimited(all):
+		return wrapped.AskSkip{Agent: agent, Reason: wrapped.SkipRateLimited}, exitLogDetail(ar, "rate limited or out of quota")
+	case looksSignedOut(all):
+		return wrapped.AskSkip{Agent: agent, Reason: wrapped.SkipNotSignedIn}, "not signed in"
+	case err != nil && looksNetworkError(all):
+		return wrapped.AskSkip{Agent: agent, Reason: wrapped.SkipNetwork}, exitLogDetail(ar, "network error")
+	case err != nil && looksTimedOut(all):
+		return wrapped.AskSkip{Agent: agent, Reason: wrapped.SkipTimeout}, exitLogDetail(ar, "timed out")
 	case ar != nil:
-		detail := fmt.Sprintf("exit %d", ar.exitCode)
-		if first := firstNonEmptyLine(ar.stderr); first != "" {
-			detail += ": " + redactAskLine(first)
+		first := firstNonEmptyLine(ar.stderr)
+		if first == "" {
+			first = firstNonEmptyLine(ar.stdout)
 		}
-		return wrapped.SkipFailed, detail
+		detail := fmt.Sprintf("exit %d", ar.exitCode)
+		if red := redactAskLine(first); red != "" {
+			detail += ": " + red
+		}
+		return wrapped.AskSkip{Agent: agent, Reason: wrapped.SkipFailed, Detail: wrapped.SanitizeSkipDetail(first)}, detail
 	case err != nil:
-		return wrapped.SkipFailed, redactAskLine(err.Error())
+		msg := err.Error()
+		return wrapped.AskSkip{Agent: agent, Reason: wrapped.SkipFailed, Detail: wrapped.SanitizeSkipDetail(msg)}, redactAskLine(msg)
 	case rejected:
-		return wrapped.SkipRejected, "the note had numbers, dates or names, so it was left off the card"
+		return wrapped.AskSkip{Agent: agent, Reason: wrapped.SkipRejected}, "the note had numbers, dates or names, so it was left off the card"
 	}
-	return wrapped.SkipEmpty, "returned empty output"
+	return wrapped.AskSkip{Agent: agent, Reason: wrapped.SkipEmpty}, "returned empty output"
+}
+
+func exitLogDetail(ar *askRunError, label string) string {
+	if ar != nil {
+		return fmt.Sprintf("exit %d: %s", ar.exitCode, label)
+	}
+	return label
+}
+
+var (
+	askSpawnENOENTRe = regexp.MustCompile(`(?i)\bspawn\s+\S+[^\n]*\bENOENT\b`)
+	askHTTP429Re     = regexp.MustCompile(`(?i)\b(http|status|code|error)\s*[:=]?\s*429\b|\b429\s+too\s+many\b|"status"\s*:\s*429\b`)
+	askHTTP529Re     = regexp.MustCompile(`(?i)\b(http|status|code|error)\s*[:=]?\s*529\b|\b529\s+overloaded\b`)
+)
+
+func looksBrokenInstall(text string) bool {
+	if askSpawnENOENTRe.MatchString(text) {
+		return true
+	}
+	lower := strings.ToLower(text)
+	return strings.Contains(lower, "vendor") &&
+		(strings.Contains(lower, "binary") || strings.Contains(lower, "executable")) &&
+		(strings.Contains(lower, "missing") || strings.Contains(lower, "not found") || strings.Contains(lower, "enoent") || strings.Contains(lower, "no such file"))
+}
+
+func looksCLITooOld(text string) bool {
+	lower := strings.ToLower(text)
+	for _, s := range []string{
+		"unknown option", "unknown flag", "unrecognized option", "unrecognized flag",
+		"unexpected argument", "flag provided but not defined", "unsupported flag",
+		"unsupported option", "unknown command", "cli is too old", "cli too old",
+		"version is too old", "upgrade required",
+	} {
+		if strings.Contains(lower, s) {
+			return true
+		}
+	}
+	return false
+}
+
+func looksModelUnavailable(text string) bool {
+	lower := strings.ToLower(text)
+	for _, s := range []string{
+		"model_not_found", "model not found", "model is not available", "model unavailable",
+		"model is not supported", "unsupported model", "does not exist or you do not have access",
+		"do not have access to the model", "no access to model", "not have access to model",
+		"unknown model", "invalid model", "model is deprecated", "model has been deprecated",
+	} {
+		if strings.Contains(lower, s) {
+			return true
+		}
+	}
+	for _, line := range strings.Split(lower, "\n") {
+		if !strings.Contains(line, "model") {
+			continue
+		}
+		for _, bad := range []string{"unauthorized", "not allowed", "not enabled", "retired", "not available"} {
+			if strings.Contains(line, bad) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func looksRateLimited(text string) bool {
+	if askHTTP429Re.MatchString(text) || askHTTP529Re.MatchString(text) {
+		return true
+	}
+	lower := strings.ToLower(text)
+	for _, s := range []string{
+		"rate limit", "rate_limit", "ratelimit", "too many requests",
+		"quota exceeded", "insufficient_quota", "out of quota", "usage limit",
+		"exceeded your current quota", "credit balance is too low", "out of credits",
+		"overloaded_error", "capacity exceeded",
+	} {
+		if strings.Contains(lower, s) {
+			return true
+		}
+	}
+	return false
+}
+
+func looksNetworkError(text string) bool {
+	lower := strings.ToLower(text)
+	for _, s := range []string{
+		"enotfound", "econnrefused", "econnreset", "ehostunreach", "enetunreach",
+		"eai_again", "etimedout", "fetch failed", "network error", "network unreachable",
+		"no internet", "getaddrinfo", "no such host", "connection refused",
+		"connection reset", "dial tcp", "socket hang up", "tls handshake",
+		"certificate verify failed", "unable to verify the first certificate",
+		"self-signed certificate",
+	} {
+		if strings.Contains(lower, s) {
+			return true
+		}
+	}
+	return strings.Contains(lower, "dns") &&
+		(strings.Contains(lower, "lookup") || strings.Contains(lower, "error") || strings.Contains(lower, "failed") || strings.Contains(lower, "resolve"))
+}
+
+func looksTimedOut(text string) bool {
+	lower := strings.ToLower(text)
+	for _, s := range []string{
+		"timed out", "timeout exceeded", "deadline exceeded",
+		"request timeout", "gateway timeout", "504 gateway",
+	} {
+		if strings.Contains(lower, s) {
+			return true
+		}
+	}
+	return false
 }
 
 // looksSignedOut reports an agent CLI's sign-in message. Claude prints its
-// own on stdout, so stdout and stderr are both checked.
+// own on stdout, so stdout and stderr are both checked. Avoids bare
+// "unauthorized", which misfires on model/plan/path permission errors and
+// normal agent replies.
 func looksSignedOut(text string) bool {
 	lower := strings.ToLower(text)
-	for _, s := range []string{"not logged in", "please run /login", "please log in", "please login", "not signed in", "authentication required", "unauthorized", "invalid api key", "login required"} {
+	for _, s := range []string{
+		"not logged in", "please run /login", "please log in", "please login",
+		"not signed in", "login required", "authentication required",
+		"authentication failed", "invalid api key", "invalid_api_key",
+		"missing api key", "api key not found", "not authenticated",
+		"unauthenticated", "401 unauthorized", "status 401", "http 401",
+		"error 401", "status code 401", `"status":401`, `"status": 401`,
+	} {
 		if strings.Contains(lower, s) {
 			return true
 		}
@@ -741,19 +889,9 @@ func firstNonEmptyLine(s string) string {
 	return ""
 }
 
-var (
-	askSecretRe = regexp.MustCompile(`(?i)(bearer\s+\S+|(api[_-]?key|token|secret|password|cookie|authorization|session)["']?\s*[=:]\s*(bearer\s+|basic\s+)?\S+|sk-[a-z0-9_-]{8,}|gh[pousr]_[a-z0-9]{8,}|eyJ[a-z0-9_-]{10,}(\.[a-z0-9_-]+)*|[a-z0-9_-]{32,})`)
-	askHomeRe   = regexp.MustCompile(`(/Users/|/home/|/root\b|~/)\S*`)
-)
-
-// redactAskLine keeps a stderr line safe for the terminal: no tokens,
-// cookies, bearer values, API keys, long secret-like strings or home paths.
+// redactAskLine keeps a stderr line safe for terminals and logs: no tokens,
+// cookies, bearer values, API keys, long secret-like strings, home paths, or
+// prompt text.
 func redactAskLine(s string) string {
-	s = strings.TrimSpace(s)
-	s = askSecretRe.ReplaceAllString(s, "[redacted]")
-	s = askHomeRe.ReplaceAllString(s, "[path]")
-	if utf8.RuneCountInString(s) > 160 {
-		s = string([]rune(s)[:157]) + "..."
-	}
-	return s
+	return wrapped.RedactSkipLine(s)
 }

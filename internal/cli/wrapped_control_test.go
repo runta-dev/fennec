@@ -560,3 +560,152 @@ func TestDesktopRegenerateOpensNewDocument(t *testing.T) {
 		lastPath, lastDeck = path, deck
 	}
 }
+
+func TestDesktopAppPathNeverShowsCLIRerunHint(t *testing.T) {
+	home := t.TempDir()
+	cache := t.TempDir()
+	r := newWrappedRunner(home)
+	r.newRun = nil
+	r.io.cacheDir = cache
+	r.io.chrome = func(string, string) string { return "" }
+	r.io.detect = func(string) []string { return []string{"claude"} }
+	r.io.collect = func(string, wrapped.Options) wrapped.Report {
+		rep := wrapped.Report{
+			Year: 2026,
+			Agents: map[string]wrapped.Stats{
+				"claude": {Sessions: 4, LastDate: "2026-12-01"},
+			},
+			Cards: []wrapped.Card{{ID: "cover", Lines: []string{"2026"}}},
+		}
+		return rep
+	}
+	r.io.resolveAgent = func(string) bool { return true }
+	r.io.askAgent = func(context.Context, string, string) (string, error) {
+		return "", &askRunError{err: errors.New("exit 1"), stderr: "Not logged in", exitCode: 1}
+	}
+	var opened []string
+	r.io.open = func(path string) error {
+		opened = append(opened, path)
+		return nil
+	}
+
+	if _, err := r.open(context.Background(), json.RawMessage(`{"read_consent":true,"ask_agents":true}`)); err != nil {
+		t.Fatal(err)
+	}
+	view := waitWrappedJob(r, 5*time.Second)
+	if view.State != "done" || view.Result == nil {
+		t.Fatalf("open: %+v", view)
+	}
+	assertNoFenYearInNotes := func(t *testing.T, pagePath string) {
+		t.Helper()
+		raw, err := os.ReadFile(pagePath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		page := string(raw)
+		start := strings.Index(page, `<section class="card cn"`)
+		if start < 0 {
+			t.Fatalf("missing notes card in %s", pagePath)
+		}
+		end := strings.Index(page[start:], `</section>`)
+		if end < 0 {
+			t.Fatalf("unterminated notes card in %s", pagePath)
+		}
+		notesCard := page[start : start+end]
+		if !strings.Contains(notesCard, wrapped.SkipDesktopHint) {
+			t.Fatalf("notes card missing %q:\n%s", wrapped.SkipDesktopHint, notesCard)
+		}
+		if strings.Contains(strings.ToLower(notesCard), "fen year") {
+			t.Fatalf("notes card leaks CLI command:\n%s", notesCard)
+		}
+	}
+	assertNoFenYearInNotes(t, view.Result.Path)
+
+	// Reopening a CLI-written cached page must also drop "fen year".
+	cliReport := r.io.collect(home, wrapped.Options{Year: 2026})
+	cliReport.ApplyAskResults(nil, []wrapped.AskSkip{{Agent: "claude", Reason: wrapped.SkipNotSignedIn}})
+	pageDir := filepath.Dir(view.Result.Path)
+	if err := render.Write(cliReport, pageDir, "", "", &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.reopen(context.Background(), nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(opened) < 2 {
+		t.Fatalf("expected reopen to open page, got %v", opened)
+	}
+	assertNoFenYearInNotes(t, opened[len(opened)-1])
+}
+
+func TestDesktopAppLogsRedactedSkipLines(t *testing.T) {
+	home := t.TempDir()
+	cache := t.TempDir()
+	r := newWrappedRunner(home)
+	r.newRun = nil
+	r.io.cacheDir = cache
+	r.io.chrome = func(string, string) string { return "" }
+	r.io.open = func(string) error { return nil }
+	r.io.detect = func(string) []string { return []string{"claude", "codex"} }
+	r.io.collect = func(string, wrapped.Options) wrapped.Report {
+		return wrapped.Report{
+			Year: 2026,
+			Agents: map[string]wrapped.Stats{
+				"claude": {Sessions: 5, LastDate: "2026-12-01"},
+				"codex":  {Sessions: 4, LastDate: "2026-12-01"},
+			},
+			Cards: []wrapped.Card{{ID: "cover", Lines: []string{"2026"}}},
+		}
+	}
+	r.io.resolveAgent = func(string) bool { return true }
+	r.io.askAgent = func(_ context.Context, agent, _ string) (string, error) {
+		if agent == "codex" {
+			return "", &askRunError{
+				err:      errors.New("exit 1"),
+				stderr:   "Error: spawn /usr/local/lib/node_modules/@openai/codex/vendor/aarch64-apple-darwin/codex/codex ENOENT",
+				exitCode: 1,
+			}
+		}
+		return "", &askRunError{
+			err:      errors.New("exit 2"),
+			stderr:   "Error: request failed Bearer sk-live-secret1234567890 at /Users/alice/.claude/creds.json " + wrapped.AskPrompt,
+			exitCode: 2,
+		}
+	}
+
+	if _, err := r.open(context.Background(), json.RawMessage(`{"read_consent":true,"ask_agents":true}`)); err != nil {
+		t.Fatal(err)
+	}
+	if view := waitWrappedJob(r, 5*time.Second); view.State != "done" {
+		t.Fatalf("open: %+v", view)
+	}
+	data, err := os.ReadFile(r.logPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var skips []wrappedSkipRecord
+	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+		var rec wrappedSkipRecord
+		if err := json.Unmarshal([]byte(line), &rec); err == nil && rec.Event == "ask_skip" {
+			skips = append(skips, rec)
+		}
+	}
+	if len(skips) != 2 {
+		t.Fatalf("want 2 skip log lines, got %d:\n%s", len(skips), data)
+	}
+	rawLog := string(data)
+	for _, leak := range []string{"sk-live-secret1234567890", "/Users/alice", "creds.json", "greeting card", "/usr/local/lib", "node_modules"} {
+		if strings.Contains(rawLog, leak) {
+			t.Errorf("wrapped-launch.log leaks %q:\n%s", leak, rawLog)
+		}
+	}
+	byAgent := map[string]wrappedSkipRecord{}
+	for _, s := range skips {
+		byAgent[s.Agent] = s
+	}
+	if got := byAgent["claude"]; got.Reason != wrapped.SkipFailed || !strings.Contains(got.Detail, "[redacted]") || !strings.Contains(got.Detail, "[path]") {
+		t.Errorf("claude skip log = %+v", got)
+	}
+	if got := byAgent["codex"]; got.Reason != wrapped.SkipBrokenInstall || !strings.Contains(got.Detail, "Codex install is broken, reinstall it") {
+		t.Errorf("codex skip log = %+v", got)
+	}
+}
