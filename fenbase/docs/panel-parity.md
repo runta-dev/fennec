@@ -1,0 +1,13 @@
+# FEN-1337 backend parity audit
+
+- Resident cloud stats use internal/runtime.SystemMetrics, including history and network rates; Fenbase had no server metrics endpoint. Added runtime.metrics and machines.list, with the same fields, live sampling and owner authorization.
+- Resident workers use internal/tailnet, not compute leases or the paired Mac. Added the same status/login/logout/add/remove/primary/this_mac operations. Tenant-owned state, service names, SSH keys, probe caches and short socket paths are isolated. Enrolled workers are included in session SSH machines through the existing scoped SSH agent and pinned host keys.
+- Resident Providers use Magpie /api/providers and its account/key/sign-in operations. provider.profile is an agent routing profile, not a provider account. Added magpie.providers with the shared path allowlist, provider removal semantics, scoped web processes and existing localhost OAuth callback bridge over Fenbase RPC. Operator config magpie_binary selects the same pinned Magpie binary; no credential imports from the Mac are implicit.
+- Agents: harness.list is protocol capability metadata, not installation/account state. Added agents.list using the shared agent catalog and configured harness availability. Existing provider.account, provider.models, provider.configure and provider.model.set remain scoped. The dev VM has no configured harness commands; do not label harness capabilities as installed agents.
+- Sessions: existing sessions.list/attach/send/read/stop and daemon Fenbase listing adapter already exist; session ownership/routing stays explicit. No Menubar renderer changes here.
+
+## Client handoff to FEN-1336
+
+Use fenbase.call op runtime.metrics for the existing runtime metrics renderer, tailnet.status (params probe:true) for worker rows, and the same tailnet.* operation names for controls. machines.list aggregates cloud/tailnet/paired data. Use magpie.providers with the unchanged params {method,path,body} for the existing provider list and account/API-key dialogs; daemon wraps it with the existing OAuth bridge. Use agents.list for catalog rows; provider.account/models for per-agent detail. Retain compute.list for leases and machine.read for paired Mac only. Never synthesize a cloud machine as a lease or provider accounts from routing profiles.
+
+Remaining separately owned UI: 9be36ba5 still calls provider.profile and compute.list and renders a read-only subset. It does not consume metrics or expose Fenbase worker/provider actions. Backend completion is not end-to-end UI parity. Development VM provider accounts and Tailscale identity must be authorized independently; production cloud/Mac credentials are not copied.

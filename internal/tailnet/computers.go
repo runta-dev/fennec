@@ -399,7 +399,7 @@ func Add(ctx context.Context, home string, r Request) (Device, error) {
 		return Device{}, err
 	}
 	entry.Checked, entry.Metrics = now, metrics
-	rememberProbe(entry.ID, entry.Metrics, "")
+	rememberProbe(p.home+"/"+entry.ID, entry.Metrics, "")
 	device.Computer = &entry
 	return *device, nil
 }
@@ -414,7 +414,7 @@ func Remove(ctx context.Context, home string, r Request) (Status, error) {
 	if err := removeComputer(ctx, p, r.ID, revokeComputer); err != nil {
 		return Status{}, err
 	}
-	forgetProbe(r.ID)
+	forgetProbe(p.home + "/" + r.ID)
 	return ReadStatus(ctx, home, false), nil
 }
 
@@ -594,10 +594,10 @@ func attachComputers(ctx context.Context, p paths, status *Status, refresh, wait
 			c.Host = device.IPs[0]
 		}
 		probesMu.Lock()
-		last, seen := probes[c.ID]
-		due := refresh && device.Online && !probing[c.ID] && (!seen || time.Since(last.at) >= probeInterval)
+		last, seen := probes[p.home+"/"+c.ID]
+		due := refresh && device.Online && !probing[p.home+"/"+c.ID] && (!seen || time.Since(last.at) >= probeInterval)
 		if due {
-			probing[c.ID] = true
+			probing[p.home+"/"+c.ID] = true
 		}
 		probesMu.Unlock()
 		if seen {
@@ -623,11 +623,11 @@ func attachComputers(ctx context.Context, p paths, status *Status, refresh, wait
 				}
 			}
 			probesMu.Lock()
-			probes[c.ID] = probeResult{at: time.Now(), metrics: metrics, err: code, url: url}
+			probes[p.home+"/"+c.ID] = probeResult{at: time.Now(), metrics: metrics, err: code, url: url}
 			probesMu.Unlock()
 			c.CheckURL = url
 			probesMu.Lock()
-			delete(probing, c.ID)
+			delete(probing, p.home+"/"+c.ID)
 			probesMu.Unlock()
 			if wait {
 				c.Checked, c.Metrics, c.Error = time.Now().Unix(), metrics, code

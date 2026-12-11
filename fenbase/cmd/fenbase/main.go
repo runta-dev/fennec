@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fennec/fenbase"
+	"fennec/internal/tailnet"
 	"flag"
 	"fmt"
 	"io"
@@ -52,6 +53,11 @@ func run() error {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	switch command {
+	case "tailnet-up":
+		if *directory == "" {
+			return errors.New("--data required")
+		}
+		return tailnet.RunUp(ctx, *directory)
 	case "execute-job":
 		return fenbase.ExecuteJob(os.Stdin, os.Stdout)
 	case "init", "user-add":

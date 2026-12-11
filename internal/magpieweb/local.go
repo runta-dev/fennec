@@ -56,7 +56,7 @@ type Local struct {
 	mu           sync.Mutex
 	server       *http.Server
 	address, key string
-	transport    *http.Transport
+	transport    localTransport
 	callback     *callbackBridge
 }
 
@@ -73,7 +73,17 @@ func (s *Local) Close() {
 
 // URL creates one loopback origin per account/runtime lifetime. Every request
 // checks the current mode and identity, including requests on reused sockets.
+type localTransport interface {
+	http.RoundTripper
+	CloseIdleConnections()
+}
+
 func (s *Local) URL(ctx context.Context, dial func(context.Context) (net.Conn, error), valid func() bool) (string, error) {
+	transport := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) { return dial(ctx) }, IdleConnTimeout: 30 * time.Second}
+	return s.url(ctx, transport, valid)
+}
+
+func (s *Local) url(ctx context.Context, transport localTransport, valid func() bool) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.server == nil {
@@ -90,7 +100,6 @@ func (s *Local) URL(ctx context.Context, dial func(context.Context) (net.Conn, e
 		address := s.address
 		origin := "http://" + address
 		target, _ := url.Parse("http://magpie")
-		transport := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) { return dial(ctx) }, IdleConnTimeout: 30 * time.Second}
 		s.transport = transport
 		bridge := &callbackBridge{origin: origin, transport: transport, valid: func() bool { return ctx.Err() == nil && valid() }}
 		s.callback = bridge

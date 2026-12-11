@@ -3,10 +3,12 @@ package tailnet
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -99,11 +101,20 @@ func systemctl(ctx context.Context, args ...string) error {
 	return exec.CommandContext(ctx, "systemctl", args...).Run()
 }
 
+func unitName(home string) string {
+	actual, err := user.Current()
+	if err == nil && filepath.Clean(home) == filepath.Clean(actual.HomeDir) {
+		return serviceName
+	}
+	sum := sha256.Sum256([]byte(filepath.Clean(home)))
+	return fmt.Sprintf("fennec-tailscaled-%x.service", sum[:12])
+}
+
 func unitPath(home string) string {
 	if os.Geteuid() != 0 {
-		return filepath.Join(home, ".config/systemd/user", serviceName)
+		return filepath.Join(home, ".config/systemd/user", unitName(home))
 	}
-	return filepath.Join("/etc/systemd/system", serviceName)
+	return filepath.Join("/etc/systemd/system", unitName(home))
 }
 
 func unit(p paths) []byte {
@@ -141,14 +152,14 @@ func ensureDaemon(ctx context.Context, p paths) error {
 			if err := systemctl(ctx, "daemon-reload"); err != nil {
 				return err
 			}
-			if err := systemctl(ctx, "enable", serviceName); err != nil {
+			if err := systemctl(ctx, "enable", unitName(p.home)); err != nil {
 				return err
 			}
-			if err := systemctl(ctx, "restart", serviceName); err != nil {
+			if err := systemctl(ctx, "restart", unitName(p.home)); err != nil {
 				return err
 			}
-		} else if systemctl(ctx, "is-active", "--quiet", serviceName) != nil {
-			if err := systemctl(ctx, "start", serviceName); err != nil {
+		} else if systemctl(ctx, "is-active", "--quiet", unitName(p.home)) != nil {
+			if err := systemctl(ctx, "start", unitName(p.home)); err != nil {
 				return err
 			}
 		}
@@ -193,6 +204,11 @@ func responding(ctx context.Context, p paths) bool {
 // waiting for the browser can take minutes, so a detached worker
 // (`fennec-terminal tailnet up`, see RunUp) does it; the Mac polls Status.
 func StartLogin(ctx context.Context, home string) (Status, error) {
+	return StartLoginCommand(ctx, home, filepath.Join(home, ".local/fennec/bin/fennec-terminal"), "tailnet", "up")
+}
+
+// StartLoginCommand uses the embedding server executable for the scoped login worker.
+func StartLoginCommand(ctx context.Context, home, binary string, args ...string) (Status, error) {
 	p := paths{home}
 	if current := readJob(p); current.active() {
 		return ReadStatus(ctx, home, false), nil
@@ -200,7 +216,6 @@ func StartLogin(ctx context.Context, home string) (Status, error) {
 	if status := ReadStatus(ctx, home, false); status.State == "running" {
 		return status, nil
 	}
-	binary := filepath.Join(home, ".local/fennec/bin/fennec-terminal")
 	if err := os.MkdirAll(p.state(), 0700); err != nil {
 		return Status{}, err
 	}
@@ -209,7 +224,8 @@ func StartLogin(ctx context.Context, home string) (Status, error) {
 		return Status{}, err
 	}
 	defer log.Close()
-	command := exec.Command(binary, "tailnet", "up")
+	command := exec.Command(binary, args...)
+	command.Env = []string{"HOME=" + home, "PATH=/usr/local/bin:/usr/bin:/bin"}
 	command.Stdout, command.Stderr = log, log
 	command.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err = command.Start(); err != nil {
@@ -303,8 +319,8 @@ func RunUp(ctx context.Context, home string) error {
 // stopDaemon stops Fennec's tailscaled, if it runs.
 func stopDaemon(ctx context.Context, p paths) {
 	if systemd() {
-		if systemctl(ctx, "is-active", "--quiet", serviceName) == nil {
-			systemctl(ctx, "stop", serviceName)
+		if systemctl(ctx, "is-active", "--quiet", unitName(p.home)) == nil {
+			systemctl(ctx, "stop", unitName(p.home))
 		}
 	} else if data, err := os.ReadFile(p.pidFile()); err == nil {
 		if pid, err := strconv.Atoi(strings.TrimSpace(string(data))); err == nil && pid > 1 && alive(pid) {

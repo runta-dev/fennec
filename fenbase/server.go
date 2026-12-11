@@ -7,11 +7,14 @@ import (
 	"errors"
 	"fennec/internal/agentservice"
 	"fennec/internal/control"
+	"fennec/internal/magpieweb"
+	runtimeinfo "fennec/internal/runtime"
 	"fennec/internal/tailnet"
 	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -21,6 +24,7 @@ import (
 )
 
 type Config struct {
+	MagpieBinary     string                   `json:"magpie_binary,omitempty"`
 	Listen           string                   `json:"listen"`
 	TLSCert          string                   `json:"tls_cert,omitempty"`
 	TLSKey           string                   `json:"tls_key,omitempty"`
@@ -86,6 +90,7 @@ type Server struct {
 	backgroundCancel context.CancelFunc
 	jobsMu           sync.Mutex
 	jobs             map[string]*activeExecution
+	panels           sync.Map
 	monitors         sync.Map
 	notified         sync.Map
 	admin            *adminMetrics
@@ -112,6 +117,7 @@ func (server *Server) Start(ctx context.Context) {
 		return
 	}
 	ctx, server.backgroundCancel = context.WithCancel(ctx)
+	runtimeinfo.StartMetricsSampler(ctx)
 	server.recoverExecutions()
 	server.backgroundWG.Add(1)
 	go func() { defer server.backgroundWG.Done(); server.maintainLeases(ctx) }()
@@ -141,6 +147,7 @@ func (server *Server) Close() {
 		host.Stop()
 	}
 	server.peerWG.Wait()
+	server.panels.Range(func(_, value any) bool { value.(*magpieweb.Cloud).Close(); return true })
 	server.hostWG.Wait()
 	server.backgroundWG.Wait()
 	server.notifyMu.Lock()
@@ -391,6 +398,7 @@ func (server *Server) dispatch(connection *peer, message Message) (any, error) {
 		return map[string]string{"protocol": "fenbase/1"}, nil
 	case "api.methods":
 		methods := append([]string{"sessions.list", "sessions.attach", "sessions.send", "sessions.read", "sessions.stop", "session.create", "session.start", "session.detach", "session.runtime", "session.respond", "session.request", "session.operation", "session.interrupt", "machine.enroll", "machine.read", "machine.remove", "operations.job", "operations.audit", "operations.status", "compute.acquire", "compute.list", "compute.renew", "compute.release", "compute.execute"}, boardMethods...)
+		methods = append(methods, panelMethods...)
 		methods = append(methods, operationsBoardMethods...)
 		methods = append(methods, previewMethods...)
 		methods = append(methods, "operations.reconcile")
@@ -432,6 +440,9 @@ func (server *Server) dispatch(connection *peer, message Message) (any, error) {
 	workspace, err := server.authorize(connection, workspaceID)
 	if err != nil {
 		return nil, err
+	}
+	if slices.Contains(panelMethods, message.Type) {
+		return server.panelOperation(connection, workspace, message)
 	}
 	lock := server.workspaceLock(workspace.ID)
 	if message.Type == "files.download" {

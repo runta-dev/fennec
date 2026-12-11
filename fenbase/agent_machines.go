@@ -18,6 +18,7 @@ import (
 
 	"fennec/internal/localssh"
 	"fennec/internal/sshtransport"
+	"fennec/internal/tailnet"
 
 	"github.com/google/uuid"
 	"golang.org/x/crypto/ssh"
@@ -45,6 +46,7 @@ type SSHHost struct {
 
 // agentMachine is one machine a session can SSH to.
 type agentMachine struct {
+	dial    func(context.Context) (net.Conn, error)
 	Name    string    `json:"machine"`
 	Kind    string    `json:"kind"`
 	State   string    `json:"state"`
@@ -87,6 +89,30 @@ func (server *Server) connectedMachines(ctx context.Context, workspace Workspace
 			}
 		}
 		machines = append(machines, item)
+	}
+	if workerHome, err := server.workerHome(workspace.Owner, workspace.ID); err == nil {
+		for _, worker := range tailnet.Workers(workerHome) {
+			if !validName(worker.Alias) {
+				continue
+			}
+			item := agentMachine{Name: worker.Alias, Kind: "tailnet", State: "ready", user: worker.User}
+			if resolve {
+				entry, signer, key, err := tailnet.WorkerEndpoint(workerHome, worker.ID)
+				if err != nil {
+					item.State, item.Error = "unavailable", "worker identity unavailable"
+				} else {
+					item.signer, item.hostKey = signer, key
+					port := entry.Port
+					if port == 0 {
+						port = 22
+					}
+					item.address = net.JoinHostPort(entry.Host, fmt.Sprint(port))
+					home, id := workerHome, worker.ID
+					item.dial = func(ctx context.Context) (net.Conn, error) { return tailnet.DialWorker(ctx, home, id) }
+				}
+			}
+			machines = append(machines, item)
+		}
 	}
 	for _, host := range server.Config.SSHHosts {
 		if !validName(host.Name) || !(slices.Contains(host.Workspaces, workspace.Name) || slices.Contains(host.Workspaces, workspace.ID)) {
@@ -516,7 +542,9 @@ func (server *Server) connectMachine(writer http.ResponseWriter, request *http.R
 	}
 	var upstream net.Conn
 	var err error
-	if machine.Kind == "runta" {
+	if machine.dial != nil {
+		upstream, err = machine.dial(request.Context())
+	} else if machine.Kind == "runta" {
 		// Direct TCP, or Runta's HTTPS tunnel where port 22 is filtered.
 		upstream, err = sshtransport.DialStream(request.Context(), machine.address)
 	} else {

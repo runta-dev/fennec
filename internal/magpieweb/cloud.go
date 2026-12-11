@@ -20,6 +20,10 @@ import (
 
 // Cloud owns only the web process it starts. Its access key stays on the cloud.
 type Cloud struct {
+	// Isolated uses only the supplied workspace environment and binary.
+	Isolated bool
+	Binary   string
+
 	mu           sync.Mutex
 	address, key string
 	cancel       context.CancelFunc
@@ -73,8 +77,15 @@ func (c *Cloud) start(ctx context.Context, home string) error {
 		return err
 	}
 	life, cancel := context.WithCancel(context.Background())
-	cmd := exec.CommandContext(life, filepath.Join(home, ".local/bin/magpie"), "web", "--no-open", "--addr", address)
+	binary := c.Binary
+	if binary == "" {
+		binary = filepath.Join(home, ".local/bin/magpie")
+	}
+	cmd := exec.CommandContext(life, binary, "web", "--no-open", "--addr", address)
 	cmd.Env = append(os.Environ(), "HOME="+home, "MAGPIE_ADDR=127.0.0.1:3425", "MAGPIE_WEB_KEY="+key, "DBUS_SESSION_BUS_ADDRESS=disabled:", "CODEX_HOME="+home+"/.local/fennec/native/codex", "CLAUDE_CONFIG_DIR="+home+"/.local/fennec/native/claude", "PI_CODING_AGENT_DIR="+home+"/.local/fennec/native/pi", "KIMI_CODE_HOME="+home+"/.local/fennec/native/kimi")
+	if c.Isolated {
+		cmd.Env = []string{"HOME=" + home, "PATH=/usr/local/bin:/usr/bin:/bin", "XDG_CONFIG_HOME=" + filepath.Join(home, ".config"), "XDG_DATA_HOME=" + filepath.Join(home, ".local/share"), "XDG_CACHE_HOME=" + filepath.Join(home, ".cache"), "MAGPIE_WEB_KEY=" + key, "MAGPIE_ADDR=127.0.0.1:0", "DBUS_SESSION_BUS_ADDRESS=disabled:", "CODEX_HOME=" + home + "/.local/fennec/native/codex", "CLAUDE_CONFIG_DIR=" + home + "/.local/fennec/native/claude", "PI_CODING_AGENT_DIR=" + home + "/.local/fennec/native/pi", "KIMI_CODE_HOME=" + home + "/.local/fennec/native/kimi"}
+	}
 	// Magpie prints its authenticated link; never forward its output to logs.
 	if err = cmd.Start(); err != nil {
 		cancel()

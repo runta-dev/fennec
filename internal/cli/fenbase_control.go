@@ -8,6 +8,7 @@ import (
 	"fennec/internal/control"
 	"fennec/internal/controlplane"
 	"fennec/internal/fenbaselink"
+	"fennec/internal/magpieweb"
 	"fennec/internal/runta"
 	"net/url"
 	"strings"
@@ -20,6 +21,9 @@ import (
 // one fen login and fen context use write). Passwords stay in the private
 // credentials file and this process; replies carry redacted servers only.
 type fenbaseControl struct {
+	panelMu    sync.Mutex
+	panel      *magpieweb.Local
+	panelLink  *fenbaselink.Link
 	home       string
 	ctx        context.Context
 	account    *account.Manager
@@ -128,6 +132,13 @@ func (h *fenbaseControl) ensureRunContext() context.Context {
 // disconnects the active Link, clears the Fenbase session list cache, and
 // leaves credentials/config files and remote sessions untouched.
 func (h *fenbaseControl) disableAndDisconnect() {
+	h.panelMu.Lock()
+	if h.panel != nil {
+		h.panel.Close()
+		h.panel = nil
+		h.panelLink = nil
+	}
+	h.panelMu.Unlock()
 	h.mu.Lock()
 	cancel := h.runCancel
 	h.runCtx, h.runCancel = nil, nil
@@ -473,8 +484,11 @@ func (h *fenbaseControl) call(ctx context.Context, raw json.RawMessage) (any, er
 	if len(params.Params) > 0 {
 		input = params.Params
 	}
-	callCtx, cancel := h.operationContext(ctx, runCtx, 25*time.Second)
+	callCtx, cancel := h.operationContext(ctx, runCtx, 65*time.Second)
 	defer cancel()
+	if params.Operation == "magpie.providers" {
+		return h.providers(callCtx, runCtx, link, params.Params)
+	}
 	var result json.RawMessage
 	if err := link.Call(callCtx, params.Operation, params.Session, input, &result); err != nil {
 		if !h.isEnabled() {

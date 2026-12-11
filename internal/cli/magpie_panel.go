@@ -13,7 +13,6 @@ import (
 	"fmt"
 	"log"
 	"net"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -88,14 +87,14 @@ func installMagpiePanel(ctx context.Context, s *daemonServices, c *controlplane.
 		}
 		return map[string]string{"url": link}, nil
 	}
-	providerPath := regexp.MustCompile(`^/api/(providers|plugin-signin(/prompt)?|signin(/[a-zA-Z0-9_-]+(/(callback|cancel))?)?|login/(switch|forget|on|off)|provider/(on|off|save|delete|show)|keys/(use|remove|add))$`)
+
 	providers := func(request context.Context, raw json.RawMessage) (any, error) {
 		var params struct {
 			Method string          `json:"method"`
 			Path   string          `json:"path"`
 			Body   json.RawMessage `json:"body"`
 		}
-		if json.Unmarshal(raw, &params) != nil || !providerPath.MatchString(params.Path) || (params.Method != "GET" && params.Method != "POST") {
+		if json.Unmarshal(raw, &params) != nil || !magpieweb.ProviderRequestAllowed(params.Method, params.Path, params.Body) {
 			return nil, fmt.Errorf("Unsupported provider operation")
 		}
 		if params.Path == "/api/signin/export" || params.Path == "/api/signin/import" || params.Path == "/api/signin/claude-token" {
@@ -185,53 +184,8 @@ type magpieCall func(ctx context.Context, method, path string, body json.RawMess
 // are already gone is "no provider" to Magpie, which never stops the cloud
 // deletion that follows. It returns the agent whose sign-ins the provider
 // served ("" for none).
-func removeMagpieProvider(ctx context.Context, call magpieCall, id string, body json.RawMessage) (agent string, forgotten int, err error) {
-	var state struct {
-		Providers []struct {
-			ID      string `json:"id"`
-			Account *struct {
-				Agent  string `json:"agent"`
-				Logins []struct {
-					User string `json:"user"`
-				} `json:"logins"`
-			} `json:"account"`
-		} `json:"providers"`
-	}
-	raw, err := call(ctx, "GET", "/api/providers", nil)
-	if err != nil {
-		return "", 0, err
-	}
-	_ = json.Unmarshal(raw, &state)
-	isAccount := false
-	var users []string
-	for _, provider := range state.Providers {
-		if provider.ID != id || provider.Account == nil {
-			continue
-		}
-		agent, isAccount = provider.Account.Agent, true
-		for _, login := range provider.Account.Logins {
-			users = append(users, login.User)
-		}
-	}
-	if agent == "" && (id == "codex" || id == "claude") {
-		agent, isAccount = id, true
-	}
-	if _, err := call(ctx, "POST", "/api/provider/delete", body); err != nil {
-		if !isAccount || !strings.Contains(strings.ToLower(err.Error()), "no provider") {
-			return "", 0, err
-		}
-		log.Printf("provider remove: provider=%s Magpie delete: %v", id, err)
-	}
-	for _, user := range users {
-		payload, _ := json.Marshal(map[string]string{"agent": agent, "user": user})
-		if _, err := call(ctx, "POST", "/api/login/forget", payload); err != nil {
-			// The cloud removal deletes it all the same.
-			log.Printf("provider remove: provider=%s sign-out through Magpie failed: %v", id, err)
-			continue
-		}
-		forgotten++
-	}
-	return agent, forgotten, nil
+func removeMagpieProvider(ctx context.Context, call magpieCall, id string, body json.RawMessage) (string, int, error) {
+	return magpieweb.RemoveProvider(ctx, magpieweb.RPC(call), id, body)
 }
 
 // providerFault gives a failed provider operation its reason, such as
@@ -388,14 +342,5 @@ func buildGatewayCatalogFromProviders(raw json.RawMessage) []setup.GatewayModelI
 // Magpie's save replaces every setting of an existing provider, which only
 // its own editor sends whole.
 func providerSaveAllowed(path string, body json.RawMessage) bool {
-	if path != "/api/provider/save" {
-		return true
-	}
-	var save struct {
-		ID     string `json:"id"`
-		Preset string `json:"preset"`
-		New    bool   `json:"new"`
-		From   string `json:"from"`
-	}
-	return json.Unmarshal(body, &save) == nil && save.New && save.From == "" && save.Preset != "" && save.ID == save.Preset
+	return magpieweb.ProviderSaveAllowed(path, body)
 }
