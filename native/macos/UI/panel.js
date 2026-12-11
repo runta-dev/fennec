@@ -810,7 +810,7 @@ window.renderAgents = agents => {
         // A Fenbase workspace adds the models its other providers offer through its own gateway;
         // choosing one routes the agent there, choosing one of the agent's own returns it to its account.
         const routed=fenbase&&Array.isArray(native?.gateway_models)?native.gateway_models.map(m=>({...describeGatewayModel(m.id,new Map([[m.id,m]])),routed:true})):[];
-        const models=agentMagpie ? gatewayModels.map(id=>describeGatewayModel(id,gatewayCatalogByID)) : (native?.models || [{id:'',name:"[[i18n:ui.default]]"}]).map(model => fenbase ? {...model, provider:model.provider || configAgent, group:model.group || agent.name.toUpperCase()} : model).concat(routed);
+        const models=agentMagpie ? gatewayModels.map(id=>describeGatewayModel(id,gatewayCatalogByID)) : (native?.models || [{id:'',name:"[[i18n:ui.default]]"}]).map(model => fenbase ? {...model, provider:model.provider || configAgent, group:model.group || describeGatewayModel(configAgent+'/'+model.id).group} : model).concat(routed);
         const current=agentMagpie ? route?.model || '' : (fenbase && native?.route_model) || native?.model || '';
         const row=document.createElement('div');row.className='agent-model-row';
         const cloudPending=agentMagpie&&models.length===0&&!window.cloudModelsMissing();
