@@ -589,37 +589,95 @@
     };
   }
 
-  function renderFenbaseEmpty(container, text) {
-    container.replaceChildren();
-    const el = document.createElement('div');
-    el.className = 'fenbase-tab-empty';
-    el.textContent = text;
-    container.append(el);
+  const FENBASE_PRIMARY_AGENT_IDS = new Set(['codex-desktop', 'codex', 'claude', 'agy', 'pi']);
+  const FENBASE_AGENT_ICONS = {
+    'codex-desktop': 'chatgpt.svg',
+    codex: 'codex-color.svg',
+    claude: 'claudecode-color.svg',
+    agy: 'antigravity-color.svg',
+    pi: 'pi.svg',
+    kimi: 'kimi-color.svg',
+    zcode: 'zcode-color.svg',
+    opencode: 'opencode.svg',
+    grok: 'xai.svg',
+    cursor: 'cursor.svg',
+    devin: 'devin.svg',
+    gemini: 'gemini-color.svg',
+    copilot: 'copilot-color.svg',
+    workbuddy: 'workbuddy-color.svg',
+    commandcode: 'commandcode.svg',
+    qoder: 'qoder.svg',
+    zed: 'zed.svg',
+    factory: 'factory.svg',
+    mimo: 'mimocode.svg',
+    kiro: 'kiro-color.svg'
+  };
+  let fenbaseShowMoreAgents = false;
+
+  function fenbaseAgentIconResource(id) {
+    if (typeof detectedAgents !== 'undefined' && Array.isArray(detectedAgents)) {
+      const hit = detectedAgents.find(item => item && item.id === id);
+      if (hit?.icon) return hit.icon;
+    }
+    return FENBASE_AGENT_ICONS[id] || '';
   }
 
-  function renderFenbaseRow(title, subtitle, meta) {
-    const row = document.createElement('div');
-    row.className = 'fenbase-tab-row';
-    const main = document.createElement('div');
-    main.className = 'fenbase-tab-main';
-    const nameEl = document.createElement('span');
-    nameEl.className = 'fenbase-tab-title';
-    nameEl.textContent = title;
-    main.append(nameEl);
-    if (subtitle) {
-      const subEl = document.createElement('span');
-      subEl.className = 'fenbase-tab-sub';
-      subEl.textContent = subtitle;
-      main.append(subEl);
+  function renderFenbaseAgentSkeleton(container) {
+    const widths = [110, 82, 96, 118, 48];
+    const wrap = document.createElement('div');
+    wrap.className = 'agent-skeleton-list';
+    wrap.setAttribute('aria-hidden', 'true');
+    for (const width of widths) {
+      const row = document.createElement('div');
+      row.className = 'agent agent-skeleton-row';
+      const icon = document.createElement('span');
+      icon.className = 'setting-skeleton agent-skeleton-icon';
+      const name = document.createElement('span');
+      name.className = 'setting-skeleton agent-skeleton-name';
+      name.style.width = width + 'px';
+      const loc = document.createElement('span');
+      loc.className = 'setting-skeleton agent-skeleton-loc';
+      row.append(icon, name, loc);
+      wrap.append(row);
     }
-    row.append(main);
-    if (meta) {
-      const metaEl = document.createElement('span');
-      metaEl.className = 'fenbase-tab-meta';
-      metaEl.textContent = meta;
-      row.append(metaEl);
+    container.setAttribute('aria-busy', 'true');
+    container.replaceChildren(wrap);
+  }
+
+  function renderFenbaseRuntimeEmpty(container, text) {
+    container.setAttribute('aria-busy', 'false');
+    container.replaceChildren();
+    const empty = document.createElement('div');
+    empty.className = 'runtime-empty';
+    empty.textContent = text;
+    container.append(empty);
+  }
+
+  function createFenbaseIcon(id) {
+    const resource = fenbaseAgentIconResource(id);
+    if (resource && typeof window.createAgentIcon === 'function') {
+      return window.createAgentIcon(resource);
     }
-    return row;
+    if (typeof providerIconSpec === 'function') {
+      const spec = providerIconSpec(id);
+      if (spec?.src && typeof window.createAgentIcon === 'function') {
+        return window.createAgentIcon(spec.src);
+      }
+    }
+    const placeholder = document.createElement('span');
+    placeholder.className = 'provider-placeholder';
+    placeholder.innerHTML = typeof GENERIC_PROVIDER_SVG === 'string'
+      ? GENERIC_PROVIDER_SVG
+      : '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m10 2.5 6.5 3.7v7.6L10 17.5l-6.5-3.7V6.2Z"/><path d="M10 10v7.5M10 10 3.5 6.2M10 10l6.5-3.8"/></svg>';
+    return placeholder;
+  }
+
+  function fenbaseMachineIcon(os) {
+    const value = String(os || '').toLowerCase();
+    if (value.includes('mac') || value.includes('darwin')) {
+      return '<svg viewBox="0 0 20 20" aria-hidden="true" class="os-logo"><path d="M13.6 10.7c0-1.9 1.6-2.8 1.6-2.9-.9-1.3-2.2-1.5-2.7-1.5-1.2-.1-2.2.7-2.8.7-.6 0-1.5-.7-2.4-.6-1.3 0-2.4.7-3.1 1.9-1.3 2.3-.3 5.6.9 7.5.6.9 1.3 1.9 2.3 1.8.9 0 1.3-.6 2.4-.6s1.4.6 2.4.6c1 0 1.6-.9 2.2-1.8.7-1 1-2 1-2.1 0 0-1.8-.7-1.8-3ZM11.8 5c.5-.6.8-1.4.7-2.3-.7 0-1.6.5-2.1 1.1-.5.5-.9 1.4-.8 2.2.8.1 1.6-.4 2.2-1Z"/></svg>';
+    }
+    return '<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="4" width="15" height="10" rx="1.5"/><path d="M7 17h6M10 14v3"/></svg>';
   }
 
   function drawFenbaseTabs() {
@@ -630,67 +688,197 @@
     if (fenbaseMachineList) fenbaseMachineList.hidden = !active;
     if (!active) return;
 
-    // Agents tab
+    // Agents tab: reuse Fennec's exact .agent / .agent-head / icon / name-split / Show N more layout.
     if (fenbaseAgentList) {
       const harnesses = Array.isArray(fenbaseAgentsState.harnesses) ? fenbaseAgentsState.harnesses : [];
       document.querySelector('#count').textContent = String(harnesses.length);
       if (fenbaseAgentsState.loading && !harnesses.length) {
-        renderFenbaseEmpty(fenbaseAgentList, t('[[i18n:ui.loading]]'));
+        renderFenbaseAgentSkeleton(fenbaseAgentList);
       } else if (fenbaseAgentsState.error && !harnesses.length) {
-        renderFenbaseEmpty(fenbaseAgentList, t('[[i18n:ui.service_fenbase_unavailable]]'));
+        renderFenbaseRuntimeEmpty(fenbaseAgentList, t('[[i18n:ui.service_fenbase_unavailable]]'));
       } else if (!harnesses.length) {
-        renderFenbaseEmpty(fenbaseAgentList, t('[[i18n:ui.service_fenbase_no_agents]]'));
+        renderFenbaseRuntimeEmpty(fenbaseAgentList, t('[[i18n:ui.service_fenbase_no_agents]]'));
       } else {
+        fenbaseAgentList.setAttribute('aria-busy', 'false');
         fenbaseAgentList.replaceChildren();
-        for (const h of harnesses) {
-          fenbaseAgentList.append(renderFenbaseRow(h.name || h.id || '', h.host || '', h.protocol || ''));
+        const top = harnesses.filter(h => FENBASE_PRIMARY_AGENT_IDS.has(h.id));
+        const topIds = new Set(top.map(h => h.id));
+        const extra = harnesses.filter(h => !topIds.has(h.id));
+        const visible = top.length && extra.length && !fenbaseShowMoreAgents ? top : [...top, ...extra];
+        for (const h of visible) {
+          const article = document.createElement('article');
+          article.className = 'agent';
+          const head = document.createElement('div');
+          head.className = 'agent-head';
+          const icon = createFenbaseIcon(h.id);
+          const name = document.createElement('span');
+          name.className = 'agent-name';
+          const [primary, ...secondary] = String(h.name || h.id || '').split(' / ');
+          name.append(primary);
+          if (secondary.length) {
+            const label = document.createElement('span');
+            label.className = 'agent-name-secondary';
+            label.textContent = secondary.join(' ');
+            name.append(' ', label);
+          }
+          head.append(icon, name);
+          article.append(head);
+          fenbaseAgentList.append(article);
+        }
+        if (top.length && extra.length) {
+          const more = document.createElement('button');
+          more.type = 'button';
+          more.className = 'agents-more-toggle';
+          more.setAttribute('aria-expanded', String(fenbaseShowMoreAgents));
+          const label = document.createElement('span');
+          label.textContent = fenbaseShowMoreAgents
+            ? t('[[i18n:ui.show_less_agents]]')
+            : t('[[i18n:ui.show_more_agents]]').replace('{count}', String(extra.length));
+          const arrow = document.createElement('span');
+          arrow.className = 'agents-more-chevron';
+          arrow.setAttribute('aria-hidden', 'true');
+          arrow.innerHTML = '<svg viewBox="0 0 16 16"><path d="m4.5 6.25 3.5 3.5 3.5-3.5"/></svg>';
+          more.append(label, arrow);
+          more.onclick = () => {
+            fenbaseShowMoreAgents = !fenbaseShowMoreAgents;
+            drawFenbaseTabs();
+          };
+          fenbaseAgentList.append(more);
         }
       }
     }
 
-    // Providers tab
+    // Providers tab: reuse Fennec's exact .provider-row / .agent-head.provider-head / .provider-identity / .providers-empty layout.
     if (fenbaseProviderList) {
       const providers = Array.isArray(fenbaseProvidersState.providers) ? fenbaseProvidersState.providers : [];
       document.querySelector('#provider-count').textContent = String(providers.length);
       if (fenbaseProvidersState.loading && !providers.length) {
-        renderFenbaseEmpty(fenbaseProviderList, t('[[i18n:ui.loading]]'));
+        fenbaseProviderList.setAttribute('aria-busy', 'true');
+        if (typeof renderProvidersSkeleton === 'function') {
+          renderProvidersSkeleton(fenbaseProviderList);
+        } else {
+          renderFenbaseRuntimeEmpty(fenbaseProviderList, t('[[i18n:ui.loading]]'));
+        }
       } else if (fenbaseProvidersState.error && !providers.length) {
-        renderFenbaseEmpty(fenbaseProviderList, t('[[i18n:ui.service_fenbase_unavailable]]'));
+        renderFenbaseRuntimeEmpty(fenbaseProviderList, t('[[i18n:ui.providers_unavailable]]'));
       } else if (!providers.length) {
-        renderFenbaseEmpty(fenbaseProviderList, t('[[i18n:ui.service_fenbase_no_providers]]'));
+        fenbaseProviderList.setAttribute('aria-busy', 'false');
+        fenbaseProviderList.replaceChildren();
+        const empty = document.createElement('div');
+        empty.className = 'providers-empty';
+        const title = document.createElement('div');
+        title.className = 'providers-empty-title';
+        title.textContent = t('[[i18n:ui.providers_empty_title]]');
+        const desc = document.createElement('p');
+        desc.className = 'providers-empty-desc';
+        desc.textContent = t('[[i18n:ui.providers_empty]]');
+        empty.append(title, desc);
+        fenbaseProviderList.append(empty);
       } else {
+        fenbaseProviderList.setAttribute('aria-busy', 'false');
         fenbaseProviderList.replaceChildren();
         for (const p of providers) {
-          const detailParts = [];
-          if (p.account) detailParts.push(p.account);
-          if (p.model) detailParts.push(p.model);
-          fenbaseProviderList.append(renderFenbaseRow(p.name || p.agent || '', detailParts.join(' · '), p.mode || ''));
+          const row = document.createElement('div');
+          row.className = 'provider-row';
+          const head = document.createElement('div');
+          head.className = 'agent-head provider-head';
+          const icon = createFenbaseIcon(p.agent);
+          const identity = document.createElement('span');
+          identity.className = 'provider-identity';
+          const title = document.createElement('span');
+          title.className = 'provider-title';
+          const name = document.createElement('span');
+          name.className = 'agent-name';
+          name.textContent = p.name || p.agent || '';
+          title.append(name);
+          identity.append(title);
+          const detailParts = [p.account, p.model].filter(Boolean);
+          if (detailParts.length) {
+            const sub = document.createElement('span');
+            sub.className = 'provider-subtitle';
+            sub.textContent = detailParts.join(' · ');
+            sub.title = sub.textContent;
+            identity.append(sub);
+          }
+          head.append(icon, identity);
+          row.append(head);
+          fenbaseProviderList.append(row);
         }
       }
     }
 
-    // Machines tab
+    // Machines tab: reuse Fennec's exact .tailnet-device / .tailnet-os / .tailnet-device-text layout.
     if (fenbaseMachineList) {
       const leases = Array.isArray(fenbaseMachinesState.leases) ? fenbaseMachinesState.leases : [];
       const paired = fenbaseMachinesState.machine && (fenbaseMachinesState.machine.alias || fenbaseMachinesState.machine.device) ? fenbaseMachinesState.machine : null;
       const total = leases.length + (paired ? 1 : 0);
       document.querySelector('#computer-count').textContent = String(total);
       if (fenbaseMachinesState.loading && total === 0) {
-        renderFenbaseEmpty(fenbaseMachineList, t('[[i18n:ui.loading]]'));
+        renderFenbaseRuntimeEmpty(fenbaseMachineList, t('[[i18n:ui.loading]]'));
       } else if (fenbaseMachinesState.error && total === 0) {
-        renderFenbaseEmpty(fenbaseMachineList, t('[[i18n:ui.service_fenbase_unavailable]]'));
+        renderFenbaseRuntimeEmpty(fenbaseMachineList, t('[[i18n:ui.service_fenbase_unavailable]]'));
       } else if (total === 0) {
-        renderFenbaseEmpty(fenbaseMachineList, t('[[i18n:ui.service_fenbase_no_machines]]'));
+        renderFenbaseRuntimeEmpty(fenbaseMachineList, t('[[i18n:ui.service_fenbase_no_machines]]'));
       } else {
+        fenbaseMachineList.setAttribute('aria-busy', 'false');
         fenbaseMachineList.replaceChildren();
+        const appendMachineRow = ({ icon, name, tag, sub, online }) => {
+          const item = document.createElement('div');
+          item.className = 'tailnet-device';
+          const main = document.createElement('div');
+          main.className = 'tailnet-device-main';
+          const tile = document.createElement('span');
+          tile.className = 'tailnet-os';
+          tile.innerHTML = icon;
+          const text = document.createElement('div');
+          text.className = 'tailnet-device-text';
+          const line = document.createElement('div');
+          line.className = 'tailnet-name-line';
+          const label = document.createElement('span');
+          label.className = 'tailnet-device-name';
+          label.textContent = name;
+          label.title = name;
+          line.append(label);
+          if (tag) {
+            const badge = document.createElement('span');
+            badge.className = 'tailnet-tag';
+            badge.textContent = tag;
+            line.append(badge);
+          }
+          text.append(line);
+          if (sub) {
+            const subline = document.createElement('span');
+            subline.className = 'tailnet-device-sub';
+            if (online !== undefined) {
+              const dot = document.createElement('span');
+              dot.className = 'tailnet-dot' + (online ? ' is-online' : '');
+              subline.append(dot);
+            }
+            subline.append(document.createTextNode(sub));
+            text.append(subline);
+          }
+          main.append(tile, text);
+          item.append(main);
+          fenbaseMachineList.append(item);
+        };
         if (paired) {
-          const sub = [paired.os, paired.device].filter(Boolean).join(' · ');
-          fenbaseMachineList.append(renderFenbaseRow(paired.alias || paired.device, sub, t('[[i18n:ui.service_fenbase_paired]]')));
+          appendMachineRow({
+            icon: fenbaseMachineIcon(paired.os),
+            name: paired.alias || paired.device,
+            tag: t('[[i18n:ui.service_fenbase_paired]]'),
+            sub: [paired.os, paired.device].filter(Boolean).join(' · ')
+          });
         }
         for (const lease of leases) {
-          const title = lease.name || lease.runtime || lease.id || '';
-          const sub = [lease.provider, lease.target].filter(Boolean).join(' · ');
-          fenbaseMachineList.append(renderFenbaseRow(title, sub, lease.state || ''));
+          const leaseState = String(lease.state || '');
+          const isOnline = leaseState === 'running' || leaseState === 'ready' || leaseState === 'active';
+          appendMachineRow({
+            icon: fenbaseMachineIcon('linux'),
+            name: lease.name || lease.runtime || lease.id || '',
+            tag: leaseState || '',
+            sub: [lease.provider, lease.target].filter(Boolean).join(' · '),
+            online: leaseState ? isOnline : undefined
+          });
         }
       }
     }
