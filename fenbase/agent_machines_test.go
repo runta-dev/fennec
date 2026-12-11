@@ -177,7 +177,7 @@ func TestSandboxShellSubsetAndSSH(t *testing.T) {
 	script := `set -u
 printf native > note.txt && grep -c native note.txt
 ls /usr/bin | tr '\n' ' '; echo
-python3 -c 1; echo "python=$?"
+python3 --version; echo "python=$?"
 cp /usr/bin/ls ./myls && ./myls >/dev/null 2>&1; echo "workspace-exec=$?"
 fenbase machine ls
 ssh box 'printf remote > proof.txt; echo remote-ok; uname -s'; echo "ssh=$?"
