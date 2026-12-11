@@ -70,8 +70,8 @@ impl FennecWindow {
             return;
         }
         self.developer.open = false;
-        // A typed connection string doesn't wait behind a closed panel.
-        if let Some(input) = &self.fenbase.input {
+        // Typed connection fields do not wait behind a closed panel.
+        for input in &self.fenbase.inputs {
             input.update(cx, |s, cx| s.set_value("", window, cx));
         }
         self.fenbase.error = None;
@@ -161,6 +161,8 @@ impl FennecWindow {
             );
         let card = v_flex()
             .id("developer-panel")
+            .max_h(px(560.0))
+            .overflow_y_scroll()
             .w(px(WIDTH))
             .pt(px(16.0))
             .px(px(18.0))

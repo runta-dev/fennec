@@ -3160,7 +3160,7 @@ impl FennecWindow {
         if let Some(project) = &self.new_project {
             project.name.update(cx, |s, _| s.set_editor_style(style.clone()));
         }
-        if let Some(input) = &self.fenbase.input {
+        for input in &self.fenbase.inputs {
             input.update(cx, |s, _| s.set_editor_style(style.clone()));
         }
     }

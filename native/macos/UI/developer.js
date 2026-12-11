@@ -59,8 +59,10 @@
     '</div>' +
     '<section id="developer-fenbase-manager" hidden>' +
     '<div id="developer-fenbase-contexts"></div>' +
-    '<form id="developer-fenbase-form" class="developer-custom-form">' +
-    '<input id="developer-fenbase-uri" class="developer-custom-input" type="password" placeholder="fennec://user:password@host/workspace" autocomplete="off" spellcheck="false">' +
+    '<form id="developer-fenbase-form" class="developer-fenbase-form">' +
+    ['server', 'workspace', 'username', 'password', 'ssh', 'name'].map(key =>
+      '<label><span data-fenbase-label="' + key + '"></span><input id="developer-fenbase-' + key + '" class="developer-custom-input" type="text" autocomplete="off" spellcheck="false"></label>'
+    ).join('') +
     '<button type="submit" class="developer-custom-apply" id="developer-fenbase-connect"></button>' +
     '</form>' +
     '<div class="developer-fenbase-footer"><span id="developer-fenbase-message" role="status"></span><button type="button" id="developer-fenbase-refresh"></button></div>' +
@@ -88,7 +90,8 @@
   const fenbaseManager = dialog.querySelector('#developer-fenbase-manager');
   const fenbaseContexts = dialog.querySelector('#developer-fenbase-contexts');
   const fenbaseForm = dialog.querySelector('#developer-fenbase-form');
-  const fenbaseInput = dialog.querySelector('#developer-fenbase-uri');
+  const fenbaseFields = Object.fromEntries(['server', 'workspace', 'username', 'password', 'ssh', 'name'].map(key => [key, dialog.querySelector('#developer-fenbase-' + key)]));
+  const fenbaseReady = () => ['server', 'username', 'password'].every(key => fenbaseFields[key].value.trim());
   const fenbaseConnect = dialog.querySelector('#developer-fenbase-connect');
   const fenbaseRefresh = dialog.querySelector('#developer-fenbase-refresh');
   const fenbaseMessage = dialog.querySelector('#developer-fenbase-message');
@@ -111,7 +114,7 @@
     finishFenbaseRequest();
     fenbaseStatus = null;
     fenbaseError = '';
-    fenbaseInput.value = '';
+    Object.values(fenbaseFields).forEach(input => { input.value = ''; });
   }
 
   function requestFenbase(method, params = {}) {
@@ -142,10 +145,13 @@
     fenbaseContexts.replaceChildren();
     if (!state.fenbase) return;
     const busy = fenbaseBusy();
-    fenbaseInput.setAttribute('aria-label', ft('connection_string'));
-    fenbaseInput.disabled = busy;
+    for (const [key, input] of Object.entries(fenbaseFields)) {
+      dialog.querySelector('[data-fenbase-label="' + key + '"]').textContent = ft('field_' + key);
+      input.placeholder = ft('example_' + key);
+      input.disabled = busy;
+    }
     fenbaseConnect.textContent = ft('connect');
-    fenbaseConnect.disabled = busy || !fenbaseInput.value.trim();
+    fenbaseConnect.disabled = busy || !fenbaseReady();
     fenbaseRefresh.textContent = ft('refresh');
     fenbaseRefresh.disabled = !!fenbasePending;
     fenbaseMessage.textContent = fenbaseError ? ft(fenbaseError) : fenbasePending?.method === 'fenbase.connect' ? ft('working') : '';
@@ -187,16 +193,15 @@
       fenbaseError = code === 'authentication_failed' ? 'rejected' : ['invalid_uri', 'invalid_params'].includes(code) ? 'invalid' : 'failed';
     } else {
       fenbaseStatus = value;
-      if (method === 'fenbase.connect') fenbaseInput.value = '';
+      if (method === 'fenbase.connect') Object.values(fenbaseFields).forEach(input => { input.value = ''; });
     }
     draw();
   };
   fenbaseForm.onsubmit = event => {
     event.preventDefault();
-    const uri = fenbaseInput.value.trim();
-    if (uri) requestFenbase('fenbase.connect', { uri });
+    if (fenbaseReady()) requestFenbase('fenbase.connect', Object.fromEntries(Object.entries(fenbaseFields).map(([key, input]) => [key, key === 'password' ? input.value : input.value.trim()])));
   };
-  fenbaseInput.oninput = () => { fenbaseConnect.disabled = fenbaseBusy() || !fenbaseInput.value.trim(); };
+  Object.values(fenbaseFields).forEach(input => { input.oninput = () => { fenbaseConnect.disabled = fenbaseBusy() || !fenbaseReady(); }; });
   fenbaseRefresh.onclick = () => requestFenbase('fenbase.status');
   dialog.addEventListener('close', () => { clearFenbase(); drawFenbase(); });
 

@@ -9,6 +9,7 @@ import (
 	"fennec/internal/controlplane"
 	"fennec/internal/fenbaselink"
 	"fennec/internal/runta"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -346,11 +347,30 @@ func (h *fenbaseControl) connect(ctx context.Context, raw json.RawMessage) (any,
 	}
 	var params struct {
 		URI              string `json:"uri"`
+		Server           string `json:"server"`
+		Workspace        string `json:"workspace"`
+		Username         string `json:"username"`
+		Password         string `json:"password"`
+		SSH              string `json:"ssh"`
 		Name             string `json:"name"`
 		InsecureLoopback bool   `json:"insecure_loopback"`
 	}
 	if err := json.Unmarshal(raw, &params); err != nil {
 		return nil, &control.Fault{Code: "invalid_params", Message: "Enter a Fenbase connection string"}
+	}
+	// UI forms share URI encoding here; the CLI's URI contract is unchanged.
+	if params.URI == "" {
+		server := strings.TrimSpace(params.Server)
+		host, err := url.Parse("fennec://" + server)
+		if err != nil || host.Host == "" || host.User != nil || host.Path != "" || host.RawQuery != "" || host.Fragment != "" {
+			return nil, &control.Fault{Code: "invalid_params", Message: "Enter a host and optional port"}
+		}
+		host.User = url.UserPassword(strings.TrimSpace(params.Username), params.Password)
+		host.Path = "/" + strings.TrimSpace(params.Workspace)
+		if ssh := strings.TrimSpace(params.SSH); ssh != "" {
+			host.RawQuery = url.Values{"ssh": {ssh}}.Encode()
+		}
+		params.URI = host.String()
 	}
 	settings := fenbaselink.Settings{URI: strings.TrimSpace(params.URI), InsecureLoopback: params.InsecureLoopback, Origin: "manual", Home: h.home}
 	if !fenbaselink.HasPassword(settings.URI) {
