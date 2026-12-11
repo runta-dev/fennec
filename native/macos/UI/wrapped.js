@@ -207,7 +207,8 @@
   };
 
   // Header gift button: name · 🎁 · 🔔 · ⚙️. Self-contained for the season.
-  // Unseen = colored emoji; seen = line-style SVG matching #bell/#settings.
+  // Colored emoji until a Year was generated (wrapped_seen from the settings
+  // view, or a run finishing here); then line-style SVG matching #bell/#settings.
   const bell = document.querySelector('#bell');
   let giftBtn = document.querySelector('#wrapped-gift');
   if (seasonOpen && !giftBtn && bell?.parentNode) {
@@ -218,13 +219,6 @@
     giftBtn.setAttribute('aria-label', copy.title || 'Your Year with Agents');
     giftBtn.textContent = GIFT_EMOJI;
     bell.parentNode.insertBefore(giftBtn, bell);
-  }
-
-  function markSeen() {
-    if (seen) return;
-    seen = true;
-    post('settings:' + JSON.stringify({ wrapped_seen: true }));
-    drawGift();
   }
 
   // The whole ask block exists only when an askable CLI is here; otherwise
@@ -344,7 +338,6 @@
 
   function openConsent() {
     if (!on()) return;
-    markSeen();
     if (opening) {
       if (!dialog.open && typeof dialog.showModal === 'function') dialog.showModal();
       return;
@@ -501,7 +494,7 @@
     if (!prefs || typeof prefs !== 'object') return;
     if ('agents_wrapped' in prefs) enabled = prefs.agents_wrapped !== false;
     readConsent = prefs.wrapped_read_consent === true;
-    seen = prefs.wrapped_seen === true || readConsent;
+    seen = prefs.wrapped_seen === true;
     if ('askable_agents' in prefs) askable = prefs.askable_agents === true;
     if ('wrapped_ready' in prefs && !regenerating) ready = readyOf(prefs.wrapped_ready);
     draw();
@@ -542,6 +535,8 @@
       regenerating = false;
       regeneratedPath = '';
       forgottenPath = '';
+      seen = true;
+      drawGift();
       setDialogState('success');
       return;
     }

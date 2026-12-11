@@ -38,7 +38,10 @@ func desktopSettingsResponse(home string, prefs desktopPreferences, summary audi
 		"fenbase":               prefs.Fenbase,
 		"fenbase_hosted_create": prefs.Fenbase && fenbaseHostedCreateEnabled,
 		"agents_wrapped":        wrappedGOOS == "darwin" && !prefs.NoAgentsWrapped, "wrapped_read_consent": prefs.WrappedReadConsent,
-		"wrapped_seen": prefs.WrappedSeen || prefs.WrappedReadConsent,
+		// wrapped_seen turns the gift icon to its line style: only a generated
+		// page counts, never opening or consenting. A recorded page counts for
+		// pages generated before WrappedGenerated existed.
+		"wrapped_seen": prefs.WrappedGenerated || prefs.WrappedLastOutput != "",
 		// askable_agents is live: hide the optional ask item when no CLI is here.
 		// wrapped_ready is the last generated page, only while its file exists.
 		"wrapped_ready":  wrappedReadyView(prefs.WrappedLastOutput, prefs.WrappedGeneratedAt),

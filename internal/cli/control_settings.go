@@ -78,12 +78,16 @@ type desktopPreferences struct {
 	// AgentsWrapped is retained for older preference files; NoAgentsWrapped
 	// persists turning the menu bar entry off in Settings (on by default).
 	// WrappedReadConsent remembers its required consent to read local logs.
-	// WrappedSeen clears the header gift badge after the person opens Wrapped.
+	// WrappedSeen is what older panels saved on opening Wrapped; the gift icon
+	// no longer reads it (see WrappedGenerated).
 	// Asking agents is never remembered.
 	AgentsWrapped      bool `json:"agents_wrapped,omitempty"`
 	NoAgentsWrapped    bool `json:"no_agents_wrapped,omitempty"`
 	WrappedReadConsent bool `json:"wrapped_read_consent,omitempty"`
 	WrappedSeen        bool `json:"wrapped_seen,omitempty"`
+	// WrappedGenerated stays true once a Wrapped page was generated, even
+	// after its ready record is cleared, so the gift icon keeps its line style.
+	WrappedGenerated bool `json:"wrapped_generated,omitempty"`
 	// WrappedLastOutput is the page of the last Wrapped that was generated and
 	// opened, and WrappedGeneratedAt (RFC 3339) when. The panel shows "ready"
 	// from them. Only the Wrapped runner writes them (setWrappedOutput); they
@@ -305,11 +309,12 @@ func (s *desktopSettings) setWrappedOutput(path, generatedAt string) error {
 	defer s.changes.Unlock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.value.WrappedLastOutput == path && s.value.WrappedGeneratedAt == generatedAt {
+	if s.value.WrappedLastOutput == path && s.value.WrappedGeneratedAt == generatedAt && (path == "" || s.value.WrappedGenerated) {
 		return nil
 	}
 	next := s.value
 	next.WrappedLastOutput, next.WrappedGeneratedAt = path, generatedAt
+	next.WrappedGenerated = next.WrappedGenerated || path != ""
 	next.Revision++
 	if err := writePublicJSON(s.path, next); err != nil {
 		return err

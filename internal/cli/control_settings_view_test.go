@@ -27,19 +27,25 @@ func TestDesktopSettingsResponseWrappedNeighborsIgnoreOS(t *testing.T) {
 	previous := wrappedGOOS
 	t.Cleanup(func() { wrappedGOOS = previous })
 	cases := []struct {
-		name          string
-		seen, consent bool
-		wantSeen      bool
+		name                string
+		seen, consent       bool
+		generated, lastPage bool
+		wantSeen            bool
 	}{
-		{"neither", false, false, false},
-		{"seen only", true, false, true},
-		{"consent only", false, true, true},
-		{"both", true, true, true},
+		{"neither", false, false, false, false, false},
+		{"opened only", true, false, false, false, false},
+		{"consent only", false, true, false, false, false},
+		{"opened and consented", true, true, false, false, false},
+		{"generated", false, false, true, false, true},
+		{"generated before the flag", false, false, false, true, true},
 	}
 	for _, goos := range []string{"darwin", "linux", "ios", "windows"} {
 		wrappedGOOS = goos
 		for _, tc := range cases {
-			prefs := desktopPreferences{WrappedSeen: tc.seen, WrappedReadConsent: tc.consent}
+			prefs := desktopPreferences{WrappedSeen: tc.seen, WrappedReadConsent: tc.consent, WrappedGenerated: tc.generated}
+			if tc.lastPage {
+				prefs.WrappedLastOutput = "/tmp/year/index.html"
+			}
 			view := desktopSettingsResponse(t.TempDir(), prefs, audit.Summary{})
 			if got := view["wrapped_seen"]; got != tc.wantSeen {
 				t.Fatalf("%s/%s: wrapped_seen = %v, want %v", goos, tc.name, got, tc.wantSeen)
@@ -48,5 +54,27 @@ func TestDesktopSettingsResponseWrappedNeighborsIgnoreOS(t *testing.T) {
 				t.Fatalf("%s/%s: wrapped_read_consent = %v, want %v", goos, tc.name, got, tc.consent)
 			}
 		}
+	}
+}
+
+func TestWrappedGeneratedOutlivesItsReadyRecord(t *testing.T) {
+	home := t.TempDir()
+	settings := newDesktopSettings(home)
+	if settings.value.WrappedGenerated {
+		t.Fatal("a fresh install has no generated Year")
+	}
+	if err := settings.setWrappedOutput("/tmp/year/index.html", "2026-12-11T22:00:00Z"); err != nil {
+		t.Fatal(err)
+	}
+	// Not now after Regenerate clears the record; the Year was still generated.
+	if err := settings.setWrappedOutput("", ""); err != nil {
+		t.Fatal(err)
+	}
+	restored := newDesktopSettings(home)
+	if !restored.value.WrappedGenerated || restored.value.WrappedLastOutput != "" {
+		t.Fatalf("generated = %v, last output = %q", restored.value.WrappedGenerated, restored.value.WrappedLastOutput)
+	}
+	if got := desktopSettingsResponse(home, restored.value, audit.Summary{})["wrapped_seen"]; got != true {
+		t.Fatalf("wrapped_seen = %v after a generated Year", got)
 	}
 }

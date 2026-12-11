@@ -437,10 +437,15 @@ dialog.close();
 sent.length = 0;
 giftBtn.onclick();
 assert.equal(dialog.open, true, 'gift opens Wrapped consent');
-assert.equal(windowObj.agentsWrappedState().seen, true, 'opening marks Wrapped as seen');
-assert.equal(windowObj.agentsWrappedState().giftIcon, 'line');
-assertLineGift(giftBtn, 'after open gift uses line-style svg');
-assert.ok(sent.some(m => m === 'settings:{"wrapped_seen":true}'), 'open posts wrapped_seen');
+assert.equal(windowObj.agentsWrappedState().seen, false, 'opening alone does not count as having a Year');
+assert.equal(windowObj.agentsWrappedState().giftIcon, 'emoji');
+assertEmojiGift(giftBtn, 'after open the gift stays colored');
+assert.ok(!sent.some(m => m.includes('wrapped_seen')), 'open no longer posts wrapped_seen');
+// Saved opened and consent flags without a generated Year keep the color.
+windowObj.renderAgentsWrapped({ askable_agents: true, wrapped_seen: false, wrapped_read_consent: true });
+assertEmojiGift(giftBtn, 'consent without a generated Year stays colored');
+windowObj.renderAgentsWrapped({ askable_agents: true, wrapped_read_consent: true });
+assertEmojiGift(giftBtn, 'consent with no wrapped_seen stays colored');
 assert.equal(detailsNode.open, false, 'Details collapses again every time the dialog opens');
 assert.equal(detailsSummary.textContent, '\u25b8 Details');
 
@@ -540,7 +545,9 @@ assert.match(successMarkup, /<button type="button" class="icon ios-app-close wra
 assert.equal('open_again' in copy, false, 'unused open_again copy key removed');
 assert.equal('done' in copy, false, 'unused done copy key removed');
 assert.ok(!JSON.stringify(copy).includes('\u2014'), 'no em-dash anywhere in dialog copy');
+assertEmojiGift(giftBtn, 'the gift stays colored while the Year generates');
 windowObj.renderWrappedProgress({ state: 'done', result: { path: '/tmp/x/index.html' } });
+assertLineGift(giftBtn, 'a generated Year turns the gift into the line icon');
 assert.equal(dialog.open, true, 'success does not auto-close the dialog');
 assert.equal(dialog.getAttribute('data-state'), 'success');
 assert.equal(successPane.hidden, false);
@@ -798,7 +805,7 @@ const outOfDate = windowObj.wrappedMapFault('method_not_found', 'unsupported');
 assert.match(outOfDate.title, /out of date/i);
 
 windowObj.renderWrappedProgress({ state: 'done' });
-assertLineGift(giftBtn, 'wrapped_seen:true shows line icon without a fresh click');
+assertLineGift(giftBtn, 'after a generated Year the gift keeps the line icon');
 
 assert.match(html, /header-login[\s\S]*id="bell"/);
 assert.match(preview, /data-state="loading"/);
