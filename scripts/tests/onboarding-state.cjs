@@ -33,6 +33,11 @@ const nodes = {
   '#onboarding-login-btn': makeNode('button'),
   '#onboarding-login-hint': makeNode('p'),
   '#onboarding-login-cancel': makeNode('button'),
+  '#onboarding-admission': makeNode('div'),
+  '#onboarding-admission-title': makeNode('p'),
+  '#onboarding-admission-body': makeNode('p'),
+  '#onboarding-year-btn': makeNode('button'),
+  '#onboarding-year-label': makeNode('span'),
   '#onboarding-story-title': makeNode('strong'),
   '#onboarding-peek-stage': makeNode('div'),
   '#onboarding-bar-fill': makeNode('div'),
@@ -44,9 +49,11 @@ const bodyEl = makeNode('body');
 const sent = [];
 
 let agentsTabOpened = 0;
+let yearOpened = 0;
 const context = vm.createContext({
   window: {
     openAgentsTab() { agentsTabOpened++; },
+    openAgentsWrapped() { yearOpened++; },
     renderSignedOut() {},
     renderAuthorized() {},
     renderLogin() {},
@@ -110,6 +117,41 @@ assert.match(nodes['#onboarding-login-hint'].textContent, /NY3M-7L3L/);
 context.window.renderLogin('', false, false);
 assert.match(nodes['#onboarding-login-btn'].textContent, /sign_in_to_runta/);
 assert.equal(nodes['#onboarding-login-cancel'].hidden, true);
+assert.equal(nodes['#onboarding-admission'].hidden, true);
+
+// 1c. Explicit admission-rejection codes show friendly copy + Year gift entry,
+// hide the raw login hint, and opening Year never reaches signed-in state.
+for (const code of ['access_approval_required', 'approved_access_required', 'account_access_blocked']) {
+  context.window.renderLogin('raw technical admission error', false, false, code);
+  assert.equal(nodes['#onboarding-admission'].hidden, false, `${code} shows admission-denied block`);
+  assert.equal(nodes['#onboarding-admission-title'].textContent, '[[i18n:ui.admission_denied_title]]');
+  assert.equal(nodes['#onboarding-admission-body'].textContent, '[[i18n:ui.admission_denied_body]]');
+  assert.equal(nodes['#onboarding-year-label'].textContent, '[[i18n:ui.try_year_with_agents]]');
+  assert.equal(nodes['#onboarding-login-hint'].hidden, true, `${code} hides raw error hint`);
+}
+const sentBeforeYear = sent.length;
+nodes['#onboarding-year-btn'].onclick();
+assert.equal(yearOpened, 1, 'Year gift button opens Year experience');
+assert.equal(sent.length, sentBeforeYear, 'opening Year sends no sign-in or setup commands');
+assert.equal(agentsTabOpened, 0, 'opening Year does not open the main window');
+assert.equal(stageEl.hidden, false, 'onboarding sign-in remains active while signed out');
+assert.equal(nodes['#onboarding-signin'].hidden, false);
+assert.equal(bodyEl.classList.contains('is-onboarding'), true);
+
+// 1d. Non-admission failures keep their current hint copy and hide the Year entry.
+for (const [label, msg, code] of [
+  ['user cancel', '[[i18n:ui.authorization_cancelled]]', 'access_denied'],
+  ['closed browser', '', ''],
+  ['timeout', '[[i18n:ui.code_expired_sign_in_again]]', 'authorization_expired'],
+  ['network error', '[[i18n:ui.cant_reach_runta_check_connection]]', 'network_unavailable'],
+  ['generic failure', '[[i18n:ui.could_not_sign_in_try_again]]', 'authorization_failed'],
+  ['session expired', '[[i18n:ui.session_expired_sign_in_again]]', 'session_expired'],
+]) {
+  context.window.renderLogin(msg, false, false, code);
+  assert.equal(nodes['#onboarding-admission'].hidden, true, `${label} hides admission Year entry`);
+  assert.equal(nodes['#onboarding-login-hint'].hidden, !msg, `${label} preserves hint visibility`);
+  assert.equal(nodes['#onboarding-login-hint'].textContent, msg, `${label} preserves current error copy`);
+}
 
 // 2. Signing in goes straight to the main window (Agents tab) and never enters
 // the blocking full-screen setup stage — even while connecting, failing, or on
@@ -136,9 +178,20 @@ for (const prep of [
   const locales = [...new Set(Object.values(catalog).flatMap(row => Object.keys(row)))].sort();
   const fullStops = ['.', String.fromCharCode(0x3002), String.fromCharCode(0xff0e)];
   const checkEntry = entry => locales.find(l => !(entry?.[l] || '').trim() || fullStops.some(s => entry[l].trim().endsWith(s))) || null;
-  for (const key of ['ui.onboarding_setup_tagline', 'ui.gs_nothing_synced_yet', 'ui.gs_will_start_when_ready', 'ui.gs_while_waiting_year']) {
+  for (const key of [
+    'ui.onboarding_setup_tagline',
+    'ui.gs_nothing_synced_yet',
+    'ui.gs_will_start_when_ready',
+    'ui.gs_while_waiting_year',
+    'ui.try_year_with_agents',
+    'ui.admission_denied_title',
+    'ui.admission_denied_body',
+  ]) {
     assert.equal(checkEntry(catalog[key]), null, `${key} covers all locales with no trailing period`);
   }
+  assert.equal(catalog['ui.admission_denied_title']['en-US'], "We're seeing high demand right now");
+  assert.equal(catalog['ui.admission_denied_body']['en-US'], 'How about trying your Year with Agents?');
+  assert.equal(catalog['ui.try_year_with_agents']['en-US'], 'Try your Year with Agents');
 }
 
 console.log('PASS full-screen sign-in splash and inline post-sign-in setup handoff');

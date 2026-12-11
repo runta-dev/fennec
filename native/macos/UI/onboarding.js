@@ -47,6 +47,15 @@
     '</circle>' +
     '</svg>';
 
+  const giftSVG =
+    '<svg class="onboarding-year-icon" viewBox="0 0 20 20" aria-hidden="true">' +
+    '<path d="M10 6.5c0-1.5-1.3-3.7-3.2-3.7a1.85 1.85 0 1 0 0 3.7"/>' +
+    '<path d="M10 6.5c0-1.5 1.3-3.7 3.2-3.7a1.85 1.85 0 1 1 0 3.7"/>' +
+    '<rect x="3" y="6.5" width="14" height="3.5" rx="1"/>' +
+    '<path d="M4.2 10v6.2a1 1 0 0 0 1 1h9.6a1 1 0 0 0 1-1V10"/>' +
+    '<path d="M10 6.5v10.7"/>' +
+    '</svg>';
+
   stage.innerHTML =
     '<div class="onboarding-signin" id="onboarding-signin">' +
     '<div class="onboarding-logo-hit" id="onboarding-logo-hit">' + makeFoxSVG('ob-fox-signin') + '</div>' +
@@ -56,6 +65,11 @@
     '<button type="button" class="onboarding-cta" id="onboarding-login-btn"></button>' +
     '<p class="onboarding-login-hint" id="onboarding-login-hint" hidden></p>' +
     '<button type="button" class="onboarding-login-cancel" id="onboarding-login-cancel" hidden></button>' +
+    '<div class="onboarding-admission" id="onboarding-admission" hidden>' +
+    '<p class="onboarding-admission-title" id="onboarding-admission-title"></p>' +
+    '<p class="onboarding-admission-body" id="onboarding-admission-body"></p>' +
+    '<button type="button" class="onboarding-year-btn" id="onboarding-year-btn">' + giftSVG + '<span id="onboarding-year-label"></span></button>' +
+    '</div>' +
     '</div>' +
     '<button type="button" class="onboarding-byos" data-open-byoc>[[i18n:ui.use_your_own_server]]</button>' +
     '</div>' +
@@ -113,6 +127,12 @@
   const loginBtn = stage.querySelector('#onboarding-login-btn');
   const loginHint = stage.querySelector('#onboarding-login-hint');
   const loginCancel = stage.querySelector('#onboarding-login-cancel');
+  const admissionBox = stage.querySelector('#onboarding-admission');
+  const admissionTitle = stage.querySelector('#onboarding-admission-title');
+  const admissionBody = stage.querySelector('#onboarding-admission-body');
+  const yearBtn = stage.querySelector('#onboarding-year-btn');
+  const yearLabel = stage.querySelector('#onboarding-year-label');
+  const ADMISSION_REJECTED_CODES = new Set(['access_approval_required', 'approved_access_required', 'account_access_blocked']);
   const termCmdEl = stage.querySelector('#onboarding-term-cmd');
   const alwaysOnEl = stage.querySelector('#onboarding-always-on');
   const cloudCaptionEl = stage.querySelector('#onboarding-cloud-caption');
@@ -209,6 +229,7 @@
   let loginMessage = '';
   let loginBusy = false;
   let loginCancellable = false;
+  let loginErrorCode = '';
   let prepState = {};
   let storyIndex = 0;
   let storyTimer = null;
@@ -461,8 +482,9 @@
       setMainChromeHidden(true);
       ensureFoxLoop();
       loginBtn.disabled = loginBusy;
+      const admissionRejected = !loginBusy && ADMISSION_REJECTED_CODES.has(loginErrorCode);
       const connectingText = t('[[i18n:ui.connecting_to_runta]]');
-      const showHint = !!loginMessage && loginMessage !== '[[i18n:ui.connecting_to_runta]]' && loginMessage !== connectingText;
+      const showHint = !admissionRejected && !!loginMessage && loginMessage !== '[[i18n:ui.connecting_to_runta]]' && loginMessage !== connectingText;
       // Once the code is on screen, Fennec is only waiting for the person to
       // approve it in the browser; "Connecting…" would read as stuck.
       const busyText = showHint ? t('[[i18n:ui.waiting_for_browser_confirmation]]') : connectingText;
@@ -472,6 +494,14 @@
       if (loginCancel) {
         loginCancel.hidden = !loginCancellable;
         loginCancel.textContent = t('[[i18n:ui.cancel]]');
+      }
+      if (admissionBox) {
+        admissionBox.hidden = !admissionRejected;
+        if (admissionRejected) {
+          if (admissionTitle) admissionTitle.textContent = t('[[i18n:ui.admission_denied_title]]');
+          if (admissionBody) admissionBody.textContent = t('[[i18n:ui.admission_denied_body]]');
+          if (yearLabel) yearLabel.textContent = t('[[i18n:ui.try_year_with_agents]]');
+        }
       }
       return;
     }
@@ -667,6 +697,9 @@
       if (loginCancellable) send('cancel-login');
     };
   }
+  if (yearBtn) {
+    yearBtn.onclick = () => window.openAgentsWrapped?.();
+  }
   if (envBadge) {
     envBadge.onclick = event => {
       event.stopPropagation();
@@ -699,6 +732,7 @@
     sawSignedOut = true;
     isAuthorized = false;
     previewSetup = false;
+    loginErrorCode = '';
     signedInTransition = false;
     setupDismissedForSession = false;
     prepState = {};
@@ -716,6 +750,7 @@
     isAuthorized = true;
     previewSetup = false;
     loginCancellable = false;
+    loginErrorCode = '';
     signedInTransition = false;
     setupDismissedForSession = true;
     if (wasSignedOut) window.openAgentsTab?.();
@@ -723,11 +758,12 @@
   };
 
   const origLogin = window.renderLogin;
-  window.renderLogin = (message, busy, cancellable) => {
+  window.renderLogin = (message, busy, cancellable, errorCode) => {
     origLogin?.(message, busy, cancellable);
     loginMessage = message || '';
     loginBusy = !!busy;
     loginCancellable = !!cancellable;
+    loginErrorCode = (!busy && typeof errorCode === 'string') ? errorCode : '';
     if (!isAuthorized) renderOnboarding();
   };
 

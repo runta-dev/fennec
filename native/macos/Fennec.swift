@@ -718,10 +718,10 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         decisionHandler(navigationAction.request.url?.isFileURL == true ? .allow : .cancel)
     }
 
-    private func renderLogin(_ message: String, _ busy: Bool, _ cancellable: Bool = false) {
+    private func renderLogin(_ message: String, _ busy: Bool, _ cancellable: Bool = false, _ errorCode: String = "") {
         lastLoginMessage = message
         lastLoginBusy = busy
-        let data = try! JSONSerialization.data(withJSONObject: [message, busy, cancellable])
+        let data = try! JSONSerialization.data(withJSONObject: [message, busy, cancellable, errorCode])
         let json = String(data: data, encoding: .utf8)!
         web.evaluateJavaScript("window.renderLogin(...\(json))", completionHandler: nil)
     }
@@ -1284,7 +1284,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             let errorCode = account["error"] as? String
             if !pending { pendingInteractiveLogin = false }
             let message = pending ? (code.isEmpty ? "[[i18n:ui.connecting_to_runta]]" : "[[i18n:ui.confirm_this_code_in_your_browser]]" + code) : (errorCode.map { loginErrors[$0] ?? "[[i18n:ui.could_not_sign_in_try_again]]" } ?? "")
-            renderLogin(message, pending || account["status"] as? String == "restoring", pending)
+            renderLogin(message, pending || account["status"] as? String == "restoring", pending, pending ? "" : (errorCode ?? ""))
             let expectedHost = URL(string: activeDashboardURL)?.host ?? "dashboard.runta.com"
             if pending, let link = account["verification_url"] as? String, link != openedLoginURL,
                let url = URL(string: link), url.scheme == "https", url.host == expectedHost {
