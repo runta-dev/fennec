@@ -42,7 +42,7 @@ const (
 )
 
 // ErrNotConfigured means there is no current context and no override.
-var ErrNotConfigured = errors.New("not logged in to Fenbase: run fen login fennec://user@host/workspace")
+var ErrNotConfigured = errors.New("not logged in to Fenbase: run fen fenbase login fennec://user@host/workspace")
 
 // Context is one saved Fenbase connection. Server never holds the password:
 // that lives in the separate credentials file under the same name.
@@ -254,7 +254,7 @@ func Use(home, name string) error {
 		return err
 	}
 	if _, ok := config.Find(name); !ok {
-		return fmt.Errorf("no Fenbase context %q; run fen context list", name)
+		return fmt.Errorf("no Fenbase context %q; run fen fenbase context list", name)
 	}
 	config.CurrentContext = name
 	return saveConfig(home, config)
@@ -396,14 +396,13 @@ func ResolveCurrent(home string) (Settings, error) {
 }
 
 // Selected reports whether Resolve would pick a Fenbase connection without a
-// --context flag, which is how fen attach decides between Fenbase and the
-// local session broker.
+// --context flag. This is configuration information, never backend authorization.
 func Selected(home string) bool {
 	if os.Getenv(EnvURI) != "" || os.Getenv(EnvContext) != "" {
 		return true
 	}
 	config, err := LoadConfig(home)
-	return err != nil || config.CurrentContext != ""
+	return err == nil && config.CurrentContext != ""
 }
 
 func resolveContext(home, name, source string) (Settings, error) {
@@ -413,7 +412,7 @@ func resolveContext(home, name, source string) (Settings, error) {
 	}
 	saved, ok := config.Find(name)
 	if !ok {
-		return Settings{}, fmt.Errorf("no Fenbase context %q; run fen context list", name)
+		return Settings{}, fmt.Errorf("no Fenbase context %q; run fen fenbase context list", name)
 	}
 	stored, err := loadCredentials(home)
 	if err != nil {
@@ -421,7 +420,7 @@ func resolveContext(home, name, source string) (Settings, error) {
 	}
 	password := stored.Passwords[name]
 	if password == "" {
-		return Settings{}, fmt.Errorf("no saved password for Fenbase context %q; run fen login again", name)
+		return Settings{}, fmt.Errorf("no saved password for Fenbase context %q; run fen fenbase login again", name)
 	}
 	uri, err := WithPassword(saved.Server, password)
 	if err != nil {

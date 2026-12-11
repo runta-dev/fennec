@@ -21,15 +21,15 @@ import (
 	"golang.org/x/text/width"
 )
 
-// fen admin is the command-line twin of the Fenbase dashboard at /admin/.
+// fen fenbase admin is the command-line twin of the Fenbase dashboard at /admin/.
 // Both read the same admin.status operation (Server.AdminStatus), so an agent
 // using --json sees exactly what an administrator sees in the browser.
 const fenbaseAdminHelp = `Fenbase server administration (administrators only)
 
-  fen admin status [--json] [--context NAME]     sessions, resources, disk, workspaces and users
-  fen admin sessions [--json] [--context NAME]   running sessions with their CPU, memory and storage
-  fen admin workspaces [--json] [--context NAME] workspaces with sessions and storage
-  fen admin dashboard [--context NAME]           print address; SSH contexts open a temporary local dashboard
+  fen fenbase admin status [--json] [--context NAME]     sessions, resources, disk, workspaces and users
+  fen fenbase admin sessions [--json] [--context NAME]   running sessions with their CPU, memory and storage
+  fen fenbase admin workspaces [--json] [--context NAME] workspaces with sessions and storage
+  fen fenbase admin dashboard [--context NAME]           print address; SSH contexts open a temporary local dashboard
 
 --json prints the admin.status result (or its sessions / workspaces list)
 unchanged; the dashboard reads the same data. The administrator is the account
@@ -45,7 +45,7 @@ func fenAdminCommand(arguments []string, output io.Writer) error {
 		return err
 	}
 	command := arguments[0]
-	flags := flag.NewFlagSet("fen admin "+command, flag.ContinueOnError)
+	flags := flag.NewFlagSet("fen fenbase admin "+command, flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	contextName := flags.String("context", "", "Fenbase context for this command")
 	insecure := flags.Bool("insecure-loopback", false, "allow a loopback FENBASE_URI without TLS")
@@ -53,7 +53,7 @@ func fenAdminCommand(arguments []string, output io.Writer) error {
 	asJSON := flags.Bool("json", false, "print JSON")
 	positional, err := parseInterspersed(flags, arguments[1:])
 	if err != nil || len(positional) != 0 {
-		return fmt.Errorf("usage: fen admin %s [--json] [--context NAME]; run fen admin --help", command)
+		return fmt.Errorf("usage: fen fenbase admin %s [--json] [--context NAME]; run fen fenbase admin --help", command)
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -109,7 +109,7 @@ func fenAdminCommand(arguments []string, output io.Writer) error {
 		return err
 	case "status", "sessions", "workspaces":
 	default:
-		return fmt.Errorf("unknown fen admin command %q; run fen admin --help", command)
+		return fmt.Errorf("unknown fen fenbase admin command %q; run fen fenbase admin --help", command)
 	}
 	status, err := fetchAdminStatus(settings)
 	if err != nil {

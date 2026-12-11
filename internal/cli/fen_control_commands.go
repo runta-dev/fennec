@@ -411,12 +411,7 @@ func fenLoginCommand(args []string, output io.Writer) error {
 const fenControlHelp = `Fennec — one daemon, UI and CLI clients
 
 Usage: fen [attach [session-id]]
-  Fenbase (like kubectl contexts; run fen context --help):
-  fen login [--name NAME] fennec://user@host[:port]/workspace  (saves a context and makes it current)
-  fen context list | current [--check] | use NAME | rename NAME NEW | delete NAME
-  fen logout NAME  (forget a Fenbase context; fen logout alone signs out of Runta)
-  fen attach [--context NAME] [--after sequence] [--json] <session-id>  (Fenbase once a context is current)
-  fen call [--context NAME] [--session ID] OPERATION [JSON | -]
+  fen attach --fenbase [--after sequence] [--json] <session-id>  (FENBASE_URI)
 	fen start
 	fen install [--check] [--replace] [--destination <app-path>]
 	fen update [status | check | auto [on|off]]

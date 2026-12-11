@@ -1,5 +1,26 @@
 # Connecting Fennec to Fenbase
 
+## Experimental CLI entry
+
+The developer switch is off by default. Enable it with the existing hidden
+`fen settings fenbase on` command; `fen fenbase --help` then shows experimental
+commands. `fen settings fenbase off` disables this namespace, including dashboard
+launches, with `fenbase_disabled`. The switch lives in
+`~/.config/fennec/settings.json`; saved contexts and environment variables never
+enable it. Hosted creation remains disabled, including `fen fenbase context create`.
+
+Ordinary `fen login` and `fen logout` always retain their Runta behavior, even
+with arguments. Ordinary `fen context`, `fen contexts`, `fen call` and `fen admin`
+retain main's unknown-command behavior. The main help matches main exactly,
+including its pre-existing `attach --fenbase` compatibility line. New experimental
+help appears only under `fen fenbase`.
+
+`fen attach --fenbase ...` retains main's original parser, environment-based URI,
+protocol, output and exit codes regardless of the developer switch. It does not
+read the new context/credential files. The new implementation requires
+`fen fenbase attach ...` or `fen attach --context NAME ...` with the switch on.
+
+
 The fen CLI, Fennec Desktop and the menu bar share one client connection layer,
 `internal/fenbaselink`, on top of package `fenbase` (URI grammar, SCRAM,
 `control/1` session protocol). It adds kubectl-style contexts and their
@@ -16,37 +37,36 @@ To connect through a Runta SSH gateway (`ssh.runta.com`, `ssh.runta.xyz`, etc.) 
 fennec://owner:pass@127.0.0.1:7443/default?ssh=fenbase@<runtime-id>.ssh.runta.com
 ```
 
-The SSH login must use the dedicated restricted `fenbase` system user on the cloud computer (no shell, no arbitrary command execution, no agent/X11/tunnel forwarding, and `PermitOpen` restricted exclusively to `127.0.0.1:7443` / `[::1]:7443` for Fenbase and its admin dashboard). `internal/fenbaselink` reuses Fennec's existing Runta SSH gateway client (`internal/runta`), device key (`~/.config/fennec/cloud/runtime_key`), HTTPS-pinned gateway host key, and signed-in Runta token (`ScopedCredentials`) to reach the cloud computer, then authenticates as `fenbase` against the cloud computer's dedicated loopback `sshd` (`127.0.0.1:2222`, pinned key in `~/.config/fennec/fenbase/ssh/<runtime-id>.{key,known_hosts}`) and opens an SSH `direct-tcpip` channel to `host[:port]`. Because the SSH tunnel encrypts and authenticates the transport, loopback targets (`127.0.0.1`, `localhost`, `::1`) over `?ssh=` use `ws` inside the tunnel without `--insecure-loopback`; non-loopback targets still require `wss`. Every client (`fen`, Desktop, Menubar, and `fen admin dashboard`) inherits SSH-gateway support through `internal/fenbaselink`.
+The SSH login must use the dedicated restricted `fenbase` system user on the cloud computer (no shell, no arbitrary command execution, no agent/X11/tunnel forwarding, and `PermitOpen` restricted exclusively to `127.0.0.1:7443` / `[::1]:7443` for Fenbase and its admin dashboard). `internal/fenbaselink` reuses Fennec's existing Runta SSH gateway client (`internal/runta`), device key (`~/.config/fennec/cloud/runtime_key`), HTTPS-pinned gateway host key, and signed-in Runta token (`ScopedCredentials`) to reach the cloud computer, then authenticates as `fenbase` against the cloud computer's dedicated loopback `sshd` (`127.0.0.1:2222`, pinned key in `~/.config/fennec/fenbase/ssh/<runtime-id>.{key,known_hosts}`) and opens an SSH `direct-tcpip` channel to `host[:port]`. Because the SSH tunnel encrypts and authenticates the transport, loopback targets (`127.0.0.1`, `localhost`, `::1`) over `?ssh=` use `ws` inside the tunnel without `--insecure-loopback`; non-loopback targets still require `wss`. Every client (`fen`, Desktop, Menubar, and `fen fenbase admin dashboard`) inherits SSH-gateway support through `internal/fenbaselink`.
 
 ## Contexts, like kubectl
 
-`fen login` verifies a connection string, saves it as a named context and
+`fen fenbase login` verifies a connection string, saves it as a named context and
 makes it current. Everyday commands then use the current context with no
 connection flag, as `kubectl` uses its current context.
 
 ```sh
-fen login fennec://alice@fenbase.example/demo        # asks for the password; context demo@fenbase.example
-fen login fennec://owner@127.0.0.1/default?ssh=fenbase@<runtime-id>.ssh.runta.com  # via Runta SSH gateway
-fen login --name work --password-stdin fennec://bob@fenbase.work:9443/team < password-file
-fen context create                                    # create a Fenbase on a new Runta cloud computer & log in
-fen context list                                      # * marks the current context
-fen context current                                   # prints the name; --check also connects
-fen context use demo@fenbase.example
-fen context rename demo@fenbase.example demo
-fen attach <session-id>                               # follows the session on the current context
-fen call sessions.list                                # one protocol operation, JSON result
-fen call --session <id> session.runtime
-fen logout work                                       # same as fen context delete work
+fen fenbase login fennec://alice@fenbase.example/demo        # asks for the password; context demo@fenbase.example
+fen fenbase login fennec://owner@127.0.0.1/default?ssh=fenbase@<runtime-id>.ssh.runta.com  # via Runta SSH gateway
+fen fenbase login --name work --password-stdin fennec://bob@fenbase.work:9443/team < password-file
+fen fenbase context list                                      # * marks the current context
+fen fenbase context current                                   # prints the name; --check also connects
+fen fenbase context use demo@fenbase.example
+fen fenbase context rename demo@fenbase.example demo
+fen fenbase attach <session-id>                               # follows the session on the current context
+fen fenbase call sessions.list                                # one protocol operation, JSON result
+fen fenbase call --session <id> session.runtime
+fen fenbase logout work                                       # same as fen fenbase context delete work
 ```
 
 | Command | kubectl counterpart |
 | --- | --- |
-| `fen login [--name N] URI` | `kubectl config set-credentials` + `set-context` + `use-context` |
-| `fen context list` | `kubectl config get-contexts` |
-| `fen context current [--check]` | `kubectl config current-context` (`--check`: `kubectl cluster-info`) |
-| `fen context use NAME` | `kubectl config use-context NAME` |
-| `fen context rename NAME NEW` | `kubectl config rename-context` |
-| `fen context delete NAME` / `fen logout NAME` | `kubectl config delete-context` + `unset users.…` |
+| `fen fenbase login [--name N] URI` | `kubectl config set-credentials` + `set-context` + `use-context` |
+| `fen fenbase context list` | `kubectl config get-contexts` |
+| `fen fenbase context current [--check]` | `kubectl config current-context` (`--check`: `kubectl cluster-info`) |
+| `fen fenbase context use NAME` | `kubectl config use-context NAME` |
+| `fen fenbase context rename NAME NEW` | `kubectl config rename-context` |
+| `fen fenbase context delete NAME` / `fen fenbase logout NAME` | `kubectl config delete-context` + `unset users.…` |
 | `--context NAME` on attach/call | `kubectl --context NAME` |
 
 The default context name is `workspace@host` (plus `:port` when it is not
@@ -57,9 +77,9 @@ again with the same name replaces that context's server and password.
 Deleting the current context leaves none current rather than switching to
 another server silently.
 
-`fen login` and `fen logout` without a Fenbase argument are unchanged: they
-sign in to and out of the Runta account. A `fennec://` string, `-` (read the
-whole string from stdin) or a Fenbase login flag selects Fenbase.
+`fen fenbase login` accepts a connection string or `-` to read it from stdin.
+`fen fenbase logout NAME` removes that experimental context. Neither command
+changes the Runta account login.
 
 ## One command against another server
 
@@ -68,9 +88,10 @@ included; `--insecure-loopback` allows a loopback server without TLS),
 `FENBASE_CONTEXT`, then the current context. Overrides affect only that
 command; the daemon, Desktop and the menu bar always use the current context.
 
-`fen attach` goes to Fenbase when a context is selected (current, or an
-environment override) or any flag is given; otherwise it still opens the
-local session broker as before.
+`fen fenbase attach` explicitly selects Fenbase. Plain `fen attach` never
+selects it from environment variables, current context, arbitrary flags or
+malformed configuration. `fen attach --context NAME` is an explicit experimental
+selection only while the developer switch is on.
 
 ## Server administration
 
@@ -79,16 +100,16 @@ read the server's status from any context, including a management context with
 no workspace:
 
 ```text
-fen admin status [--json] [--context NAME]       summary plus running sessions
-fen admin sessions [--json] [--context NAME]     running sessions only
-fen admin workspaces [--json] [--context NAME]   per-workspace sessions and storage
-fen admin dashboard [--context NAME]             https://host:port/admin/ for this context
+fen fenbase admin status [--json] [--context NAME]       summary plus running sessions
+fen fenbase admin sessions [--json] [--context NAME]     running sessions only
+fen fenbase admin workspaces [--json] [--context NAME]   per-workspace sessions and storage
+fen fenbase admin dashboard [--context NAME]             https://host:port/admin/ for this context
 ```
 
 `--json` prints the `admin.status` result unchanged, the same data the web
 dashboard at `/admin/` shows. Other accounts get "this Fenbase account is not a
 server administrator". Through a Runta SSH gateway (`?ssh=`) the CLI works as
-is. `fen admin dashboard --context NAME` automatically connects through `DialSSH`,
+is. `fen fenbase admin dashboard --context NAME` automatically connects through `DialSSH`,
 checks `/admin/`, opens a temporary `http://127.0.0.1:<port>/admin/` address in the
 browser, and stays running until Ctrl+C (or SIGTERM). Exiting closes the local
 listener, browser connections, and SSH client. Gateway disconnects and forwarding
@@ -114,11 +135,11 @@ replies. Writes are atomic renames.
 The CLI and the daemon both read and write these files through
 `internal/fenbaselink`. Desktop and the menu bar have no copy of their own:
 they ask the daemon, which keeps one connection to the current context. After
-`fen login`, `fen context use|rename|delete` or `fen logout`, the CLI calls
+`fen fenbase login`, `fen fenbase context use|rename|delete` or `fen fenbase logout`, the CLI calls
 `fenbase.reload`; the daemon also compares the files' modification stamp on
 every `fenbase.status`, so a change made while the daemon was not listening is
 picked up on the next status read. Desktop's Log in / Use / Log out go through
-the daemon, which writes the same files, so `fen context list` shows them too.
+the daemon, which writes the same files, so `fen fenbase context list` shows them too.
 
 The macOS Keychain is not used yet: the signed `fennec-credentials` helper
 stores the single Runta token and the `security` tool would put the password
@@ -147,7 +168,7 @@ current, the daemon routes `sessions.list`, `sessions.wait`, `sessions.start`,
 `sessions.stop`, `sessions.send`, `sessions.read`, and `sessions.resume` over
 the shared `internal/fenbaselink` connection so Desktop's Sessions sidebar and
 session page list, create, stop, attach, stream, and auto-reconnect Fenbase
-sessions (with cursor backfill via `fen attach`) without requiring a Runta
+sessions (with cursor backfill via `fen fenbase attach`) without requiring a Runta
 cloud computer; logging out of the current context restores the existing Runta
 path. Menu bar: design awaiting approval in
 `docs/design/fen-1170-fenbase-menubar/`. iOS is not connected yet.
@@ -158,15 +179,15 @@ be initializing. The shared client waits for readiness before sending the
 first prompt after attach auto-start or returning a Desktop start/resume.
 Initialization failure or timeout is returned to the caller. Desktop initial
 message failures are also returned instead of being silently discarded.
-Low-level `fen call session.start` callers must check readiness before input.
+Low-level `fen fenbase call session.start` callers must check readiness before input.
 An uncertain input is never automatically resent; query `session.operation`
 using its operation ID first.
 
 ## Replaced commands
 
 The first fenbase-branch commit had `fen fenbase connect|status|disconnect|call`
-and `fen attach --fenbase [--uri]`, and a single-connection file
+and `fen fenbase attach --fenbase [--uri]`, and a single-connection file
 `~/.config/fennec/fenbase.json`. They were never released. The old commands
-now fail with the replacement to use (`fen login`, `fen context current
---check`, `fen logout`, `fen call`, plain `fen attach`); the old file is not
-read: run `fen login` once.
+now fail with the replacement to use (`fen fenbase login`, `fen fenbase context current
+--check`, `fen fenbase logout`, `fen fenbase call`, plain `fen fenbase attach`); the old file is not
+read: run `fen fenbase login` once.

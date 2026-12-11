@@ -209,3 +209,16 @@ func TestConsumeAdvancesCursorAndResyncsOnGap(t *testing.T) {
 		t.Fatalf("closed channel: resync=%v err=%v", resync, err)
 	}
 }
+
+func TestSelectedRejectsMalformedConfig(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv(EnvURI, "")
+	t.Setenv(EnvContext, "")
+	t.Setenv(EnvConfig, filepath.Join(home, "config.json"))
+	if err := os.WriteFile(ConfigPath(home), []byte(`{broken`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if Selected(home) {
+		t.Fatal("malformed config selected Fenbase")
+	}
+}

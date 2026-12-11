@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -20,30 +21,28 @@ import (
 	"golang.org/x/term"
 )
 
-// Fenbase commands follow kubectl: fen login saves a connection as a context
-// and makes it current, everyday commands (fen attach, fen call) use the
-// current context, and fen context lists, switches, renames and deletes them.
+// Experimental commands are hidden under fen fenbase: fen fenbase login saves a connection as a context
+// and makes it current, everyday commands (fen fenbase attach, fen fenbase call) use the
+// current context, and fen fenbase context lists, switches, renames and deletes them.
 // The CLI, the daemon, Desktop and the menu bar share one context file.
 const fenbaseContextHelp = `Fenbase contexts (like kubectl contexts)
 
-  fen login [--name NAME] [--password-stdin] [--insecure-loopback] [--offline] fennec://user[:pass]@host[:port]/workspace[?ssh=fenbase@runtime.ssh.runta.com]
-  fen login [--name NAME] -          read the whole connection string from stdin
+  fen fenbase login [--name NAME] [--password-stdin] [--insecure-loopback] [--offline] fennec://user[:pass]@host[:port]/workspace[?ssh=fenbase@runtime.ssh.runta.com]
+  fen fenbase login [--name NAME] -          read the whole connection string from stdin
       Verify the server, save it as a context and make it current. Without a
       password in the string, fen asks for it (or reads it from stdin with
       --password-stdin). The default name is workspace@host (or workspace@runtime
       when tunneling over ?ssh=).
-  fen context create [--name NAME] [--workspace WS] [--user USER] [--context CTX] [--json]
-      Create a Fenbase server on a new Runta cloud computer, print its
-      SSH-gateway connection string once, and log in as the current context.
-  fen context list [--json]          * marks the current context
-  fen context current [--check]      print the current context; --check connects
-  fen context use NAME
-  fen context rename NAME NEW-NAME
-  fen context delete NAME            same as fen logout NAME
-  fen logout NAME                    forget a context and its password (fen logout alone signs out of Runta)
-  fen attach [--context NAME] [--after N] [--json] <session-id>
-  fen call [--context NAME] [--session ID] OPERATION [JSON | -]
-  fen admin status|sessions|workspaces|dashboard [--json]   server administrators; see fen admin --help
+  Hosted creation is disabled.
+  fen fenbase context list [--json]          * marks the current context
+  fen fenbase context current [--check]      print the current context; --check connects
+  fen fenbase context use NAME
+  fen fenbase context rename NAME NEW-NAME
+  fen fenbase context delete NAME            same as fen fenbase logout NAME
+  fen fenbase logout NAME                    forget a context and its password (fen logout signs out of Runta)
+  fen fenbase attach [--context NAME] [--after N] [--json] <session-id>
+  fen fenbase call [--context NAME] [--session ID] OPERATION [JSON | -]
+  fen fenbase admin status|sessions|workspaces|dashboard [--json]   server administrators; see fen fenbase admin --help
 
 One command can use another server: --context NAME, FENBASE_URI (a full
 connection string) or FENBASE_CONTEXT, in that order, before the current
@@ -51,23 +50,8 @@ context. Files: ~/.config/fennec/fenbase/config.json (contexts, no passwords)
 and config.credentials.json (passwords, mode 0600); FENBASE_CONFIG moves both.
 `
 
-// isFenbaseLogin tells fen login <connection-string> from the Runta account
-// sign-in, which takes no positional argument.
-func isFenbaseLogin(arguments []string) bool {
-	for _, argument := range arguments {
-		if argument == "-" || strings.HasPrefix(argument, "fennec://") {
-			return true
-		}
-		switch strings.SplitN(argument, "=", 2)[0] {
-		case "--name", "-name", "--password-stdin", "-password-stdin", "--insecure-loopback", "-insecure-loopback", "--offline", "-offline":
-			return true
-		}
-	}
-	return false
-}
-
 // parseInterspersed lets flags follow positional arguments, as in
-// fen login fennec://… --name work.
+// fen fenbase login fennec://… --name work.
 func parseInterspersed(flags *flag.FlagSet, arguments []string) ([]string, error) {
 	var positional []string
 	for {
@@ -87,8 +71,8 @@ func parseInterspersed(flags *flag.FlagSet, arguments []string) ([]string, error
 }
 
 func fenbaseLogin(arguments []string, input *os.File, output io.Writer) error {
-	usage := errors.New("usage: fen login [--name NAME] [--password-stdin] [--insecure-loopback] [--offline] fennec://user@host[:port]/workspace | -")
-	flags := flag.NewFlagSet("fen login", flag.ContinueOnError)
+	usage := errors.New("usage: fen fenbase login [--name NAME] [--password-stdin] [--insecure-loopback] [--offline] fennec://user@host[:port]/workspace | -")
+	flags := flag.NewFlagSet("fen fenbase login", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	name := flags.String("name", "", "context name (default workspace@host)")
 	passwordStdin := flags.Bool("password-stdin", false, "read the password from stdin")
@@ -128,7 +112,7 @@ func fenbaseLogin(arguments []string, input *os.File, output io.Writer) error {
 			}
 			password = string(secret)
 		default:
-			return errors.New("the connection string has no password: add --password-stdin, or run fen login in a terminal")
+			return errors.New("the connection string has no password: add --password-stdin, or run fen fenbase login in a terminal")
 		}
 		if raw, err = fenbaselink.WithPassword(raw, password); err != nil {
 			return err
@@ -149,7 +133,7 @@ func fenbaseLogin(arguments []string, input *os.File, output io.Writer) error {
 		return err
 	}
 	notifyDaemonFenbase()
-	_, err = fmt.Fprintf(output, "Logged in to %s as context %q, now current. Fennec Desktop and the menu bar use it too.\n", saved.Server, saved.Name)
+	_, err = fmt.Fprintf(output, "Logged in to %s as context %q, now current. It is available to explicitly selected experimental sessions.\n", saved.Server, saved.Name)
 	return err
 }
 
@@ -187,7 +171,7 @@ func fenContextCommand(arguments []string, output io.Writer) error {
 	switch command, rest := arguments[0], arguments[1:]; command {
 	case "list", "ls":
 		if len(rest) > 1 || len(rest) == 1 && rest[0] != "--json" {
-			return errors.New("usage: fen context list [--json]")
+			return errors.New("usage: fen fenbase context list [--json]")
 		}
 		config, err := fenbaselink.LoadConfig(home)
 		if err != nil {
@@ -197,7 +181,7 @@ func fenContextCommand(arguments []string, output io.Writer) error {
 			return json.NewEncoder(output).Encode(config)
 		}
 		if len(config.Contexts) == 0 {
-			_, err = fmt.Fprintln(output, "No Fenbase contexts. Run fen login fennec://user@host/workspace.")
+			_, err = fmt.Fprintln(output, "No Fenbase contexts. Run fen fenbase login fennec://user@host/workspace.")
 			return err
 		}
 		table := tabwriter.NewWriter(output, 0, 0, 2, ' ', 0)
@@ -212,14 +196,14 @@ func fenContextCommand(arguments []string, output io.Writer) error {
 		return table.Flush()
 	case "current":
 		if len(rest) > 1 || len(rest) == 1 && rest[0] != "--check" {
-			return errors.New("usage: fen context current [--check]")
+			return errors.New("usage: fen fenbase context current [--check]")
 		}
 		config, err := fenbaselink.LoadConfig(home)
 		if err != nil {
 			return err
 		}
 		if config.CurrentContext == "" {
-			return errors.New("no current Fenbase context: run fen login, or fen context use NAME")
+			return errors.New("no current Fenbase context: run fen fenbase login, or fen fenbase context use NAME")
 		}
 		if len(rest) == 0 {
 			_, err = fmt.Fprintln(output, config.CurrentContext)
@@ -240,31 +224,31 @@ func fenContextCommand(arguments []string, output io.Writer) error {
 		return verifyErr
 	case "use", "use-context":
 		if len(rest) != 1 {
-			return errors.New("usage: fen context use NAME")
+			return errors.New("usage: fen fenbase context use NAME")
 		}
 		return changed(fmt.Sprintf("Switched to Fenbase context %q.", rest[0]), fenbaselink.Use(home, rest[0]))
 	case "rename":
 		if len(rest) != 2 {
-			return errors.New("usage: fen context rename NAME NEW-NAME")
+			return errors.New("usage: fen fenbase context rename NAME NEW-NAME")
 		}
 		return changed(fmt.Sprintf("Renamed Fenbase context %q to %q.", rest[0], rest[1]), fenbaselink.Rename(home, rest[0], rest[1]))
 	case "create":
 		return fenContextCreate(home, rest, output)
 	case "delete", "rm":
 		if len(rest) != 1 {
-			return errors.New("usage: fen context delete NAME")
+			return errors.New("usage: fen fenbase context delete NAME")
 		}
 		return fenbaseLogout(home, rest[0], output)
 	}
-	return fmt.Errorf("unknown fen context command %q; run fen context --help", arguments[0])
+	return fmt.Errorf("unknown fen fenbase context command %q; run fen fenbase context --help", arguments[0])
 }
 
 func fenContextCreate(home string, arguments []string, output io.Writer) error {
 	if !fenbaseHostedCreateEnabled {
 		return errors.New("hosted Fenbase creation is disabled")
 	}
-	usage := errors.New("usage: fen context create [--name NAME] [--workspace WS] [--user USER] [--context CTX] [--binary PATH] [--json]")
-	flags := flag.NewFlagSet("fen context create", flag.ContinueOnError)
+	usage := errors.New("usage: fen fenbase context create [--name NAME] [--workspace WS] [--user USER] [--context CTX] [--binary PATH] [--json]")
+	flags := flag.NewFlagSet("fen fenbase context create", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	name := flags.String("name", "Fenbase", "Runta cloud computer display name")
 	workspace := flags.String("workspace", "default", "initial Fenbase workspace name")
@@ -318,15 +302,15 @@ func fenbaseLogout(home, name string, output io.Writer) error {
 	notifyDaemonFenbase()
 	message := fmt.Sprintf("Logged out of Fenbase context %q.", name)
 	if wasCurrent {
-		message += " No context is current now; run fen context use NAME or fen login."
+		message += " No context is current now; run fen fenbase context use NAME or fen fenbase login."
 	}
 	_, err = fmt.Fprintln(output, message)
 	return err
 }
 
 func fenCallCommand(arguments []string, input io.Reader, output io.Writer) error {
-	usage := errors.New("usage: fen call [--context NAME] [--session ID] OPERATION [JSON | -]")
-	flags := flag.NewFlagSet("fen call", flag.ContinueOnError)
+	usage := errors.New("usage: fen fenbase call [--context NAME] [--session ID] OPERATION [JSON | -]")
+	flags := flag.NewFlagSet("fen fenbase call", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	contextName := flags.String("context", "", "Fenbase context for this command")
 	insecure := flags.Bool("insecure-loopback", false, "allow a loopback FENBASE_URI without TLS")
@@ -337,7 +321,7 @@ func fenCallCommand(arguments []string, input io.Reader, output io.Writer) error
 	}
 	operation := positional[0]
 	if operation == "session.attach" {
-		return errors.New("use fen attach <session-id> to follow a session")
+		return errors.New("use fen fenbase attach <session-id> to follow a session")
 	}
 	data := []byte("{}")
 	if len(positional) == 2 {
@@ -375,21 +359,6 @@ func fenCallCommand(arguments []string, input io.Reader, output io.Writer) error
 	return json.NewEncoder(output).Encode(result)
 }
 
-// fenbaseRemoved answers the fen fenbase commands from the first fenbase
-// branch commit, which the context commands replace.
-func fenbaseRemoved(arguments []string) error {
-	replacement := map[string]string{
-		"connect":    "fen login <connection-string>",
-		"status":     "fen context current --check",
-		"disconnect": "fen logout <context>",
-		"call":       "fen call <operation> [JSON]",
-	}
-	if len(arguments) > 0 && replacement[arguments[0]] != "" {
-		return fmt.Errorf("fen fenbase %s was replaced by %s; run fen context --help", arguments[0], replacement[arguments[0]])
-	}
-	return errors.New("fen fenbase was replaced by fen login, fen context and fen call; run fen context --help")
-}
-
 // notifyDaemonFenbase asks a running daemon to reload the current context so
 // Desktop and the menu bar switch at once. Without a daemon there is nothing
 // to tell: it reads the context file when it starts, and it also notices a
@@ -407,43 +376,57 @@ func notifyDaemonFenbase() {
 	_ = (control.Client{Socket: socket}).Call(ctx, "fenbase.reload", map[string]any{}, nil)
 }
 
-// fenbaseDispatch routes the Fenbase commands before the local ones: fen
-// login <connection-string>, fen logout <context>, fen context, fen call,
-// fen admin,
-// and fen attach once a context is selected (or a Fenbase flag is given).
+// Read only the developer switch, never contexts or credentials. Do not use
+// newDesktopSettings here: CLI dispatch must not initialize or migrate settings.
+func fenbaseCLIEnabled(home string) bool {
+	raw, err := os.ReadFile(filepath.Join(home, ".config/fennec/settings.json"))
+	if err != nil {
+		return false
+	}
+	preferences := desktopPreferences{Theme: "system", Language: "system"}
+	return json.Unmarshal(raw, &preferences) == nil && validDesktop(preferences) && preferences.Fenbase
+}
+
 func fenbaseDispatch(arguments []string, output io.Writer) (bool, error) {
 	if len(arguments) == 0 {
 		return false, nil
 	}
+	hidden := arguments[0] == "fenbase"
+	explicitAttach := arguments[0] == "attach" && fenbaseAttachWanted("", arguments[1:])
+	if !hidden && !explicitAttach {
+		return false, nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || !fenbaseCLIEnabled(home) {
+		if hidden {
+			return true, errors.New("fenbase_disabled")
+		}
+		return false, nil
+	}
+	if explicitAttach {
+		return true, fenbaseAttach(arguments[1:], os.Stdin, output)
+	}
+	arguments = arguments[1:]
+	if len(arguments) == 0 || arguments[0] == "help" || arguments[0] == "--help" || arguments[0] == "-h" {
+		_, err := io.WriteString(output, fenbaseContextHelp)
+		return true, err
+	}
 	switch arguments[0] {
 	case "login":
-		if isFenbaseLogin(arguments[1:]) {
-			return true, fenbaseLogin(arguments[1:], os.Stdin, output)
-		}
+		return true, fenbaseLogin(arguments[1:], os.Stdin, output)
 	case "logout":
-		if len(arguments) == 2 && !strings.HasPrefix(arguments[1], "-") {
-			home, err := os.UserHomeDir()
-			if err != nil {
-				return true, err
-			}
-			return true, fenbaseLogout(home, arguments[1], output)
+		if len(arguments) != 2 {
+			return true, errors.New("usage: fen fenbase logout NAME")
 		}
+		return true, fenbaseLogout(home, arguments[1], output)
 	case "context", "contexts":
 		return true, fenContextCommand(arguments[1:], output)
 	case "call":
 		return true, fenCallCommand(arguments[1:], os.Stdin, output)
 	case "admin":
 		return true, fenAdminCommand(arguments[1:], output)
-	case "fenbase":
-		return true, fenbaseRemoved(arguments[1:])
 	case "attach":
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return true, err
-		}
-		if fenbaseAttachWanted(home, arguments[1:]) {
-			return true, fenbaseAttach(arguments[1:], os.Stdin, output)
-		}
+		return true, fenbaseAttach(arguments[1:], os.Stdin, output)
 	}
-	return false, nil
+	return true, fmt.Errorf("unknown fen fenbase command %q; run fen fenbase --help", arguments[0])
 }

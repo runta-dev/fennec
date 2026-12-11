@@ -21,25 +21,23 @@ import (
 	"github.com/google/uuid"
 )
 
-// fenbaseAttachWanted decides whether fen attach goes to Fenbase: any flag
-// (the local broker's attach takes none) or a selected context, so after
-// fen login the plain command follows Fenbase sessions.
-func fenbaseAttachWanted(home string, arguments []string) bool {
+// Only an explicit context flag selects the experimental attach implementation.
+// Environment variables, saved contexts and malformed files never select it.
+func fenbaseAttachWanted(_ string, arguments []string) bool {
 	for _, argument := range arguments {
-		if strings.HasPrefix(argument, "-") {
+		if argument == "--" {
+			break
+		}
+		switch strings.SplitN(argument, "=", 2)[0] {
+		case "--context", "-context":
 			return true
 		}
 	}
-	return fenbaselink.Selected(home)
+	return false
 }
 
 func fenbaseAttach(arguments []string, input io.Reader, output io.Writer) error {
-	for _, argument := range arguments {
-		if argument == "--fenbase" || argument == "-fenbase" || strings.HasPrefix(argument, "--uri") || strings.HasPrefix(argument, "-uri") {
-			return errors.New("fen attach no longer takes " + strings.SplitN(argument, "=", 2)[0] + ": run fen login <connection-string> once, then fen attach <session-id> (--context NAME picks another context)")
-		}
-	}
-	flags := flag.NewFlagSet("fen attach", flag.ContinueOnError)
+	flags := flag.NewFlagSet("fen fenbase attach", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	after := flags.Uint64("after", 0, "last applied durable event sequence")
 	jsonOutput := flags.Bool("json", false, "emit durable events as JSON")
@@ -47,7 +45,7 @@ func fenbaseAttach(arguments []string, input io.Reader, output io.Writer) error 
 	contextName := flags.String("context", "", "Fenbase context for this command")
 	positional, err := parseInterspersed(flags, arguments)
 	if err != nil || len(positional) != 1 {
-		return errors.New("usage: fen attach [--context NAME] [--after sequence] [--json] <session-id>")
+		return errors.New("usage: fen fenbase attach [--context NAME] [--after sequence] [--json] <session-id>")
 	}
 	identity, err := uuid.Parse(positional[0])
 	if err != nil {
