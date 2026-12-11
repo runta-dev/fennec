@@ -109,6 +109,7 @@ struct NewRequestView: View {
         let number = workspaceStore.send(workspaceID, text: draft, images: images.done, agent: agent)
         workspaceStore.selectedID = workspaceID
         composerFocused = false
+        dismissKeyboardWithoutAnimation()
         if let index = path.lastIndex(of: .newRequest(workspaceID, agent)) { path.remove(at: index) }
         path.append(.thread(workspaceID, number))
     }

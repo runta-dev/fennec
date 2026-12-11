@@ -217,8 +217,10 @@ struct ScanSignInView: View {
                     .accessibilityIdentifier("login-email-code")
                 if auth.emailError { Text(L10n.text("ios.invalid_email_code")).foregroundStyle(Theme.danger) }
                 Button {
+                    dismissKeyboardWithoutAnimation()
                     if reviewCode { app.enterReviewDemo() } else { auth.verifyEmail(code) }
                 } label: { loginLabel(L10n.text("ios.verify_code"), symbol: "arrow.right") }
+                    .keepsKeyboard()
                     .disabled(!reviewCode && (code.count < 6 || auth.emailVerifying))
                     .accessibilityIdentifier("login-email-verify")
                 TimelineView(.periodic(from: .now, by: 1)) { context in
