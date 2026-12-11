@@ -478,21 +478,21 @@ function rotation(stage, wantLines, wantStep, agent) {
   assert.equal(step.textContent, wantStep, stage + ' step line');
 }
 // Ask is on in this run (the checkbox was checked): 4 steps.
-rotation('detect', ['Sniffing around for your agent history\u2026', 'Counting every "just one more fix"\u2026'], 'Step 1/4 \u00b7 Finding history');
-rotation('collect', ['Tallying tokens. This may take a while, you were busy.', 'Figuring out which agent you secretly like best\u2026'], 'Step 2/4 \u00b7 Collecting history');
-rotation('ask', ['Asking your agents what they really think of you\u2026', 'Your agent is choosing its words carefully\u2026'], 'Step 3/4 \u00b7 Asking agents');
+rotation('detect', ['🔍 Sniffing around for your agent history\u2026', '🔍 Counting every "just one more fix"\u2026'], 'Step 1/4 \u00b7 Finding history');
+rotation('collect', ['📖 Tallying tokens. This may take a while, you were busy.', '📖 Figuring out which agent you secretly like best\u2026'], 'Step 2/4 \u00b7 Collecting history');
+rotation('ask', ['💬 Asking your agents what they really think of you\u2026', '💬 Your agent is choosing its words carefully\u2026'], 'Step 3/4 \u00b7 Asking agents');
 assert.ok(!wit.textContent.includes('Cursor') && !wit.textContent.includes('{agent}'), 'unknown agent never shows Cursor or the token');
-rotation('ask', ['Asking your agents what they really think of you\u2026', 'Cursor is choosing its words carefully\u2026'], 'Step 3/4 \u00b7 Asking agents', 'Cursor');
-rotation('ask', ['Asking your agents what they really think of you\u2026', 'Codex is choosing its words carefully\u2026'], 'Step 3/4 \u00b7 Asking agents', 'Codex');
-rotation('render', ['Wrapping it up with a bow\u2026', 'Almost there, polishing the cards\u2026'], 'Step 4/4 \u00b7 Writing your Year with Agents');
-rotation('open', ['Wrapping it up with a bow\u2026', 'Almost there, polishing the cards\u2026'], 'Step 4/4 \u00b7 Writing your Year with Agents');
+rotation('ask', ['💬 Asking your agents what they really think of you\u2026', '💬 Cursor is choosing its words carefully\u2026'], 'Step 3/4 \u00b7 Asking agents', 'Cursor');
+rotation('ask', ['💬 Asking your agents what they really think of you\u2026', '💬 Codex is choosing its words carefully\u2026'], 'Step 3/4 \u00b7 Asking agents', 'Codex');
+rotation('render', ['🎨 Wrapping it up with a bow\u2026', '🎨 Almost there, polishing the cards\u2026'], 'Step 4/4 \u00b7 Writing your Year with Agents');
+rotation('open', ['🎨 Wrapping it up with a bow\u2026', '🎨 Almost there, polishing the cards\u2026'], 'Step 4/4 \u00b7 Writing your Year with Agents');
 windowObj.renderWrappedProgress({ state: 'running', stage: 'unknown_stage' });
 assert.equal(wit.textContent, 'Generating locally\u2026', 'unknown stage falls back to copy.generating');
 context.translate = token => (token === '[[i18n:ui.wrapped_generating]]' ? 'Translated generating locally\u2026' : token);
 windowObj.renderWrappedProgress({ state: 'running', stage: 'other_unknown_stage' });
 assert.equal(wit.textContent, 'Translated generating locally\u2026', 'unknown stage translates when locale.js is loaded');
 delete context.translate;
-assert.equal(copy.loading_lines.ask[1], '{agent} is choosing its words carefully\u2026');
+assert.equal(copy.loading_lines.ask[1], '💬 {agent} is choosing its words carefully\u2026');
 for (const line of Object.values(copy.loading_lines).flat()) assert.ok(!line.includes('\u2026\u2026'));
 
 // The stage and step come from wrapped.status, never from a timer: ticking the
@@ -547,7 +547,7 @@ assert.equal(successPane.hidden, false);
 assert.equal(consentPane.hidden, true);
 assert.equal(loadingPane.hidden, true);
 assert.equal(timers.length, 0, 'rotation stops on success');
-assert.equal(successTitleNode.textContent, 'Your Year with Agents is ready. Opened in your browser.');
+assert.equal(successTitleNode.textContent, '🎁 Your Year with Agents is ready. Opened in your browser.');
 assert.equal(successTitleNode.textContent.includes('\u2014'), false, 'no em-dash in success title');
 assert.equal(reopen.textContent, 'Open');
 assert.equal(windowObj.agentsWrappedState().opening, false);
@@ -601,7 +601,7 @@ entry.onclick();
 assert.equal(dialog.open, true);
 assert.equal(dialog.getAttribute('data-state'), 'success', 'a generated Wrapped opens on the ready state');
 assert.equal(consentPane.hidden, true, 'no first page before the ready state');
-assert.equal(successTitleNode.textContent, 'Your Year with Agents is ready. Opened in your browser.');
+assert.equal(successTitleNode.textContent, '🎁 Your Year with Agents is ready. Opened in your browser.');
 assert.deepEqual(sent.filter(m => m.startsWith('wrapped-refresh:')), ['wrapped-refresh:'], 'every open asks native for a fresh lookup');
 assert.equal(sent.filter(m => m.startsWith('wrapped-open:')).length, 0, 'ready state does not run anything');
 windowObj.renderWrappedRefresh({ askable_agents: true, ready: { path: '/tmp/x/index.html', generated_at: '2026-12-03T09:00:00Z' } });
@@ -808,7 +808,7 @@ assert.match(preview, /data-state="error"/);
 assert.match(preview, /data-state="success"/);
 assert.match(preview, /Step 3\/4 \u00b7 Asking agents/);
 assert.ok(copy.loading_lines.detect.some(l => preview.includes(l.replace(/"/g, '&quot;')) || preview.includes(l)), 'preview shows an exact detect line');
-assert.ok(preview.includes('Your Year with Agents is ready. Opened in your browser.'));
+assert.ok(preview.includes('🎁 Your Year with Agents is ready. Opened in your browser.'));
 assert.ok(!preview.includes('\u2014'), 'preview has no em-dash');
 assert.ok(!/wrapped-done|wrapped-open-again/.test(preview), 'preview has no Done or Open again buttons');
 assert.ok(preview.includes('<button type="button" class="wrapped-regenerate">Regenerate</button><button type="button" class="wrapped-reopen">Open</button>'), 'preview success footer has Regenerate then Open');

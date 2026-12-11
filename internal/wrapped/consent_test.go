@@ -63,10 +63,10 @@ func TestLoadingCopyIsExact(t *testing.T) {
 		t.Fatalf("generating title = %q / %q", GeneratingTitle, ConsentCopy().Generating)
 	}
 	want := map[string][]string{
-		StageDetect:  {"Sniffing around for your agent history…", "Counting every \"just one more fix\"…"},
-		StageCollect: {"Tallying tokens. This may take a while, you were busy.", "Figuring out which agent you secretly like best…"},
-		StageAsk:     {"Asking your agents what they really think of you…", "Cursor is choosing its words carefully…"},
-		StageRender:  {"Wrapping it up with a bow…", "Almost there, polishing the cards…"},
+		StageDetect:  {"🔍 Sniffing around for your agent history…", "🔍 Counting every \"just one more fix\"…"},
+		StageCollect: {"📖 Tallying tokens. This may take a while, you were busy.", "📖 Figuring out which agent you secretly like best…"},
+		StageAsk:     {"💬 Asking your agents what they really think of you…", "💬 Cursor is choosing its words carefully…"},
+		StageRender:  {"🎨 Wrapping it up with a bow…", "🎨 Almost there, polishing the cards…"},
 	}
 	for stage, lines := range want {
 		got := append([]string(nil), LoadingLines[stage]...)
@@ -137,7 +137,7 @@ func TestDesktopOptInCopy(t *testing.T) {
 		PromptClosed != "▸ See the prompt" || PromptOpen != "▾ See the prompt" {
 		t.Fatalf("opt-in copy: %q %q %q %q", AskLabel, AskSub, PromptClosed, PromptOpen)
 	}
-	if SuccessTitle != "Your Year with Agents is ready. Opened in your browser." || strings.Contains(SuccessTitle, "—") || ReopenButton != "Open" || RegenerateButton != "Regenerate" {
+	if SuccessTitle != "🎁 Your Year with Agents is ready. Opened in your browser." || strings.Contains(SuccessTitle, "—") || ReopenButton != "Open" || RegenerateButton != "Regenerate" {
 		t.Fatalf("success copy: %q %q %q", SuccessTitle, ReopenButton, RegenerateButton)
 	}
 }

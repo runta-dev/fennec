@@ -50,7 +50,7 @@ window.WRAPPED_COPY = {
   "later": "Not now",
   "ask": "Ask my agents",
   "generating": "Generating locally…",
-  "success": "Your Year with Agents is ready. Opened in your browser.",
+  "success": "🎁 Your Year with Agents is ready. Opened in your browser.",
   "reopen": "Open",
   "regenerate": "Regenerate",
   "retry": "Retry",
@@ -59,20 +59,20 @@ window.WRAPPED_COPY = {
   "fallback_command": "fen year",
   "loading_lines": {
     "ask": [
-      "Asking your agents what they really think of you…",
-      "{agent} is choosing its words carefully…"
+      "💬 Asking your agents what they really think of you…",
+      "💬 {agent} is choosing its words carefully…"
     ],
     "collect": [
-      "Tallying tokens. This may take a while, you were busy.",
-      "Figuring out which agent you secretly like best…"
+      "📖 Tallying tokens. This may take a while, you were busy.",
+      "📖 Figuring out which agent you secretly like best…"
     ],
     "detect": [
-      "Sniffing around for your agent history…",
-      "Counting every \"just one more fix\"…"
+      "🔍 Sniffing around for your agent history…",
+      "🔍 Counting every \"just one more fix\"…"
     ],
     "render": [
-      "Wrapping it up with a bow…",
-      "Almost there, polishing the cards…"
+      "🎨 Wrapping it up with a bow…",
+      "🎨 Almost there, polishing the cards…"
     ]
   },
   "loading_steps": {

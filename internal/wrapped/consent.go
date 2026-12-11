@@ -55,7 +55,7 @@ const (
 	GeneratingTitle = "Generating locally…"
 	// SuccessTitle is the success state's headline; ReopenButton reopens the
 	// same page without a new run.
-	SuccessTitle = "Your Year with Agents is ready. Opened in your browser."
+	SuccessTitle = "🎁 Your Year with Agents is ready. Opened in your browser."
 	ReopenButton = "Open"
 	// RegenerateButton starts a fully fresh run from the consent page.
 	RegenerateButton = "Regenerate"
@@ -82,23 +82,24 @@ const StepFormat = "Step {n}/{total} · {name}"
 
 // LoadingLines rotate (about every 3s) under the Generating title, keyed by the
 // current stage: StageDetect, StageCollect, StageAsk, StageRender. The open
-// stage shows the StageRender lines. The ask lines carry AgentToken.
+// stage shows the StageRender lines. The ask lines carry AgentToken. Each line
+// opens with its stage's emoji (detect 🔍, collect 📖, ask 💬, render 🎨).
 var LoadingLines = map[string][]string{
 	StageDetect: {
-		"Sniffing around for your agent history…",
-		"Counting every \"just one more fix\"…",
+		"🔍 Sniffing around for your agent history…",
+		"🔍 Counting every \"just one more fix\"…",
 	},
 	StageCollect: {
-		"Tallying tokens. This may take a while, you were busy.",
-		"Figuring out which agent you secretly like best…",
+		"📖 Tallying tokens. This may take a while, you were busy.",
+		"📖 Figuring out which agent you secretly like best…",
 	},
 	StageAsk: {
-		"Asking your agents what they really think of you…",
-		AgentToken + " is choosing its words carefully…",
+		"💬 Asking your agents what they really think of you…",
+		"💬 " + AgentToken + " is choosing its words carefully…",
 	},
 	StageRender: {
-		"Wrapping it up with a bow…",
-		"Almost there, polishing the cards…",
+		"🎨 Wrapping it up with a bow…",
+		"🎨 Almost there, polishing the cards…",
 	},
 }
 
