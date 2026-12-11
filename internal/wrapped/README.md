@@ -4,10 +4,10 @@ This package collects a person's local agent history for one year and turns
 it into the cards of Your Year with Agents. `render/` draws the cards and the
 story page. The website's page for it is `website/app/year/`.
 
-## It is switched off until launch
+## The website is switched off until launch
 
-The feature is built and tested but hidden. Nothing was removed; two switches
-keep it out of sight.
+The feature is built and tested. The app shows it (`SEASON_OPEN` is `true`);
+the website keeps it out of sight until launch. Nothing was removed.
 
 | Where | Switch | What it hides |
 | --- | --- | --- |
@@ -21,7 +21,7 @@ keep it out of sight.
 1. Set `LAUNCHED` to `true` in `website/components/yearLive.ts`.
 2. Add the page back to `website/public/sitemap.xml`:
    `<url><loc>https://runfennec.com/year/</loc></url>`
-3. Set `SEASON_OPEN` to `true` in `native/macos/UI/wrapped.js`.
+3. `SEASON_OPEN` in `native/macos/UI/wrapped.js` is already `true`.
 4. Copy that file over the website's copy of the panel:
    `cp native/macos/UI/wrapped.js website/public/demo-native/wrapped.js`
 5. Check the app's panel test still passes: `node scripts/tests/agents-wrapped.cjs`

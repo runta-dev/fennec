@@ -19,11 +19,11 @@
   const settingsIcon = document.querySelector('#agents-wrapped-icon');
   const labelNode = card?.querySelector('#agents-wrapped-label');
   if (!copy || !card || !toggle) return;
-  // Your Year with Agents stays switched off until its launch. To launch, set
-  // SEASON_OPEN to true: the header gift button and the Settings entry come
-  // back, and nothing else needs to change. The tests open the season through
-  // window.__wrappedSeasonOpen so they keep covering the whole flow.
-  const SEASON_OPEN = false;
+  // SEASON_OPEN shows Your Year with Agents in the app: the header gift button
+  // and the Settings entry. Set it to false to hide both again; nothing else
+  // needs to change. The tests open the season through
+  // window.__wrappedSeasonOpen so they cover the whole flow either way.
+  const SEASON_OPEN = true;
   const seasonOpen = SEASON_OPEN || window.__wrappedSeasonOpen === true;
   // on() is the single test for showing or starting anything.
   const on = () => seasonOpen && enabled;

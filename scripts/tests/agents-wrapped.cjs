@@ -238,8 +238,8 @@ let dialog = null;
 let giftBtn = null;
 const sent = [];
 const timers = [];
-// The season is closed in the shipped panel (SEASON_OPEN in wrapped.js); these
-// tests cover the open season.
+// The season is open in the shipped panel (SEASON_OPEN in wrapped.js); these
+// tests force it open so they cover the open season either way.
 const windowObj = { __wrappedSeasonOpen: true };
 const document = {
   body: { append(d) { dialog = d; } },
