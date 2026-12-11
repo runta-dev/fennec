@@ -453,12 +453,14 @@ impl FennecWindow {
         }
         let has_plan = plan.is_some_and(|p| !p.is_empty());
         if plan == Some("") {
-            let mut comparison = h_flex().gap(px(20.0)).py(px(14.0));
+            // FEN-1333: a column may shrink to 260 pt and wrap its lines; below
+            // that the plans stack instead of leaving the card.
+            let mut comparison = h_flex().items_start().flex_wrap().gap_x(px(20.0)).gap_y(px(14.0)).py(px(14.0));
             for (name, price, spec, hours) in [
                 ("Starter", "$30", "plans_starter_spec", "plans_starter_hours"),
                 ("Pro", "$50", "plans_pro_spec", "plans_pro_hours"),
             ] {
-                comparison = comparison.child(v_flex().flex_1().gap(px(8.0))
+                comparison = comparison.child(v_flex().flex_1().min_w(px(260.0)).gap(px(8.0))
                     .child(div().font_weight(FontWeight::SEMIBOLD).text_color(if name == "Starter" { c("orange") } else { c("f_text") }).child(format!("{name} · {price} {}", t("plans_month"))))
                     .child(muted(t(spec))).child(muted(t(hours))));
             }
