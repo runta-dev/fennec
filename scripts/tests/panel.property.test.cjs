@@ -174,3 +174,14 @@ test('property: a pointer-opened ChatGPT dialog leaves no focus ring on close', 
     assert.equal(s.document.activeElement === opener, opened === 'key' || opener === s.body, 'focus after close wrong: ' + state);
   });
 });
+
+test('per-agent Run in cloud toggle stays disabled until cloud setup completes', () => {
+  const s = signedIn();
+  s.window.renderTakeover({ selectionKnown: true, agents: [], activeAgents: [] });
+  s.window.renderPreparation({ stage: 'connecting', status: '', session_service_ready: 'false' });
+  assert.equal(s.document.querySelector('#detail-cursor .switch').disabled, true);
+  s.window.renderPreparation({ stage: 'agents_installed', status: 'agents_need_attention', session_service_ready: 'true' });
+  assert.equal(s.document.querySelector('#detail-cursor .switch').disabled, true);
+  s.window.renderPreparation({ stage: 'agents_installed', status: 'ready', session_service_ready: 'true' });
+  assert.equal(s.document.querySelector('#detail-cursor .switch').disabled, false);
+});

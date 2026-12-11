@@ -49,11 +49,58 @@ t('hidden until signed in and preferences are known', () => {
   s.ctx.authorized = false; s.prefs({}); assert.equal(s.card.hidden, true);
 });
 
-t('step 1 waits for the cloud computer; chips are disabled with the reason', () => {
-  const s = load(); s.ctx.detectedAgents = [codex]; s.prefs({});
+t('step 1 shows inline setup copy, progress, Year entry, and flips to Cloud computer ready on success', () => {
+  let yearOpened = 0;
+  const s = load(); s.ctx.detectedAgents = [codex, claude];
+  s.ctx.openAgentsWrapped = () => { yearOpened++; };
+  s.prefs({});
   assert.equal(s.card.hidden, false);
   assert.equal(s.card.byClass('gs-count')[0].textContent, '0 / 3');
-  assert.match(s.card.byClass('current')[0].textContent, /gs_cloud_ready/);
+  assert.match(s.card.byClass('current')[0].textContent, /preparing_cloud_computer/);
+  assert.equal(s.card.byClass('gs-setup-muted')[0].textContent, '[[i18n:ui.gs_nothing_synced_yet]]');
+  assert.equal(s.card.byClass('gs-setup-progress').length, 1);
+  const yearBtn = s.card.byClass('gs-year-link')[0];
+  assert.equal(yearBtn.textContent, '[[i18n:ui.gs_while_waiting_year]]');
+  yearBtn.click();
+  assert.equal(yearOpened, 1);
+  s.ctx.fennecPreparationStage = 'agents_installed';
+  s.ctx.renderPreparation({ stage: 'agents_installed', session_service_ready: 'true' });
+  assert.equal(s.card.byClass('gs-count')[0].textContent, '1 / 3');
+  assert.match(s.card.byClass('done')[0].textContent, /gs_cloud_ready/);
+  assert.equal(s.card.byClass('gs-year-link').length, 0);
+});
+
+t('step 2 chips are visible during setup, queue a pick, and auto-proceed when ready', () => {
+  const s = load(); const picked = [];
+  s.ctx.detectedAgents = [codex, claude];
+  s.ctx.toggleAgentRunInCloud = (agent, options) => { picked.push([agent.id, options.confirm]); };
+  s.ctx.fennecPreparationStage = 'connecting';
+  s.ctx.renderPreparation({ stage: 'connecting', session_service_ready: 'false' });
+  s.prefs({});
+  const chips = s.card.byClass('gs-chip');
+  assert.deepEqual(chips.map(c => c.textContent), ['Codex CLI', 'Claude Code']);
+  chips[1].click();
+  assert.deepEqual(picked, [], 'picking before setup finishes queues instead of starting early');
+  assert.equal(s.card.byClass('gs-queued-note')[0].textContent, '[[i18n:ui.gs_will_start_when_ready]]');
+  s.ctx.fennecPreparationStage = 'agents_installed';
+  s.ctx.renderPreparation({ stage: 'agents_installed', session_service_ready: 'true' });
+  assert.deepEqual(picked, [['claude', true]], 'queued agent proceeds automatically once ready');
+});
+
+t('step 1 shows inline error and Retry on failure and agents_need_attention', () => {
+  for (const payload of [
+    { stage: 'failed', status: 'runtime_preparation_failed' },
+    { stage: 'agents_installed', status: 'agents_need_attention', session_service_ready: 'true' },
+  ]) {
+    const s = load(); s.ctx.detectedAgents = [codex]; s.prefs({});
+    s.ctx.fennecPreparationStage = payload.stage;
+    s.ctx.renderPreparation(payload);
+    assert.equal(s.card.byClass('gs-count')[0].textContent, '0 / 3');
+    const retry = s.card.byClass('gs-fix')[0];
+    assert.equal(retry.textContent, '[[i18n:ui.retry]]');
+    retry.click();
+    assert.equal(s.sent.pop(), 'retry-runtime');
+  }
 });
 
 t('step 2 lists the preferred installed agents, Codex first, and a click selects one', () => {
@@ -244,15 +291,21 @@ t('a cloud computer prepared before shows the agents at once while it is checked
 });
 
 t('a cloud computer still being created is not ready even if one was prepared before', () => {
-  const s = load(); s.ctx.detectedAgents = [codex]; s.prefs({});
+  const s = load(); const picked = [];
+  s.ctx.toggleAgentRunInCloud = (agent, options) => { picked.push([agent.id, options.confirm]); };
+  s.ctx.detectedAgents = [codex]; s.prefs({});
   s.ctx.renderPreparation({ stage: 'connecting', prepared_before: 'true', session_service_ready: 'true' });
   assert.equal(s.card.byClass('gs-count')[0].textContent, '1 / 3');
   s.ctx.fennecPreparationStage = 'starting'; s.ctx.renderPreparation({ stage: 'starting', status: 'creating', prepared_before: 'true' });
   assert.equal(s.card.byClass('gs-count')[0].textContent, '0 / 3', 'Runta still creating the computer must undo step 1 at once');
-  // No agent can be chosen while the computer is being created (FEN-1258).
-  assert.equal(s.card.byClass('gs-chip').length, 0, 'an agent must not be selectable while the cloud computer is being created');
+  // Chips remain visible during setup, but clicking only queues until setup completes.
+  const chips = s.card.byClass('gs-chip');
+  assert.equal(chips.length, 1);
+  chips[0].click();
+  assert.deepEqual(picked, [], 'picking while starting must not start the agent immediately');
   s.ctx.fennecPreparationStage = 'agents_installed'; s.ctx.renderPreparation({ stage: 'agents_installed', prepared_before: 'true', session_service_ready: 'true' });
   assert.equal(s.card.byClass('gs-count')[0].textContent, '1 / 3');
+  assert.deepEqual(picked, [['codex', true]]);
 });
 
 t('step 2 agent chips use the shared agent-icon class for dark-theme adaptation', () => {

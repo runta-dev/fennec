@@ -67,7 +67,6 @@ test('property: Get started never shows the cloud computer ready while Runta is 
       if (stage !== 'starting') continue;
       assert.equal(s.card.hidden, false);
       assert.equal(s.stepDone(1), false, `step 1 done at stage starting (event ${i})`);
-      assert.equal(s.card.querySelectorAll('.gs-chip').length, 0, 'agent choices shown while the computer is starting');
     }
   });
 });
@@ -82,7 +81,6 @@ test('property: cloud readiness requires current session service evidence, never
       s.prepare(stage, ready, r.bool());
       const expected = ready && !['allocating', 'starting', ...PROBLEM_STAGES].includes(stage);
       assert.equal(s.stepDone(1), expected, `stage ${stage}, session_service_ready ${ready}`);
-      if (!expected) assert.equal(s.card.querySelectorAll('.gs-chip').length, 0);
     }
   });
 });

@@ -343,7 +343,7 @@
   }
 
   function openConsent() {
-    if (!on()) return;
+    if (!enabled) return;
     markSeen();
     if (opening) {
       if (!dialog.open && typeof dialog.showModal === 'function') dialog.showModal();
@@ -366,7 +366,7 @@
 
   function beginOpen() {
     if (opening) return;
-    if (!on()) return;
+    if (!enabled) return;
     opening = true;
     regenerating = false;
     regeneratedPath = '';
@@ -494,7 +494,7 @@
     toggle.setAttribute('aria-checked', String(enabled));
     drawAsk();
     drawGift();
-    if (!on() && dialog.open) dialog.close();
+    if (!enabled && dialog.open) dialog.close();
   }
 
   window.renderAgentsWrapped = prefs => {
