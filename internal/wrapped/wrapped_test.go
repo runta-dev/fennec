@@ -736,7 +736,7 @@ func TestModelsCard(t *testing.T) {
 		t.Fatal("no card")
 	}
 	// m1 scores 30*0.2 = 6 against gpt-a's 10*0.6 = 6: the tie goes to the name first in order.
-	if c.Vars["most_used"] != "gpt-a" || c.Lines[2] != "You tried 7 models this year." || c.Footnote != "Split by tokens where the logs count them per model, else by turns, replies or sessions." {
+	if c.Vars["most_used"] != "gpt-a" || c.Lines[2] != "You tried 7 models this year." || c.Footnote != "Split by tokens where the logs count them per model, else by turns, replies or sessions. Approximate, since each agent logs and keeps history differently." {
 		t.Fatalf("card %q %q %v", c.Lines, c.Footnote, c.Vars["most_used"])
 	}
 	if anyDigit.MatchString(c.Lines[0] + c.Footnote) {

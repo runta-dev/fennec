@@ -397,7 +397,7 @@ func TestModelsCardRender(t *testing.T) {
 func TestModelsCardTimeRender(t *testing.T) {
 	r := wrapped.Report{Year: 2026, Cards: []wrapped.Card{{ID: "models", TemplateID: "models_v1",
 		Lines:    []string{"Your most-used model", "GPT 5.3", "You tried 3 models this year."},
-		Footnote: "Split by tokens where the logs count them per model, else by turns, replies or sessions. " + wrapped.ClaudeCleanupNote,
+		Footnote: "Split by tokens where the logs count them per model, else by turns, replies or sessions. Approximate, since each agent logs and keeps history differently. " + wrapped.ClaudeCleanupNote,
 		Vars: map[string]any{
 			"time_grain":    wrapped.TimeGrainMonth,
 			"time_headline": "Sep you mostly used GPT 5.3; by Dec it was Claude Opus 4.5",
@@ -414,7 +414,7 @@ func TestModelsCardTimeRender(t *testing.T) {
 	}
 	html := beforeFoot(string(page))
 	for _, want := range []string{"Sep you mostly used GPT 5.3; by Dec it was Claude Opus 4.5", "Sep", "GPT 5.3", "Oct", "not in local history", "Nov", "Claude Opus 4.5", "Dec so far",
-		wrapped.ClaudeCleanupNote, `<svg class="cols"`, `fill="#f07818"`, `fill="#7b4dff"`, `<rect class="gap"`, `fill="` + lighten("#7b4dff", 0.5) + `"`} {
+		"Approximate, since each agent logs and keeps history differently.", wrapped.ClaudeCleanupNote, `<svg class="cols"`, `fill="#f07818"`, `fill="#7b4dff"`, `<rect class="gap"`, `fill="` + lighten("#7b4dff", 0.5) + `"`} {
 		if !strings.Contains(html, want) {
 			t.Errorf("models time card lacks %q", want)
 		}
@@ -1400,6 +1400,60 @@ func TestPersonaNoteClearsWrappedHighlights(t *testing.T) {
 		}
 		if m.HLBottom > m.Excl.T-0.5 || m.Excl.B > m.Foot.T-0.5 || m.Foot.B > m.H+1 {
 			t.Errorf("%s layout collision: hlBottom=%.1f excl=%.1f..%.1f foot=%.1f..%.1f frame=%.1f", name, m.HLBottom, m.Excl.T, m.Excl.B, m.Foot.T, m.Foot.B, m.H)
+		}
+	}
+}
+
+func TestModelsFootnoteClearsLegendAndFooter(t *testing.T) {
+	css, err := assets.ReadFile("assets/style.css")
+	if err != nil || !strings.Contains(string(css), ".cm.timed .note{font-size:22px;line-height:1.35;bottom:140px}") {
+		t.Fatalf("missing .cm.timed .note style rule: %v", err)
+	}
+	fits := func(lgB, noteT, noteB, footT, footB, frameH, scrollH, clientH float64) bool {
+		return scrollH <= clientH+1 && lgB <= noteT-0.5 && noteB <= footT-0.5 && footB <= frameH+1
+	}
+	if fits(1610, 1605, 1780, 1788, 1887, 1920, 175, 175) {
+		t.Fatal("expected legend overlap to fail fit check")
+	}
+	chrome := FindChrome(os.Getenv("HOME"), "")
+	if chrome == "" {
+		t.Skip("no local Chrome for layout assertion")
+	}
+	browser, err := startChrome(chrome)
+	if err != nil {
+		t.Fatalf("chrome: %v", err)
+	}
+	defer browser.Close()
+	_ = browser.setDeadline(time.Minute)
+	base := "Split by tokens where the logs count them per model, else by turns, replies or sessions. Approximate, since each agent logs and keeps history differently."
+	periods := []wrapped.ModelPeriod{
+		{Key: "2026-Q1", Label: "Jan–Mar", Model: "gpt-5.6-sol", Name: "GPT 5.6 Sol", Parts: []wrapped.ModelShare{{Model: "gpt-5.6-sol", Percent: 50}, {Model: "claude-opus-4-5", Percent: 25}, {Model: "gpt-5", Percent: 20}, {Model: "others", Percent: 5}}},
+		{Key: "2026-Q2", Label: "Apr–Jun", Model: "gpt-5.6-sol", Name: "GPT 5.6 Sol", Parts: []wrapped.ModelShare{{Model: "gpt-5.6-sol", Percent: 50}, {Model: "claude-opus-5", Percent: 25}, {Model: "default", Percent: 15}, {Model: "gpt-6-astra", Percent: 10}}},
+	}
+	const probe = `(()=>{const c=document.querySelector('.cm'),cr=c.getBoundingClientRect(),r=el=>{const b=el.getBoundingClientRect();return {t:b.top-cr.top,b:b.bottom-cr.top};},n=c.querySelector('.note');return {w:cr.width,h:cr.height,color:getComputedStyle(n).color,lg:r(c.querySelector('.lg')),note:r(n),foot:r(c.querySelector('.foot')),scrollH:n.scrollHeight,clientH:n.clientHeight};})()`
+	dir := t.TempDir()
+	for name, foot := range map[string]string{"base": base, "with_claude": base + " " + wrapped.ClaudeCleanupNote} {
+		page, err := Card(wrapped.Report{Year: 2026, Cards: []wrapped.Card{{
+			ID: "models", TemplateID: "models_v1", Lines: []string{"Your most-used model", "GPT 5.6 Sol", "You tried 8 models this year."}, Footnote: foot,
+			Vars: map[string]any{"time_grain": wrapped.TimeGrainQuarter, "time_headline": "Jan–Mar you mostly used GPT 5.6 Sol; by Oct–Dec it was GPT 6 Astra", "time_periods": periods},
+		}}}, 1)
+		file := filepath.Join(dir, name+".html")
+		var eval struct {
+			Result struct{ Value json.RawMessage }
+		}
+		var m struct {
+			W, H, ScrollH, ClientH float64
+			Color                  string
+			LG, Note, Foot         struct{ T, B float64 }
+		}
+		if err != nil || os.WriteFile(file, page, 0o600) != nil || browser.navigateFile(file) != nil ||
+			browser.call("Runtime.evaluate", map[string]any{"expression": captureReadyJS, "awaitPromise": true}, nil, nil) != nil ||
+			browser.call("Runtime.evaluate", map[string]any{"expression": probe, "returnByValue": true}, &eval, nil) != nil ||
+			json.Unmarshal(eval.Result.Value, &m) != nil {
+			t.Fatalf("%s probe failed: %v", name, err)
+		}
+		if m.W < 1079 || m.H < 1919 || m.Color != "rgb(163, 163, 163)" || !fits(m.LG.B, m.Note.T, m.Note.B, m.Foot.T, m.Foot.B, m.H, m.ScrollH, m.ClientH) {
+			t.Errorf("%s layout/style failed: %+v", name, m)
 		}
 	}
 }
