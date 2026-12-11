@@ -322,7 +322,7 @@ window.renderProviders = value => {
     .sort((a, b) => a[3] - b[3] || a[2] - b[2]);
   groups.clear();
   for (const [key, accounts] of ordered) groups.set(key, accounts);
-  document.querySelector('#provider-count').textContent = groups.size;
+  if (!window.isFenbaseServiceActive?.()) document.querySelector('#provider-count').textContent = groups.size;
   let isProvidersLoading = false;
   if (providerUsageError || providerManagementError) {
     list.setAttribute('aria-busy', 'false');
@@ -543,7 +543,7 @@ window.renderAgents = agents => {
   const extra = activeShown.filter(agent => !topIds.has(agent.id));
   if (extra.some(agent => agent.id === expandedAgent)) showMoreAgents = true;
   const visible = top.length && extra.length && !showMoreAgents ? top : [...top, ...extra];
-  document.querySelector('#count').textContent = shown.filter(isEnabled).length;
+  if (!window.isFenbaseServiceActive?.()) document.querySelector('#count').textContent = shown.filter(isEnabled).length;
   // An empty list before discovery reports is still loading, not empty.
   if (!agents.length) {
     const widths = [110, 82, 96, 118, 48];
@@ -1021,7 +1021,7 @@ function updateSessionCopyButton(button) {
 window.renderRuntimes = (rows, message) => {
   visibleSessionCount = rows.length;
   document.querySelector('#session-count').textContent = String(visibleSessionCount);
-  document.querySelector('#runtime-panel').hidden = !authorized || (sessionListConnecting && rows.length === 0);
+  document.querySelector('#runtime-panel').hidden = (!authorized && !window.isFenbaseServiceActive?.()) || (sessionListConnecting && rows.length === 0);
   closeSessionActions();
   const list = document.querySelector('#runtime-list');
   list.replaceChildren();
@@ -2006,7 +2006,14 @@ window.renderRuntimeMetrics = payload => {
 // computers added over Tailscale (tailnet.js sets tailnetComputerCount).
 window.updateComputerCount = () => {
  const computerCount = document.querySelector('#computer-count');
- if (computerCount) computerCount.textContent = String(1 + (lastMetricsPayload?.ready === true ? 1 : 0) + (window.tailnetComputerCount || 0));
+ if (computerCount && !window.isFenbaseServiceActive?.()) computerCount.textContent = String(1 + (lastMetricsPayload?.ready === true ? 1 : 0) + (window.tailnetComputerCount || 0));
+};
+window.restoreFennecServiceView = () => {
+ if (typeof window.renderAgents === 'function') window.renderAgents(detectedAgents);
+ if (typeof window.renderProviders === 'function') window.renderProviders();
+ window.updateComputerCount();
+ document.querySelector('#session-signin').hidden = authorized;
+ document.querySelector('#runtime-panel').hidden = !authorized || (sessionListConnecting && visibleSessionCount === 0);
 };
 window.rerenderRuntimeMetrics = drawRuntimeMetrics;
 drawRuntimeMetrics();
@@ -2179,7 +2186,7 @@ window.renderSessionListLoading=loading=>{
 window.renderSessionSnapshot=terminals=>{
  const generation=++sessionRenderGeneration;
  requestAnimationFrame(()=>{
-  if(generation!==sessionRenderGeneration||!authorized)return;
+  if(generation!==sessionRenderGeneration||(!authorized&&!window.isFenbaseServiceActive?.()))return;
   sessionListLoaded=true;
   window.renderHerdrSessions(terminals);
   window.renderSessionListLoading(false);

@@ -5516,7 +5516,14 @@
     "desktop.cloud_new_failed": {"en-US": "Could not create the cloud computer", "en-GB": "Could not create the cloud computer", "zh-CN": "暂时无法创建云电脑", "zh-TW": "暫時無法建立雲端電腦", "ja": "クラウドコンピュータを作成できませんでした", "ko": "클라우드 컴퓨터를 만들 수 없습니다"},
     "desktop.cloud_remove_failed": {"en-US": "Could not delete the cloud computer", "en-GB": "Could not delete the cloud computer", "zh-CN": "暂时无法删除云电脑", "zh-TW": "暫時無法刪除雲端電腦", "ja": "クラウドコンピュータを削除できませんでした", "ko": "클라우드 컴퓨터를 삭제할 수 없습니다"},
     "desktop.cloud_billing_restricted": {"en-US": "Choose a plan or add credits to create a cloud computer", "en-GB": "Choose a plan or add credits to create a cloud computer", "zh-CN": "选择套餐或充值后即可创建云电脑", "zh-TW": "選擇方案或儲值後即可建立雲端電腦", "ja": "クラウドコンピュータを作成するにはプランを選ぶかクレジットを追加してください", "ko": "클라우드 컴퓨터를 만들려면 플랜을 선택하거나 크레딧을 충전하세요"},
-    "ui.wrapped_generating": {"en-US": "Generating locally…", "en-GB": "Generating locally…", "zh-CN": "正在本地生成…", "zh-TW": "正在本機產生…", "ja": "ローカルで生成中…", "ko": "로컬에서 생성 중…"}
+    "ui.wrapped_generating": {"en-US": "Generating locally…", "en-GB": "Generating locally…", "zh-CN": "正在本地生成…", "zh-TW": "正在本機產生…", "ja": "ローカルで生成中…", "ko": "로컬에서 생성 중…"},
+    "ui.service_switcher": {"en-US": "Service", "en-GB": "Service", "zh-CN": "服务", "zh-TW": "服務", "ja": "サービス", "ko": "서비스"},
+    "ui.service_fennec_cloud": {"en-US": "Cloud service", "en-GB": "Cloud service", "zh-CN": "线上服务", "zh-TW": "線上服務", "ja": "クラウドサービス", "ko": "클라우드 서비스"},
+    "ui.service_fenbase_unavailable": {"en-US": "Unavailable", "en-GB": "Unavailable", "zh-CN": "不可用", "zh-TW": "無法使用", "ja": "利用できません", "ko": "사용할 수 없음"},
+    "ui.service_fenbase_no_agents": {"en-US": "No agents", "en-GB": "No agents", "zh-CN": "暂无 Agent", "zh-TW": "尚無 Agent", "ja": "エージェントなし", "ko": "에이전트 없음"},
+    "ui.service_fenbase_no_providers": {"en-US": "No providers", "en-GB": "No providers", "zh-CN": "暂无提供商", "zh-TW": "尚無供應商", "ja": "プロバイダーなし", "ko": "제공업체 없음"},
+    "ui.service_fenbase_no_machines": {"en-US": "No machines", "en-GB": "No machines", "zh-CN": "暂无机器", "zh-TW": "尚無機器", "ja": "マシンなし", "ko": "머신 없음"},
+    "ui.service_fenbase_paired": {"en-US": "Paired", "en-GB": "Paired", "zh-CN": "已配对", "zh-TW": "已配對", "ja": "ペアリング済み", "ko": "페어링됨"}
   },
   "version": 1
 }

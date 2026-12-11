@@ -182,6 +182,9 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     private var openedTailnetURL = ""
     private var discoveringAgents = false
     private var visibleRefreshTab = "sessions"
+    private var fenbaseEnabled = false
+    private var activeServiceContext: String? = nil
+    private var fenbaseDataGeneration = 0
     private var activeAuditFilter = "all"
     private var rendererRecoveryTimes: [Date] = []
     private var lastLoginMessage = ""
@@ -801,6 +804,17 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     }
 
     private func copyCloudAttachCommand(_ address: String, _ sessionID: String) {
+        if activeServiceContext != nil {
+            guard sessionID.range(of: "^(?:[a-z]{3,12}-[a-z]{3,12}|[a-f0-9]{32}|[a-f0-9-]{36})$", options: .regularExpression) != nil else { return }
+            let command = "fen fenbase attach \(sessionID)"
+            NSPasteboard.general.clearContents()
+            let copied = NSPasteboard.general.setString(command, forType: .string)
+            if let data = try? JSONSerialization.data(withJSONObject: [sessionID, copied] as [Any]),
+               let arguments = String(data: data, encoding: .utf8) {
+                web.evaluateJavaScript("window.renderAttachCopyResult(...\(arguments))", completionHandler: nil)
+            }
+            return
+        }
         guard authorized, let runtimeID = preparationState["runtime_id"],
               runtimeID.range(of: "^[a-f0-9-]{36}$", options: .regularExpression) != nil,
               address.range(of: "^t[0-9a-z]+$", options: .regularExpression) != nil,
@@ -1115,16 +1129,20 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         if authorized && !selfHosted && Date().timeIntervalSince(lastBillingPoll) >= 30 { loadBilling() }
         guard controlReady,!stateLoading else { return }
         if popup.isVisible { loadIOSUsage() }
-        if popup.isVisible, authorized, Date().timeIntervalSince(lastProvidersPoll) >= 120 { loadProviders() }
-        if popup.isVisible, authorized, (visibleRefreshTab == "sessions" || lastSessionsData == nil), Date().timeIntervalSince(lastSessionsPoll) >= 2.0 { loadRuntimes() }
-        if popup.isVisible, authorized, visibleRefreshTab == "computers", Date().timeIntervalSince(lastMetricsPoll) >= 1.0 {
-            loadMetrics()
-        }
-        if popup.isVisible, visibleRefreshTab == "computers", Date().timeIntervalSince(lastHostPoll) >= 1.0 { loadHostMetrics() }
-        let tailnetSigningIn = tailnetLoginUntil.map { Date() < $0 } ?? false
-        let tailnetShown = popup.isVisible && (visibleRefreshTab == "computers" || visibleRefreshTab == "tailscale")
-        if authorized, tailnetShown || tailnetSigningIn, Date().timeIntervalSince(lastTailnetPoll) >= (tailnetSigningIn ? 2.0 : 5.0) {
-            loadTailnet(probe: popup.isVisible && visibleRefreshTab == "computers")
+        if activeServiceContext != nil {
+            if popup.isVisible, (visibleRefreshTab == "sessions" || lastSessionsData == nil), Date().timeIntervalSince(lastSessionsPoll) >= 2.0 { loadRuntimes() }
+        } else {
+            if popup.isVisible, authorized, Date().timeIntervalSince(lastProvidersPoll) >= 120 { loadProviders() }
+            if popup.isVisible, authorized, (visibleRefreshTab == "sessions" || lastSessionsData == nil), Date().timeIntervalSince(lastSessionsPoll) >= 2.0 { loadRuntimes() }
+            if popup.isVisible, authorized, visibleRefreshTab == "computers", Date().timeIntervalSince(lastMetricsPoll) >= 1.0 {
+                loadMetrics()
+            }
+            if popup.isVisible, visibleRefreshTab == "computers", Date().timeIntervalSince(lastHostPoll) >= 1.0 { loadHostMetrics() }
+            let tailnetSigningIn = tailnetLoginUntil.map { Date() < $0 } ?? false
+            let tailnetShown = popup.isVisible && (visibleRefreshTab == "computers" || visibleRefreshTab == "tailscale")
+            if authorized, tailnetShown || tailnetSigningIn, Date().timeIntervalSince(lastTailnetPoll) >= (tailnetSigningIn ? 2.0 : 5.0) {
+                loadTailnet(probe: popup.isVisible && visibleRefreshTab == "computers")
+            }
         }
         stateLoading = true
         if !onboardingAttempt.isEmpty { OnboardingBenchmark.record("poll_start", attempt: onboardingAttempt) }
@@ -1147,6 +1165,20 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         if OnboardingBenchmark.enabled { render("enableOnboardingBenchmark", [true]) }
 	    if let preferences=state["settings"] as? [String:Any] {
 	        if let dash=preferences["dashboard_url"] as? String, !dash.isEmpty { activeDashboardURL = dash }
+	        let nextFenbase = preferences["fenbase"] as? Bool == true
+	        if nextFenbase != fenbaseEnabled {
+	            fenbaseEnabled = nextFenbase
+	            if !fenbaseEnabled {
+	                if activeServiceContext != nil {
+	                    switchService(context: nil)
+	                } else {
+	                    render("renderServiceState", [["enabled": false, "mode": "fennec"]])
+	                }
+	            } else {
+	                render("renderServiceState", [["enabled": true, "mode": "fennec"]])
+	                loadFenbaseContexts()
+	            }
+	        }
 	        if preferences["initialized"] as? Bool != true {
 	            render("renderMagpiePreference",[preferences["magpie"] as? Bool ?? false])
 	            render("renderDeveloperPreferences",[preferences])
@@ -1343,6 +1375,37 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         }
     }
     private func loadRuntimes() {
+        if activeServiceContext != nil {
+            guard fenbaseEnabled, !loadingRuntimes else { return }
+            loadingRuntimes = true
+            lastSessionsPoll = Date()
+            render("renderSessionListLoading", [true])
+            let generation = fenbaseDataGeneration
+            control.call("sessions.list", ["backend": "fenbase"]) { [weak self] result in
+                guard let self else { return }
+                self.loadingRuntimes = false
+                guard self.fenbaseDataGeneration == generation, self.activeServiceContext != nil else { return }
+                switch result {
+                case .success(let value):
+                    guard let listing = value as? [String:Any] else { return }
+                    let rows = listing["terminals"] as? [[String:Any]] ?? []
+                    self.render("renderSessionListLoading", [false])
+                    let data = try? JSONSerialization.data(withJSONObject: rows, options: [.sortedKeys])
+                    guard data != self.lastSessionsData else { return }
+                    self.lastSessionsData = data
+                    self.render("renderSessionSnapshot", [rows])
+                case .failure(let error):
+                    let code = (error as NSError).userInfo["FennecCode"] as? String ?? "unavailable"
+                    if code == "fenbase_disabled" {
+                        self.fenbaseEnabled = false
+                        self.switchService(context: nil)
+                        return
+                    }
+                    self.render("renderFenbaseSessionsError", [code.isEmpty ? "unavailable" : code])
+                }
+            }
+            return
+        }
         guard authorized,sessionServiceReady,!loadingRuntimes else { return }
         loadingRuntimes = true
         lastSessionsPoll = Date()
@@ -1927,12 +1990,235 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             self.control.call(method, params) { [weak self] result in
                 guard let self else { return }
                 switch result {
-                case .success(let value): self.render("renderDeveloperFenbase", [id, value, ""])
+                case .success(let value):
+                    self.render("renderDeveloperFenbase", [id, value, ""])
+                    self.syncFenbaseContexts(value)
                 case .failure(let error):
                     let code = (error as NSError).userInfo["FennecCode"] as? String ?? "unavailable"
+                    if code == "fenbase_disabled" {
+                        self.fenbaseEnabled = false
+                        self.switchService(context: nil)
+                    }
                     self.render("renderDeveloperFenbase", [id, NSNull(), code.isEmpty ? "unavailable" : code])
                 }
             }
+        }
+    }
+    private func loadFenbaseContexts() {
+        guard fenbaseEnabled else { return }
+        control.call("fenbase.status") { [weak self] result in
+            guard let self, self.fenbaseEnabled else { return }
+            switch result {
+            case .success(let value): self.syncFenbaseContexts(value)
+            case .failure(let error):
+                let code = (error as NSError).userInfo["FennecCode"] as? String ?? ""
+                if code == "fenbase_disabled" {
+                    self.fenbaseEnabled = false
+                    self.switchService(context: nil)
+                }
+            }
+        }
+    }
+    private func syncFenbaseContexts(_ value: Any) {
+        guard let snapshot = value as? [String:Any] else { return }
+        render("renderFenbaseContexts", [snapshot])
+        if let active = activeServiceContext {
+            let contexts = snapshot["contexts"] as? [[String:Any]] ?? []
+            let stillExists = contexts.contains { ($0["name"] as? String) == active }
+            if !stillExists {
+                switchService(context: nil)
+            }
+        }
+    }
+    private func switchService(context: String?) {
+        let target = context?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if target.isEmpty {
+            activeServiceContext = nil
+            fenbaseDataGeneration += 1
+            lastSessionsData = nil
+            loadingRuntimes = false
+            render("renderServiceState", [["enabled": fenbaseEnabled, "mode": "fennec"]])
+            render("resetSessionList")
+            loadRuntimes()
+            if visibleRefreshTab == "computers" {
+                loadMetrics()
+                loadHostMetrics()
+                loadTailnet(probe: true)
+            } else if visibleRefreshTab == "agents" {
+                refreshAgents()
+            } else if visibleRefreshTab == "providers" {
+                loadProviders()
+            }
+            return
+        }
+        guard fenbaseEnabled else {
+            switchService(context: nil)
+            return
+        }
+        control.call("fenbase.use", ["name": target]) { [weak self] result in
+            guard let self else { return }
+            guard self.fenbaseEnabled else {
+                self.switchService(context: nil)
+                return
+            }
+            switch result {
+            case .success(let value):
+                self.activeServiceContext = target
+                self.fenbaseDataGeneration += 1
+                self.lastSessionsData = nil
+                self.loadingRuntimes = false
+                self.syncFenbaseContexts(value)
+                self.render("renderServiceState", [["enabled": true, "mode": "fenbase", "context": target, "snapshot": value]])
+                self.loadFenbaseAll()
+            case .failure(let error):
+                let code = (error as NSError).userInfo["FennecCode"] as? String ?? "unavailable"
+                if code == "fenbase_disabled" {
+                    self.fenbaseEnabled = false
+                    self.switchService(context: nil)
+                    return
+                }
+                self.render("renderServiceSwitchError", [code.isEmpty ? "unavailable" : code])
+            }
+        }
+    }
+    private func loadFenbaseAll() {
+        guard fenbaseEnabled, activeServiceContext != nil else { return }
+        loadRuntimes()
+        loadFenbaseAgents()
+        loadFenbaseProviders()
+        loadFenbaseMachines()
+    }
+    private func loadFenbaseAgents() {
+        guard fenbaseEnabled, activeServiceContext != nil else { return }
+        let generation = fenbaseDataGeneration
+        control.call("fenbase.call", ["op": "harness.list"]) { [weak self] result in
+            guard let self, self.fenbaseDataGeneration == generation, self.activeServiceContext != nil else { return }
+            switch result {
+            case .success(let value):
+                let harnesses = value as? [[String:Any]] ?? []
+                self.render("renderFenbaseAgents", [["loading": false, "harnesses": harnesses]])
+            case .failure(let error):
+                let code = (error as NSError).userInfo["FennecCode"] as? String ?? "unavailable"
+                if code == "fenbase_disabled" {
+                    self.fenbaseEnabled = false
+                    self.switchService(context: nil)
+                    return
+                }
+                self.render("renderFenbaseAgents", [["loading": false, "error": code.isEmpty ? "unavailable" : code, "harnesses": []]])
+            }
+        }
+    }
+    private func loadFenbaseProviders() {
+        guard fenbaseEnabled, activeServiceContext != nil else { return }
+        let generation = fenbaseDataGeneration
+        let agents: [(id: String, name: String)] = [
+            ("codex", "Codex"),
+            ("claude", "Claude Code"),
+            ("pi", "Pi"),
+            ("kimi", "Kimi Code"),
+            ("opencode", "OpenCode"),
+            ("agy", "Antigravity"),
+            ("cursor", "Cursor"),
+            ("grok", "Grok"),
+            ("zcode", "ZCode")
+        ]
+        let group = DispatchGroup()
+        var items: [[String:Any]] = []
+        var anySuccess = false
+        var lastError = ""
+        for entry in agents {
+            group.enter()
+            control.call("fenbase.call", ["op": "provider.profile", "params": ["agent": entry.id]]) { result in
+                switch result {
+                case .success(let value):
+                    anySuccess = true
+                    if let profile = value as? [String:Any] {
+                        let mode = profile["mode"] as? String ?? ""
+                        let model = profile["model"] as? String ?? ""
+                        let gateway = profile["gateway"] as? String ?? ""
+                        let revision = profile["revision"] as? Int ?? 0
+                        if mode != "disabled" && (!model.isEmpty || !gateway.isEmpty || revision > 0) {
+                            items.append([
+                                "agent": entry.id,
+                                "name": entry.name,
+                                "mode": mode,
+                                "model": model,
+                                "account": gateway
+                            ])
+                        }
+                    }
+                case .failure(let error):
+                    let code = (error as NSError).userInfo["FennecCode"] as? String ?? "unavailable"
+                    lastError = code.isEmpty ? "unavailable" : code
+                }
+                group.leave()
+            }
+        }
+        group.notify(queue: .main) { [weak self] in
+            guard let self, self.fenbaseDataGeneration == generation, self.activeServiceContext != nil else { return }
+            if !anySuccess && !lastError.isEmpty {
+                if lastError == "fenbase_disabled" {
+                    self.fenbaseEnabled = false
+                    self.switchService(context: nil)
+                    return
+                }
+                self.render("renderFenbaseProviders", [["loading": false, "error": lastError, "providers": []]])
+                return
+            }
+            let order = Dictionary(uniqueKeysWithValues: agents.enumerated().map { ($0.element.id, $0.offset) })
+            items.sort { (order[$0["agent"] as? String ?? ""] ?? 999) < (order[$1["agent"] as? String ?? ""] ?? 999) }
+            self.render("renderFenbaseProviders", [["loading": false, "providers": items]])
+        }
+    }
+    private func loadFenbaseMachines() {
+        guard fenbaseEnabled, activeServiceContext != nil else { return }
+        let generation = fenbaseDataGeneration
+        let group = DispatchGroup()
+        var leases: [[String:Any]] = []
+        var machine: Any = NSNull()
+        var anySuccess = false
+        var lastError = ""
+
+        group.enter()
+        control.call("fenbase.call", ["op": "compute.list"]) { result in
+            switch result {
+            case .success(let value):
+                anySuccess = true
+                leases = value as? [[String:Any]] ?? []
+            case .failure(let error):
+                let code = (error as NSError).userInfo["FennecCode"] as? String ?? "unavailable"
+                lastError = code.isEmpty ? "unavailable" : code
+            }
+            group.leave()
+        }
+
+        group.enter()
+        control.call("fenbase.call", ["op": "machine.read"]) { result in
+            switch result {
+            case .success(let value):
+                anySuccess = true
+                if let paired = value as? [String:Any],
+                   !((paired["device"] as? String ?? "").isEmpty && (paired["alias"] as? String ?? "").isEmpty) {
+                    machine = paired
+                }
+            case .failure:
+                break
+            }
+            group.leave()
+        }
+
+        group.notify(queue: .main) { [weak self] in
+            guard let self, self.fenbaseDataGeneration == generation, self.activeServiceContext != nil else { return }
+            if !anySuccess && !lastError.isEmpty {
+                if lastError == "fenbase_disabled" {
+                    self.fenbaseEnabled = false
+                    self.switchService(context: nil)
+                    return
+                }
+                self.render("renderFenbaseMachines", [["loading": false, "error": lastError, "leases": [], "machine": NSNull()]])
+                return
+            }
+            self.render("renderFenbaseMachines", [["loading": false, "leases": leases, "machine": machine]])
         }
     }
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
@@ -1949,6 +2235,10 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         }
         if action.hasPrefix("developer-fenbase:"), let data = String(action.dropFirst("developer-fenbase:".count)).data(using: .utf8),
            let request = (try? JSONSerialization.jsonObject(with: data)) as? [String:Any] { developerFenbase(request); return }
+        if action.hasPrefix("service-switch:"), let data = String(action.dropFirst("service-switch:".count)).data(using: .utf8),
+           let request = (try? JSONSerialization.jsonObject(with: data)) as? [String:Any] { switchService(context: request["context"] as? String); return }
+        if action == "service-fenbase-status" { loadFenbaseContexts(); return }
+        if action == "service-fenbase-refresh" { loadFenbaseAll(); return }
         if action.hasPrefix("archive-") { archiveAction(action); return }
         if action.hasPrefix("native-language:") {nativeLanguage=String(action.dropFirst(16));return}
         if action.hasPrefix("open-license:") { licenseViewer.open(String(action.dropFirst(13)), language: nativeLanguage); return }
@@ -2120,8 +2410,31 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             setPopupHeight(CGFloat(raw))
             return
         }
-        if action.hasPrefix("visible-tab:") { visibleRefreshTab = String(action.dropFirst(12)); if visibleRefreshTab == "notifications" { loadAuditLog() }; if visibleRefreshTab == "sessions" { loadRuntimes() }; if visibleRefreshTab == "computers" { loadMetrics(); loadHostMetrics(); loadTailnet(probe: true) }; pollState(); renderRefreshActivity(); return }
-        if action.hasPrefix("refresh:") { visibleRefreshTab = String(action.dropFirst(8)); if visibleRefreshTab == "sessions" { loadRuntimes() } else if visibleRefreshTab == "account" { loadBilling() } else if visibleRefreshTab == "computers" { loadMetrics(); loadHostMetrics(); loadTailnet(probe: true) } else if visibleRefreshTab == "notifications" { loadAuditLog() } else { refreshAgents() }; return }
+        if action.hasPrefix("visible-tab:") {
+            visibleRefreshTab = String(action.dropFirst(12))
+            if activeServiceContext != nil {
+                if visibleRefreshTab == "sessions" { loadRuntimes() }
+                else if visibleRefreshTab == "agents" { loadFenbaseAgents() }
+                else if visibleRefreshTab == "providers" { loadFenbaseProviders() }
+                else if visibleRefreshTab == "computers" { loadFenbaseMachines() }
+                else if visibleRefreshTab == "notifications" { loadAuditLog() }
+                pollState(); renderRefreshActivity(); return
+            }
+            if visibleRefreshTab == "notifications" { loadAuditLog() }; if visibleRefreshTab == "sessions" { loadRuntimes() }; if visibleRefreshTab == "computers" { loadMetrics(); loadHostMetrics(); loadTailnet(probe: true) }; pollState(); renderRefreshActivity(); return
+        }
+        if action.hasPrefix("refresh:") {
+            visibleRefreshTab = String(action.dropFirst(8))
+            if activeServiceContext != nil {
+                if visibleRefreshTab == "sessions" { loadRuntimes() }
+                else if visibleRefreshTab == "agents" { loadFenbaseAgents() }
+                else if visibleRefreshTab == "providers" { loadFenbaseProviders() }
+                else if visibleRefreshTab == "computers" { loadFenbaseMachines() }
+                else if visibleRefreshTab == "notifications" { loadAuditLog() }
+                else if visibleRefreshTab == "account" { loadBilling() }
+                return
+            }
+            if visibleRefreshTab == "sessions" { loadRuntimes() } else if visibleRefreshTab == "account" { loadBilling() } else if visibleRefreshTab == "computers" { loadMetrics(); loadHostMetrics(); loadTailnet(probe: true) } else if visibleRefreshTab == "notifications" { loadAuditLog() } else { refreshAgents() }; return
+        }
         if action.hasPrefix("onboarding-benchmark:") {
             guard OnboardingBenchmark.enabled,
                   let data = String(action.dropFirst(21)).data(using: .utf8),
@@ -2270,11 +2583,19 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
                 }
             case "copy-attach:": copyCloudAttachCommand(address,id)
             case "browser-attach:": openBrowserSession(params)
-            case "stop-session:": mutate("sessions.stop",params) { [weak self] success,_ in self?.render(success ? "renderSessionStopped" : "renderSessionActionError",success ? [id] : []) }
-            case "send-session:": mutate("sessions.send",params) { [weak self] success,_ in self?.render("renderSessionSent",[id,success]) }
+            case "stop-session:":
+                var stopParams = params
+                if activeServiceContext != nil { stopParams["backend"] = "fenbase" }
+                mutate("sessions.stop",stopParams) { [weak self] success,_ in self?.render(success ? "renderSessionStopped" : "renderSessionActionError",success ? [id] : []) }
+            case "send-session:":
+                var sendParams = params
+                if activeServiceContext != nil { sendParams["backend"] = "fenbase" }
+                mutate("sessions.send",sendParams) { [weak self] success,_ in self?.render("renderSessionSent",[id,success]) }
             case "read-session:":
                 sessionReadRevision += 1; let revision = sessionReadRevision
-                mutate("sessions.read",params) { [weak self] success,value in guard let self,self.sessionReadRevision == revision else { return }; self.render("renderSessionDetail",[success ? value ?? ["error":true] : ["error":true]]) }
+                var readParams = params
+                if activeServiceContext != nil { readParams["backend"] = "fenbase" }
+                mutate("sessions.read",readParams) { [weak self] success,value in guard let self,self.sessionReadRevision == revision else { return }; self.render("renderSessionDetail",[success ? value ?? ["error":true] : ["error":true]]) }
             case "get-agent-account:":
                 let epoch=accountEpoch
                 control.call("agent.account.get",params) { [weak self] result in
