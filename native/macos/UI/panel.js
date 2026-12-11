@@ -665,7 +665,13 @@ window.renderAgents = agents => {
         const location = document.createElement('select'); location.setAttribute('aria-label','[[i18n:ui.run_location]]');
         for (const [value,label] of [['cloud','[[i18n:ui.cloud_computer]]'],['local','[[i18n:ui.this_mac]]']]) { const option=document.createElement('option');option.value=value;option.textContent=label;location.append(option); }
         location.value=enabled?'cloud':'local';location.onchange=()=>{location.disabled=true;send('fenbase-agent-location:'+JSON.stringify({agent:agent.id,location:location.value}));};
-        detail.prepend(location);
+        location.hidden=true;
+        const locationTrigger=document.createElement('button');locationTrigger.type='button';locationTrigger.className='choice-trigger agent-model-trigger';
+        locationTrigger.setAttribute('aria-haspopup','listbox');locationTrigger.setAttribute('aria-expanded','false');
+        const locationLabel=document.createElement('span');locationLabel.className='field-label';locationLabel.textContent='[[i18n:ui.run_location]]';
+        const locationValue=document.createElement('span');locationValue.className='field-value';locationValue.textContent=enabled?'[[i18n:ui.cloud_computer]]':'[[i18n:ui.this_mac]]';
+        locationTrigger.append(locationLabel,locationValue);locationTrigger.onclick=()=>openChoiceMenu(location,locationTrigger,{optimistic:false});
+        const locationRow=document.createElement('div');locationRow.className='agent-model-row';locationRow.append(location,locationTrigger);detail.prepend(locationRow);
       }
       if (enabled) {
         state.textContent = "[[i18n:ui.cloud_computer]]";

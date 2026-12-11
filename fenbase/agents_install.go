@@ -29,6 +29,7 @@ type installedAgent struct {
 }
 
 func installedBinary(home, id string) string {
+	id = agent.ConfigID(id)
 	if id == "cursor" {
 		id = "cursor-agent"
 	}
