@@ -5534,7 +5534,7 @@
     "ui.service_fenbase_no_providers": {"en-US": "No providers", "en-GB": "No providers", "zh-CN": "暂无提供商", "zh-TW": "尚無供應商", "ja": "プロバイダーなし", "ko": "제공업체 없음"},
     "ui.service_fenbase_no_machines": {"en-US": "No machines", "en-GB": "No machines", "zh-CN": "暂无机器", "zh-TW": "尚無機器", "ja": "マシンなし", "ko": "머신 없음"},
     "ui.service_fenbase_paired": {"en-US": "Paired", "en-GB": "Paired", "zh-CN": "已配对", "zh-TW": "已配對", "ja": "ペアリング済み", "ko": "페어링됨"},
-    "ui.gs_nothing_synced_yet": {"en-US": "Nothing is synced yet", "en-GB": "Nothing is synced yet", "zh-CN": "尚未同步任何内容", "zh-TW": "尚未同步任何內容", "ja": "まだ何も同期されていません", "ko": "아직 동기화된 항목이 없습니다"},
+    "ui.gs_choose_sync_next_step": {"en-US": "You'll choose what to sync in the next step", "en-GB": "You'll choose what to sync in the next step", "zh-CN": "下一步再选择要同步的内容", "zh-TW": "下一步再選擇要同步的內容", "ja": "同期する内容は次のステップで選べます", "ko": "동기화할 항목은 다음 단계에서 선택합니다"},
     "ui.gs_will_start_when_ready": {"en-US": "Will start when your cloud computer is ready", "en-GB": "Will start when your cloud computer is ready", "zh-CN": "云电脑准备就绪后将自动启动", "zh-TW": "雲端電腦準備就緒後將自動啟動", "ja": "クラウドコンピュータの準備ができ次第、開始します", "ko": "클라우드 컴퓨터가 준비되면 자동으로 시작됩니다"},
     "ui.gs_while_waiting_year": {"en-US": "🎁 While you wait, try your Year with Agents", "en-GB": "🎁 While you wait, try your Year with Agents", "zh-CN": "🎁 等待期间，试试你的 Year with Agents", "zh-TW": "🎁 等待期間，試試你的 Year with Agents", "ja": "🎁 お待ちの間に、Year with Agents をお試しください", "ko": "🎁 기다리는 동안 Year with Agents를 사용해 보세요"},
     "ui.try_year_with_agents": {"en-US": "Try your Year with Agents", "en-GB": "Try your Year with Agents", "zh-CN": "体验你的 Year with Agents", "zh-TW": "體驗你的 Year with Agents", "ja": "Year with Agents を見る", "ko": "Year with Agents 사용해 보기"},

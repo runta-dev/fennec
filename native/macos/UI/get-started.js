@@ -274,7 +274,7 @@
           : ['', 'agents_installed', 'allocating'].includes(window.fennecPreparationStage || '') ? '[[i18n:ui.configuring_agent_models]]' : preparationNote())
         : waiting === 'selection' ? '[[i18n:ui.gs_loading_selection]]' : preparationNote();
       if (waiting === 'cloud' && !problem) {
-        body.append(el('p', 'gs-setup-muted', '[[i18n:ui.gs_nothing_synced_yet]]'));
+        body.append(el('p', 'gs-setup-muted', '[[i18n:ui.gs_choose_sync_next_step]]'));
         const bar = el('div', 'gs-setup-progress');
         bar.setAttribute('role', 'progressbar');
         const fill = el('span', 'gs-setup-progress-fill');

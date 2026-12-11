@@ -59,7 +59,7 @@ t('step 1 shows inline setup copy, progress, season-gated Year entry, and flips 
   assert.equal(s.card.hidden, false);
   assert.equal(s.card.byClass('gs-count')[0].textContent, '0 / 3');
   assert.match(s.card.byClass('current')[0].textContent, /preparing_cloud_computer/);
-  assert.equal(s.card.byClass('gs-setup-muted')[0].textContent, '[[i18n:ui.gs_nothing_synced_yet]]');
+  assert.equal(s.card.byClass('gs-setup-muted')[0].textContent, '[[i18n:ui.gs_choose_sync_next_step]]');
   assert.equal(s.card.byClass('gs-setup-progress').length, 1);
   assert.equal(s.card.byClass('gs-year-link').length, 0, 'off-season hides Year link in step 1');
   wrappedSeasonOpen = true;

@@ -195,7 +195,7 @@ for (const prep of [
   const checkEntry = entry => locales.find(l => !(entry?.[l] || '').trim() || fullStops.some(s => entry[l].trim().endsWith(s))) || null;
   for (const key of [
     'ui.onboarding_setup_tagline',
-    'ui.gs_nothing_synced_yet',
+    'ui.gs_choose_sync_next_step',
     'ui.gs_will_start_when_ready',
     'ui.gs_while_waiting_year',
     'ui.try_year_with_agents',
