@@ -120,6 +120,18 @@ func newDaemonServices(home string, account *account.Manager, monitors ...*conne
 		return installManagedEntryAt(ctx, executable, id)
 	}}
 }
+
+func (s *daemonServices) setFenbase(fb *fenbaseControl) {
+	s.mu.Lock()
+	s.fenbase = fb
+	s.mu.Unlock()
+}
+
+func (s *daemonServices) activeFenbase() *fenbaseControl {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.fenbase
+}
 func writePublicJSON(path string, value any) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return err

@@ -33,6 +33,7 @@ type Controller struct {
 	Session            func(context.Context, account.Principal, string, string, SessionParams) (any, error)
 	// FenbaseSession routes sessions.* to the active Fenbase context when one
 	// is selected, returning handled=false to keep the Runta cloud path.
+	FenbaseEnabled      func() bool
 	FenbaseSession      func(context.Context, string, json.RawMessage) (any, bool, error)
 	FenbaseActive       func() bool
 	CloudConnection     func(epoch uint64) string
@@ -65,6 +66,31 @@ type Controller struct {
 	// replacing holds off preparation while services bound to a cloud computer
 	// deleted outside Fennec are torn down (ReplaceDeletedRuntime).
 	replacing bool
+}
+
+func (c *Controller) SetFenbase(enabled func() bool, active func() bool, session func(context.Context, string, json.RawMessage) (any, bool, error)) {
+	c.mu.Lock()
+	c.FenbaseEnabled = enabled
+	c.FenbaseActive = active
+	c.FenbaseSession = session
+	c.mu.Unlock()
+}
+
+func (c *Controller) fenbaseActive() bool {
+	c.mu.Lock()
+	enabled, active := c.FenbaseEnabled, c.FenbaseActive
+	c.mu.Unlock()
+	return enabled != nil && enabled() && active != nil && active()
+}
+
+func (c *Controller) fenbaseSessionHandler() func(context.Context, string, json.RawMessage) (any, bool, error) {
+	c.mu.Lock()
+	enabled, session := c.FenbaseEnabled, c.FenbaseSession
+	c.mu.Unlock()
+	if enabled == nil || !enabled() {
+		return nil
+	}
+	return session
 }
 
 func (c *Controller) Handlers() map[string]control.Handler {
@@ -257,7 +283,7 @@ func (c *Controller) Handlers() map[string]control.Handler {
 			if blocked {
 				return nil, &control.Fault{Code: "uninstall_pending", Message: "Finish the pending uninstall before changing Fennec"}
 			}
-			if cloudPaused && (strings.HasPrefix(name, "sessions.") || strings.HasPrefix(name, "agent.login.")) && !(strings.HasPrefix(name, "sessions.") && c.FenbaseActive != nil && c.FenbaseActive()) {
+			if cloudPaused && (strings.HasPrefix(name, "sessions.") || strings.HasPrefix(name, "agent.login.")) && !(strings.HasPrefix(name, "sessions.") && c.fenbaseActive()) {
 				return nil, &control.Fault{Code: "cloud_disabled", Message: "Create a cloud computer to continue"}
 			}
 			return handler(ctx, raw)

@@ -20,8 +20,8 @@ type SessionParams = agentservice.SessionParams
 
 func (c *Controller) sessionHandler(operation string) control.Handler {
 	return func(ctx context.Context, raw json.RawMessage) (result any, resultErr error) {
-		if c.FenbaseSession != nil {
-			if value, handled, err := c.FenbaseSession(ctx, operation, raw); handled {
+		if fenbaseSession := c.fenbaseSessionHandler(); fenbaseSession != nil {
+			if value, handled, err := fenbaseSession(ctx, operation, raw); handled {
 				return value, err
 			}
 		}

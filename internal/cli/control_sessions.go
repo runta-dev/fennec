@@ -188,8 +188,8 @@ const maxSessionsWait = 20 * time.Second
 // every 2 s; now one call is held until the sessions change.
 func installSessionsWait(s *daemonServices, c *controlplane.Controller) {
 	c.Additional["sessions.wait"] = func(ctx context.Context, raw json.RawMessage) (any, error) {
-		if s.fenbase != nil {
-			if value, handled, err := s.fenbase.waitSessions(ctx, raw); handled {
+		if fb := s.activeFenbase(); fb != nil {
+			if value, handled, err := fb.waitSessions(ctx, raw); handled {
 				return value, err
 			}
 		}

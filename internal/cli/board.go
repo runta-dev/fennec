@@ -1023,8 +1023,8 @@ func installBoard(ctx context.Context, s *daemonServices, c *controlplane.Contro
 	// sessions.start opens a session on the cloud computer from the desktop
 	// window's New session: no Mac folder, optionally in a project.
 	c.Additional["sessions.start"] = func(ctx context.Context, raw json.RawMessage) (_ any, resultErr error) {
-		if s.fenbase != nil {
-			if value, handled, err := s.fenbase.startSession(ctx, raw); handled {
+		if fb := s.activeFenbase(); fb != nil {
+			if value, handled, err := fb.startSession(ctx, raw); handled {
 				return value, err
 			}
 		}

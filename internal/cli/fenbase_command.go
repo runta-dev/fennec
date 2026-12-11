@@ -260,6 +260,9 @@ func fenContextCommand(arguments []string, output io.Writer) error {
 }
 
 func fenContextCreate(home string, arguments []string, output io.Writer) error {
+	if !fenbaseHostedCreateEnabled {
+		return errors.New("hosted Fenbase creation is disabled")
+	}
 	usage := errors.New("usage: fen context create [--name NAME] [--workspace WS] [--user USER] [--context CTX] [--binary PATH] [--json]")
 	flags := flag.NewFlagSet("fen context create", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)

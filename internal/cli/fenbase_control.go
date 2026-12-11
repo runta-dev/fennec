@@ -19,9 +19,15 @@ import (
 // one fen login and fen context use write). Passwords stay in the private
 // credentials file and this process; replies carry redacted servers only.
 type fenbaseControl struct {
-	home    string
-	ctx     context.Context
-	account *account.Manager
+	home       string
+	ctx        context.Context
+	account    *account.Manager
+	services   *daemonServices
+	controller *controlplane.Controller
+	enabled    func() bool
+
+	syncMu      sync.Mutex
+	cleanupOnce sync.Once
 
 	mu      sync.Mutex
 	link    *fenbaselink.Link
@@ -29,27 +35,79 @@ type fenbaseControl struct {
 	changed chan struct{}
 }
 
-func installFenbase(ctx context.Context, services *daemonServices, controller *controlplane.Controller) *fenbaseControl {
-	h := &fenbaseControl{home: services.home, ctx: ctx, account: controller.Account, changed: make(chan struct{})}
-	h.reload()
-	services.fenbase = h
-	controller.FenbaseSession = h.handleSession
-	controller.FenbaseActive = h.active
+func fenbaseDisabledFault() error {
+	return &control.Fault{Code: "fenbase_disabled", Message: "Fenbase is disabled"}
+}
+
+func fenbaseHostedDisabledFault() error {
+	return &control.Fault{Code: "fenbase_hosted_disabled", Message: "Hosted Fenbase creation is disabled"}
+}
+
+func (h *fenbaseControl) isEnabled() bool {
+	return h != nil && h.enabled != nil && h.enabled()
+}
+
+func installFenbase(ctx context.Context, services *daemonServices, controller *controlplane.Controller, settings *desktopSettings) *fenbaseControl {
+	enabled := func() bool {
+		return settings != nil && settings.fenbaseEnabled()
+	}
+	h := &fenbaseControl{
+		home:       services.home,
+		ctx:        ctx,
+		account:    controller.Account,
+		services:   services,
+		controller: controller,
+		enabled:    enabled,
+		changed:    make(chan struct{}),
+	}
+	controller.SetFenbase(enabled, nil, nil)
 	controller.Additional["fenbase.status"] = h.status
 	controller.Additional["fenbase.connect"] = h.connect
 	controller.Additional["fenbase.use"] = h.use
 	controller.Additional["fenbase.logout"] = h.logout
-	controller.Additional["fenbase.reload"] = func(context.Context, json.RawMessage) (any, error) {
-		h.reload()
-		return h.snapshot(), nil
-	}
+	controller.Additional["fenbase.reload"] = h.reloadHandler
 	controller.Additional["fenbase.call"] = h.call
 	controller.Additional["fenbase.hosted.create"] = h.hostedCreate
-	go func() {
-		<-ctx.Done()
-		h.replace(nil, "")
-	}()
+	if h.isEnabled() {
+		h.syncEnabled()
+	}
 	return h
+}
+
+func (h *fenbaseControl) syncEnabled() {
+	h.syncMu.Lock()
+	defer h.syncMu.Unlock()
+	if !h.isEnabled() {
+		if h.services != nil {
+			h.services.setFenbase(nil)
+		}
+		if h.controller != nil {
+			h.controller.SetFenbase(h.isEnabled, nil, nil)
+		}
+		h.replace(nil, "")
+		return
+	}
+	h.cleanupOnce.Do(func() {
+		go func() {
+			<-h.ctx.Done()
+			h.replace(nil, "")
+		}()
+	})
+	if h.services != nil {
+		h.services.setFenbase(h)
+	}
+	if h.controller != nil {
+		h.controller.SetFenbase(h.isEnabled, h.active, h.handleSession)
+	}
+	h.reload()
+}
+
+func (h *fenbaseControl) reloadHandler(context.Context, json.RawMessage) (any, error) {
+	if !h.isEnabled() {
+		return nil, fenbaseDisabledFault()
+	}
+	h.reload()
+	return h.snapshot(), nil
 }
 
 func (h *fenbaseControl) replace(link *fenbaselink.Link, stamp string) {
@@ -92,6 +150,10 @@ func (h *fenbaseControl) changes() <-chan struct{} {
 // reload connects to the current context. The daemon ignores FENBASE_URI and
 // FENBASE_CONTEXT: those override one CLI command, not every client.
 func (h *fenbaseControl) reload() {
+	if !h.isEnabled() {
+		h.replace(nil, "")
+		return
+	}
 	stamp := fenbaselink.Stamp(h.home)
 	settings, err := fenbaselink.ResolveCurrent(h.home)
 	if err != nil {
@@ -109,6 +171,9 @@ func (h *fenbaseControl) reload() {
 // reloadIfChanged follows a login or switch the CLI made while this daemon
 // missed the fenbase.reload call (for example because it was starting).
 func (h *fenbaseControl) reloadIfChanged() {
+	if !h.isEnabled() {
+		return
+	}
 	h.mu.Lock()
 	stale := h.stamp != fenbaselink.Stamp(h.home)
 	h.mu.Unlock()
@@ -140,6 +205,9 @@ type fenbaseSnapshot struct {
 
 func (h *fenbaseControl) snapshot() fenbaseSnapshot {
 	snapshot := fenbaseSnapshot{Hosting: fenbaseHostingState, Contexts: []fenbaseContextRow{}}
+	if !h.isEnabled() {
+		return snapshot
+	}
 	if config, err := fenbaselink.LoadConfig(h.home); err == nil {
 		snapshot.Context = config.CurrentContext
 		for _, item := range config.Contexts {
@@ -154,6 +222,9 @@ func (h *fenbaseControl) snapshot() fenbaseSnapshot {
 }
 
 func (h *fenbaseControl) status(context.Context, json.RawMessage) (any, error) {
+	if !h.isEnabled() {
+		return nil, fenbaseDisabledFault()
+	}
 	h.reloadIfChanged()
 	return h.snapshot(), nil
 }
@@ -161,6 +232,9 @@ func (h *fenbaseControl) status(context.Context, json.RawMessage) (any, error) {
 // connect is fen login for Desktop and the menu bar: it verifies the
 // connection string, saves it as a context and makes it current.
 func (h *fenbaseControl) connect(ctx context.Context, raw json.RawMessage) (any, error) {
+	if !h.isEnabled() {
+		return nil, fenbaseDisabledFault()
+	}
 	var params struct {
 		URI              string `json:"uri"`
 		Name             string `json:"name"`
@@ -196,6 +270,9 @@ func (h *fenbaseControl) connect(ctx context.Context, raw json.RawMessage) (any,
 }
 
 func (h *fenbaseControl) use(_ context.Context, raw json.RawMessage) (any, error) {
+	if !h.isEnabled() {
+		return nil, fenbaseDisabledFault()
+	}
 	var params struct {
 		Name string `json:"name"`
 	}
@@ -211,6 +288,9 @@ func (h *fenbaseControl) use(_ context.Context, raw json.RawMessage) (any, error
 
 // logout forgets a context and its password; without a name, the current one.
 func (h *fenbaseControl) logout(_ context.Context, raw json.RawMessage) (any, error) {
+	if !h.isEnabled() {
+		return nil, fenbaseDisabledFault()
+	}
 	var params struct {
 		Name string `json:"name"`
 	}
@@ -239,6 +319,9 @@ func (h *fenbaseControl) logout(_ context.Context, raw json.RawMessage) (any, er
 // call forwards one Fenbase protocol operation over the shared connection.
 // Session following stays with fen attach, which owns its cursor.
 func (h *fenbaseControl) call(ctx context.Context, raw json.RawMessage) (any, error) {
+	if !h.isEnabled() {
+		return nil, fenbaseDisabledFault()
+	}
 	var params struct {
 		Operation string          `json:"op"`
 		Session   string          `json:"session"`
@@ -271,12 +354,22 @@ func (h *fenbaseControl) call(ctx context.Context, raw json.RawMessage) (any, er
 	return result, nil
 }
 
-// fenbaseHostingState is "available": Fennec provisions an isolated Runta cloud
-// computer via the existing CreateRuntime flow, installs and starts Fenbase on
-// loopback, and connects through the Runta SSH gateway.
-const fenbaseHostingState = "available"
+// fenbaseHostedCreateEnabled gates creating hosted Fenbase servers on Runta
+// cloud computers independently of the Fenbase developer switch. It stays off
+// until hosted provisioning and cleanup are ready (FEN-1323).
+const fenbaseHostedCreateEnabled = false
+
+// fenbaseHostingState reports the effective hosted-create capability in
+// fenbase.status.
+const fenbaseHostingState = "disabled"
 
 func (h *fenbaseControl) hostedCreate(ctx context.Context, raw json.RawMessage) (any, error) {
+	if !h.isEnabled() {
+		return nil, fenbaseDisabledFault()
+	}
+	if !fenbaseHostedCreateEnabled {
+		return nil, fenbaseHostedDisabledFault()
+	}
 	if h.account == nil {
 		return nil, &control.Fault{Code: "login_required", Message: "Sign in to Runta first"}
 	}

@@ -99,7 +99,7 @@ func fenControlCommand(arguments []string, output io.Writer) (bool, error) {
 			method = "settings.get"
 			break
 		}
-		if len(args) != 3 || (args[1] != "theme" && args[1] != "language" && args[1] != "magpie" && args[1] != "auto-update" && args[1] != "env" && args[1] != "environment" && args[1] != "ssh-nodelay" && args[1] != "fennec-desktop") {
+		if len(args) != 3 || (args[1] != "theme" && args[1] != "language" && args[1] != "magpie" && args[1] != "auto-update" && args[1] != "env" && args[1] != "environment" && args[1] != "ssh-nodelay" && args[1] != "fennec-desktop" && args[1] != "fenbase") {
 			return true, fmt.Errorf("usage: fen settings [theme|language <value> | magpie on|off | auto-update on|off | env <production|integration|url> | ssh-nodelay on|off | fennec-desktop on|off]")
 		}
 		method = "settings.set"
@@ -126,6 +126,13 @@ func fenControlCommand(arguments []string, output io.Writer) (bool, error) {
 				return true, fmt.Errorf("usage: fen settings fennec-desktop on|off")
 			}
 			params["fennec_desktop"] = args[2] == "on"
+			break
+		}
+		if args[1] == "fenbase" {
+			if args[2] != "on" && args[2] != "off" {
+				return true, fmt.Errorf("usage: fen settings fenbase on|off")
+			}
+			params["fenbase"] = args[2] == "on"
 			break
 		}
 		params[args[1]] = args[2]

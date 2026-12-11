@@ -84,7 +84,7 @@ func TestFenbaseControlNoContextFallsBack(t *testing.T) {
 	t.Setenv(fenbaselink.EnvURI, "")
 	t.Setenv(fenbaselink.EnvContext, "")
 
-	h := &fenbaseControl{home: home, ctx: context.Background(), changed: make(chan struct{})}
+	h := &fenbaseControl{home: home, ctx: context.Background(), enabled: func() bool { return true }, changed: make(chan struct{})}
 	if h.active() {
 		t.Fatal("active without a context")
 	}
@@ -143,7 +143,7 @@ func TestFenbaseControlSessionsRoundTrip(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	h := &fenbaseControl{home: home, ctx: ctx, changed: make(chan struct{})}
+	h := &fenbaseControl{home: home, ctx: ctx, enabled: func() bool { return true }, changed: make(chan struct{})}
 	h.reload()
 	defer h.replace(nil, "")
 

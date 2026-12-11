@@ -53,15 +53,18 @@ func TestFenbaseSessionHookBypassesRuntaLoginAndCloudPause(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	manager := account.New(ctx, &testCredentials{}, "")
+	fenbaseEnabled := false
 	fenbaseActive := true
+	fenbaseCalls := 0
 	c := &Controller{
 		Account: manager,
 		Session: func(context.Context, account.Principal, string, string, SessionParams) (any, error) {
-			t.Fatal("Runta session handler should not be called while Fenbase handles the request")
+			t.Fatal("Runta session handler should not be called while signed out or paused")
 			return nil, nil
 		},
 		FenbaseActive: func() bool { return fenbaseActive },
 		FenbaseSession: func(_ context.Context, operation string, _ json.RawMessage) (any, bool, error) {
+			fenbaseCalls++
 			if !fenbaseActive {
 				return nil, false, nil
 			}
@@ -71,6 +74,29 @@ func TestFenbaseSessionHookBypassesRuntaLoginAndCloudPause(t *testing.T) {
 	c.cloudPaused = true
 	c.cloudPausedEpoch = manager.Snapshot().Epoch
 	handlers := c.Handlers()
+
+	// When FenbaseEnabled is nil, Fenbase must not bypass cloudPaused or Runta login.
+	var fault *control.Fault
+	if _, err := handlers["sessions.list"](ctx, json.RawMessage(`{}`)); !errors.As(err, &fault) || fault.Code != "cloud_disabled" {
+		t.Fatalf("expected cloud_disabled with nil FenbaseEnabled, got %v", err)
+	}
+	c.cloudPaused = false
+	if _, err := handlers["sessions.list"](ctx, json.RawMessage(`{}`)); !errors.As(err, &fault) || fault.Code != "login_required" {
+		t.Fatalf("expected login_required with nil FenbaseEnabled, got %v", err)
+	}
+
+	// When FenbaseEnabled returns false, Fenbase still must not bypass checks.
+	c.FenbaseEnabled = func() bool { return fenbaseEnabled }
+	c.cloudPaused = true
+	if _, err := handlers["sessions.list"](ctx, json.RawMessage(`{}`)); !errors.As(err, &fault) || fault.Code != "cloud_disabled" {
+		t.Fatalf("expected cloud_disabled with FenbaseEnabled=false, got %v", err)
+	}
+	if fenbaseCalls != 0 {
+		t.Fatalf("FenbaseSession called %d times while disabled", fenbaseCalls)
+	}
+
+	// Enabling the switch allows active Fenbase sessions to handle requests.
+	fenbaseEnabled = true
 	got, err := handlers["sessions.list"](ctx, json.RawMessage(`{}`))
 	if err != nil {
 		t.Fatalf("Fenbase sessions.list failed while signed out/paused: %v", err)

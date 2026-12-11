@@ -27,6 +27,9 @@ type fenbaseSessionListPayload struct {
 }
 
 func (h *fenbaseControl) activeLink() (*fenbaselink.Link, bool) {
+	if !h.isEnabled() {
+		return nil, false
+	}
 	h.reloadIfChanged()
 	link := h.current()
 	return link, link != nil
