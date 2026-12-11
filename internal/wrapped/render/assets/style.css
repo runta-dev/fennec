@@ -178,6 +178,7 @@ body.story{background:#111;width:100vw;height:100vh;overflow:hidden;touch-action
 .ca .sbar{display:flex;height:12px;border-radius:6px;overflow:hidden;margin-top:6px;background:#eee}
 .ca .sbar i{display:block;height:100%;min-width:4px;border-radius:6px}
 .ca .note{font-size:22px;line-height:1.35;bottom:140px}
+.story .cm.timed .note,.story .ca .note{bottom:180px}
 .ca.many .persona{font-size:100px}
 .ca.many .sty{font-size:36px;margin-top:14px}
 .ca.many .kpi{font-size:64px;margin-top:24px}

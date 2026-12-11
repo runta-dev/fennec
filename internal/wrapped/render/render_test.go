@@ -1406,14 +1406,18 @@ func TestPersonaNoteClearsWrappedHighlights(t *testing.T) {
 
 func TestModelsFootnoteClearsLegendAndFooter(t *testing.T) {
 	css, err := assets.ReadFile("assets/style.css")
-	if err != nil || !strings.Contains(string(css), ".cm.timed .note{font-size:22px;line-height:1.35;bottom:140px}") {
-		t.Fatalf("missing .cm.timed .note style rule: %v", err)
+	if err != nil || !strings.Contains(string(css), ".cm.timed .note{font-size:22px;line-height:1.35;bottom:140px}") ||
+		!strings.Contains(string(css), ".story .cm.timed .note,.story .ca .note{bottom:180px}") {
+		t.Fatalf("missing timed/story note style rules: %v", err)
 	}
-	fits := func(lgB, noteT, noteB, footT, footB, frameH, scrollH, clientH float64) bool {
-		return scrollH <= clientH+1 && lgB <= noteT-0.5 && noteB <= footT-0.5 && footB <= frameH+1
+	fits := func(aboveB, noteT, noteB, footT, footB, frameH, scrollH, clientH float64) bool {
+		return scrollH <= clientH+1 && aboveB <= noteT-0.5 && noteB <= footT-0.5 && footB <= frameH+1
 	}
 	if fits(1610, 1605, 1780, 1788, 1887, 1920, 175, 175) {
 		t.Fatal("expected legend overlap to fail fit check")
+	}
+	if fits(1610, 1661, 1780, 1749, 1848, 1920, 119, 119) {
+		t.Fatal("expected story footer overlap to fail fit check")
 	}
 	chrome := FindChrome(os.Getenv("HOME"), "")
 	if chrome == "" {
@@ -1430,30 +1434,64 @@ func TestModelsFootnoteClearsLegendAndFooter(t *testing.T) {
 		{Key: "2026-Q1", Label: "Jan–Mar", Model: "gpt-5.6-sol", Name: "GPT 5.6 Sol", Parts: []wrapped.ModelShare{{Model: "gpt-5.6-sol", Percent: 50}, {Model: "claude-opus-4-5", Percent: 25}, {Model: "gpt-5", Percent: 20}, {Model: "others", Percent: 5}}},
 		{Key: "2026-Q2", Label: "Apr–Jun", Model: "gpt-5.6-sol", Name: "GPT 5.6 Sol", Parts: []wrapped.ModelShare{{Model: "gpt-5.6-sol", Percent: 50}, {Model: "claude-opus-5", Percent: 25}, {Model: "default", Percent: 15}, {Model: "gpt-6-astra", Percent: 10}}},
 	}
-	const probe = `(()=>{const c=document.querySelector('.cm'),cr=c.getBoundingClientRect(),r=el=>{const b=el.getBoundingClientRect();return {t:b.top-cr.top,b:b.bottom-cr.top};},n=c.querySelector('.note');return {w:cr.width,h:cr.height,color:getComputedStyle(n).color,lg:r(c.querySelector('.lg')),note:r(n),foot:r(c.querySelector('.foot')),scrollH:n.scrollHeight,clientH:n.clientHeight};})()`
-	dir := t.TempDir()
-	for name, foot := range map[string]string{"base": base, "with_claude": base + " " + wrapped.ClaudeCleanupNote} {
-		page, err := Card(wrapped.Report{Year: 2026, Cards: []wrapped.Card{{
+	modelsRep := func(foot string) wrapped.Report {
+		return wrapped.Report{Year: 2026, Cards: []wrapped.Card{{
 			ID: "models", TemplateID: "models_v1", Lines: []string{"Your most-used model", "GPT 5.6 Sol", "You tried 8 models this year."}, Footnote: foot,
 			Vars: map[string]any{"time_grain": wrapped.TimeGrainQuarter, "time_headline": "Jan–Mar you mostly used GPT 5.6 Sol; by Oct–Dec it was GPT 6 Astra", "time_periods": periods},
-		}}}, 1)
-		file := filepath.Join(dir, name+".html")
+		}}}
+	}
+	byAgentRep := wrapped.Report{Year: 2026, Cards: []wrapped.Card{{
+		ID: "models_by_agent", TemplateID: "models_by_agent_v1",
+		Lines:    []string{wrapped.AllRounderName, wrapped.AllRounderLine, "3 agents · 6 models"},
+		Footnote: "Each figure is within that agent. No model records: Kimi, Cline, Roo Code, Windsurf, and Aider.",
+		Vars: map[string]any{"rows": []wrapped.AgentModels{
+			{Agent: "codex", Split: []wrapped.ModelShare{{Model: "gpt-5.3", Label: "GPT 5.3", Percent: 70}, {Model: "gpt-5", Label: "GPT 5", Percent: 30}}},
+			{Agent: "claude", Split: []wrapped.ModelShare{{Model: "claude-opus-4-5", Label: "Claude Opus 4.5", Percent: 80}, {Model: "claude-sonnet-4-5", Label: "Claude Sonnet 4.5", Percent: 20}}},
+			{Agent: "cursor", Split: []wrapped.ModelShare{{Model: "default", Label: "Auto", Percent: 60}, {Model: "claude-opus-4-5", Label: "Claude Opus 4.5", Percent: 40}}},
+		}},
+	}}}
+	worstRep := modelsRep(base + " " + wrapped.ClaudeCleanupNote)
+	type check struct {
+		name, cardSel, aboveSel string
+		story                   bool
+		page                    []byte
+		err                     error
+	}
+	expBase, expBaseErr := Card(modelsRep(base), 1)
+	expWorst, expWorstErr := Card(worstRep, 1)
+	storyWorst, storyWorstErr := Deck(worstRep, Options{PNG: true})
+	caExp, caExpErr := Card(byAgentRep, 1)
+	caStory, caStoryErr := Deck(byAgentRep, Options{PNG: true})
+	cases := []check{
+		{"export_base", ".cm", ".lg", false, expBase, expBaseErr},
+		{"export_worst", ".cm", ".lg", false, expWorst, expWorstErr},
+		{"story_worst", ".cm", ".lg", true, storyWorst, storyWorstErr},
+		{"ca_export", ".ca", ".panel", false, caExp, caExpErr},
+		{"ca_story", ".ca", ".panel", true, caStory, caStoryErr},
+	}
+	dir := t.TempDir()
+	for _, tc := range cases {
+		file := filepath.Join(dir, tc.name+".html")
+		probe := fmt.Sprintf(`(()=>{const c=document.querySelector(%q);if(document.body.classList.contains('story')){const st=document.getElementById('start');if(st)st.style.display='none';c.classList.add('on','skip');}const cr=c.getBoundingClientRect(),s=cr.width/1080,r=el=>{const b=el.getBoundingClientRect();return {t:(b.top-cr.top)/s,b:(b.bottom-cr.top)/s};},n=c.querySelector('.note');return {w:cr.width/s,h:cr.height/s,color:getComputedStyle(n).color,above:r(c.querySelector(%q)),note:r(n),foot:r(c.querySelector('.foot')),scrollH:n.scrollHeight,clientH:n.clientHeight};})()`, tc.cardSel, tc.aboveSel)
 		var eval struct {
 			Result struct{ Value json.RawMessage }
 		}
 		var m struct {
 			W, H, ScrollH, ClientH float64
 			Color                  string
-			LG, Note, Foot         struct{ T, B float64 }
+			Above, Note, Foot      struct{ T, B float64 }
 		}
-		if err != nil || os.WriteFile(file, page, 0o600) != nil || browser.navigateFile(file) != nil ||
+		if tc.err != nil || os.WriteFile(file, tc.page, 0o600) != nil || browser.navigateFile(file) != nil ||
 			browser.call("Runtime.evaluate", map[string]any{"expression": captureReadyJS, "awaitPromise": true}, nil, nil) != nil ||
 			browser.call("Runtime.evaluate", map[string]any{"expression": probe, "returnByValue": true}, &eval, nil) != nil ||
 			json.Unmarshal(eval.Result.Value, &m) != nil {
-			t.Fatalf("%s probe failed: %v", name, err)
+			t.Fatalf("%s probe failed: %v", tc.name, tc.err)
 		}
-		if m.W < 1079 || m.H < 1919 || m.Color != "rgb(163, 163, 163)" || !fits(m.LG.B, m.Note.T, m.Note.B, m.Foot.T, m.Foot.B, m.H, m.ScrollH, m.ClientH) {
-			t.Errorf("%s layout/style failed: %+v", name, m)
+		if m.W < 1079 || m.H < 1919 || m.Color != "rgb(163, 163, 163)" || !fits(m.Above.B, m.Note.T, m.Note.B, m.Foot.T, m.Foot.B, m.H, m.ScrollH, m.ClientH) {
+			t.Errorf("%s layout/style failed: %+v", tc.name, m)
+		}
+		if !tc.story && (m.Note.B < 1779.5 || m.Note.B > 1780.5 || m.Foot.T < 1787.5 || m.Foot.T > 1788.5) {
+			t.Errorf("%s static export geometry changed: note.b=%.2f foot.t=%.2f", tc.name, m.Note.B, m.Foot.T)
 		}
 	}
 }
