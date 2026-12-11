@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fennec/internal/agentcmd"
 	"fennec/internal/fenbaselink"
 	"fennec/internal/setup"
 )
@@ -24,6 +25,8 @@ func (h *fenbaseControl) localImports(ctx context.Context, link *fenbaselink.Lin
 		return view, nil
 	}
 	var files map[string]string
+	var nativeSource *setup.ModelAccountsRequest
+	var consentProviders []string
 	switch input.Action {
 	case "import_agent":
 		found := false
@@ -39,9 +42,18 @@ func (h *fenbaseControl) localImports(ctx context.Context, link *fenbaselink.Lin
 		if err != nil {
 			return nil, err
 		}
-		files = nativeAgentToMagpieFiles(input.Agent, source)
-		if len(files) == 0 {
-			return nil, errors.New("this sign-in cannot be imported automatically; add the provider in Providers")
+		if setup.NativeAccountFromFiles(input.Agent, source.Files).Status != "signed_in" {
+			return nil, errors.New("agent is not signed in on this Mac")
+		}
+		nativeSource = &source
+		if !agentcmd.NativeOnly(input.Agent) {
+			files = nativeAgentToMagpieFiles(input.Agent, source)
+		}
+		consentProviders = setup.NativeAgentCredentialProviders(source, input.Agent)
+		if len(consentProviders) == 0 {
+			if canonical := setup.CanonicalCredentialProvider(input.Agent); canonical != "" {
+				consentProviders = []string{canonical}
+			}
 		}
 	case "import_magpie":
 		if !view.Magpie.Installed {
@@ -52,24 +64,39 @@ func (h *fenbaseControl) localImports(ctx context.Context, link *fenbaselink.Lin
 		if err != nil {
 			return nil, err
 		}
+		consentProviders = importedMagpieProviders(files)
 	default:
 		return nil, errors.New("unsupported import action")
 	}
-	if err := setup.ValidateMagpieCredentials(files); err != nil {
-		return nil, err
+	if len(files) > 0 {
+		if err := setup.ValidateMagpieCredentials(files); err != nil {
+			return nil, err
+		}
 	}
 	if h.current() != link {
 		return nil, errors.New("service changed; choose the import again")
 	}
-	var report setup.CredentialMigrationReport
-	if err := link.Call(ctx, "providers.import", "", map[string]any{"files": files, "show_providers": importedMagpieProviders(files)}, &report); err != nil {
-		return nil, err
+	if len(files) > 0 {
+		var report setup.CredentialMigrationReport
+		if err := link.Call(ctx, "providers.import", "", map[string]any{"files": files, "show_providers": importedMagpieProviders(files)}, &report); err != nil {
+			return nil, err
+		}
+		if report.Received != len(files) {
+			return nil, errors.New("provider import was not confirmed")
+		}
+		if len(consentProviders) == 0 {
+			consentProviders = importedMagpieProviders(files)
+		}
 	}
-	if report.Received != len(files) {
-		return nil, errors.New("provider import was not confirmed")
+	if nativeSource != nil {
+		if err := link.Call(ctx, "provider.accounts", "", map[string]any{"accounts": *nativeSource}, nil); err != nil {
+			return nil, err
+		}
 	}
-	if _, err := setup.AllowCloudCredentials(credentialConsentDir(h.home), scope, importedMagpieProviders(files), true); err != nil {
-		return nil, err
+	if len(consentProviders) > 0 {
+		if _, err := setup.AllowCloudCredentials(credentialConsentDir(h.home), scope, consentProviders, true); err != nil {
+			return nil, err
+		}
 	}
 	view = h.services.buildLocalProviderImportsView(ctx, scope)
 	if input.Action == "import_agent" {

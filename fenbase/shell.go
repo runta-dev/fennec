@@ -83,7 +83,7 @@ func centralShell(profile *sandboxProfile, home, agentSocket string) {
 	if profile.Links == nil {
 		profile.Links = map[string]string{}
 	}
-	for _, path := range []string{"/usr/lib", "/usr/lib64", "/usr/share", "/lib", "/lib64", "/etc/ssl", "/etc/ld.so.cache", "/etc/localtime", "/dev/null", "/dev/zero", "/dev/urandom", "/dev/random"} {
+	for _, path := range []string{"/usr/lib", "/usr/lib64", "/usr/share", "/usr/local/share/ca-certificates", "/lib", "/lib64", "/etc/ssl", "/etc/ld.so.cache", "/etc/localtime", "/dev/null", "/dev/zero", "/dev/urandom", "/dev/random"} {
 		info, err := os.Lstat(path)
 		switch {
 		case err != nil:

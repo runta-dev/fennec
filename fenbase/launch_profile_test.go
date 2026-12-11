@@ -71,18 +71,139 @@ func TestLaunchProfileComesFromTheInstalledAgent(t *testing.T) {
 	if desktop, err := server.launchProfile(home, "codex-desktop"); err != nil || desktop.Command[0] != native {
 		t.Fatalf("codex-desktop profile = %+v, %v", desktop, err)
 	}
-	// Agents without a checked native launch still need the operator.
-	binary := filepath.Join(home, ".local/fennec/agents/bin/claude")
+	// Unknown agents still need the operator.
+	binary := filepath.Join(home, ".local/fennec/agents/bin/unknown-agent")
 	if err := os.WriteFile(binary, []byte("#!/bin/sh\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := server.launchProfile(home, "claude"); err == nil {
-		t.Fatal("unchecked agent received an automatic launch profile")
+	if _, err := server.launchProfile(home, "unknown-agent"); err == nil {
+		t.Fatal("unknown agent received an automatic launch profile")
 	}
 	// The operator's profile wins over the installed agent.
 	server.Config.Harnesses = map[string]HarnessConfig{"codex": {Command: []string{"/opt/codex", "app-server"}}}
 	if config, err = server.launchProfile(home, "codex"); err != nil || config.Command[0] != "/opt/codex" {
 		t.Fatalf("operator profile = %+v, %v", config, err)
+	}
+}
+
+func TestLaunchProfileSupportsAllInstalledAgents(t *testing.T) {
+	home := t.TempDir()
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	elfData, err := os.ReadFile(self)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeELF := func(path string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, elfData, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeFile := func(path, content string, mode os.FileMode) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	linkBin := func(name, target string) {
+		t.Helper()
+		binDir := filepath.Join(home, ".local/fennec/agents/bin")
+		if err := os.MkdirAll(binDir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(target, filepath.Join(binDir, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Shared node runtime
+	node := filepath.Join(home, ".local/fennec/node/bin/node")
+	writeELF(node)
+
+	// Native ELF agents: claude, agy, grok, opencode
+	claudeBin := filepath.Join(home, ".local/fennec/agent-versions/claude-latest/lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe")
+	writeELF(claudeBin)
+	writeFile(filepath.Join(filepath.Dir(filepath.Dir(claudeBin)), "package.json"), `{"version":"2.1.0"}`, 0600)
+	linkBin("claude", claudeBin)
+
+	agyBin := filepath.Join(home, ".local/fennec/agent-versions/agy.1/antigravity")
+	writeELF(agyBin)
+	linkBin("agy", agyBin)
+
+	grokBin := filepath.Join(home, ".local/fennec/agent-versions/grok.1/grok")
+	writeELF(grokBin)
+	linkBin("grok", grokBin)
+
+	opencodeBin := filepath.Join(home, ".local/fennec/agent-versions/opencode-latest/lib/node_modules/@opencode/cli/bin/opencode.exe")
+	writeELF(opencodeBin)
+	writeFile(filepath.Join(filepath.Dir(filepath.Dir(opencodeBin)), "package.json"), `{"version":"2.4.0"}`, 0600)
+	linkBin("opencode", opencodeBin)
+
+	// Node script agents: kimi, pi
+	kimiScript := filepath.Join(home, ".local/fennec/agent-versions/kimi-latest/lib/node_modules/@moonshot-ai/kimi-code/dist/main.mjs")
+	writeFile(kimiScript, "#!/usr/bin/env node\n", 0700)
+	writeFile(filepath.Join(filepath.Dir(filepath.Dir(kimiScript)), "package.json"), `{"version":"2.8.0"}`, 0600)
+	linkBin("kimi", kimiScript)
+
+	piScript := filepath.Join(home, ".local/fennec/agent-versions/pi-latest/lib/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js")
+	writeFile(piScript, "#!/usr/bin/env node\n", 0700)
+	writeFile(filepath.Join(filepath.Dir(filepath.Dir(filepath.Dir(piScript))), "package.json"), `{"version":"1.6.1"}`, 0600)
+	linkBin("pi", piScript)
+
+	// Cursor CLI bundled node + index.js
+	cursorDir := filepath.Join(home, ".local/fennec/agent-versions/cursor-agent.1/package")
+	cursorWrapper := filepath.Join(cursorDir, "cursor-agent")
+	cursorNode := filepath.Join(cursorDir, "node")
+	cursorIndex := filepath.Join(cursorDir, "index.js")
+	writeFile(cursorWrapper, "#!/usr/bin/env bash\n", 0700)
+	writeELF(cursorNode)
+	writeFile(cursorIndex, "// cursor\n", 0600)
+	linkBin("cursor-agent", cursorWrapper)
+
+	// ZCode shell wrapper
+	zcodeStage := filepath.Join(home, ".local/fennec/agent-versions/zcode.1")
+	zcodeNode := filepath.Join(zcodeStage, "tools/node_modules/.bin/node")
+	zcodeScript := filepath.Join(zcodeStage, "source/apps/zcode-cli/packages/cli/dist/zcode.cjs")
+	zcodeWrapper := filepath.Join(zcodeStage, "zcode")
+	writeELF(zcodeNode)
+	writeFile(zcodeScript, "// zcode\n", 0600)
+	writeFile(zcodeWrapper, "#!/bin/sh\nexec \""+zcodeNode+"\" \""+zcodeScript+"\" \"$@\"\n", 0700)
+	linkBin("zcode", zcodeWrapper)
+
+	server := &Server{}
+	cases := []struct {
+		id      string
+		wantCmd []string
+	}{
+		{"claude", []string{claudeBin, "--print", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"}},
+		{"agy", []string{agyBin, "acp"}},
+		{"grok", []string{grokBin, "agent", "--no-leader", "stdio"}},
+		{"opencode", []string{opencodeBin, "acp"}},
+		{"kimi", []string{node, kimiScript, "acp"}},
+		{"pi", []string{node, piScript, "--mode", "rpc"}},
+		{"cursor", []string{cursorNode, "--disable-sigusr1", cursorIndex, "acp"}},
+		{"zcode", []string{zcodeNode, zcodeScript, "app-server", "--stdio"}},
+	}
+	for _, tc := range cases {
+		cfg, err := server.launchProfile(home, tc.id)
+		if err != nil {
+			t.Fatalf("%s: launchProfile failed: %v", tc.id, err)
+		}
+		if !slices.Equal(cfg.Command, tc.wantCmd) {
+			t.Fatalf("%s: command = %q, want %q", tc.id, cfg.Command, tc.wantCmd)
+		}
+		if !cfg.RemoteToolsOnly || len(cfg.NetworkAllow) == 0 || len(cfg.ReadOnly) == 0 {
+			t.Fatalf("%s: incomplete profile %+v", tc.id, cfg)
+		}
 	}
 }
 
