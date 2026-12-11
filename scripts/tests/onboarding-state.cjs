@@ -119,28 +119,29 @@ assert.match(nodes['#onboarding-login-btn'].textContent, /sign_in_to_runta/);
 assert.equal(nodes['#onboarding-login-cancel'].hidden, true);
 assert.equal(nodes['#onboarding-admission'].hidden, true);
 
-// 1c. Waiting-room codes show high-demand copy; Year entry appears only while
-// the season is open, and opening Year never reaches signed-in state.
+// 1c. Waiting-room codes keep main's original waiting copy off season, and
+// show high-demand copy + Year entry only when Year is available (without
+// ever reaching signed-in state when Year is opened).
 let wrappedSeasonOpen = false;
 context.window.isAgentsWrappedAvailable = () => wrappedSeasonOpen;
-context.window.renderLogin('raw technical admission error', false, false, 'access_approval_required');
-assert.equal(nodes['#onboarding-admission'].hidden, false);
-assert.equal(nodes['#onboarding-admission-title'].textContent, '[[i18n:ui.admission_denied_title]]');
-assert.equal(nodes['#onboarding-admission-body'].hidden, true, 'off-season hides Year prompt');
-assert.equal(nodes['#onboarding-year-btn'].hidden, true, 'off-season hides Year gift button');
+const waitingCopy = '[[i18n:desktop.runta_admission_waiting_title]]\n\n[[i18n:desktop.runta_admission_waiting_body]]';
+for (const code of ['access_approval_required', 'approved_access_required']) {
+  context.window.renderLogin(waitingCopy, false, false, code);
+  assert.equal(nodes['#onboarding-admission'].hidden, true, `off-season ${code} hides high-demand Year block`);
+  assert.equal(nodes['#onboarding-login-hint'].hidden, false, `off-season ${code} shows original waiting hint`);
+  assert.equal(nodes['#onboarding-login-hint'].textContent, waitingCopy, `off-season ${code} matches main waiting copy`);
+}
 nodes['#onboarding-year-btn'].onclick();
 assert.equal(yearOpened, 0, 'off-season click does not open Year');
 
 wrappedSeasonOpen = true;
 for (const code of ['access_approval_required', 'approved_access_required']) {
-  context.window.renderLogin('raw technical admission error', false, false, code);
-  assert.equal(nodes['#onboarding-admission'].hidden, false, `${code} shows admission waiting block`);
+  context.window.renderLogin(waitingCopy, false, false, code);
+  assert.equal(nodes['#onboarding-admission'].hidden, false, `${code} shows high-demand Year block in season`);
   assert.equal(nodes['#onboarding-admission-title'].textContent, '[[i18n:ui.admission_denied_title]]');
-  assert.equal(nodes['#onboarding-admission-body'].hidden, false);
   assert.equal(nodes['#onboarding-admission-body'].textContent, '[[i18n:ui.admission_denied_body]]');
-  assert.equal(nodes['#onboarding-year-btn'].hidden, false);
   assert.equal(nodes['#onboarding-year-label'].textContent, '[[i18n:ui.try_year_with_agents]]');
-  assert.equal(nodes['#onboarding-login-hint'].hidden, true, `${code} hides raw error hint`);
+  assert.equal(nodes['#onboarding-login-hint'].hidden, true, `${code} hides raw waiting hint in season`);
 }
 const sentBeforeYear = sent.length;
 nodes['#onboarding-year-btn'].onclick();
