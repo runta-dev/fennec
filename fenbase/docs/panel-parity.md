@@ -158,3 +158,27 @@ signed in. Test sessions were deleted and the agent location restored.
 
 Not changed: ordinary `codex` and other shims still do not follow the selected
 service, and worker computers are still not agent hosts.
+
+## FEN-1340 visual parity correction
+
+The Menubar is the shared WKWebView renderer (`native/macos/UI/panel.js`),
+not a separate SwiftUI Agents view. Both backends continue to use its agent row,
+fold, switch, model trigger/menu, provider management and machine cards.
+Fenbase provider-managed agents now use the provider-managed presentation: no
+extra location selector or native account card/effort row. The location remains
+in the row header and the Run in cloud switch changes it. Native-only agents
+retain the same native account presentation as Fennec. Model choices carry the
+shared provider icon/group metadata; defaults remain service scoped.
+
+The extra tenth entry was `codex-desktop`: server discovery resolved that alias
+to the installed Codex CLI, incorrectly claiming a desktop app was installed.
+Server discovery now returns the nine CLI entries in the shared catalog order.
+Fennec can still show a real locally discovered Codex Desktop application; this
+is a client capability, not a second CLI on the Fenbase server.
+
+Removed the stale Fenbase CSS rule hiding the shared This Mac metrics card.
+Provider/session counts, machine status and available models remain real data
+from each service; they need not have identical values. Fenbase still lacks
+gateway configuration for Pi, Kimi, ZCode, Grok and OpenCode; the existing
+native model capabilities remain in use, so their model choices cannot yet
+match Fennec's cross-provider catalog. Do not claim full behavioral parity.

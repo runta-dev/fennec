@@ -45,6 +45,10 @@ func installedBinary(home, id string) string {
 func (server *Server) installedAgents(home string) []installedAgent {
 	result := []installedAgent{}
 	for _, item := range agent.PanelList(nil) {
+		// Desktop discovery belongs to the client; a server CLI is not ChatGPT.app.
+		if item.ID == agent.CodexDesktopID {
+			continue
+		}
 		item.Installed = installedBinary(home, item.ID) != ""
 		if config := server.Config.Harnesses[item.ID]; len(config.Command) > 0 {
 			if info, err := os.Stat(config.Command[0]); err == nil && info.Mode().IsRegular() && info.Mode()&0111 != 0 {
