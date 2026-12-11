@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 
 	"fennec/internal/wrapped"
 )
@@ -182,14 +183,33 @@ func RefreshStory(path string) error {
 
 // upgradeDesktopSkipHint replaces CLI rerun hints in a cached page when the
 // desktop app reopens it, so a CLI-written or older page never tells an app
-// user to run the CLI.
+// user to run the CLI. The notes card's embedded picture was drawn with that
+// hint, so its Save image button (and its place in Save all) is dropped too.
 func upgradeDesktopSkipHint(head []byte) []byte {
 	desktop := []byte(`<div class="nskip-rerun">` + wrapped.SkipDesktopHint + `</div>`)
+	changed := false
 	for _, cli := range [][]byte{
 		[]byte(`<div class="nskip-rerun">Then rerun <code>` + wrapped.SkipRerunCommand + `</code></div>`),
 		[]byte(`<div class="nskip-rerun">Then rerun <code>fen wrapped</code></div>`),
 	} {
-		head = bytes.ReplaceAll(head, cli, desktop)
+		if bytes.Contains(head, cli) {
+			head = bytes.ReplaceAll(head, cli, desktop)
+			changed = true
+		}
 	}
-	return head
+	if !changed {
+		return head
+	}
+	from := bytes.Index(head, []byte(`<section class="card cn"`))
+	if from < 0 {
+		return head
+	}
+	to := bytes.Index(head[from:], []byte(`</section>`))
+	if to < 0 {
+		return head
+	}
+	card := notesSaveImage.ReplaceAll(head[from:from+to], nil)
+	return append(append(append([]byte{}, head[:from]...), card...), head[from+to:]...)
 }
+
+var notesSaveImage = regexp.MustCompile(`<button type="button" class="sv" data-png="[^"]*" data-file="[^"]*"[^>]*>.*?</button>`)

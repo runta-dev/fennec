@@ -1051,3 +1051,52 @@ func TestWriteDesktopPageUsesRegenerateLine(t *testing.T) {
 		}
 	}
 }
+
+// A page the CLI wrote carries a notes card picture drawn with "Then rerun
+// fen year". When the app reopens it, that picture must not stay reachable
+// through Save image or Save all.
+func TestReopenedCLIPageDropsStaleNotesImage(t *testing.T) {
+	script, _ := makeFakeChromeScript(t, "fake-chrome")
+	t.Setenv("FENNEC_FAKE_CHROME_FAIL", "")
+	r := notesReport()
+	r.ApplyAskResults(nil, []wrapped.AskSkip{{Agent: "cursor", Reason: wrapped.SkipNotSignedIn}})
+	dir := t.TempDir()
+	if err := Write(r, dir, script, "", io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	page := filepath.Join(dir, "index.html")
+	read := func() string {
+		b, err := os.ReadFile(page)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	notesFile := cardExportName(r.Year, pos(r, "notes"), "notes")
+	has := func(files []saveFile) bool {
+		for _, f := range files {
+			if f.Name == notesFile {
+				return true
+			}
+		}
+		return false
+	}
+	before := read()
+	if !strings.Contains(before, "Then rerun <code>fen year</code>") || !has(saveButtons(t, before)) {
+		t.Fatal("setup: CLI page should carry the rerun line and the notes image")
+	}
+	if err := RefreshStory(page); err != nil {
+		t.Fatal(err)
+	}
+	after := read()
+	if strings.Contains(after, "fen year") {
+		t.Fatal("reopened page still mentions fen year")
+	}
+	files := saveButtons(t, after)
+	if has(files) {
+		t.Fatal("stale notes image is still in Save image / Save all")
+	}
+	if len(files) != Cards(r)-1 {
+		t.Fatalf("other card images: got %d want %d", len(files), Cards(r)-1)
+	}
+}
