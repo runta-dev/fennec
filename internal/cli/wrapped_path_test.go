@@ -15,6 +15,7 @@ import (
 
 	"fennec/internal/agentpath"
 	"fennec/internal/launcher"
+	"fennec/internal/wrapped"
 )
 
 // Tests never depend on the real login shell: by default the probe has no
@@ -22,6 +23,7 @@ import (
 func init() {
 	agentpath.LoginShell = func() string { return "" }
 	agentpath.SystemKnownDirs = nil
+	wrappedCodexDesktopRoots = func(string) []string { return nil }
 }
 
 // augmented is the merged PATH and its source tag from a fresh resolver.
@@ -33,11 +35,16 @@ func augmented(home, processPath string) (string, string) {
 func isolateWrappedPath(t *testing.T, shell string, systemDirs ...string) {
 	t.Helper()
 	oldShell, oldSystem, oldTimeout := agentpath.LoginShell, agentpath.SystemKnownDirs, agentpath.ProbeTimeout
+	oldRoots, oldHealth := wrappedCodexDesktopRoots, wrappedCLIHealthTimeout
+	oldGOOS, oldGOARCH := codexPlatformOS, codexPlatformArch
 	agentpath.LoginShell = func() string { return shell }
 	agentpath.SystemKnownDirs = systemDirs
 	agentpath.ProbeTimeout = 3 * time.Second
+	wrappedCodexDesktopRoots = func(string) []string { return nil }
 	t.Cleanup(func() {
 		agentpath.LoginShell, agentpath.SystemKnownDirs, agentpath.ProbeTimeout = oldShell, oldSystem, oldTimeout
+		wrappedCodexDesktopRoots, wrappedCLIHealthTimeout = oldRoots, oldHealth
+		codexPlatformOS, codexPlatformArch = oldGOOS, oldGOARCH
 	})
 }
 
@@ -612,5 +619,227 @@ func TestOpenRunWritesAgentPathsToTheLaunchLog(t *testing.T) {
 	if rec.PathSource != wrappedPathProcess || rec.Resolved["claude"] != claude ||
 		!reflect.DeepEqual(rec.NotFound, []string{"codex", "cursor-agent", "pi"}) {
 		t.Fatalf("record %s", data)
+	}
+}
+
+func healthyFakeCLI(t *testing.T, path, note string) string {
+	t.Helper()
+	writeScript(t, path, "if [ \"$1\" = \"--version\" ]; then echo '1.0.0'; exit 0; fi\necho '"+note+"'\n")
+	return path
+}
+
+func brokenFakeCLI(t *testing.T, path string) string {
+	t.Helper()
+	writeScript(t, path, "echo 'Error: spawn /usr/local/lib/node_modules/@openai/codex/vendor/aarch64-apple-darwin/codex/codex ENOENT' >&2\nexit 1\n")
+	return path
+}
+
+func TestHealthyResolverFirstCandidateHealthy(t *testing.T) {
+	home := t.TempDir()
+	firstDir := filepath.Join(t.TempDir(), "first")
+	brewDir := filepath.Join(t.TempDir(), "brew")
+	isolateWrappedPath(t, "", brewDir)
+
+	firstCodex := healthyFakeCLI(t, filepath.Join(firstDir, "codex"), "First codex note.")
+	healthyFakeCLI(t, filepath.Join(brewDir, "codex"), "Fallback codex note.")
+	firstClaude := healthyFakeCLI(t, filepath.Join(firstDir, "claude"), "First claude note.")
+	healthyFakeCLI(t, filepath.Join(brewDir, "claude"), "Fallback claude note.")
+
+	run := newWrappedPathResolver(home, envOf(firstDir+":/usr/bin:/bin"))
+	for agent, want := range map[string]struct{ bin, note string }{
+		"codex":  {firstCodex, "First codex note."},
+		"claude": {firstClaude, "First claude note."},
+	} {
+		got, err := run.resolveHealthy(context.Background(), agent)
+		if err != nil || got != want.bin {
+			t.Fatalf("%s: got (%q, %v), want %q", agent, got, err, want.bin)
+		}
+		out, err := run.ask(context.Background(), agent, wrapped.AskPrompt)
+		if err != nil || strings.TrimSpace(out) != want.note {
+			t.Fatalf("%s ask: (%q, %v), want %q", agent, out, err, want.note)
+		}
+	}
+}
+
+func TestHealthyResolverFallsBackWhenFirstBroken(t *testing.T) {
+	t.Run("homebrew_and_node_managers", func(t *testing.T) {
+		home := t.TempDir()
+		brokenDir := filepath.Join(t.TempDir(), "usr-local-bin")
+		brewDir := filepath.Join(t.TempDir(), "opt-homebrew-bin")
+		isolateWrappedPath(t, "", brewDir)
+
+		brokenFakeCLI(t, filepath.Join(brokenDir, "codex"))
+		brewCodex := healthyFakeCLI(t, filepath.Join(brewDir, "codex"), "Brew codex signed.")
+
+		brokenFakeCLI(t, filepath.Join(brokenDir, "claude"))
+		fnmClaude := healthyFakeCLI(t, filepath.Join(home, ".local", "share", "fnm", "node-versions", "v22.2.0", "installation", "bin", "claude"), "Fnm claude signed.")
+
+		run := newWrappedPathResolver(home, envOf(brokenDir+":/usr/bin:/bin"))
+		if got, err := run.resolveHealthy(context.Background(), "codex"); err != nil || got != brewCodex {
+			t.Fatalf("codex: got (%q, %v), want %q", got, err, brewCodex)
+		}
+		if got, err := run.resolveHealthy(context.Background(), "claude"); err != nil || got != fnmClaude {
+			t.Fatalf("claude: got (%q, %v), want %q", got, err, fnmClaude)
+		}
+		out, err := run.ask(context.Background(), "codex", wrapped.AskPrompt)
+		if err != nil || strings.TrimSpace(out) != "Brew codex signed." {
+			t.Fatalf("codex ask: (%q, %v)", out, err)
+		}
+	})
+
+	t.Run("codex_platform_optional_dep", func(t *testing.T) {
+		home := t.TempDir()
+		prefix := t.TempDir()
+		isolateWrappedPath(t, "")
+		codexPlatformOS, codexPlatformArch = "darwin", "arm64"
+
+		pkgRoot := filepath.Join(prefix, "lib", "node_modules", "@openai", "codex")
+		brokenFakeCLI(t, filepath.Join(pkgRoot, "bin", "codex.js"))
+		if err := os.MkdirAll(filepath.Join(prefix, "bin"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(filepath.Join(pkgRoot, "bin", "codex.js"), filepath.Join(prefix, "bin", "codex")); err != nil {
+			t.Fatal(err)
+		}
+		native := healthyFakeCLI(t, filepath.Join(pkgRoot, "node_modules", "@openai", "codex-darwin-arm64", "vendor", "aarch64-apple-darwin", "bin", "codex"), "Native codex.")
+
+		run := newWrappedPathResolver(home, envOf(filepath.Join(prefix, "bin")+":/usr/bin:/bin"))
+		got, err := run.resolveHealthy(context.Background(), "codex")
+		if err != nil || got != native {
+			t.Fatalf("got (%q, %v), want %q", got, err, native)
+		}
+	})
+
+	t.Run("codex_desktop_bundled_cli", func(t *testing.T) {
+		home := t.TempDir()
+		brokenDir := filepath.Join(t.TempDir(), "broken")
+		apps := filepath.Join(t.TempDir(), "Applications")
+		isolateWrappedPath(t, "")
+		wrappedCodexDesktopRoots = func(string) []string { return []string{apps} }
+
+		brokenFakeCLI(t, filepath.Join(brokenDir, "codex"))
+		bundled := healthyFakeCLI(t, filepath.Join(apps, "ChatGPT.app", "Contents", "Resources", "codex-cli", "CodexCLI.app", "Contents", "MacOS", "codex"), "Desktop codex.")
+
+		run := newWrappedPathResolver(home, envOf(brokenDir+":/usr/bin:/bin"))
+		got, err := run.resolveHealthy(context.Background(), "codex")
+		if err != nil || got != bundled {
+			t.Fatalf("got (%q, %v), want %q", got, err, bundled)
+		}
+	})
+}
+
+func TestHealthyResolverAllBrokenClassifiesBrokenInstall(t *testing.T) {
+	home := t.TempDir()
+	brokenDir := filepath.Join(t.TempDir(), "broken")
+	brewDir := filepath.Join(t.TempDir(), "brew")
+	isolateWrappedPath(t, "", brewDir)
+
+	brokenFakeCLI(t, filepath.Join(brokenDir, "codex"))
+	brokenFakeCLI(t, filepath.Join(brewDir, "codex"))
+
+	run := newWrappedPathResolver(home, envOf(brokenDir+":/usr/bin:/bin"))
+	report := wrapped.Report{
+		Year: 2026,
+		Agents: map[string]wrapped.Stats{
+			"codex": {Sessions: 3, LastDate: "2026-12-01"},
+		},
+	}
+	w := wrappedIO{
+		stderr:       os.Stderr,
+		home:         home,
+		now:          func() time.Time { return time.Date(2026, 12, 11, 0, 0, 0, 0, time.UTC) },
+		resolveAgent: run.available,
+		askAgent:     run.ask,
+	}
+	askLocalAgents(&report, w, nil)
+	if len(report.AskSkipped) != 1 || report.AskSkipped[0].Reason != wrapped.SkipBrokenInstall {
+		t.Fatalf("skips = %+v, want broken_install", report.AskSkipped)
+	}
+	if got := wrapped.FriendlySkip(report.AskSkipped[0]); got != "Codex install is broken, reinstall it" {
+		t.Fatalf("friendly skip = %q", got)
+	}
+}
+
+func TestHealthyResolverLogsRedactedChosenPath(t *testing.T) {
+	f := newAskFake(t, "", false)
+	home := f.io.home
+	brokenDir := filepath.Join(t.TempDir(), "broken")
+	isolateWrappedPath(t, "")
+
+	brokenFakeCLI(t, filepath.Join(brokenDir, "codex"))
+	healthyFakeCLI(t, filepath.Join(home, ".nvm", "versions", "node", "v22.1.0", "bin", "codex"), "Clear thinking and calm shipping.")
+
+	logPath := filepath.Join(home, ".config", "fennec", "logs", "wrapped-launch.log")
+	r := &wrappedRunner{io: f.io, logPath: logPath, now: time.Now}
+	r.newRun = func() *wrappedPathResolver { return newWrappedPathResolver(home, envOf(brokenDir+":/usr/bin:/bin")) }
+
+	if _, err := r.open(context.Background(), json.RawMessage(`{"read_consent":true,"ask_agents":true}`)); err != nil {
+		t.Fatal(err)
+	}
+	if view := waitWrappedJob(r, 5*time.Second); view.State != "done" {
+		t.Fatalf("open: %+v", view)
+	}
+	data, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var found *wrappedResolveRecord
+	var rawLine string
+	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+		var rec wrappedResolveRecord
+		if err := json.Unmarshal([]byte(line), &rec); err == nil && rec.Event == "ask_cli" {
+			found = &rec
+			rawLine = line
+			break
+		}
+	}
+	if found == nil {
+		t.Fatalf("missing ask_cli record in wrapped-launch.log:\n%s", data)
+	}
+	want := "~/.nvm/versions/node/v22.1.0/bin/codex"
+	if found.Agent != "codex" || found.Path != want {
+		t.Fatalf("ask_cli record = %+v, want agent=codex path=%q", found, want)
+	}
+	if strings.Contains(rawLine, home) {
+		t.Fatalf("ask_cli log line leaks home dir %q: %s", home, rawLine)
+	}
+}
+
+func TestHealthyResolverVersionTimeoutHonored(t *testing.T) {
+	home := t.TempDir()
+	hangDir := filepath.Join(t.TempDir(), "hang")
+	brewDir := filepath.Join(t.TempDir(), "brew")
+	isolateWrappedPath(t, "", brewDir)
+	wrappedCLIHealthTimeout = 150 * time.Millisecond
+
+	writeScript(t, filepath.Join(hangDir, "codex"), "echo $$ > "+hangDir+"/cli.pid\nsleep 30 &\necho $! > "+hangDir+"/sleep.pid\nwait\n")
+	brewCodex := healthyFakeCLI(t, filepath.Join(brewDir, "codex"), "Brew codex.")
+
+	run := newWrappedPathResolver(home, envOf(hangDir+":/usr/bin:/bin"))
+	start := time.Now()
+	got, err := run.resolveHealthy(context.Background(), "codex")
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("health check took %s, expected timeout ~150ms", elapsed)
+	}
+	if err != nil || got != brewCodex {
+		t.Fatalf("got (%q, %v), want %q", got, err, brewCodex)
+	}
+	for _, f := range []string{"cli.pid", "sleep.pid"} {
+		pid := readPid(t, filepath.Join(hangDir, f))
+		deadline := time.Now().Add(2 * time.Second)
+		for processAlive(pid) && time.Now().Before(deadline) {
+			time.Sleep(20 * time.Millisecond)
+		}
+		if processAlive(pid) {
+			t.Fatalf("%s process %d is still running", f, pid)
+		}
+	}
+
+	// When the only candidate hangs on --version, it reports broken install.
+	if err := os.Remove(brewCodex); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := run.resolveHealthy(context.Background(), "codex"); err != errBrokenCLIInstall {
+		t.Fatalf("hanging sole candidate: got %v, want errBrokenCLIInstall", err)
 	}
 }

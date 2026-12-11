@@ -102,7 +102,7 @@ func discoverAt(home string, paths []string, appRoots []string) []Agent {
 }
 func Discover() []Agent {
 	home, _ := os.UserHomeDir()
-	return discoverAt(home, searchPaths(home), []string{"/Applications", filepath.Join(home, "Applications")})
+	return discoverAt(home, searchPaths(home), CodexDesktopAppRoots(home))
 }
 
 // PanelCatalog keeps supported cloud entry points visible without claiming installation.
@@ -149,7 +149,7 @@ var panelOrder = map[string]int{CodexDesktopID: 0, "codex": 1, "claude": 2, "agy
 // the cloud-capable agents ordered Codex, Claude Code, Antigravity CLI, Pi, Kimi Code.
 func PanelList(discovered []Agent) []Agent {
 	home, _ := os.UserHomeDir()
-	return panelList(discovered, []string{"/Applications", filepath.Join(home, "Applications")})
+	return panelList(discovered, CodexDesktopAppRoots(home))
 }
 
 func panelList(discovered []Agent, appRoots []string) []Agent {
@@ -174,12 +174,37 @@ func rank(id string) int {
 	return len(panelOrder)
 }
 
-func codexDesktopInstalled(roots []string) bool {
+var codexDesktopApps = []string{"ChatGPT.app", "Codex.app"}
+
+// CodexDesktopAppRoots returns the standard macOS application folders searched
+// for ChatGPT.app and Codex.app.
+func CodexDesktopAppRoots(home string) []string {
+	roots := []string{"/Applications"}
+	if filepath.IsAbs(home) {
+		roots = append(roots, filepath.Join(home, "Applications"))
+	}
+	return roots
+}
+
+// CodexDesktopCLIDirs returns the Contents/Resources/codex-cli directories
+// under roots for the desktop apps that bundle Codex.
+func CodexDesktopCLIDirs(roots []string) []string {
+	dirs := make([]string, 0, len(roots)*len(codexDesktopApps))
 	for _, root := range roots {
-		for _, name := range []string{"ChatGPT.app", "Codex.app"} {
-			if info, err := os.Stat(filepath.Join(root, name, "Contents/Resources/codex-cli")); err == nil && info.IsDir() {
-				return true
-			}
+		if root == "" {
+			continue
+		}
+		for _, name := range codexDesktopApps {
+			dirs = append(dirs, filepath.Join(root, name, "Contents", "Resources", "codex-cli"))
+		}
+	}
+	return dirs
+}
+
+func codexDesktopInstalled(roots []string) bool {
+	for _, dir := range CodexDesktopCLIDirs(roots) {
+		if info, err := os.Stat(dir); err == nil && info.IsDir() {
+			return true
 		}
 	}
 	return false

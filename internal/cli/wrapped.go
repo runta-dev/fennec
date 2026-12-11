@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"time"
 
+	"fennec/internal/launcher"
 	"fennec/internal/wrapped"
 	"fennec/internal/wrapped/render"
 )
@@ -663,8 +664,28 @@ func runLocalAgentAskEnv(ctx context.Context, exe, agent, prompt string, env []s
 	if !ok {
 		return "", fmt.Errorf("agent %q has no read-only ask mode", agent)
 	}
-	cmd := exec.CommandContext(ctx, exe, append([]string{"local-agent", agent}, args...)...)
-	cmd.Dir = tmpDir
+	return runAskCommand(ctx, exe, append([]string{"local-agent", agent}, args...), tmpDir, env)
+}
+
+// runAgentAskBinary runs a resolved healthy agent binary directly in a fresh
+// empty working directory, using the same process-group isolation as
+// runLocalAgentAskEnv.
+func runAgentAskBinary(ctx context.Context, binary, agent, prompt string, env []string) (string, error) {
+	tmpDir, err := os.MkdirTemp("", wrapped.AskTempDirPrefix)
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(tmpDir)
+	args, ok := wrapped.AskAgentArgs(agent, prompt, tmpDir)
+	if !ok {
+		return "", fmt.Errorf("agent %q has no read-only ask mode", agent)
+	}
+	return runAskCommand(ctx, binary, args, tmpDir, env)
+}
+
+func runAskCommand(ctx context.Context, name string, args []string, dir string, env []string) (string, error) {
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Dir = dir
 	// The service may run with launchd's minimal PATH; local-agent resolves the
 	// CLI from its own PATH, so it gets the same augmented one as detection.
 	cmd.Env = env
@@ -679,7 +700,7 @@ func runLocalAgentAskEnv(ctx context.Context, exe, agent, prompt string, env []s
 		return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 	}
 	cmd.WaitDelay = 2 * time.Second
-	err = cmd.Run()
+	err := cmd.Run()
 	out := stdout.String()
 	if ctx.Err() != nil {
 		return out, ctx.Err()
@@ -715,9 +736,9 @@ func classifyAskSkip(agent string, err error, raw string, rejected bool, timeout
 	switch {
 	case errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled):
 		return wrapped.AskSkip{Agent: agent, Reason: wrapped.SkipTimeout}, "timed out after " + timeout.Round(time.Second).String()
-	case err != nil && looksBrokenInstall(all):
+	case errors.Is(err, errBrokenCLIInstall) || (err != nil && looksBrokenInstall(all)):
 		return wrapped.AskSkip{Agent: agent, Reason: wrapped.SkipBrokenInstall}, exitLogDetail(ar, wrapped.SkipBrokenInstallLabel(agent))
-	case ar != nil && strings.Contains(ar.stderr, "is not installed"):
+	case errors.Is(err, launcher.ErrNotInstalled) || (ar != nil && strings.Contains(ar.stderr, "is not installed")):
 		return wrapped.AskSkip{Agent: agent, Reason: wrapped.SkipNotFound}, agentCLIName(agent) + " CLI not found"
 	case err != nil && looksCLITooOld(all):
 		return wrapped.AskSkip{Agent: agent, Reason: wrapped.SkipCLITooOld}, exitLogDetail(ar, "CLI too old, update it")
