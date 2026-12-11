@@ -322,7 +322,7 @@ window.renderProviders = value => {
     .sort((a, b) => a[3] - b[3] || a[2] - b[2]);
   groups.clear();
   for (const [key, accounts] of ordered) groups.set(key, accounts);
-  if (!window.isFenbaseServiceActive?.()) document.querySelector('#provider-count').textContent = groups.size;
+  document.querySelector('#provider-count').textContent = groups.size;
   let isProvidersLoading = false;
   if (providerUsageError || providerManagementError) {
     list.setAttribute('aria-busy', 'false');
@@ -516,6 +516,7 @@ window.openAgentsTab = id => {
 };
 
 window.renderAgents = agents => {
+  const fenbase = window.isFenbaseServiceActive?.() === true;
   agents = (agents || []).filter(agent => agent && agent.cloudSupported);
   detectedAgents = agents;
   if (agentFoldTimer !== null || agentLocationTimer !== null || agentEffortEditing || modelSaving) { pendingAgentRender = true; return; }
@@ -526,12 +527,12 @@ window.renderAgents = agents => {
   }
   // Agents that are not on this Mac stay out of the list unless they run on
   // the cloud computer: hiding those would hide a switch that is on.
-  const shown = agents.filter(agent => takeoverAgents.has(agent.id) || agent.installed);
-  const activeShown = shown.filter(agent => !disabledAgents.has(agent.id) || takeoverAgents.has(agent.id));
-  const disabledShown = shown.filter(agent => disabledAgents.has(agent.id) && !takeoverAgents.has(agent.id));
+  const shown = agents.filter(agent => fenbase || takeoverAgents.has(agent.id) || agent.installed);
+  const activeShown = shown.filter(agent => fenbase || !disabledAgents.has(agent.id) || takeoverAgents.has(agent.id));
+  const disabledShown = fenbase ? [] : shown.filter(agent => disabledAgents.has(agent.id) && !takeoverAgents.has(agent.id));
   const signedInLocal = typeof window.getLocalSignedInAgentIds === 'function' ? window.getLocalSignedInAgentIds() : new Set();
-  const isEnabled = agent => takeoverAgents.has(agent.id);
-  const isLocalSignedIn = agent => agent.installed && signedInLocal.has(agent.id);
+  const isEnabled = agent => fenbase ? agent.installed : takeoverAgents.has(agent.id);
+  const isLocalSignedIn = agent => !fenbase && agent.installed && signedInLocal.has(agent.id);
   const isPrimary = agent => PRIMARY_AGENT_IDS.has(agent.id);
   const topRank = agent => isEnabled(agent) ? 0 : isLocalSignedIn(agent) ? 1 : 2;
   const top = activeShown
@@ -543,7 +544,7 @@ window.renderAgents = agents => {
   const extra = activeShown.filter(agent => !topIds.has(agent.id));
   if (extra.some(agent => agent.id === expandedAgent)) showMoreAgents = true;
   const visible = top.length && extra.length && !showMoreAgents ? top : [...top, ...extra];
-  if (!window.isFenbaseServiceActive?.()) document.querySelector('#count').textContent = shown.filter(isEnabled).length;
+  document.querySelector('#count').textContent = shown.filter(isEnabled).length;
   // An empty list before discovery reports is still loading, not empty.
   if (!agents.length) {
     const widths = [110, 82, 96, 118, 48];
@@ -602,6 +603,16 @@ window.renderAgents = agents => {
     arrow.className = 'chevron';
     arrow.innerHTML = chevron;
     head.append(icon, name, state, arrow);
+    if (fenbase) {
+      state.textContent = agent.installed ? '[[i18n:ui.cloud_computer]]' : '[[i18n:ui.not_installed]]';
+      arrow.remove();
+      head.disabled = true;
+      head.removeAttribute('aria-expanded');
+      head.removeAttribute('aria-controls');
+      article.append(head);
+      list.append(article);
+      return;
+    }
     const desktop = agent.id === 'codex-desktop';
     // ChatGPT (Codex Desktop) shares Codex's Magpie, account and model settings
     // for the computer it runs on.
@@ -1911,7 +1922,7 @@ function drawRuntimeMetrics() {
  const vcpus = payload.vcpus || 2;
  const minGiB = Math.max(1, Math.round((payload.memory_min_mib || 4096) / 1024));
  const maxGiB = Math.max(minGiB, Math.round((payload.memory_max_mib || 16384) / 1024));
- card.querySelector('#rt-card-title').textContent = t('[[i18n:ui.cloud_computer]]');
+ card.querySelector('#rt-card-title').textContent = payload.name || t('[[i18n:ui.cloud_computer]]');
  // GB like This Mac and every meter on the page (FEN-705).
  // A plan's new size is configured before the restart that applies it; the
  // guest's own vCPU count shows what is running now.
@@ -2006,7 +2017,16 @@ window.renderRuntimeMetrics = payload => {
 // computers added over Tailscale (tailnet.js sets tailnetComputerCount).
 window.updateComputerCount = () => {
  const computerCount = document.querySelector('#computer-count');
- if (computerCount && !window.isFenbaseServiceActive?.()) computerCount.textContent = String(1 + (lastMetricsPayload?.ready === true ? 1 : 0) + (window.tailnetComputerCount || 0));
+ if (computerCount) computerCount.textContent = String((window.isFenbaseServiceActive?.() ? 0 : 1) + (lastMetricsPayload?.ready === true ? 1 : 0) + (window.tailnetComputerCount || 0));
+};
+window.resetServiceData = () => {
+ resetProviderManagement();
+ window.resetLocalProviderImports?.();
+ window.resetTailnetService?.();
+ metricsRuntimeKey = '';
+ window.renderRuntimeMetrics({ready:false});
+ window.renderAgents([]);
+ window.renderProviders();
 };
 window.restoreFennecServiceView = () => {
  if (typeof window.renderAgents === 'function') window.renderAgents(detectedAgents);

@@ -52,7 +52,7 @@
 
   // The last good tailnet.status is kept across app restarts, so Computers
   // shows the list at once and a fresh status replaces it (FEN-123).
-  const cacheKey = 'tailnet_status_cache';
+  let cacheKey = 'tailnet_status_cache';
   let status = null;      // last tailnet.status payload
   try {
     const cached = JSON.parse(localStorage.getItem(cacheKey) || 'null');
@@ -101,6 +101,8 @@
   hostSlot.append(hostRow);
   let hostSample = null;
   const drawHostRow = () => {
+    hostSlot.hidden = window.isFenbaseServiceActive?.() === true;
+    if (hostSlot.hidden) return;
     const p = hostSample || {};
     const os = [p.os_name || 'macOS', p.os_version].filter(Boolean).join(' ');
     const ram = Number(p.memory_total_bytes) > 0 ? Math.round(p.memory_total_bytes / 1073741824) + ' GB' : '';
@@ -624,6 +626,16 @@
     send('tailnet-status');
   };
 
+  window.resetTailnetService = () => {
+    cacheKey = 'tailnet_status_cache' + (window.serviceContextKey?.() ? ':' + window.serviceContextKey() : '');
+    if (dialog.open) dialog.close();
+    clearSecrets();
+    adding = null; connecting = false; checkLink = '';
+    status = null;
+    busy = ''; requestError = ''; macOffline = false;
+    window.tailnetComputerCount = 0;
+    drawPage(); drawCard(); drawHostRow();
+  };
   window.renderTailnet = payload => {
     macOffline = payload?.error === 'offline' && !payload.state;
     if (macOffline) {

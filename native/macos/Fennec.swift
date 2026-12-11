@@ -1130,6 +1130,12 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         guard controlReady,!stateLoading else { return }
         if popup.isVisible { loadIOSUsage() }
         if activeServiceContext != nil {
+            if popup.isVisible, visibleRefreshTab == "computers", Date().timeIntervalSince(lastMetricsPoll) >= 1 { loadMetrics() }
+            let signingIn = tailnetLoginUntil.map { Date() < $0 } ?? false
+            if (popup.isVisible && ["computers", "tailscale"].contains(visibleRefreshTab)) || signingIn {
+                if Date().timeIntervalSince(lastTailnetPoll) >= (signingIn ? 2 : 5) { loadTailnet(probe: visibleRefreshTab == "computers") }
+            }
+            if popup.isVisible, visibleRefreshTab == "providers", Date().timeIntervalSince(lastProvidersPoll) >= 120 { loadProviders() }
             if popup.isVisible, (visibleRefreshTab == "sessions" || lastSessionsData == nil), Date().timeIntervalSince(lastSessionsPoll) >= 2.0 { loadRuntimes() }
         } else {
             if popup.isVisible, authorized, Date().timeIntervalSince(lastProvidersPoll) >= 120 { loadProviders() }
@@ -1363,7 +1369,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         guard controlReady,!discoveringAgents else { return }
         discoveringAgents = true; renderRefreshActivity()
         render("renderAgentDiscovery", ["loading"])
-        control.call("agents.list") { [weak self] result in
+        serviceCall("agents.list") { [weak self] result in
             guard let self else { return }; self.discoveringAgents = false; self.renderRefreshActivity()
             switch result {
             case .success(let agents):
@@ -1428,6 +1434,12 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         }
     }
     private func loadProviders() {
+        if activeServiceContext != nil {
+            lastProvidersPoll = Date()
+            render("renderProviders", [["providers": []]])
+            render("preloadProviderManagement")
+            return
+        }
         guard !loadingProviders else { return }
         guard authorized, isOnline else {
             render("renderProviders", [["error": true]])
@@ -1437,10 +1449,11 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         lastProvidersPoll = Date()
         render("renderProvidersLoading")
         let epoch = accountEpoch
+        let generation = fenbaseDataGeneration
         control.call("board.call", ["method": "GET", "path": "/v1/usage"], timeout: 20) { [weak self] result in
             guard let self else { return }
             self.loadingProviders = false
-            guard self.accountEpoch == epoch else { return }
+            guard self.accountEpoch == epoch, self.fenbaseDataGeneration == generation else { return }
             switch result {
             case .success(let value): self.render("renderProviders", [value])
             case .failure: self.render("renderProviders", [["error": true]])
@@ -1688,14 +1701,14 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         }
     }
     private func loadMetrics() {
-        guard authorized, !loadingMetrics else { return }
+        guard (authorized || activeServiceContext != nil), !loadingMetrics else { return }
         // Offline the daemon isn't asked; without this the card kept its last
         // numbers (or "Checking…") with no word that the Mac is offline.
         guard isOnline else { render("renderRuntimeMetrics", [["ready": false, "status": "offline"]]); return }
         loadingMetrics = true
         lastMetricsPoll = Date()
         let epoch = accountEpoch
-        control.call("runtime.metrics") { [weak self] result in
+        serviceCall("runtime.metrics") { [weak self] result in
             guard let self else { return }
             self.loadingMetrics = false
             guard self.accountEpoch == epoch, case .success(let value) = result else { return }
@@ -1709,14 +1722,14 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     // Settings › Tailscale and the Computers tailnet card read this; with
     // probe, the cloud computer also refreshes added computers' metrics.
     private func loadTailnet(probe: Bool = false) {
-        guard authorized, !tailnetLoading else { return }
+        guard (authorized || activeServiceContext != nil), !tailnetLoading else { return }
         lastTailnetPoll = Date()
         // Offline the cloud computer isn't asked; without this the worker
         // computers kept saying "Online" with frozen numbers (FEN-705).
         guard isOnline else { render("renderTailnet", [["error": "offline"]]); return }
         tailnetLoading = true
         let epoch = accountEpoch
-        control.call("tailnet.status", ["probe": probe]) { [weak self] result in
+        serviceCall("tailnet.status", ["probe": probe]) { [weak self] result in
             guard let self else { return }
             self.tailnetLoading = false
             guard self.accountEpoch == epoch else { return }
@@ -1747,7 +1760,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         let epoch = accountEpoch
         tailnetLoginUntil = Date().addingTimeInterval(600)
         openedTailnetURL = ""
-        control.call("tailnet.login") { [weak self] result in
+        serviceCall("tailnet.login") { [weak self] result in
             guard let self, self.accountEpoch == epoch else { return }
             switch result {
             case .success(let value): self.applyTailnet(value)
@@ -1761,7 +1774,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         let epoch = accountEpoch
         // Adding signs in over SSH (and may first authorize the key with a
         // password), which can take longer than the default 30 s.
-        control.call(method, params, timeout: method == "tailnet.add" ? 65 : 30) { [weak self] result in
+        serviceCall(method, params, timeout: method == "tailnet.add" ? 65 : 30) { [weak self] result in
             guard let self, self.accountEpoch == epoch else { return }
             switch result {
             case .success(let value):
@@ -2032,9 +2045,12 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     }
     private func switchService(context: String?) {
         let target = context?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        fenbaseDataGeneration += 1
+        let switchGeneration = fenbaseDataGeneration
+        loadingMetrics = false; tailnetLoading = false; loadingProviders = false; discoveringAgents = false
+        tailnetLoginUntil = nil; tailnetAuthURL = nil; openedTailnetURL = ""
         if target.isEmpty {
             activeServiceContext = nil
-            fenbaseDataGeneration += 1
             lastSessionsData = nil
             loadingRuntimes = false
             render("renderServiceState", [["enabled": fenbaseEnabled, "mode": "fennec"]])
@@ -2056,15 +2072,16 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             return
         }
         control.call("fenbase.use", ["name": target]) { [weak self] result in
-            guard let self else { return }
+            guard let self, self.fenbaseDataGeneration == switchGeneration else { return }
             guard self.fenbaseEnabled else {
                 self.switchService(context: nil)
                 return
             }
             switch result {
             case .success(let value):
-                self.activeServiceContext = target
                 self.fenbaseDataGeneration += 1
+                self.loadingMetrics = false; self.tailnetLoading = false; self.loadingProviders = false; self.discoveringAgents = false
+                self.activeServiceContext = target
                 self.lastSessionsData = nil
                 self.loadingRuntimes = false
                 self.syncFenbaseContexts(value)
@@ -2088,139 +2105,24 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         loadFenbaseProviders()
         loadFenbaseMachines()
     }
-    private func loadFenbaseAgents() {
-        guard fenbaseEnabled, activeServiceContext != nil else { return }
+    // Shared Menubar operations are scoped to the selected service. A reply
+    // from a previous context must never repaint the new context.
+    private func serviceCall(_ method: String, _ params: [String:Any] = [:], timeout: Int = 30, completion: @escaping (Result<Any, Error>) -> Void) {
         let generation = fenbaseDataGeneration
-        control.call("fenbase.call", ["op": "harness.list"]) { [weak self] result in
-            guard let self, self.fenbaseDataGeneration == generation, self.activeServiceContext != nil else { return }
-            switch result {
-            case .success(let value):
-                let harnesses = value as? [[String:Any]] ?? []
-                self.render("renderFenbaseAgents", [["loading": false, "harnesses": harnesses]])
-            case .failure(let error):
-                let code = (error as NSError).userInfo["FennecCode"] as? String ?? "unavailable"
-                if code == "fenbase_disabled" {
-                    self.fenbaseEnabled = false
-                    self.switchService(context: nil)
-                    return
-                }
-                self.render("renderFenbaseAgents", [["loading": false, "error": code.isEmpty ? "unavailable" : code, "harnesses": []]])
-            }
+        let receive: (Result<Any, Error>) -> Void = { [weak self] result in
+            guard let self, self.fenbaseDataGeneration == generation else { return }
+            completion(result)
+        }
+        if activeServiceContext != nil {
+            guard fenbaseEnabled else { return }
+            control.call("fenbase.call", ["op": method, "params": params], timeout: timeout, completion: receive)
+        } else {
+            control.call(method, params, timeout: timeout, completion: receive)
         }
     }
-    private func loadFenbaseProviders() {
-        guard fenbaseEnabled, activeServiceContext != nil else { return }
-        let generation = fenbaseDataGeneration
-        let agents: [(id: String, name: String)] = [
-            ("codex", "Codex"),
-            ("claude", "Claude Code"),
-            ("pi", "Pi"),
-            ("kimi", "Kimi Code"),
-            ("opencode", "OpenCode"),
-            ("agy", "Antigravity"),
-            ("cursor", "Cursor"),
-            ("grok", "Grok"),
-            ("zcode", "ZCode")
-        ]
-        let group = DispatchGroup()
-        var items: [[String:Any]] = []
-        var anySuccess = false
-        var lastError = ""
-        for entry in agents {
-            group.enter()
-            control.call("fenbase.call", ["op": "provider.profile", "params": ["agent": entry.id]]) { result in
-                switch result {
-                case .success(let value):
-                    anySuccess = true
-                    if let profile = value as? [String:Any] {
-                        let mode = profile["mode"] as? String ?? ""
-                        let model = profile["model"] as? String ?? ""
-                        let gateway = profile["gateway"] as? String ?? ""
-                        let revision = profile["revision"] as? Int ?? 0
-                        if mode != "disabled" && (!model.isEmpty || !gateway.isEmpty || revision > 0) {
-                            items.append([
-                                "agent": entry.id,
-                                "name": entry.name,
-                                "mode": mode,
-                                "model": model,
-                                "account": gateway
-                            ])
-                        }
-                    }
-                case .failure(let error):
-                    let code = (error as NSError).userInfo["FennecCode"] as? String ?? "unavailable"
-                    lastError = code.isEmpty ? "unavailable" : code
-                }
-                group.leave()
-            }
-        }
-        group.notify(queue: .main) { [weak self] in
-            guard let self, self.fenbaseDataGeneration == generation, self.activeServiceContext != nil else { return }
-            if !anySuccess && !lastError.isEmpty {
-                if lastError == "fenbase_disabled" {
-                    self.fenbaseEnabled = false
-                    self.switchService(context: nil)
-                    return
-                }
-                self.render("renderFenbaseProviders", [["loading": false, "error": lastError, "providers": []]])
-                return
-            }
-            let order = Dictionary(uniqueKeysWithValues: agents.enumerated().map { ($0.element.id, $0.offset) })
-            items.sort { (order[$0["agent"] as? String ?? ""] ?? 999) < (order[$1["agent"] as? String ?? ""] ?? 999) }
-            self.render("renderFenbaseProviders", [["loading": false, "providers": items]])
-        }
-    }
-    private func loadFenbaseMachines() {
-        guard fenbaseEnabled, activeServiceContext != nil else { return }
-        let generation = fenbaseDataGeneration
-        let group = DispatchGroup()
-        var leases: [[String:Any]] = []
-        var machine: Any = NSNull()
-        var anySuccess = false
-        var lastError = ""
-
-        group.enter()
-        control.call("fenbase.call", ["op": "compute.list"]) { result in
-            switch result {
-            case .success(let value):
-                anySuccess = true
-                leases = value as? [[String:Any]] ?? []
-            case .failure(let error):
-                let code = (error as NSError).userInfo["FennecCode"] as? String ?? "unavailable"
-                lastError = code.isEmpty ? "unavailable" : code
-            }
-            group.leave()
-        }
-
-        group.enter()
-        control.call("fenbase.call", ["op": "machine.read"]) { result in
-            switch result {
-            case .success(let value):
-                anySuccess = true
-                if let paired = value as? [String:Any],
-                   !((paired["device"] as? String ?? "").isEmpty && (paired["alias"] as? String ?? "").isEmpty) {
-                    machine = paired
-                }
-            case .failure:
-                break
-            }
-            group.leave()
-        }
-
-        group.notify(queue: .main) { [weak self] in
-            guard let self, self.fenbaseDataGeneration == generation, self.activeServiceContext != nil else { return }
-            if !anySuccess && !lastError.isEmpty {
-                if lastError == "fenbase_disabled" {
-                    self.fenbaseEnabled = false
-                    self.switchService(context: nil)
-                    return
-                }
-                self.render("renderFenbaseMachines", [["loading": false, "error": lastError, "leases": [], "machine": NSNull()]])
-                return
-            }
-            self.render("renderFenbaseMachines", [["loading": false, "leases": leases, "machine": machine]])
-        }
-    }
+    private func loadFenbaseAgents() { refreshAgents() }
+    private func loadFenbaseProviders() { loadProviders() }
+    private func loadFenbaseMachines() { loadMetrics(); loadTailnet(probe: true) }
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.frameInfo.isMainFrame, message.frameInfo.request.url?.isFileURL == true, let action = message.body as? String else { return }
         if action.hasPrefix("plan-purchase:"), let data = String(action.dropFirst(14)).data(using: .utf8),
@@ -2246,8 +2148,8 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
 	    if action.hasPrefix("settings:"),let data=String(action.dropFirst(9)).data(using:.utf8),let params=(try? JSONSerialization.jsonObject(with:data)) as? [String:Any] {mutate("settings.set",params);return}
         if action.hasPrefix("provider-request:"), let data = String(action.dropFirst(17)).data(using: .utf8), let params = (try? JSONSerialization.jsonObject(with: data)) as? [String:Any], let id = params["id"] as? String {
             let epoch = accountEpoch
-            guard authorized, isOnline else { render("providerResponse", [id, ["error": true]]); return }
-            control.call("magpie.providers", params, timeout: 65) { [weak self] result in
+            guard (authorized || activeServiceContext != nil), isOnline else { render("providerResponse", [id, ["error": true]]); return }
+            serviceCall("magpie.providers", params, timeout: 65) { [weak self] result in
                 guard let self, self.accountEpoch == epoch else { return }
                 switch result {
                 case .success(let value): self.render("providerResponse", [id, value])
@@ -2261,8 +2163,8 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         }
         if action.hasPrefix("local-provider-imports:"), let data = String(action.dropFirst(23)).data(using: .utf8), let params = (try? JSONSerialization.jsonObject(with: data)) as? [String:Any] {
             let epoch = accountEpoch
-            guard authorized else { render("localProviderImportsResponse", [["error": true]]); return }
-            control.call("providers.local_imports", params, timeout: 60) { [weak self] result in
+            guard authorized, activeServiceContext == nil else { render("localProviderImportsResponse", [["error": true]]); return }
+            serviceCall("providers.local_imports", params, timeout: 60) { [weak self] result in
                 guard let self, self.accountEpoch == epoch else { return }
                 switch result {
                 case .success(let value): self.render("localProviderImportsResponse", [value])

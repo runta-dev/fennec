@@ -1022,6 +1022,4 @@ nav button{padding:3px 7px}
 body.fenbase-service-active #session-signin,
 body.fenbase-service-active #preparation,
 body.fenbase-service-active #gateway-notice,
-body.fenbase-service-active #agent-list,
-body.fenbase-service-active #providers > :not(#fenbase-provider-list),
-body.fenbase-service-active #computers > :not(#fenbase-machine-list){display:none!important}
+body.fenbase-service-active #host-metrics-card{display:none!important}

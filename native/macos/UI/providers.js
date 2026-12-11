@@ -160,7 +160,7 @@ function providerEnglishNames(value) {
 }
 
 window.preloadProviderManagement = () => {
-  if (authorized) loadProviderManagement();
+  if (authorized || window.isFenbaseServiceActive?.()) loadProviderManagement();
 };
 
 async function loadProviderManagement() {
@@ -969,12 +969,13 @@ let localProviderImportsRequested = false;
 let localProviderImportsBusy = '';
 let localProviderImportsError = '';
 window.loadLocalProviderImports = (force = false) => {
-  if (!authorized || (localProviderImportsRequested && !force)) return;
+  if (window.isFenbaseServiceActive?.() || !authorized || (localProviderImportsRequested && !force)) return;
   localProviderImportsRequested = true;
   send('local-provider-imports:' + JSON.stringify({action: 'list'}));
 };
 window.getLocalSignedInAgentIds = () => new Set((localProviderImports?.agents || []).map(item => item.agent));
 window.localProviderImportsResponse = value => {
+  if (window.isFenbaseServiceActive?.()) return;
   localProviderImportsBusy = '';
   if (value && Array.isArray(value.agents)) {
     localProviderImports = value;
