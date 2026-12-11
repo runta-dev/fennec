@@ -1,5 +1,6 @@
 {
   "messages": {
+    "ui.fenbase_timeout": {"en-US":"No reply received — refresh to check the connection before retrying","en-GB":"No reply received — refresh to check the connection before retrying","zh-CN":"未收到响应，请刷新确认连接状态后再重试","zh-TW":"未收到回應，請重新整理確認連線狀態後再重試","ja":"応答がありません。更新して接続状態を確認してから再試行してください","ko":"응답이 없습니다. 새로고침으로 연결 상태를 확인한 후 다시 시도하세요"},
     "ui.fenbase_connection_string": {"en-US":"Connection string","en-GB":"Connection string","zh-CN":"连接串","zh-TW":"連線字串","ja":"接続文字列","ko":"연결 문자열"},
     "ui.fenbase_connect": {"en-US":"Connect","en-GB":"Connect","zh-CN":"连接","zh-TW":"連線","ja":"接続","ko":"연결"},
     "ui.fenbase_refresh": {"en-US":"Refresh","en-GB":"Refresh","zh-CN":"刷新","zh-TW":"重新整理","ja":"更新","ko":"새로고침"},

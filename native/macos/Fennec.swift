@@ -1947,7 +1947,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             if let data = action.data(using:.utf8),let value = (try? JSONSerialization.jsonObject(with:data)) as? [String:Any] { handleTerminal(value) }
             return
         }
-        if action.hasPrefix("developer-fenbase:"), let data = String(action.dropFirst(17)).data(using: .utf8),
+        if action.hasPrefix("developer-fenbase:"), let data = String(action.dropFirst("developer-fenbase:".count)).data(using: .utf8),
            let request = (try? JSONSerialization.jsonObject(with: data)) as? [String:Any] { developerFenbase(request); return }
         if action.hasPrefix("archive-") { archiveAction(action); return }
         if action.hasPrefix("native-language:") {nativeLanguage=String(action.dropFirst(16));return}

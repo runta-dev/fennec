@@ -98,19 +98,42 @@
   let fenbaseError = '';
   const ft = key => t('[[i18n:ui.fenbase_' + key + ']]');
 
-  function clearFenbase() {
+  function finishFenbaseRequest() {
+    clearTimeout(fenbasePending?.timer);
     fenbasePending = null;
+  }
+
+  function fenbaseBusy() {
+    return !!fenbasePending && fenbasePending.method !== 'fenbase.status';
+  }
+
+  function clearFenbase() {
+    finishFenbaseRequest();
     fenbaseStatus = null;
     fenbaseError = '';
     fenbaseInput.value = '';
   }
 
   function requestFenbase(method, params = {}) {
-    if (!dialog.open || !state.fenbase || fenbasePending) return;
+    if (!dialog.open || !state.fenbase || fenbaseBusy()) return;
+    if (method === 'fenbase.status' && fenbasePending) return;
+    // A slow initial read must not prevent connecting. Supersede its response.
+    finishFenbaseRequest();
     const id = String(++fenbaseSequence);
-    fenbasePending = { id, method };
+    const timer = setTimeout(() => {
+      if (fenbasePending?.id !== id) return;
+      finishFenbaseRequest();
+      fenbaseError = 'timeout';
+      drawFenbase();
+    }, 45000);
+    fenbasePending = { id, method, timer };
     fenbaseError = '';
-    send('developer-fenbase:' + JSON.stringify({ id, method, params }));
+    try {
+      send('developer-fenbase:' + JSON.stringify({ id, method, params }));
+    } catch (_) {
+      finishFenbaseRequest();
+      fenbaseError = 'failed';
+    }
     drawFenbase();
   }
 
@@ -118,14 +141,14 @@
     fenbaseManager.hidden = !state.fenbase;
     fenbaseContexts.replaceChildren();
     if (!state.fenbase) return;
-    const busy = !!fenbasePending;
+    const busy = fenbaseBusy();
     fenbaseInput.setAttribute('aria-label', ft('connection_string'));
     fenbaseInput.disabled = busy;
     fenbaseConnect.textContent = ft('connect');
     fenbaseConnect.disabled = busy || !fenbaseInput.value.trim();
     fenbaseRefresh.textContent = ft('refresh');
-    fenbaseRefresh.disabled = busy;
-    fenbaseMessage.textContent = fenbaseError ? ft(fenbaseError) : busy ? ft('working') : '';
+    fenbaseRefresh.disabled = !!fenbasePending;
+    fenbaseMessage.textContent = fenbaseError ? ft(fenbaseError) : fenbasePending?.method === 'fenbase.connect' ? ft('working') : '';
     const contexts = fenbaseStatus?.contexts || [];
     if (fenbaseStatus && !contexts.length) {
       const empty = document.createElement('p');
@@ -156,7 +179,7 @@
   window.renderDeveloperFenbase = (id, value, code) => {
     if (!state.fenbase || fenbasePending?.id !== id) return;
     const method = fenbasePending.method;
-    fenbasePending = null;
+    finishFenbaseRequest();
     if (code === 'fenbase_disabled') {
       state.fenbase = false;
       clearFenbase();
@@ -173,7 +196,7 @@
     const uri = fenbaseInput.value.trim();
     if (uri) requestFenbase('fenbase.connect', { uri });
   };
-  fenbaseInput.oninput = () => { fenbaseConnect.disabled = !!fenbasePending || !fenbaseInput.value.trim(); };
+  fenbaseInput.oninput = () => { fenbaseConnect.disabled = fenbaseBusy() || !fenbaseInput.value.trim(); };
   fenbaseRefresh.onclick = () => requestFenbase('fenbase.status');
   dialog.addEventListener('close', () => { clearFenbase(); drawFenbase(); });
 
