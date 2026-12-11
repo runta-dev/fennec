@@ -31,11 +31,12 @@ type Controller struct {
 	Connectivity       *connectivity.Monitor
 	Prepare            func(context.Context, account.Principal, io.Writer) error
 	Session            func(context.Context, account.Principal, string, string, SessionParams) (any, error)
-	// FenbaseSession routes sessions.* to the active Fenbase context when one
-	// is selected, returning handled=false to keep the Runta cloud path.
+	// FenbaseSession routes sessions.* to the active Fenbase context only when
+	// the request explicitly targets Fenbase or a session bound to Fenbase.
 	FenbaseEnabled      func() bool
 	FenbaseSession      func(context.Context, string, json.RawMessage) (any, bool, error)
 	FenbaseActive       func() bool
+	FenbaseSessionOwned func(sessionID string) bool
 	CloudConnection     func(epoch uint64) string
 	UnreachableCause    func(epoch uint64) string
 	RunningTerminal     func(epoch uint64, runtimeID string) *TerminalStatus
@@ -91,6 +92,56 @@ func (c *Controller) fenbaseSessionHandler() func(context.Context, string, json.
 		return nil
 	}
 	return session
+}
+
+func (c *Controller) fenbaseSessionOwned(sessionID string) bool {
+	if sessionID == "" {
+		return false
+	}
+	c.mu.Lock()
+	owned := c.FenbaseSessionOwned
+	c.mu.Unlock()
+	return owned != nil && owned(sessionID)
+}
+
+func (c *Controller) fenbaseTargets(method string, raw json.RawMessage) bool {
+	if !strings.HasPrefix(method, "sessions.") {
+		return false
+	}
+	if !c.fenbaseActive() {
+		return false
+	}
+	operation := strings.TrimPrefix(method, "sessions.")
+	return c.sessionTargetsFenbase(operation, raw)
+}
+
+func (c *Controller) sessionTargetsFenbase(operation string, raw json.RawMessage) bool {
+	var hint struct {
+		Backend           string `json:"backend"`
+		ExpectedRuntimeID string `json:"expected_runtime_id"`
+		SessionID         string `json:"session_id"`
+	}
+	if len(raw) > 0 && string(raw) != "null" {
+		if json.Unmarshal(raw, &hint) != nil {
+			return false
+		}
+	}
+	if hint.Backend == "fenbase" || strings.HasPrefix(hint.ExpectedRuntimeID, "fenbase:") {
+		return true
+	}
+	if hint.Backend == "" && hint.ExpectedRuntimeID == "" && isSessionScopedOperation(operation) && hint.SessionID != "" {
+		return c.fenbaseSessionOwned(hint.SessionID)
+	}
+	return false
+}
+
+func isSessionScopedOperation(operation string) bool {
+	switch operation {
+	case "read", "peek", "send", "stop", "attach", "resume":
+		return true
+	default:
+		return false
+	}
 }
 
 func (c *Controller) Handlers() map[string]control.Handler {
@@ -283,7 +334,7 @@ func (c *Controller) Handlers() map[string]control.Handler {
 			if blocked {
 				return nil, &control.Fault{Code: "uninstall_pending", Message: "Finish the pending uninstall before changing Fennec"}
 			}
-			if cloudPaused && (strings.HasPrefix(name, "sessions.") || strings.HasPrefix(name, "agent.login.")) && !(strings.HasPrefix(name, "sessions.") && c.fenbaseActive()) {
+			if cloudPaused && (strings.HasPrefix(name, "sessions.") || strings.HasPrefix(name, "agent.login.")) && !c.fenbaseTargets(name, raw) {
 				return nil, &control.Fault{Code: "cloud_disabled", Message: "Create a cloud computer to continue"}
 			}
 			return handler(ctx, raw)

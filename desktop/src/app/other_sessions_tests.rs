@@ -20,6 +20,7 @@ fn session(address: &str, name: &str, directory: &str, project: &str, state: Sta
         state,
         activity: String::new(),
         since_ms,
+        runtime_id: String::new(),
     }
 }
 

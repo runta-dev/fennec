@@ -1,0 +1,410 @@
+package cli
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fennec/fenbase"
+	"fennec/internal/account"
+	"fennec/internal/agentservice"
+	"fennec/internal/audit"
+	"fennec/internal/control"
+	"fennec/internal/controlplane"
+	"fennec/internal/fenbaselink"
+	"io"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+type testFenbaseFixture struct {
+	server     *fenbase.Server
+	httpServer *httptest.Server
+	store      *fenbase.Store
+	uri        string
+}
+
+func startTestFenbaseServer(t *testing.T, workspace string) *testFenbaseFixture {
+	t.Helper()
+	store, err := fenbase.OpenStore(filepath.Join(t.TempDir(), "store"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.AddUser("alice", "fenbase-test-password", true); err != nil {
+		store.Close()
+		t.Fatal(err)
+	}
+	var user fenbase.User
+	for _, candidate := range store.Snapshot().Users {
+		if candidate.Name == "alice" {
+			user = candidate
+			break
+		}
+	}
+	ws, err := store.CreateWorkspace(user, workspace)
+	if err != nil {
+		store.Close()
+		t.Fatal(err)
+	}
+	server := fenbase.NewServer(store, fenbase.Config{
+		InsecureLoopback: true,
+		HBA:              []fenbase.HBARule{{CIDR: "127.0.0.1/32", User: "*", Workspace: "*", Method: "scram-sha-256"}},
+	})
+	httpServer := httptest.NewServer(server.Handler())
+	parsed, err := url.Parse(httpServer.URL)
+	if err != nil {
+		httpServer.Close()
+		server.Close()
+		store.Close()
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		httpServer.Close()
+		server.Close()
+		store.Close()
+	})
+	return &testFenbaseFixture{
+		server:     server,
+		httpServer: httpServer,
+		store:      store,
+		uri:        "fennec://alice:fenbase-test-password@" + parsed.Host + "/" + ws.Name,
+	}
+}
+
+func TestFenbaseRoutingDefaultLegacyEvenWhenEnabledAndConnected(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv(fenbaselink.EnvConfig, "")
+	t.Setenv(fenbaselink.EnvURI, "")
+	t.Setenv(fenbaselink.EnvContext, "")
+
+	fbSrv := startTestFenbaseServer(t, "demo")
+	if _, err := fenbaselink.Login(home, fbSrv.uri, "ctx-a", true, "manual"); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	settings := newDesktopSettingsWithMagpie(home, func() bool { return false })
+	manager := account.New(ctx, account.FileCredentials{Path: filepath.Join(home, "creds")}, "")
+	services := newDaemonServices(home, manager)
+	controller := registerControlApplication(ctx, services, "/bin/true", settings, audit.NewStore(home))
+	handlers := controller.Handlers()
+
+	// Enable Fenbase and confirm it is connected to ctx-a.
+	if _, err := handlers["settings.set"](ctx, json.RawMessage(`{"fenbase":true}`)); err != nil {
+		t.Fatalf("enable fenbase: %v", err)
+	}
+	if _, err := handlers["fenbase.status"](ctx, json.RawMessage(`{}`)); err != nil {
+		t.Fatalf("fenbase.status: %v", err)
+	}
+
+	// Normal sessions.* (no backend:"fenbase" and no fenbase: runtime_id) MUST
+	// still go to the legacy Runta backend, even when Fenbase is enabled & connected.
+	var fault *control.Fault
+	for _, tc := range []struct {
+		method   string
+		params   string
+		wantCode string
+	}{
+		{"sessions.list", `{}`, "login_required"},
+		{"sessions.refresh", `{}`, "login_required"},
+		{"sessions.read", `{"session_id":"calm-fox"}`, "login_required"},
+		{"sessions.send", `{"session_id":"calm-fox","text":"hi"}`, "login_required"},
+		{"sessions.stop", `{"session_id":"calm-fox"}`, "login_required"},
+		{"sessions.resume", `{"session_id":"calm-fox"}`, "login_required"},
+		{"sessions.wait", `{"wait_ms":10}`, "not_ready"},
+		{"sessions.start", `{"agent":"shell"}`, "launch_failed"},
+	} {
+		if _, err := handlers[tc.method](ctx, json.RawMessage(tc.params)); !errors.As(err, &fault) || fault.Code != tc.wantCode {
+			t.Fatalf("%s(%s) = %v, want legacy fault %q", tc.method, tc.params, err, tc.wantCode)
+		}
+	}
+
+	// Explicit experimental backend:"fenbase" works for sessions.list.
+	got, err := handlers["sessions.list"](ctx, json.RawMessage(`{"backend":"fenbase"}`))
+	if err != nil {
+		t.Fatalf("explicit fenbase sessions.list failed: %v", err)
+	}
+	listing := got.(map[string]any)
+	if listing["runtime_id"] != "fenbase:ctx-a" || listing["source"] != "fenbase" {
+		t.Fatalf("unexpected fenbase listing: %+v", listing)
+	}
+}
+
+func TestFenbaseSessionBindingAcrossContextSwitchAndDisable(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv(fenbaselink.EnvConfig, "")
+	t.Setenv(fenbaselink.EnvURI, "")
+	t.Setenv(fenbaselink.EnvContext, "")
+
+	srvA := startTestFenbaseServer(t, "ws-a")
+	srvB := startTestFenbaseServer(t, "ws-b")
+	if _, err := fenbaselink.Login(home, srvA.uri, "ctx-a", true, "manual"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fenbaselink.Login(home, srvB.uri, "ctx-b", true, "manual"); err != nil {
+		t.Fatal(err)
+	}
+	if err := fenbaselink.Use(home, "ctx-a"); err != nil {
+		t.Fatal(err)
+	}
+
+	cfgBefore, err := os.ReadFile(fenbaselink.ConfigPath(home))
+	if err != nil {
+		t.Fatal(err)
+	}
+	credBefore, err := os.ReadFile(fenbaselink.CredentialsPath(home))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	settings := newDesktopSettingsWithMagpie(home, func() bool { return false })
+	credsPath := filepath.Join(home, "creds")
+	if err := os.WriteFile(credsPath, []byte(`{"token":"private-runta-token"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	manager := account.New(ctx, account.FileCredentials{Path: credsPath}, "")
+	if err := manager.Restore(ctx); err != nil {
+		t.Fatal(err)
+	}
+	services := newDaemonServices(home, manager)
+	controller := registerControlApplication(ctx, services, "/bin/true", settings, audit.NewStore(home))
+
+	var runtaMu sync.Mutex
+	var runtaCalls []string
+	controller.Session = func(_ context.Context, _ account.Principal, runtimeID, operation string, params controlplane.SessionParams) (any, error) {
+		runtaMu.Lock()
+		runtaCalls = append(runtaCalls, operation+":"+params.SessionID+":"+runtimeID)
+		runtaMu.Unlock()
+		return map[string]any{"backend": "runta", "op": operation, "session_id": params.SessionID}, nil
+	}
+	controller.Prepare = func(context.Context, account.Principal, io.Writer) error { return nil }
+	handlers := controller.Handlers()
+
+	// Enable Fenbase and create a session on ctx-a.
+	if _, err := handlers["settings.set"](ctx, json.RawMessage(`{"fenbase":true}`)); err != nil {
+		t.Fatal(err)
+	}
+	fb := services.activeFenbase()
+	if fb == nil {
+		t.Fatal("expected active fenbase after enable")
+	}
+	var created agentservice.Session
+	if err := fb.current().Call(ctx, "session.create", "", map[string]string{"harness": "codex"}, &created); err != nil {
+		t.Fatal(err)
+	}
+	normID := normalizeFenbaseSessionID(created.ID)
+
+	// List Fenbase sessions explicitly to populate cache and ownership binding.
+	listRes, err := handlers["sessions.list"](ctx, json.RawMessage(`{"backend":"fenbase"}`))
+	if err != nil {
+		t.Fatalf("fenbase list: %v", err)
+	}
+	if listRes.(map[string]any)["runtime_id"] != "fenbase:ctx-a" {
+		t.Fatalf("unexpected runtime_id: %+v", listRes)
+	}
+	if cached, _, cachedRuntime := fb.cachedSessionListing(); cached == nil || cachedRuntime != "fenbase:ctx-a" {
+		t.Fatalf("expected cached listing for fenbase:ctx-a, got %v %q", cached != nil, cachedRuntime)
+	}
+
+	// Reading S1 bound to ctx-a succeeds on Fenbase without hitting Runta.
+	if _, err := handlers["sessions.read"](ctx, json.RawMessage(`{"session_id":"`+normID+`","expected_runtime_id":"fenbase:ctx-a"}`)); err != nil {
+		t.Fatalf("fenbase read on ctx-a failed: %v", err)
+	}
+
+	// Switch context from ctx-a to ctx-b: cache must clear, and S1 must be rejected
+	// with runtime_mismatch (never routed to ctx-b or Runta).
+	if _, err := handlers["fenbase.use"](ctx, json.RawMessage(`{"name":"ctx-b"}`)); err != nil {
+		t.Fatalf("fenbase.use ctx-b: %v", err)
+	}
+	if cached, _, _ := fb.cachedSessionListing(); cached != nil {
+		t.Fatal("expected Fenbase session list cache cleared after context switch")
+	}
+	var fault *control.Fault
+	for _, tc := range []struct {
+		method string
+		params string
+	}{
+		{"sessions.read", `{"session_id":"` + normID + `","expected_runtime_id":"fenbase:ctx-a"}`},
+		{"sessions.send", `{"session_id":"` + normID + `","expected_runtime_id":"fenbase:ctx-a","text":"hello"}`},
+		{"sessions.stop", `{"session_id":"` + normID + `","expected_runtime_id":"fenbase:ctx-a"}`},
+		// Even without expected_runtime_id, ownership remembers S1 belongs to ctx-a.
+		{"sessions.stop", `{"session_id":"` + normID + `"}`},
+		{"sessions.send", `{"session_id":"` + normID + `","text":"hello"}`},
+	} {
+		if _, err := handlers[tc.method](ctx, json.RawMessage(tc.params)); !errors.As(err, &fault) || fault.Code != "runtime_mismatch" {
+			t.Fatalf("%s(%s) after context switch = %v, want runtime_mismatch", tc.method, tc.params, err)
+		}
+	}
+
+	// Switch back to ctx-a, refresh cache, then turn the Fenbase switch OFF.
+	if _, err := handlers["fenbase.use"](ctx, json.RawMessage(`{"name":"ctx-a"}`)); err != nil {
+		t.Fatalf("fenbase.use ctx-a: %v", err)
+	}
+	if _, err := handlers["sessions.list"](ctx, json.RawMessage(`{"backend":"fenbase"}`)); err != nil {
+		t.Fatalf("fenbase list ctx-a: %v", err)
+	}
+	if _, err := handlers["settings.set"](ctx, json.RawMessage(`{"fenbase":false}`)); err != nil {
+		t.Fatalf("disable fenbase: %v", err)
+	}
+
+	// Cache must be cleared and link disconnected.
+	if cached, _, _ := fb.cachedSessionListing(); cached != nil {
+		t.Fatal("expected Fenbase session list cache cleared on disable")
+	}
+	if fb.current() != nil {
+		t.Fatal("expected Fenbase link disconnected on disable")
+	}
+
+	// After disabling, operations on S1 (with or without expected_runtime_id) must
+	// fail with fenbase_disabled (Retryable:false on send) and NEVER cross over to Runta.
+	for _, tc := range []struct {
+		method string
+		params string
+	}{
+		{"sessions.read", `{"session_id":"` + normID + `","expected_runtime_id":"fenbase:ctx-a"}`},
+		{"sessions.send", `{"session_id":"` + normID + `","expected_runtime_id":"fenbase:ctx-a","text":"no-replay"}`},
+		{"sessions.stop", `{"session_id":"` + normID + `","expected_runtime_id":"fenbase:ctx-a"}`},
+		{"sessions.send", `{"session_id":"` + normID + `","text":"no-replay"}`},
+		{"sessions.stop", `{"session_id":"` + normID + `"}`},
+		{"sessions.resume", `{"session_id":"` + normID + `"}`},
+	} {
+		_, err := handlers[tc.method](ctx, json.RawMessage(tc.params))
+		if !errors.As(err, &fault) || fault.Code != "fenbase_disabled" {
+			t.Fatalf("%s(%s) after disable = %v, want fenbase_disabled", tc.method, tc.params, err)
+		}
+		if tc.method == "sessions.send" && fault.Retryable {
+			t.Fatalf("sessions.send after disable must not be retryable: %+v", fault)
+		}
+	}
+	runtaMu.Lock()
+	gotRunta := append([]string(nil), runtaCalls...)
+	runtaMu.Unlock()
+	if len(gotRunta) != 0 {
+		t.Fatalf("Fenbase session operations crossed over to Runta: %v", gotRunta)
+	}
+
+	// Credentials and config files must be preserved intact, and remote session S1
+	// on srvA must NOT have been stopped when disabling Fenbase.
+	cfgAfter, err := os.ReadFile(fenbaselink.ConfigPath(home))
+	if err != nil || !bytes.Equal(cfgBefore, cfgAfter) {
+		t.Fatalf("config file changed on disable: err=%v", err)
+	}
+	credAfter, err := os.ReadFile(fenbaselink.CredentialsPath(home))
+	if err != nil || !bytes.Equal(credBefore, credAfter) {
+		t.Fatalf("credentials file changed on disable: err=%v", err)
+	}
+	remoteSession, exists := srvA.store.Snapshot().Sessions[created.ID]
+	if !exists || remoteSession.State == "stopped" {
+		t.Fatalf("remote Fenbase session was deleted or stopped on disable: exists=%v state=%q", exists, remoteSession.State)
+	}
+}
+
+func TestFenbaseWaitCancelledImmediatelyOnDisable(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv(fenbaselink.EnvConfig, "")
+	t.Setenv(fenbaselink.EnvURI, "")
+	t.Setenv(fenbaselink.EnvContext, "")
+
+	fbSrv := startTestFenbaseServer(t, "demo")
+	if _, err := fenbaselink.Login(home, fbSrv.uri, "ctx-a", true, "manual"); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	settings := newDesktopSettingsWithMagpie(home, func() bool { return false })
+	manager := account.New(ctx, account.FileCredentials{Path: filepath.Join(home, "creds")}, "")
+	services := newDaemonServices(home, manager)
+	controller := registerControlApplication(ctx, services, "/bin/true", settings, audit.NewStore(home))
+	handlers := controller.Handlers()
+
+	if _, err := handlers["settings.set"](ctx, json.RawMessage(`{"fenbase":true}`)); err != nil {
+		t.Fatal(err)
+	}
+	initial, err := handlers["sessions.wait"](ctx, json.RawMessage(`{"backend":"fenbase","since":"","wait_ms":1000}`))
+	if err != nil {
+		t.Fatalf("initial fenbase wait: %v", err)
+	}
+	stamp, _ := initial.(map[string]any)["stamp"].(string)
+	if stamp == "" {
+		t.Fatal("initial fenbase wait returned empty stamp")
+	}
+
+	done := make(chan error, 1)
+	started := time.Now()
+	go func() {
+		_, waitErr := handlers["sessions.wait"](ctx, json.RawMessage(`{"backend":"fenbase","since":"`+stamp+`","wait_ms":15000}`))
+		done <- waitErr
+	}()
+
+	time.Sleep(80 * time.Millisecond)
+	if _, err := handlers["settings.set"](ctx, json.RawMessage(`{"fenbase":false}`)); err != nil {
+		t.Fatalf("disable fenbase during wait: %v", err)
+	}
+
+	select {
+	case err := <-done:
+		elapsed := time.Since(started)
+		var fault *control.Fault
+		if !errors.As(err, &fault) || fault.Code != "fenbase_disabled" {
+			t.Fatalf("in-flight sessions.wait returned %v, want fenbase_disabled", err)
+		}
+		if elapsed > 3*time.Second {
+			t.Fatalf("in-flight sessions.wait took %v to cancel on disable", elapsed)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("in-flight sessions.wait did not cancel when Fenbase was disabled")
+	}
+}
+
+func TestFenbaseStartForwardsShellModelProjectToSessionCreate(t *testing.T) {
+	// Against the real Fenbase server, verify shell, model, and project all reach
+	// session.create and return the server's explicit not_supported error (never
+	// hardcoded-rejected client-side for shell, and never silently dropping model
+	// or project).
+	home := t.TempDir()
+	t.Setenv(fenbaselink.EnvConfig, "")
+	t.Setenv(fenbaselink.EnvURI, "")
+	t.Setenv(fenbaselink.EnvContext, "")
+
+	fbSrv := startTestFenbaseServer(t, "demo")
+	if _, err := fenbaselink.Login(home, fbSrv.uri, "ctx-a", true, "manual"); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	h := &fenbaseControl{home: home, ctx: ctx, enabled: func() bool { return true }, changed: make(chan struct{})}
+	h.ensureRunContext()
+	h.reload()
+	defer h.disableAndDisconnect()
+
+	for _, tc := range []struct {
+		name    string
+		payload string
+		wantMsg string
+	}{
+		{"shell", `{"backend":"fenbase","agent":"shell"}`, "shell"},
+		{"model", `{"backend":"fenbase","agent":"codex","model":"gpt-5"}`, "model"},
+		{"project", `{"backend":"fenbase","agent":"codex","project":"proj-1"}`, "project"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, handled, err := h.startSession(ctx, json.RawMessage(tc.payload))
+			var fault *control.Fault
+			if !handled || !errors.As(err, &fault) || fault.Code != "not_supported" {
+				t.Fatalf("startSession(%s) = handled:%v err:%v, want not_supported", tc.name, handled, err)
+			}
+			if !strings.Contains(strings.ToLower(fault.Message), tc.wantMsg) {
+				t.Fatalf("startSession(%s) message = %q, want mention of %q", tc.name, fault.Message, tc.wantMsg)
+			}
+		})
+	}
+}

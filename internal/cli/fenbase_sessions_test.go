@@ -147,22 +147,42 @@ func TestFenbaseControlSessionsRoundTrip(t *testing.T) {
 	h.reload()
 	defer h.replace(nil, "")
 
-	// Plain cloud shell is rejected cleanly on Fenbase.
-	_, handled, err := h.startSession(ctx, json.RawMessage(`{"agent":"shell"}`))
-	if !handled || err == nil {
-		t.Fatalf("shell start = handled:%v err:%v", handled, err)
+	// Without explicit backend:"fenbase", Fenbase handlers return handled=false
+	// so normal sessions stay on the legacy Runta backend.
+	if _, handled, err := h.handleSession(ctx, "list", json.RawMessage(`{}`)); handled || err != nil {
+		t.Fatalf("implicit list = handled:%v err:%v, want fallback", handled, err)
 	}
-	var fault *control.Fault
-	if !asControlFault(err, &fault) || fault.Code != "not_supported" {
-		t.Fatalf("expected not_supported fault, got %v", err)
+	if _, handled, err := h.waitSessions(ctx, json.RawMessage(`{"since":"","wait_ms":1000}`)); handled || err != nil {
+		t.Fatalf("implicit wait = handled:%v err:%v, want fallback", handled, err)
+	}
+	if _, handled, err := h.startSession(ctx, json.RawMessage(`{"agent":"shell"}`)); handled || err != nil {
+		t.Fatalf("implicit shell start = handled:%v err:%v, want fallback", handled, err)
 	}
 
-	// Create a session directly on Fenbase and list it via handleSession + waitSessions.
+	// Explicit experimental start forwards shell/model/project to session.create
+	// and surfaces explicit not_supported when the server does not support them
+	// (never silently dropping model or project).
+	for _, raw := range []string{
+		`{"backend":"fenbase","agent":"shell"}`,
+		`{"backend":"fenbase","agent":"codex","model":"gpt-5"}`,
+		`{"backend":"fenbase","agent":"codex","project":"proj-1"}`,
+	} {
+		_, handled, err := h.startSession(ctx, json.RawMessage(raw))
+		if !handled || err == nil {
+			t.Fatalf("startSession(%s) = handled:%v err:%v", raw, handled, err)
+		}
+		var fault *control.Fault
+		if !asControlFault(err, &fault) || fault.Code != "not_supported" {
+			t.Fatalf("startSession(%s) = %v, want not_supported fault", raw, err)
+		}
+	}
+
+	// Create a session directly on Fenbase and list it via explicit handleSession + waitSessions.
 	var created agentservice.Session
 	if err := h.current().Call(ctx, "session.create", "", map[string]string{"harness": "codex"}, &created); err != nil {
 		t.Fatal(err)
 	}
-	res, handled, err := h.handleSession(ctx, "list", nil)
+	res, handled, err := h.handleSession(ctx, "list", json.RawMessage(`{"backend":"fenbase"}`))
 	if !handled || err != nil {
 		t.Fatalf("list = handled:%v err:%v", handled, err)
 	}
@@ -172,7 +192,7 @@ func TestFenbaseControlSessionsRoundTrip(t *testing.T) {
 		t.Fatalf("unexpected terminals: %+v", terminals)
 	}
 
-	waited, handled, err := h.waitSessions(ctx, json.RawMessage(`{"since":"","wait_ms":1000}`))
+	waited, handled, err := h.waitSessions(ctx, json.RawMessage(`{"backend":"fenbase","since":"","wait_ms":1000}`))
 	if !handled || err != nil {
 		t.Fatalf("waitSessions = handled:%v err:%v", handled, err)
 	}
@@ -180,17 +200,22 @@ func TestFenbaseControlSessionsRoundTrip(t *testing.T) {
 		t.Fatal("waitSessions did not return stamp")
 	}
 
-	// Stopping via handleSession succeeds and updates Fenbase.
+	// Stopping via handleSession succeeds (bound by session ownership even without backend:"fenbase").
 	if _, handled, err := h.handleSession(ctx, "stop", json.RawMessage(`{"session_id":"`+normalizeFenbaseSessionID(created.ID)+`"}`)); !handled || err != nil {
 		t.Fatalf("stop = handled:%v err:%v", handled, err)
 	}
 
-	// Logging out of Fenbase restores fallback (handled=false).
+	// Logging out of Fenbase disconnects it: implicit requests fall back, while
+	// explicit backend:"fenbase" returns fenbase_not_connected (never crossing to Runta).
 	if err := fenbaselink.Delete(home, "local-demo"); err != nil {
 		t.Fatal(err)
 	}
-	if _, handled, err := h.handleSession(ctx, "list", nil); handled || err != nil {
-		t.Fatalf("after logout: handled:%v err:%v", handled, err)
+	if _, handled, err := h.handleSession(ctx, "list", json.RawMessage(`{}`)); handled || err != nil {
+		t.Fatalf("after logout implicit list: handled:%v err:%v", handled, err)
+	}
+	var fault *control.Fault
+	if _, handled, err := h.handleSession(ctx, "list", json.RawMessage(`{"backend":"fenbase"}`)); !handled || !asControlFault(err, &fault) || fault.Code != "fenbase_not_connected" {
+		t.Fatalf("after logout explicit list: handled:%v err:%v, want fenbase_not_connected", handled, err)
 	}
 }
 

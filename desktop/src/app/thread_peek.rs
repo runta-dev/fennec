@@ -217,7 +217,10 @@ fn run_element(run: Run) -> Div {
 
 fn read_screen(session: &Session, core: Option<Arc<Core>>) -> anyhow::Result<Screen> {
     if let Some(address) = session.address.strip_prefix("cloud:") {
-        let params = json!({"session_id": session.name, "address": address});
+        let mut params = json!({"session_id": session.name, "address": address});
+        if !session.runtime_id.is_empty() {
+            params["expected_runtime_id"] = json!(session.runtime_id);
+        }
         // Older Fennec services only read the text.
         let read = crate::control::call("sessions.peek", params.clone())
             .or_else(|_| crate::control::call("sessions.read", params))?;

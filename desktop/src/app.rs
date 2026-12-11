@@ -2224,8 +2224,8 @@ impl FennecWindow {
         let address = key.clone();
         let root = self.layout.members.get(&key).or_else(|| self.sessions.iter().find(|s| s.address == key));
         let thread = root.filter(|s| !s.project.is_empty()).and_then(|s| s.request.map(|number| (board::Scope(s.board_scope.clone()), s.project.clone(), number, s.name.clone())));
-        let remote_name = if remote {
-            root.map(|s| s.name.clone())
+        let remote_target = if remote {
+            root.map(|s| (s.name.clone(), s.runtime_id.clone()))
         } else {
             None
         };
@@ -2246,7 +2246,7 @@ impl FennecWindow {
                     if stopped["scheduled"].as_bool()==Some(true) { return anyhow::Ok(None); }
                 }
                 let promoted=if let Some((name,child))=promotion{Some(core.call("terminal.label",serde_json::json!({"terminal":child,"labels":{"fennec.session":name,"fennec.agent":"shell","fennec.shell-of":""}}))?)}else{None};
-                if let Some(name)=remote_name{crate::control::call("sessions.stop",serde_json::json!({"session_id":name}))?;}else{core.call("terminal.kill",serde_json::json!({"terminal":address}))?;}
+                if let Some((name,runtime_id))=remote_target{let params=if runtime_id.is_empty(){serde_json::json!({"session_id":name})}else{serde_json::json!({"session_id":name,"expected_runtime_id":runtime_id})};crate::control::call("sessions.stop",params)?;}else{core.call("terminal.kill",serde_json::json!({"terminal":address}))?;}
                 anyhow::Ok(promoted)
             }).await;
             let _=this.update_in(cx,|this,window,cx|match result{

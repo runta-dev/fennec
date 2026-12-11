@@ -33,6 +33,9 @@ pub struct Session {
     pub activity: String,
     /// When the status last changed, in ms since the epoch.
     pub since_ms: u64,
+    /// Authoritative runtime identity this session came from (e.g. Runta
+    /// runtime ID or `"fenbase:<context>"`), bound to the session itself.
+    pub runtime_id: String,
 }
 
 impl Session {
@@ -42,6 +45,12 @@ impl Session {
         } else {
             self.name.clone()
         }
+    }
+
+    pub fn fenbase_context(&self) -> Option<&str> {
+        self.runtime_id
+            .strip_prefix("fenbase:")
+            .filter(|context| !context.is_empty())
     }
 }
 
@@ -203,6 +212,11 @@ pub fn from_terminals(terminals: &[Value]) -> Vec<Session> {
                     .as_u64()
                     .or_else(|| t["created_ms"].as_u64())
                     .unwrap_or(0),
+                runtime_id: t["runtime_id"]
+                    .as_str()
+                    .or_else(|| labels["fennec.runtime"].as_str())
+                    .unwrap_or_default()
+                    .to_owned(),
             })
         })
         .collect();

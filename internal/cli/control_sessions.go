@@ -188,17 +188,26 @@ const maxSessionsWait = 20 * time.Second
 // every 2 s; now one call is held until the sessions change.
 func installSessionsWait(s *daemonServices, c *controlplane.Controller) {
 	c.Additional["sessions.wait"] = func(ctx context.Context, raw json.RawMessage) (any, error) {
-		if fb := s.activeFenbase(); fb != nil {
-			if value, handled, err := fb.waitSessions(ctx, raw); handled {
-				return value, err
-			}
-		}
 		var params struct {
-			Since  string `json:"since"`
-			WaitMS int    `json:"wait_ms"`
+			Backend           string `json:"backend"`
+			ExpectedRuntimeID string `json:"expected_runtime_id"`
+			Since             string `json:"since"`
+			WaitMS            int    `json:"wait_ms"`
 		}
 		if len(raw) > 0 && json.Unmarshal(raw, &params) != nil || params.WaitMS < 0 {
 			return nil, &control.Fault{Code: "invalid_params", Message: "Invalid session wait"}
+		}
+		targetsFenbase, routeErr := classifyExplicitSessionBackend(params.Backend, params.ExpectedRuntimeID)
+		if routeErr != nil {
+			return nil, routeErr
+		}
+		if targetsFenbase {
+			fb := s.activeFenbase()
+			if fb == nil {
+				return nil, fenbaseDisabledFault()
+			}
+			value, _, err := fb.waitSessions(ctx, raw)
+			return value, err
 		}
 		s.mu.Lock()
 		channel, ready := s.channel, s.brokerReady

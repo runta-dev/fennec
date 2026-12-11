@@ -95,18 +95,118 @@ func TestFenbaseSessionHookBypassesRuntaLoginAndCloudPause(t *testing.T) {
 		t.Fatalf("FenbaseSession called %d times while disabled", fenbaseCalls)
 	}
 
-	// Enabling the switch allows active Fenbase sessions to handle requests.
+	// Enabling the switch alone must NOT hijack normal sessions.* requests
+	// (e.g. Menubar or normal Desktop): they still hit cloudPaused/Runta login.
 	fenbaseEnabled = true
-	got, err := handlers["sessions.list"](ctx, json.RawMessage(`{}`))
+	if _, err := handlers["sessions.list"](ctx, json.RawMessage(`{}`)); !errors.As(err, &fault) || fault.Code != "cloud_disabled" {
+		t.Fatalf("expected cloud_disabled for normal sessions.list even when Fenbase is enabled, got %v", err)
+	}
+	if fenbaseCalls != 0 {
+		t.Fatalf("FenbaseSession called %d times for normal sessions.list", fenbaseCalls)
+	}
+
+	// Explicit backend:"fenbase" (or fenbase:<ctx> runtime_id) routes to Fenbase
+	// and bypasses Runta cloudPaused/login while enabled and active.
+	got, err := handlers["sessions.list"](ctx, json.RawMessage(`{"backend":"fenbase"}`))
 	if err != nil {
-		t.Fatalf("Fenbase sessions.list failed while signed out/paused: %v", err)
+		t.Fatalf("explicit Fenbase sessions.list failed while signed out/paused: %v", err)
 	}
 	if got.(map[string]any)["source"] != "fenbase" {
 		t.Fatalf("unexpected result: %+v", got)
 	}
 	fenbaseActive = false
-	if _, err := handlers["sessions.list"](ctx, json.RawMessage(`{}`)); err == nil {
+	if _, err := handlers["sessions.list"](ctx, json.RawMessage(`{"backend":"fenbase"}`)); err == nil {
 		t.Fatal("expected fallback to reject when Fenbase is inactive and cloud is paused")
+	}
+}
+
+func TestSessionRoutingIsolatesLegacyAndFenbaseSessions(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	manager := account.New(ctx, &testCredentials{token: "private"}, "")
+	if err := manager.Restore(ctx); err != nil {
+		t.Fatal(err)
+	}
+	fenbaseEnabled := true
+	fenbaseActive := true
+	var runtaOps []string
+	var fenbaseOps []string
+	ownedFenbase := map[string]bool{"11111111111141118111111111111111": true}
+
+	c := &Controller{
+		Account: manager,
+		Session: func(_ context.Context, _ account.Principal, runtimeID, operation string, params SessionParams) (any, error) {
+			runtaOps = append(runtaOps, operation+":"+params.SessionID+":"+runtimeID)
+			return map[string]any{"backend": "runta", "op": operation}, nil
+		},
+		FenbaseEnabled:      func() bool { return fenbaseEnabled },
+		FenbaseActive:       func() bool { return fenbaseActive },
+		FenbaseSessionOwned: func(id string) bool { return ownedFenbase[id] },
+		FenbaseSession: func(_ context.Context, operation string, raw json.RawMessage) (any, bool, error) {
+			fenbaseOps = append(fenbaseOps, operation)
+			return map[string]any{"backend": "fenbase", "op": operation}, true, nil
+		},
+	}
+	c.runtime = RuntimeState{Epoch: manager.Snapshot().Epoch, RuntimeID: "rt-runta", Stage: "ready"}
+	handlers := c.Handlers()
+
+	// With Fenbase enabled AND active, all normal sessions.* (without explicit
+	// backend:"fenbase" or fenbase: runtime) must stay on the legacy Runta backend.
+	for _, tc := range []struct {
+		method string
+		params string
+	}{
+		{"sessions.list", `{}`},
+		{"sessions.refresh", `{}`},
+		{"sessions.read", `{"session_id":"calm-fox"}`},
+		{"sessions.send", `{"session_id":"calm-fox","text":"hello"}`},
+		{"sessions.stop", `{"session_id":"calm-fox"}`},
+		{"sessions.resume", `{"session_id":"calm-fox"}`},
+	} {
+		got, err := handlers[tc.method](ctx, json.RawMessage(tc.params))
+		if err != nil {
+			t.Fatalf("%s failed: %v", tc.method, err)
+		}
+		if got.(map[string]any)["backend"] != "runta" {
+			t.Fatalf("%s routed to %v, want runta", tc.method, got)
+		}
+	}
+	if len(fenbaseOps) != 0 {
+		t.Fatalf("Fenbase handler unexpectedly called for legacy sessions: %v", fenbaseOps)
+	}
+
+	// A session owned by Fenbase routes to Fenbase even without explicit backend.
+	got, err := handlers["sessions.stop"](ctx, json.RawMessage(`{"session_id":"11111111111141118111111111111111"}`))
+	if err != nil || got.(map[string]any)["backend"] != "fenbase" {
+		t.Fatalf("owned Fenbase stop = %v, %v", got, err)
+	}
+
+	// Turning Fenbase off must reject both explicit and owned Fenbase sessions
+	// with fenbase_disabled, never crossing over to Runta.
+	fenbaseEnabled = false
+	beforeRunta := len(runtaOps)
+	var fault *control.Fault
+	for _, tc := range []struct {
+		method string
+		params string
+	}{
+		{"sessions.list", `{"backend":"fenbase"}`},
+		{"sessions.send", `{"session_id":"11111111111141118111111111111111","expected_runtime_id":"fenbase:demo","text":"hi"}`},
+		{"sessions.stop", `{"session_id":"11111111111141118111111111111111"}`},
+		{"sessions.read", `{"session_id":"11111111111141118111111111111111"}`},
+		{"sessions.resume", `{"session_id":"11111111111141118111111111111111"}`},
+	} {
+		if _, err := handlers[tc.method](ctx, json.RawMessage(tc.params)); !errors.As(err, &fault) || fault.Code != "fenbase_disabled" {
+			t.Fatalf("%s while disabled = %v, want fenbase_disabled", tc.method, err)
+		}
+	}
+	if len(runtaOps) != beforeRunta {
+		t.Fatalf("Fenbase operations crossed over to Runta after disable: %v", runtaOps[beforeRunta:])
+	}
+
+	// Conflicting backend + expected_runtime_id is rejected as runtime_mismatch.
+	if _, err := handlers["sessions.stop"](ctx, json.RawMessage(`{"session_id":"calm-fox","backend":"runta","expected_runtime_id":"fenbase:demo"}`)); !errors.As(err, &fault) || fault.Code != "runtime_mismatch" {
+		t.Fatalf("conflicting backend/runtime = %v, want runtime_mismatch", err)
 	}
 }
 

@@ -101,6 +101,7 @@ fn window(cx: &mut TestAppContext) -> (Entity<FennecWindow>, &mut VisualTestCont
             state: State::Working,
             activity: String::new(),
             since_ms: 0,
+            runtime_id: String::new(),
         }];
         app.route = Some(Route::Project("fennec".into()));
         // Shown as loaded, so no poll replaces the channel.

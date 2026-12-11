@@ -1023,19 +1023,28 @@ func installBoard(ctx context.Context, s *daemonServices, c *controlplane.Contro
 	// sessions.start opens a session on the cloud computer from the desktop
 	// window's New session: no Mac folder, optionally in a project.
 	c.Additional["sessions.start"] = func(ctx context.Context, raw json.RawMessage) (_ any, resultErr error) {
-		if fb := s.activeFenbase(); fb != nil {
-			if value, handled, err := fb.startSession(ctx, raw); handled {
-				return value, err
-			}
-		}
 		var params struct {
-			Agent   string `json:"agent"`
-			Model   string `json:"model"`
-			Project string `json:"project"`
-			Message string `json:"message"`
+			Backend           string `json:"backend"`
+			ExpectedRuntimeID string `json:"expected_runtime_id"`
+			Agent             string `json:"agent"`
+			Model             string `json:"model"`
+			Project           string `json:"project"`
+			Message           string `json:"message"`
 		}
 		if json.Unmarshal(raw, &params) != nil {
 			return nil, &control.Fault{Code: "invalid_params", Message: "Invalid session"}
+		}
+		targetsFenbase, routeErr := classifyExplicitSessionBackend(params.Backend, params.ExpectedRuntimeID)
+		if routeErr != nil {
+			return nil, routeErr
+		}
+		if targetsFenbase {
+			fb := s.activeFenbase()
+			if fb == nil {
+				return nil, fenbaseDisabledFault()
+			}
+			value, _, err := fb.startSession(ctx, raw)
+			return value, err
 		}
 		if params.Agent != launcher.ShellAgent {
 			done := telemetry.BeginOnboarding("session_request", params.Agent)

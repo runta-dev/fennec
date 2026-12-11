@@ -349,6 +349,8 @@ func (server *Server) dispatch(connection *peer, message Message) (any, error) {
 		Name         string           `json:"name"`
 		User         string           `json:"user"`
 		Harness      string           `json:"harness"`
+		Model        string           `json:"model"`
+		Project      string           `json:"project"`
 		Text         string           `json:"text"`
 		After        uint64           `json:"after"`
 		Path         string           `json:"path"`
@@ -581,7 +583,16 @@ func (server *Server) dispatch(connection *peer, message Message) (any, error) {
 		}
 		return sessions, nil
 	case "session.create":
+		if strings.TrimSpace(input.Model) != "" {
+			return nil, errors.New("not_supported: model selection is not supported on Fenbase yet")
+		}
+		if strings.TrimSpace(input.Project) != "" {
+			return nil, errors.New("not_supported: project binding is not supported on Fenbase yet")
+		}
 		if !knownHarness(input.Harness) {
+			if input.Harness == "shell" {
+				return nil, errors.New("not_supported: shell harness is not supported on Fenbase yet")
+			}
 			return nil, errors.New("unknown harness")
 		}
 		session := Session{Workspace: workspace.ID, Harness: input.Harness, Owner: current.ID, State: "created", Created: time.Now().UTC()}

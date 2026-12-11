@@ -11,6 +11,7 @@ import (
 	"fennec/internal/telemetry"
 	"io"
 	"regexp"
+	"strings"
 	"time"
 )
 
@@ -20,11 +21,6 @@ type SessionParams = agentservice.SessionParams
 
 func (c *Controller) sessionHandler(operation string) control.Handler {
 	return func(ctx context.Context, raw json.RawMessage) (result any, resultErr error) {
-		if fenbaseSession := c.fenbaseSessionHandler(); fenbaseSession != nil {
-			if value, handled, err := fenbaseSession(ctx, operation, raw); handled {
-				return value, err
-			}
-		}
 		var params SessionParams
 		if len(raw) > 0 && string(raw) != "null" {
 			decoder := json.NewDecoder(bytes.NewReader(raw))
@@ -35,6 +31,26 @@ func (c *Controller) sessionHandler(operation string) control.Handler {
 			if err := decoder.Decode(new(any)); err != io.EOF {
 				return nil, &control.Fault{Code: "invalid_params", Message: "Invalid session parameters"}
 			}
+		}
+		if params.Backend != "" && params.Backend != "runta" && params.Backend != "fenbase" {
+			return nil, &control.Fault{Code: "invalid_params", Message: "Invalid session backend"}
+		}
+		isFenbaseRuntime := strings.HasPrefix(params.ExpectedRuntimeID, "fenbase:")
+		if (params.Backend == "fenbase" && params.ExpectedRuntimeID != "" && !isFenbaseRuntime) ||
+			(params.Backend == "runta" && isFenbaseRuntime) {
+			return nil, &control.Fault{Code: "runtime_mismatch", Message: "Session runtime mismatch"}
+		}
+		targetsFenbase := params.Backend == "fenbase" || isFenbaseRuntime
+		if !targetsFenbase && params.Backend == "" && params.ExpectedRuntimeID == "" && isSessionScopedOperation(operation) && params.SessionID != "" {
+			targetsFenbase = c.fenbaseSessionOwned(params.SessionID)
+		}
+		if targetsFenbase {
+			if fenbaseSession := c.fenbaseSessionHandler(); fenbaseSession != nil {
+				if value, handled, err := fenbaseSession(ctx, operation, raw); handled {
+					return value, err
+				}
+			}
+			return nil, &control.Fault{Code: "fenbase_disabled", Message: "Fenbase is disabled"}
 		}
 		if operation != "list" && operation != "refresh" && !sessionid.Valid(params.SessionID) {
 			return nil, &control.Fault{Code: "invalid_params", Message: "Session identity required"}

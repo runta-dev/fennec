@@ -29,10 +29,16 @@ type fenbaseControl struct {
 	syncMu      sync.Mutex
 	cleanupOnce sync.Once
 
-	mu      sync.Mutex
-	link    *fenbaselink.Link
-	stamp   string
-	changed chan struct{}
+	mu            sync.Mutex
+	link          *fenbaselink.Link
+	stamp         string
+	changed       chan struct{}
+	runCtx        context.Context
+	runCancel     context.CancelFunc
+	cachedListing map[string]any
+	cachedStamp   string
+	cachedRuntime string
+	sessionOwners map[string]string
 }
 
 func fenbaseDisabledFault() error {
@@ -61,6 +67,7 @@ func installFenbase(ctx context.Context, services *daemonServices, controller *c
 		changed:    make(chan struct{}),
 	}
 	controller.SetFenbase(enabled, nil, nil)
+	controller.FenbaseSessionOwned = h.ownsSession
 	controller.Additional["fenbase.status"] = h.status
 	controller.Additional["fenbase.connect"] = h.connect
 	controller.Additional["fenbase.use"] = h.use
@@ -84,13 +91,14 @@ func (h *fenbaseControl) syncEnabled() {
 		if h.controller != nil {
 			h.controller.SetFenbase(h.isEnabled, nil, nil)
 		}
-		h.replace(nil, "")
+		h.disableAndDisconnect()
 		return
 	}
+	h.ensureRunContext()
 	h.cleanupOnce.Do(func() {
 		go func() {
 			<-h.ctx.Done()
-			h.replace(nil, "")
+			h.disableAndDisconnect()
 		}()
 	})
 	if h.services != nil {
@@ -100,6 +108,43 @@ func (h *fenbaseControl) syncEnabled() {
 		h.controller.SetFenbase(h.isEnabled, h.active, h.handleSession)
 	}
 	h.reload()
+}
+
+func (h *fenbaseControl) ensureRunContext() context.Context {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.runCtx == nil || h.runCtx.Err() != nil {
+		base := h.ctx
+		if base == nil {
+			base = context.Background()
+		}
+		h.runCtx, h.runCancel = context.WithCancel(base)
+	}
+	return h.runCtx
+}
+
+// disableAndDisconnect cancels every in-flight Fenbase wait/poll/call,
+// disconnects the active Link, clears the Fenbase session list cache, and
+// leaves credentials/config files and remote sessions untouched.
+func (h *fenbaseControl) disableAndDisconnect() {
+	h.mu.Lock()
+	cancel := h.runCancel
+	h.runCtx, h.runCancel = nil, nil
+	previous := h.link
+	h.link, h.stamp = nil, ""
+	h.cachedListing, h.cachedStamp, h.cachedRuntime = nil, "", ""
+	changed := h.changed
+	h.changed = make(chan struct{})
+	h.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	if changed != nil {
+		close(changed)
+	}
+	if previous != nil {
+		previous.Close()
+	}
 }
 
 func (h *fenbaseControl) reloadHandler(context.Context, json.RawMessage) (any, error) {
@@ -114,8 +159,16 @@ func (h *fenbaseControl) replace(link *fenbaselink.Link, stamp string) {
 	h.mu.Lock()
 	previous := h.link
 	h.link, h.stamp = link, stamp
+	h.cachedListing, h.cachedStamp, h.cachedRuntime = nil, "", ""
 	changed := h.changed
 	h.changed = make(chan struct{})
+	linkCtx := h.runCtx
+	if linkCtx == nil {
+		linkCtx = h.ctx
+		if linkCtx == nil {
+			linkCtx = context.Background()
+		}
+	}
 	h.mu.Unlock()
 	if changed != nil {
 		close(changed)
@@ -124,8 +177,64 @@ func (h *fenbaseControl) replace(link *fenbaselink.Link, stamp string) {
 		previous.Close()
 	}
 	if link != nil {
-		link.Start(h.ctx)
+		link.Start(linkCtx)
 	}
+}
+
+func (h *fenbaseControl) cacheSessionListing(runtimeID, stamp string, listing map[string]any) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if !h.isEnabled() {
+		return
+	}
+	h.cachedListing = listing
+	h.cachedStamp = stamp
+	h.cachedRuntime = runtimeID
+	if h.sessionOwners == nil {
+		h.sessionOwners = map[string]string{}
+	}
+	if terminals, ok := listing["terminals"].([]map[string]any); ok {
+		for _, row := range terminals {
+			if id, ok := row["id"].(string); ok && id != "" {
+				h.sessionOwners[normalizeFenbaseSessionID(id)] = runtimeID
+			}
+		}
+	}
+}
+
+func (h *fenbaseControl) recordSessionOwner(sessionID, runtimeID string) {
+	norm := normalizeFenbaseSessionID(sessionID)
+	if norm == "" || runtimeID == "" {
+		return
+	}
+	h.mu.Lock()
+	if h.sessionOwners == nil {
+		h.sessionOwners = map[string]string{}
+	}
+	h.sessionOwners[norm] = runtimeID
+	h.mu.Unlock()
+}
+
+func (h *fenbaseControl) sessionOwner(sessionID string) (string, bool) {
+	norm := normalizeFenbaseSessionID(sessionID)
+	if norm == "" {
+		return "", false
+	}
+	h.mu.Lock()
+	owner, ok := h.sessionOwners[norm]
+	h.mu.Unlock()
+	return owner, ok
+}
+
+func (h *fenbaseControl) ownsSession(sessionID string) bool {
+	_, ok := h.sessionOwner(sessionID)
+	return ok
+}
+
+func (h *fenbaseControl) cachedSessionListing() (map[string]any, string, string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.cachedListing, h.cachedStamp, h.cachedRuntime
 }
 
 func (h *fenbaseControl) notifyChanged() {
@@ -333,18 +442,24 @@ func (h *fenbaseControl) call(ctx context.Context, raw json.RawMessage) (any, er
 	if params.Operation == "session.attach" || strings.HasPrefix(params.Operation, "auth.") {
 		return nil, &control.Fault{Code: "invalid_params", Message: "operation is not available through fenbase.call"}
 	}
-	link := h.current()
-	if link == nil {
+	link, _, runCtx, ok := h.activeSessionLink()
+	if !ok {
+		if !h.isEnabled() {
+			return nil, fenbaseDisabledFault()
+		}
 		return nil, &control.Fault{Code: "fenbase_not_connected", Message: "Connect to Fenbase first"}
 	}
 	input := any(nil)
 	if len(params.Params) > 0 {
 		input = params.Params
 	}
-	callCtx, cancel := context.WithTimeout(ctx, 25*time.Second)
+	callCtx, cancel := h.operationContext(ctx, runCtx, 25*time.Second)
 	defer cancel()
 	var result json.RawMessage
 	if err := link.Call(callCtx, params.Operation, params.Session, input, &result); err != nil {
+		if !h.isEnabled() {
+			return nil, fenbaseDisabledFault()
+		}
 		var fault *control.Fault
 		if errors.As(err, &fault) {
 			return nil, fault

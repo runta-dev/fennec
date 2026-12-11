@@ -11,6 +11,7 @@ import (
 	"fennec/internal/fenbaselink"
 	"fennec/internal/launcher"
 	cloudruntime "fennec/internal/runtime"
+	"fennec/internal/sessionid"
 	"fmt"
 	"sort"
 	"strings"
@@ -19,7 +20,99 @@ import (
 	"github.com/google/uuid"
 )
 
-const fenbaseWaitPollInterval = 2 * time.Second
+const (
+	fenbaseWaitPollInterval = 2 * time.Second
+	fenbaseRuntimePrefix    = "fenbase:"
+)
+
+func classifyExplicitSessionBackend(backend, expectedRuntimeID string) (bool, error) {
+	if backend != "" && backend != "runta" && backend != "fenbase" {
+		return false, &control.Fault{Code: "invalid_params", Message: "Invalid session backend"}
+	}
+	isFenbaseRuntime := strings.HasPrefix(expectedRuntimeID, fenbaseRuntimePrefix)
+	if (backend == "fenbase" && expectedRuntimeID != "" && !isFenbaseRuntime) ||
+		(backend == "runta" && isFenbaseRuntime) {
+		return false, &control.Fault{Code: "runtime_mismatch", Message: "Session runtime mismatch"}
+	}
+	return backend == "fenbase" || isFenbaseRuntime, nil
+}
+
+func fenbaseRuntimeID(status fenbaselink.Status) string {
+	if status.Context != "" {
+		return fenbaseRuntimePrefix + status.Context
+	}
+	return fenbaseRuntimePrefix + status.Workspace
+}
+
+func (h *fenbaseControl) activeSessionLink() (*fenbaselink.Link, string, context.Context, bool) {
+	if !h.isEnabled() {
+		return nil, "", nil, false
+	}
+	h.reloadIfChanged()
+	h.mu.Lock()
+	link := h.link
+	runCtx := h.runCtx
+	if runCtx == nil {
+		runCtx = h.ctx
+	}
+	h.mu.Unlock()
+	if link == nil {
+		return nil, "", nil, false
+	}
+	if runCtx == nil {
+		runCtx = context.Background()
+	}
+	return link, fenbaseRuntimeID(link.Status()), runCtx, true
+}
+
+func (h *fenbaseControl) operationContext(ctx, runCtx context.Context, timeout time.Duration) (context.Context, context.CancelFunc) {
+	opCtx, cancel := context.WithTimeout(ctx, timeout)
+	if runCtx == nil {
+		return opCtx, cancel
+	}
+	stop := context.AfterFunc(runCtx, cancel)
+	return opCtx, func() {
+		stop()
+		cancel()
+	}
+}
+
+func (h *fenbaseControl) isFenbaseSessionTarget(operation string, raw json.RawMessage) (bool, string, error) {
+	var hint struct {
+		Backend           string `json:"backend"`
+		ExpectedRuntimeID string `json:"expected_runtime_id"`
+		SessionID         string `json:"session_id"`
+	}
+	if len(raw) > 0 && string(raw) != "null" {
+		if json.Unmarshal(raw, &hint) != nil {
+			return false, "", &control.Fault{Code: "invalid_params", Message: "Invalid session parameters"}
+		}
+	}
+	explicit, err := classifyExplicitSessionBackend(hint.Backend, hint.ExpectedRuntimeID)
+	if err != nil {
+		return true, "", err
+	}
+	if explicit {
+		return true, hint.ExpectedRuntimeID, nil
+	}
+	switch operation {
+	case "read", "peek", "send", "stop", "attach", "resume":
+		if hint.Backend == "" && hint.ExpectedRuntimeID == "" && hint.SessionID != "" {
+			if owner, ok := h.sessionOwner(hint.SessionID); ok {
+				return true, owner, nil
+			}
+		}
+	}
+	return false, "", nil
+}
+
+func isFenbaseNotSupportedError(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "not_supported") || strings.Contains(msg, "not supported") || strings.Contains(msg, "unknown harness")
+}
 
 type fenbaseSessionListPayload struct {
 	Terminals []cloudruntime.LocalTerminal `json:"terminals"`
@@ -56,11 +149,14 @@ func normalizeFenbaseSessionID(raw string) string {
 }
 
 func canonicalFenbaseSessionID(raw string) (string, error) {
-	parsed, err := uuid.Parse(strings.TrimSpace(raw))
-	if err != nil {
-		return "", &control.Fault{Code: "invalid_params", Message: "Invalid Fenbase session ID"}
+	trimmed := strings.TrimSpace(raw)
+	if parsed, err := uuid.Parse(trimmed); err == nil {
+		return parsed.String(), nil
 	}
-	return parsed.String(), nil
+	if sessionid.Valid(trimmed) {
+		return trimmed, nil
+	}
+	return "", &control.Fault{Code: "invalid_params", Message: "Invalid Fenbase session ID"}
 }
 
 // buildFenbaseListing adapts Fenbase's sessions.list payload into the
@@ -136,10 +232,7 @@ func buildFenbaseListing(status fenbaselink.Status, payload fenbaseSessionListPa
 	sort.Slice(terminals, func(i, j int) bool {
 		return terminals[i]["address"].(string) < terminals[j]["address"].(string)
 	})
-	runtimeID := "fenbase:" + status.Context
-	if status.Context == "" {
-		runtimeID = "fenbase:" + status.Workspace
-	}
+	runtimeID := fenbaseRuntimeID(status)
 	listing := map[string]any{
 		"loaded":     true,
 		"runtime_id": runtimeID,
@@ -190,30 +283,44 @@ func buildFenbaseTerminalRow(id, address, harness, state, statusState string, se
 	return row
 }
 
-func (h *fenbaseControl) fetchSessions(ctx context.Context, link *fenbaselink.Link) (map[string]any, string, error) {
-	callCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+func (h *fenbaseControl) fetchSessions(ctx context.Context, runCtx context.Context, link *fenbaselink.Link) (map[string]any, string, error) {
+	callCtx, cancel := h.operationContext(ctx, runCtx, 10*time.Second)
 	defer cancel()
 	var payload fenbaseSessionListPayload
 	if err := link.Call(callCtx, "sessions.list", "", nil, &payload); err != nil {
+		if !h.isEnabled() {
+			return nil, "", fenbaseDisabledFault()
+		}
 		return nil, "", fenbaseFault("fenbase_call_failed", err)
 	}
-	listing, stamp := buildFenbaseListing(link.Status(), payload)
+	status := link.Status()
+	listing, stamp := buildFenbaseListing(status, payload)
+	h.cacheSessionListing(fenbaseRuntimeID(status), stamp, listing)
 	return listing, stamp, nil
 }
 
-// waitSessions serves Desktop's sessions.wait long-poll when a Fenbase context
-// is active. It wakes immediately on context changes or local session
-// mutations, and polls the Fenbase connection periodically for remote changes.
+// waitSessions serves sessions.wait only when the caller explicitly selects
+// Fenbase (backend:"fenbase" or expected_runtime_id:"fenbase:<context>").
+// Disabling the Fenbase switch cancels any in-flight wait immediately.
 func (h *fenbaseControl) waitSessions(ctx context.Context, raw json.RawMessage) (any, bool, error) {
-	if _, ok := h.activeLink(); !ok {
-		return nil, false, nil
-	}
 	var params struct {
-		Since  string `json:"since"`
-		WaitMS int    `json:"wait_ms"`
+		Backend           string `json:"backend"`
+		ExpectedRuntimeID string `json:"expected_runtime_id"`
+		Since             string `json:"since"`
+		WaitMS            int    `json:"wait_ms"`
 	}
 	if len(raw) > 0 && json.Unmarshal(raw, &params) != nil || params.WaitMS < 0 {
 		return nil, true, &control.Fault{Code: "invalid_params", Message: "Invalid session wait"}
+	}
+	targetsFenbase, routeErr := classifyExplicitSessionBackend(params.Backend, params.ExpectedRuntimeID)
+	if routeErr != nil {
+		return nil, true, routeErr
+	}
+	if !targetsFenbase {
+		return nil, false, nil
+	}
+	if !h.isEnabled() {
+		return nil, true, fenbaseDisabledFault()
 	}
 	wait := min(time.Duration(params.WaitMS)*time.Millisecond, maxSessionsWait)
 	if params.Since == "" {
@@ -221,12 +328,24 @@ func (h *fenbaseControl) waitSessions(ctx context.Context, raw json.RawMessage) 
 	}
 	deadline := time.Now().Add(wait)
 	for {
-		link, ok := h.activeLink()
+		if !h.isEnabled() {
+			return nil, true, fenbaseDisabledFault()
+		}
+		link, runtimeID, runCtx, ok := h.activeSessionLink()
 		if !ok {
-			return nil, false, nil
+			if !h.isEnabled() {
+				return nil, true, fenbaseDisabledFault()
+			}
+			return nil, true, &control.Fault{Code: "fenbase_not_connected", Message: "Connect to Fenbase first"}
+		}
+		if params.ExpectedRuntimeID != "" && params.ExpectedRuntimeID != runtimeID {
+			return nil, true, &control.Fault{Code: "runtime_mismatch", Message: "Session runtime mismatch"}
 		}
 		changed := h.changes()
-		listing, stamp, err := h.fetchSessions(ctx, link)
+		listing, stamp, err := h.fetchSessions(ctx, runCtx, link)
+		if !h.isEnabled() {
+			return nil, true, fenbaseDisabledFault()
+		}
 		if err == nil {
 			if params.Since == "" || stamp != params.Since || !time.Now().Before(deadline) {
 				listing["stamp"] = stamp
@@ -249,6 +368,12 @@ func (h *fenbaseControl) waitSessions(ctx context.Context, raw json.RawMessage) 
 		case <-ctx.Done():
 			timer.Stop()
 			return nil, true, ctx.Err()
+		case <-runCtx.Done():
+			timer.Stop()
+			if !h.isEnabled() {
+				return nil, true, fenbaseDisabledFault()
+			}
+			return nil, true, runCtx.Err()
 		case <-changed:
 			timer.Stop()
 		case <-timer.C:
@@ -256,39 +381,65 @@ func (h *fenbaseControl) waitSessions(ctx context.Context, raw json.RawMessage) 
 	}
 }
 
-// handleSession routes controlplane sessions.* calls to the active Fenbase
-// context. When no Fenbase context is current it returns handled=false so the
-// existing Runta cloud session path runs unchanged.
+// handleSession routes controlplane sessions.* calls to Fenbase ONLY when
+// explicitly selected (backend:"fenbase" or expected_runtime_id:"fenbase:...")
+// or when the session ID is bound to a Fenbase context. Normal sessions always
+// return handled=false so the existing Runta cloud path runs unchanged.
 func (h *fenbaseControl) handleSession(ctx context.Context, operation string, raw json.RawMessage) (any, bool, error) {
-	link, ok := h.activeLink()
-	if !ok {
+	targetsFenbase, expectedRuntime, routeErr := h.isFenbaseSessionTarget(operation, raw)
+	if routeErr != nil {
+		return nil, true, routeErr
+	}
+	if !targetsFenbase {
 		return nil, false, nil
+	}
+	if !h.isEnabled() {
+		return nil, true, fenbaseDisabledFault()
+	}
+	link, runtimeID, runCtx, ok := h.activeSessionLink()
+	if !ok {
+		if !h.isEnabled() {
+			return nil, true, fenbaseDisabledFault()
+		}
+		return nil, true, &control.Fault{Code: "fenbase_not_connected", Message: "Connect to Fenbase first"}
+	}
+	if expectedRuntime != "" && expectedRuntime != runtimeID {
+		return nil, true, &control.Fault{Code: "runtime_mismatch", Message: "Session runtime mismatch"}
 	}
 	switch operation {
 	case "list", "refresh":
-		listing, _, err := h.fetchSessions(ctx, link)
+		listing, _, err := h.fetchSessions(ctx, runCtx, link)
 		return listing, true, err
 	case "stop":
 		var params agentservice.SessionParams
 		if len(raw) > 0 && json.Unmarshal(raw, &params) != nil {
 			return nil, true, &control.Fault{Code: "invalid_params", Message: "Invalid session parameters"}
 		}
+		if owner, known := h.sessionOwner(params.SessionID); known && owner != runtimeID {
+			return nil, true, &control.Fault{Code: "runtime_mismatch", Message: "Session runtime mismatch"}
+		}
 		id, err := canonicalFenbaseSessionID(params.SessionID)
 		if err != nil {
 			return nil, true, err
 		}
-		callCtx, cancel := context.WithTimeout(ctx, 25*time.Second)
+		callCtx, cancel := h.operationContext(ctx, runCtx, 25*time.Second)
 		defer cancel()
 		var result json.RawMessage
 		if err := link.Call(callCtx, "session.stop", id, nil, &result); err != nil {
+			if !h.isEnabled() {
+				return nil, true, fenbaseDisabledFault()
+			}
 			return nil, true, fenbaseFault("stop_unconfirmed", err)
 		}
 		h.notifyChanged()
-		return map[string]any{"state": "finished", "session_id": params.SessionID}, true, nil
+		return map[string]any{"state": "finished", "session_id": params.SessionID, "runtime_id": runtimeID}, true, nil
 	case "send":
 		var params agentservice.SessionParams
 		if len(raw) > 0 && json.Unmarshal(raw, &params) != nil {
 			return nil, true, &control.Fault{Code: "invalid_params", Message: "Invalid session parameters"}
+		}
+		if owner, known := h.sessionOwner(params.SessionID); known && owner != runtimeID {
+			return nil, true, &control.Fault{Code: "runtime_mismatch", Message: "Session runtime mismatch"}
 		}
 		id, err := canonicalFenbaseSessionID(params.SessionID)
 		if err != nil {
@@ -297,12 +448,22 @@ func (h *fenbaseControl) handleSession(ctx context.Context, operation string, ra
 		if params.Text == "" || len(params.Text) > 1<<20 {
 			return nil, true, &control.Fault{Code: "invalid_params", Message: "Session input must contain 1-1048576 bytes"}
 		}
-		callCtx, cancel := context.WithTimeout(ctx, 25*time.Second)
+		callCtx, cancel := h.operationContext(ctx, runCtx, 25*time.Second)
 		defer cancel()
 		var result json.RawMessage
 		input := map[string]string{"text": params.Text, "operation_id": uuid.NewString()}
 		if err := link.Call(callCtx, "session.send", id, input, &result); err != nil {
-			return nil, true, fenbaseFault("fenbase_call_failed", err)
+			if !h.isEnabled() {
+				return nil, true, fenbaseDisabledFault()
+			}
+			// Never mark send retryable on failure so callers do not replay input.
+			var fault *control.Fault
+			if errors.As(err, &fault) {
+				copyFault := *fault
+				copyFault.Retryable = false
+				return nil, true, &copyFault
+			}
+			return nil, true, &control.Fault{Code: "fenbase_call_failed", Message: err.Error(), Retryable: false}
 		}
 		return result, true, nil
 	case "read":
@@ -310,14 +471,20 @@ func (h *fenbaseControl) handleSession(ctx context.Context, operation string, ra
 		if len(raw) > 0 && json.Unmarshal(raw, &params) != nil {
 			return nil, true, &control.Fault{Code: "invalid_params", Message: "Invalid session parameters"}
 		}
+		if owner, known := h.sessionOwner(params.SessionID); known && owner != runtimeID {
+			return nil, true, &control.Fault{Code: "runtime_mismatch", Message: "Session runtime mismatch"}
+		}
 		id, err := canonicalFenbaseSessionID(params.SessionID)
 		if err != nil {
 			return nil, true, err
 		}
-		callCtx, cancel := context.WithTimeout(ctx, 25*time.Second)
+		callCtx, cancel := h.operationContext(ctx, runCtx, 25*time.Second)
 		defer cancel()
 		var result json.RawMessage
 		if err := link.Call(callCtx, "trajectory.export", id, map[string]any{"after": 0}, &result); err != nil {
+			if !h.isEnabled() {
+				return nil, true, fenbaseDisabledFault()
+			}
 			return nil, true, fenbaseFault("fenbase_call_failed", err)
 		}
 		return result, true, nil
@@ -326,17 +493,26 @@ func (h *fenbaseControl) handleSession(ctx context.Context, operation string, ra
 		if len(raw) > 0 && json.Unmarshal(raw, &params) != nil {
 			return nil, true, &control.Fault{Code: "invalid_params", Message: "Invalid session parameters"}
 		}
+		if owner, known := h.sessionOwner(params.SessionID); known && owner != runtimeID {
+			return nil, true, &control.Fault{Code: "runtime_mismatch", Message: "Session runtime mismatch"}
+		}
 		id, err := canonicalFenbaseSessionID(params.SessionID)
 		if err != nil {
 			return nil, true, err
 		}
-		callCtx, cancel := context.WithTimeout(ctx, 25*time.Second)
+		callCtx, cancel := h.operationContext(ctx, runCtx, 25*time.Second)
 		defer cancel()
 		var result json.RawMessage
 		if err := link.Call(callCtx, "session.start", id, nil, &result); err != nil {
+			if !h.isEnabled() {
+				return nil, true, fenbaseDisabledFault()
+			}
 			return nil, true, fenbaseFault("attach_failed", err)
 		}
 		if err := link.WaitReady(callCtx, id); err != nil {
+			if !h.isEnabled() {
+				return nil, true, fenbaseDisabledFault()
+			}
 			return nil, true, fenbaseFault("attach_failed", err)
 		}
 		h.notifyChanged()
@@ -346,42 +522,95 @@ func (h *fenbaseControl) handleSession(ctx context.Context, operation string, ra
 	}
 }
 
-// startSession creates and starts a Fenbase session for Desktop's Sessions +
-// menu when a Fenbase context is active.
+// startSession creates and starts a Fenbase session only when the caller
+// explicitly selects Fenbase (backend:"fenbase" or expected_runtime_id:"fenbase:...").
+// Shell is not rejected client-side; parsed Model and Project are forwarded to
+// session.create, and unsupported capabilities surface as explicit not_supported.
 func (h *fenbaseControl) startSession(ctx context.Context, raw json.RawMessage) (any, bool, error) {
-	link, ok := h.activeLink()
-	if !ok {
-		return nil, false, nil
-	}
 	var params struct {
-		Agent   string `json:"agent"`
-		Model   string `json:"model"`
-		Project string `json:"project"`
-		Message string `json:"message"`
+		Backend           string `json:"backend"`
+		ExpectedRuntimeID string `json:"expected_runtime_id"`
+		Agent             string `json:"agent"`
+		Model             string `json:"model"`
+		Project           string `json:"project"`
+		Message           string `json:"message"`
 	}
-	if json.Unmarshal(raw, &params) != nil || strings.TrimSpace(params.Agent) == "" {
+	if json.Unmarshal(raw, &params) != nil {
 		return nil, true, &control.Fault{Code: "invalid_params", Message: "Invalid session"}
 	}
-	if params.Agent == launcher.ShellAgent {
-		return nil, true, &control.Fault{Code: "not_supported", Message: "Plain cloud terminal is not supported on Fenbase yet"}
+	targetsFenbase, routeErr := classifyExplicitSessionBackend(params.Backend, params.ExpectedRuntimeID)
+	if routeErr != nil {
+		return nil, true, routeErr
 	}
-	callCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	if !targetsFenbase {
+		return nil, false, nil
+	}
+	if !h.isEnabled() {
+		return nil, true, fenbaseDisabledFault()
+	}
+	link, runtimeID, runCtx, ok := h.activeSessionLink()
+	if !ok {
+		if !h.isEnabled() {
+			return nil, true, fenbaseDisabledFault()
+		}
+		return nil, true, &control.Fault{Code: "fenbase_not_connected", Message: "Connect to Fenbase first"}
+	}
+	if params.ExpectedRuntimeID != "" && params.ExpectedRuntimeID != runtimeID {
+		return nil, true, &control.Fault{Code: "runtime_mismatch", Message: "Session runtime mismatch"}
+	}
+	agent := strings.TrimSpace(params.Agent)
+	model := strings.TrimSpace(params.Model)
+	project := strings.TrimSpace(params.Project)
+	message := strings.TrimSpace(params.Message)
+	if agent == "" || len(params.Message) > 16000 || len(params.Model) > 80 || strings.ContainsAny(params.Model, "\x00\r\n") {
+		return nil, true, &control.Fault{Code: "invalid_params", Message: "Invalid session"}
+	}
+	if agent == launcher.ShellAgent && (model != "" || message != "" || project != "") {
+		return nil, true, &control.Fault{Code: "invalid_params", Message: "Invalid session"}
+	}
+	createParams := map[string]any{"harness": agent}
+	if model != "" {
+		createParams["model"] = model
+	}
+	if project != "" {
+		createParams["project"] = project
+	}
+	callCtx, cancel := h.operationContext(ctx, runCtx, 30*time.Second)
 	defer cancel()
 	var created agentservice.Session
-	if err := link.Call(callCtx, "session.create", "", map[string]string{"harness": params.Agent}, &created); err != nil {
+	if err := link.Call(callCtx, "session.create", "", createParams, &created); err != nil {
+		if !h.isEnabled() {
+			return nil, true, fenbaseDisabledFault()
+		}
+		if isFenbaseNotSupportedError(err) {
+			return nil, true, &control.Fault{Code: "not_supported", Message: err.Error()}
+		}
 		return nil, true, fenbaseFault("launch_failed", err)
 	}
 	if err := link.Call(callCtx, "session.start", created.ID, nil, nil); err != nil {
+		if !h.isEnabled() {
+			return nil, true, fenbaseDisabledFault()
+		}
 		return nil, true, fenbaseFault("launch_failed", err)
 	}
 	if err := link.WaitReady(callCtx, created.ID); err != nil {
+		if !h.isEnabled() {
+			return nil, true, fenbaseDisabledFault()
+		}
 		return nil, true, fenbaseFault("launch_failed", err)
 	}
-	if message := strings.TrimSpace(params.Message); message != "" {
+	if message != "" {
 		if err := link.Call(callCtx, "session.send", created.ID, map[string]string{"text": message, "operation_id": uuid.NewString()}, nil); err != nil {
-			return nil, true, fenbaseFault("send_failed", err)
+			if !h.isEnabled() {
+				return nil, true, fenbaseDisabledFault()
+			}
+			return nil, true, &control.Fault{Code: "send_failed", Message: err.Error(), Retryable: false}
 		}
 	}
+	h.recordSessionOwner(created.ID, runtimeID)
 	h.notifyChanged()
-	return map[string]string{"session_id": normalizeFenbaseSessionID(created.ID)}, true, nil
+	return map[string]string{
+		"session_id": normalizeFenbaseSessionID(created.ID),
+		"runtime_id": runtimeID,
+	}, true, nil
 }
