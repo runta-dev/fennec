@@ -43,6 +43,17 @@ type Operation struct {
 	// caller has, and how long the cloud may hold the answer.
 	Since  string `json:"since,omitempty"`
 	WaitMS int    `json:"wait_ms,omitempty"`
+	// CredentialScope carries cloud_credential_prune: what the cloud may keep
+	// of the credentials the Mac copied (provider sync consent).
+	CredentialScope *setup.CloudCredentialScope `json:"credential_scope,omitempty"`
+	// ShowProviders carries magpie_credentials_sync from an explicit import
+	// (FEN-1264): Magpie providers to show again after the sign-ins land, so
+	// one the cloud had hidden ("removed") serves its models. Last on the wire.
+	ShowProviders []string `json:"show_providers,omitempty"`
+	// ProviderRemoval carries cloud_provider_remove (FEN-1264): the
+	// providers the owner removed in Providers, whose credentials the cloud
+	// deletes. Last on the wire.
+	ProviderRemoval *setup.CloudProviderRemoval `json:"provider_removal,omitempty"`
 }
 
 // MaxListWait caps how long a list_wait may hold its answer.
@@ -74,6 +85,18 @@ func (o Operation) Validate() error {
 			return fmt.Errorf("generation required")
 		}
 		return o.Health.Validate()
+	}
+	if o.Kind == "cloud_credential_prune" {
+		if o.CredentialScope == nil {
+			return fmt.Errorf("credential scope required")
+		}
+		return setup.ValidateCloudCredentialScope(*o.CredentialScope)
+	}
+	if o.Kind == "cloud_provider_remove" {
+		if o.ProviderRemoval == nil {
+			return fmt.Errorf("provider removal required")
+		}
+		return setup.ValidateCloudProviderRemoval(*o.ProviderRemoval)
 	}
 	if o.Kind == "magpie_credentials_sync" {
 		return setup.ValidateMagpieCredentials(o.MagpieCredentials)
@@ -149,7 +172,15 @@ func (o Operation) Validate() error {
 	if o.Kind == "model_accounts" && o.Accounts != nil {
 		return setup.ValidateModelAccountsRequest(*o.Accounts)
 	}
-	if o.Kind == "reconcile_routes" {
+	if (o.Kind == "enable_agent" || o.Kind == "enable_agent_sync") && len(o.Routes) != 1 {
+		return fmt.Errorf("one agent route required")
+	}
+	if o.Kind == "enable_agent_sync" {
+		if err := setup.ValidateMagpieCredentials(o.MagpieCredentials); err != nil {
+			return err
+		}
+	}
+	if o.Kind == "reconcile_routes" || o.Kind == "enable_agent" || o.Kind == "enable_agent_sync" {
 		if len(o.MagpieCredentials) > 0 {
 			if err := setup.ValidateMagpieCredentials(o.MagpieCredentials); err != nil {
 				return err

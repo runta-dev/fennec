@@ -68,6 +68,25 @@ func TestSlotsExcludePeersAndRecoverAfterExit(t *testing.T) {
 	}
 }
 
+func TestWaitReportsRecordedOwnerAndLiveDescriptors(t *testing.T) {
+	state := t.TempDir()
+	startHolder(t, state, "first")
+	startHolder(t, state, "second")
+	if err := os.WriteFile(filepath.Join(state, "lsof"), []byte("#!/bin/sh\necho 'find 32334 fixture 9w build.lock'\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", state+":"+os.Getenv("PATH"))
+	output, err := poolCommand(t, state, `pool_reason_key=slots; pool_reason='all build slots occupied'; pool_acquire`).CombinedOutput()
+	if exit, ok := err.(*exec.ExitError); !ok || exit.ExitCode() != 75 {
+		t.Fatalf("waiting build status: %v %s", err, output)
+	}
+	for _, expected := range []string{"last recorded owner (may be stale): pid", "find 32334 fixture 9w build.lock"} {
+		if !strings.Contains(string(output), expected) {
+			t.Fatalf("missing owner diagnostic %q: %s", expected, output)
+		}
+	}
+}
+
 func TestInstallLockOrderDoesNotDeadlock(t *testing.T) {
 	state := t.TempDir()
 	first := startHolder(t, state, "first")
@@ -274,5 +293,89 @@ pool_acquire
 	text := string(output)
 	if !strings.Contains(text, "waiting for macOS build slot: disk: 16.0 GiB (16777216 KiB) free on "+state+", 30.0 GiB (31457280 KiB) required") {
 		t.Fatalf("missing clear disk wait log line, got:\n%s", text)
+	}
+}
+
+func TestDiskFreeMeasuresNearestParentWhenStorageWasReclaimed(t *testing.T) {
+	script, err := filepath.Abs("../macos-build-pool.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := t.TempDir()
+	storage := filepath.Join(state, "ci", "target")
+	if err := os.MkdirAll(storage, 0700); err != nil {
+		t.Fatal(err)
+	}
+	// Reclaiming can delete the storage directory itself; df on it then fails
+	// and free space used to read as 0, so the slot wait hung until timeout.
+	body := `
+pool_resolve_storage
+[ "$pool_storage_dir" = "$2" ] || { echo "storage dir is $pool_storage_dir" >&2; exit 2; }
+rm -rf "$2"
+df() { [ -e "$2" ] || { echo "df: $2: No such file or directory" >&2; return 1; }; printf 'header\ndisk 99999999 0 41943040\n'; }
+pool_disk_free_kib
+`
+	command := exec.Command("sh", "-c", `. "$1"; `+body, "disk-free-test", script, storage)
+	command.Env = append(os.Environ(), "FENNEC_DEV_STATE_DIR="+state, "FENNEC_DEV_STORAGE_DIR="+storage)
+	output, err := command.CombinedOutput()
+	if err != nil || strings.TrimSpace(string(output)) != "41943040" {
+		t.Fatalf("expected free space of the nearest existing parent, got %v\n%s", err, output)
+	}
+}
+
+func TestReclaimCandidatesIncludesIOSValidationAndLocalGoCache(t *testing.T) {
+	script, err := filepath.Abs("../macos-build-pool.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	home := t.TempDir()
+	state := filepath.Join(home, "state")
+	iosRoot := filepath.Join(home, "FennecValidation")
+	staleRun := filepath.Join(iosRoot, "run.AbCdEf12")
+	localGoCache := filepath.Join(home, "go-build-local")
+	externalGoCache := filepath.Join(home, "external-go-build")
+	symlinkGoCache := filepath.Join(home, "go-build-link")
+	for _, dir := range []string{state, staleRun, localGoCache, externalGoCache} {
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(externalGoCache, symlinkGoCache); err != nil {
+		t.Fatal(err)
+	}
+
+	run := func(goCache string) string {
+		t.Helper()
+		body := `
+pgrep() { return 1; }
+pool_dir="$FENNEC_DEV_STATE_DIR"
+pool_storage_dir="$pool_dir"
+pool_reclaim_candidates
+`
+		command := exec.Command("sh", "-c", `. "$1"; `+body, "candidates-test", script)
+		command.Env = append(os.Environ(),
+			"HOME="+home,
+			"FENNEC_DEV_STATE_DIR="+state,
+			"FENNEC_IOS_VALIDATION_ROOT="+iosRoot,
+			"GOCACHE="+goCache,
+		)
+		output, err := command.CombinedOutput()
+		if err != nil {
+			t.Fatalf("pool_reclaim_candidates failed: %v\n%s", err, output)
+		}
+		return string(output)
+	}
+
+	withLocal := run(localGoCache)
+	if !strings.Contains(withLocal, staleRun) {
+		t.Fatalf("expected iOS validation run dir %s in candidates, got:\n%s", staleRun, withLocal)
+	}
+	if !strings.Contains(withLocal, localGoCache) {
+		t.Fatalf("expected local Go cache %s in candidates, got:\n%s", localGoCache, withLocal)
+	}
+
+	withSymlink := run(symlinkGoCache)
+	if strings.Contains(withSymlink, symlinkGoCache) {
+		t.Fatalf("expected symlinked Go cache %s to be skipped, got:\n%s", symlinkGoCache, withSymlink)
 	}
 }

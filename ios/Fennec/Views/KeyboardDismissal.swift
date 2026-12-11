@@ -22,6 +22,16 @@ extension View {
     }
 }
 
+/// Resigns the active first responder without starting a keyboard-hide
+/// animation. Call before replacing a navigation destination or root view
+/// whose text input currently has focus, so UIKit does not overlap a keyboard
+/// dismissal transition with tearing down the first responder's view (FEN-1317).
+@MainActor func dismissKeyboardWithoutAnimation() {
+    UIView.performWithoutAnimation {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+    }
+}
+
 private struct KeyboardDismissInstaller: UIViewRepresentable {
     func makeUIView(context: Context) -> InstallerView { InstallerView() }
     func updateUIView(_ view: InstallerView, context: Context) {}

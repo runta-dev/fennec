@@ -57,7 +57,14 @@ pool_event() {
 }
 
 pool_disk_free_kib() {
-  df -Pk "${pool_storage_dir:-$pool_dir}" | awk 'NR==2 {print $4}'
+  # Reclaiming may remove the storage directory itself (for example the
+  # internal CI target directory). Measure its nearest existing parent so free
+  # space never reads as 0 and the build slot wait cannot hang until timeout.
+  pool_free_path=${pool_storage_dir:-$pool_dir}
+  while [ ! -e "$pool_free_path" ] && [ "$pool_free_path" != / ] && [ "$pool_free_path" != . ]; do
+    pool_free_path=$(dirname "$pool_free_path")
+  done
+  df -Pk "$pool_free_path" | awk 'NR==2 {print $4}'
 }
 
 pool_format_gib() {
@@ -118,16 +125,27 @@ pool_reclaim_candidates() {
   if ! pool_user_compiler_busy; then
     for path in "$HOME"/.cache/fennec-ci-internal/*/target \
       "$HOME"/.cache/fennec-ci-internal/ios/DerivedData; do
+      [ -n "${CARGO_TARGET_DIR:-}" ] && [ "$path" = "$CARGO_TARGET_DIR" ] && continue
       [ -e "$path" ] && printf '%s\n' "$path"
     done
   fi
-  # Xcode DerivedData project folders when xcodebuild is idle.
+  # Xcode DerivedData and iOS validation run directories when xcodebuild is idle.
   if ! pgrep -u "$(id -u)" -x xcodebuild >/dev/null 2>&1; then
+    for path in "${FENNEC_IOS_VALIDATION_ROOT:-$HOME/Library/Developer/FennecValidation}"/run.*; do
+      [ -d "$path" ] && [ ! -L "$path" ] && printf '%s\n' "$path"
+    done
     for path in "$HOME"/Library/Developer/Xcode/DerivedData/*; do
       [ -e "$path" ] || continue
       case "$(basename "$path")" in *.noindex|SDK*) continue ;; esac
       printf '%s\n' "$path"
     done
+  fi
+  # Local Go build cache (skip symlinks to external shared caches) when go is idle.
+  if ! pgrep -u "$(id -u)" -x go >/dev/null 2>&1; then
+    go_cache=${GOCACHE:-$HOME/Library/Caches/go-build}
+    if [ -d "$go_cache" ] && [ ! -L "$go_cache" ]; then
+      printf '%s\n' "$go_cache"
+    fi
   fi
 }
 
@@ -277,8 +295,20 @@ pool_acquire() {
       pool_last_reason_key=$pool_wait_key
       pool_last_log_at=$pool_wait_now
       printf '[%s] waiting for macOS build slot: %s\n' "$(date +%T)" "${pool_reason:-resource pressure}" >&2
+      if [ "$pool_wait_key" = slots ]; then
+        for pool_owner_slot in $(seq 1 "$pool_slots"); do
+          pool_owner_file="$pool_dir/slot-$pool_owner_slot.owner"
+          if [ -f "$pool_owner_file" ]; then
+            printf 'slot %s last recorded owner (may be stale): ' "$pool_owner_slot" >&2
+            cat "$pool_owner_file" >&2
+          fi
+          if command -v lsof >/dev/null 2>&1; then
+            perl -e 'alarm 2; exec @ARGV or die "$!"' lsof -nP -w "$(pool_lock_path "$pool_owner_slot")" >&2 || true
+          fi
+        done
+      fi
     fi
-    if [ "${FENNEC_CI_GUARD_ACTIVE:-}" != 1 ] && [ "$(( $(date +%s) - pool_started ))" -ge "${FENNEC_DEV_LOCK_TIMEOUT:-5400}" ]; then
+    if [ "$(( $(date +%s) - pool_started ))" -ge "${FENNEC_DEV_LOCK_TIMEOUT:-5400}" ]; then
       pool_event deferred
       echo 'No macOS build slot with enough disk, memory and CPU headroom' >&2
       return 75

@@ -162,6 +162,11 @@ func ServeWithDrain(ctx context.Context, draining <-chan struct{}, path string, 
 					case "wrapped.ask":
 						// Sync ask can run up to three agent calls; SafetyCap matches the desktop ceiling.
 						budget = 15 * time.Minute
+					case "takeover.set":
+						// Confirm on a new cloud computer installs the agent, imports
+						// its sign-in and waits for its models; the app waits 60s.
+						// At 30s it was cut off mid-wait (FEN-1285).
+						budget = 55 * time.Second
 					case "magpie.providers":
 						// A provider call waits on the cloud Magpie for up to 60s
 						// (magpieweb.Local.Call); the app waits 65s for the answer.

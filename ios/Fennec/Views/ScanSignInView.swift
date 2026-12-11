@@ -132,7 +132,7 @@ struct ScanSignInView: View {
             Text(L10n.text("ios.scan_mac")).font(.system(size: 18, weight: .semibold)).lineLimit(1)
             Label { Text(L10n.text("ui.get_fennec_ios_app")) } icon: { Image(systemName: "laptopcomputer").regularIconWeight() }
                 .font(.system(size: 13)).padding(.horizontal, 11).frame(height: 28)
-                .background(.white.opacity(0.1), in: Capsule())
+                .background(Theme.surface2, in: Capsule())
             if camera == .denied {
                 Button(L10n.text("ios.camera_settings")) {
                     if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
@@ -146,8 +146,7 @@ struct ScanSignInView: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.top, 20).padding(.bottom, 24)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 30, style: .continuous))
-        .padding(.horizontal, 10)
+        .signInPanel()
     }
 
     private var choicesPanel: some View {
@@ -218,8 +217,10 @@ struct ScanSignInView: View {
                     .accessibilityIdentifier("login-email-code")
                 if auth.emailError { Text(L10n.text("ios.invalid_email_code")).foregroundStyle(Theme.danger) }
                 Button {
+                    dismissKeyboardWithoutAnimation()
                     if reviewCode { app.enterReviewDemo() } else { auth.verifyEmail(code) }
                 } label: { loginLabel(L10n.text("ios.verify_code"), symbol: "arrow.right") }
+                    .keepsKeyboard()
                     .disabled(!reviewCode && (code.count < 6 || auth.emailVerifying))
                     .accessibilityIdentifier("login-email-verify")
                 TimelineView(.periodic(from: .now, by: 1)) { context in
@@ -241,18 +242,7 @@ struct ScanSignInView: View {
     }
 
     private var waitingPanel: some View {
-        VStack(spacing: 10) {
-            ProgressView().tint(Theme.accent)
-            Text(L10n.text("ios.approve_mac")).font(.system(size: 18, weight: .semibold))
-            Text(L10n.text("ui.authorize_in_browser")).font(.system(size: 14)).foregroundStyle(.white.opacity(0.7))
-            Button(L10n.text("ui.cloud_cancel")) { auth.cancelSignIn() }
-                .font(.system(size: 14, weight: .medium))
-                .padding(.top, 6)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.top, 22).padding(.bottom, 24)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 30, style: .continuous))
-        .padding(.horizontal, 10)
+        PairingWaitPanel(pollError: auth.pollError) { auth.cancelSignIn() }
     }
 
     private func scanned(_ value: String) {
@@ -276,6 +266,68 @@ struct ScanSignInView: View {
         Task {
             try? await Task.sleep(for: .seconds(3))
             withAnimation { if notice == message { notice = nil } }
+        }
+    }
+}
+
+private extension View {
+    /// The bottom panel of the scan and waiting states. Glass over the camera
+    /// took its brightness from whatever the camera saw, so white text on it
+    /// could not be read over a bright screen (FEN-1282). An opaque surface
+    /// with the app's own text colors reads the same over any picture, in
+    /// light and dark (Theme.fg on Theme.surface is over 15:1, Theme.fg2 5:1).
+    func signInPanel() -> some View {
+        foregroundStyle(Theme.fg)
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 30, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 30, style: .continuous).strokeBorder(Theme.line, lineWidth: 1))
+            .padding(.horizontal, 10)
+    }
+}
+
+/// Shown after a scan while the Mac's browser approves. A wait that goes on
+/// says what to do next instead of only spinning (FEN-1282): where the
+/// approval page is, or that Runta is not answering.
+private struct PairingWaitPanel: View {
+    let pollError: String?
+    let cancel: () -> Void
+    /// The approval has not come for a while: the page may be closed or hidden.
+    @State private var slow = false
+    /// pollError once it has lasted; a short blip shows nothing.
+    @State private var trouble: String?
+
+    var body: some View {
+        VStack(spacing: 10) {
+            ProgressView().tint(Theme.fg2)
+            Text(L10n.text("ios.approve_mac")).font(.system(size: 18, weight: .semibold))
+            Text(detail).font(.system(size: 14)).foregroundStyle(Theme.fg2)
+                .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 16)
+                .accessibilityIdentifier("pairing-wait-detail")
+            Button(L10n.text("ui.cloud_cancel")) { cancel() }
+                .font(.system(size: 14, weight: .medium))
+                .padding(.top, 6)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, 22).padding(.bottom, 24)
+        .signInPanel()
+        .task {
+            try? await Task.sleep(for: .seconds(20))
+            if !Task.isCancelled { withAnimation { slow = true } }
+        }
+        .task(id: pollError) {
+            guard let pollError else { withAnimation { trouble = nil }; return }
+            try? await Task.sleep(for: .seconds(10))
+            if !Task.isCancelled { withAnimation { trouble = pollError } }
+        }
+    }
+
+    private var detail: String {
+        switch trouble {
+        case "network": return L10n.text("ios.pairing_no_network")
+        case "server": return L10n.text("ios.pairing_no_response")
+        default:
+            let step = L10n.text("ui.authorize_in_browser")
+            return slow ? step + "\n" + L10n.text("ios.pairing_open_again") : step
         }
     }
 }

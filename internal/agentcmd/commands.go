@@ -1,6 +1,9 @@
 package agentcmd
 
-import "path/filepath"
+import (
+	"path/filepath"
+	"strings"
+)
 
 // BinaryName keeps product IDs separate from executable names. Never intercept
 // Cursor's editor (`cursor`); `agent` is handled through CursorAlias.
@@ -27,3 +30,25 @@ func IsCursorCLI(path string) bool {
 // agy is one by choice: Magpie would serve it by reverse-proxying Google's Gemini
 // service, which can get the Google account suspended (THI-123).
 func NativeOnly(id string) bool { return id == "cursor" || id == "agy" }
+
+// IsClaudeDesktopPath reports whether path lies inside Claude Desktop's
+// application bundle (Claude.app) or application support directory
+// (Library/Application Support/Claude), which are not Claude Code CLI installs.
+func IsClaudeDesktopPath(path string) bool {
+	if path == "" {
+		return false
+	}
+	parts := strings.Split(filepath.Clean(path), string(filepath.Separator))
+	for i, part := range parts {
+		if strings.EqualFold(part, "Claude.app") {
+			return true
+		}
+		if i+2 < len(parts) &&
+			strings.EqualFold(part, "Library") &&
+			strings.EqualFold(parts[i+1], "Application Support") &&
+			strings.EqualFold(parts[i+2], "Claude") {
+			return true
+		}
+	}
+	return false
+}

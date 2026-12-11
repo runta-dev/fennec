@@ -136,10 +136,15 @@ func parseEscape(b []byte) (Key, int) {
 		}
 		return Key{Kind: KeyUnknown}, 2
 	case ']', 'P', '_':
-		// OSC, DCS, APC terminal replies (e.g. OSC 10/11/12 color replies,
-		// Kitty graphics replies). Unterminated sequences fall through as Alt.
+		// OSC, DCS, APC terminal replies (e.g. OSC 4/10/11/12/52 color and
+		// clipboard replies, DA3, XTVERSION, Kitty graphics replies). A bare
+		// two-byte ESC ] / P / _ is Alt+char; any longer unterminated payload
+		// is a truncated control string and must never be echoed as typing.
 		if end := stringControlEnd(b); end > 0 {
 			return Key{Kind: KeyNeutral}, end
+		}
+		if len(b) > 2 {
+			return Key{Kind: KeyNeutral}, len(b)
 		}
 	case '[':
 		end := 2
@@ -178,13 +183,15 @@ func parseCSI(params string, final byte) Key {
 	if params == "" && final == 'M' {
 		return Key{Kind: KeyNeutral}
 	}
-	// Terminal query replies (DA, color scheme 2031, cell/window size 16t/2048,
-	// DECRPM, Kitty keyboard flags).
+	// Terminal query replies (DA1/DA2, DSR/color scheme 2031, CPR,
+	// cell/window size 14t/16t/18t/2048, DEC & ANSI DECRPM, Kitty keyboard
+	// flags).
 	if (final == 'c' && (strings.HasPrefix(params, "?") || strings.HasPrefix(params, ">") || strings.HasPrefix(params, "="))) ||
 		(final == 'n' && (strings.HasPrefix(params, "?") || params == "0")) ||
 		(final == 't' && (strings.HasPrefix(params, "4;") || strings.HasPrefix(params, "6;") || strings.HasPrefix(params, "8;") || strings.HasPrefix(params, "48;"))) ||
-		(final == 'y' && strings.HasPrefix(params, "?") && strings.HasSuffix(params, "$")) ||
-		(final == 'u' && strings.HasPrefix(params, "?")) {
+		(final == 'y' && strings.HasSuffix(params, "$")) ||
+		(final == 'u' && strings.HasPrefix(params, "?")) ||
+		isCursorPositionReport(params, final) {
 		return Key{Kind: KeyNeutral}
 	}
 	fields := strings.Split(params, ";")
@@ -284,6 +291,28 @@ func parseCSI(params string, final byte) Key {
 		return kittyKey(rune(code), shifted, shift, alt, ctrl)
 	}
 	return Key{Kind: KeyUnknown}
+}
+
+// isCursorPositionReport identifies DSR/CPR replies (CSI row;col R and
+// extended CSI ?row;col R) while leaving modified F3 (CSI 1;2R .. CSI 1;16R)
+// as KeyUnknown so F3 still creates a prediction barrier.
+func isCursorPositionReport(params string, final byte) bool {
+	if final != 'R' {
+		return false
+	}
+	if strings.HasPrefix(params, "?") {
+		return true
+	}
+	parts := strings.Split(params, ";")
+	if len(parts) != 2 {
+		return false
+	}
+	row, err1 := strconv.Atoi(parts[0])
+	col, err2 := strconv.Atoi(parts[1])
+	if err1 != nil || err2 != nil || row < 1 || col < 1 {
+		return false
+	}
+	return !(row == 1 && col >= 2 && col <= 16)
 }
 
 func kittyKey(code rune, shifted string, shift, alt, ctrl bool) Key {

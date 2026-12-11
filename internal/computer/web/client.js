@@ -57,10 +57,12 @@ document.documentElement.addEventListener('mouseleave', () => {
 });
 window.addEventListener('blur', releaseInput);
 document.addEventListener('keydown', event => {
+  if (paused && interactive && !stopped) connect(true);
   if (event.key !== 'Escape') {
     if (interactive && !rfb?.viewOnly && event.code) pressed.set(event.code, getKeysym(event));
     return;
   }
+  if (event.isComposing || event.keyCode === 229) return;
   event.preventDefault();
   event.stopImmediatePropagation();
   releaseInput();
@@ -81,13 +83,14 @@ async function connect(resume = false, retrying = false) {
     if (!response.ok) throw new Error('unavailable');
     const {state} = await response.json();
     if (current !== generation || stopped) return;
-    if (state === 'idle' && !resume) { paused = true; status.hidden = true; return; }
+    if (state === 'idle' && !resume && !interactive) { paused = true; status.hidden = true; return; }
+    if (state === 'idle' && interactive) resume = true;
     if (state !== 'active' && state !== 'idle') { window.fennecComputerStop(); return; }
   } catch {
     if (current === generation && !stopped) retry = setTimeout(() => connect(resume), 1500);
     return;
   }
-  if (retrying) { retry = setTimeout(() => connect(), 1500); return; }
+  if (retrying) { retry = setTimeout(() => connect(resume), 1500); return; }
   paused = false;
   status.hidden = false;
   target.replaceChildren();
@@ -97,10 +100,12 @@ async function connect(resume = false, retrying = false) {
   rfb.scaleViewport = true;
   rfb.resizeSession = false;
   // FEN-708: the lowest JPEG quality gets a changed page to the Mac in the
-  // fewest bytes; TigerVNC re-sends those regions losslessly once the screen
+  // fewest bytes; TigerVNC refreshes those regions at higher quality once it
   // is still, so text sharpens a moment later instead of arriving late.
   rfb.qualityLevel = 0;
-  rfb.compressionLevel = 2;
+  // FEN-1295: level 1 avoids TigerVNC pixel-comparison fragmentation.
+  // Larger JPEG regions reduced changed-page bytes on the measured workload.
+  rfb.compressionLevel = 1;
   rfb.addEventListener('connect', () => {
     lastCanvas = target.querySelector('canvas');
     framePoll = setInterval(() => {
@@ -131,10 +136,38 @@ async function connect(resume = false, retrying = false) {
     status.hidden = true;
     connect(false, true);
   });
+  // FEN-1199: text copied in the remote browser goes to the Mac pasteboard
+  // (plain text only, never logged). noVNC drops it while view-only, so the
+  // inline preview never touches the Mac clipboard.
+  rfb.addEventListener('clipboard', event => {
+    const text = event.detail?.text;
+    if (current !== generation || stopped || !interactive || typeof text !== 'string' || !text) return;
+    window.webkit?.messageHandlers.computer.postMessage({clipboard: text});
+  });
   rfb.addEventListener('securityfailure', () => { status.hidden = false; });
 }
+// FEN-1199: the remote browser is Linux Chromium, where copy, cut and select
+// all are Ctrl shortcuts; noVNC forwards Command as Super, which Chromium
+// ignores. Release Super and send the Ctrl shortcut instead.
+const shortcuts = {c: [0x63, 'KeyC'], x: [0x78, 'KeyX'], a: [0x61, 'KeyA']};
+window.fennecComputerShortcut = key => {
+  const shortcut = shortcuts[key];
+  if (!shortcut || !rfb || !interactive || rfb.viewOnly) return;
+  rfb.sendKey(0xffeb, 'MetaLeft', false);
+  rfb.sendKey(0xffec, 'MetaRight', false);
+  rfb.sendKey(0xffe3, 'ControlLeft', true);
+  rfb.sendKey(...shortcut);
+  rfb.sendKey(0xffe3, 'ControlLeft', false);
+};
 document.addEventListener('keydown', event => {
-  if (event.metaKey && event.code === 'KeyV') event.stopImmediatePropagation();
+  if (!event.metaKey) return;
+  if (event.code === 'KeyV') { event.stopImmediatePropagation(); return; }
+  if (event.ctrlKey || event.altKey || event.shiftKey) return;
+  const key = {KeyC: 'c', KeyX: 'x', KeyA: 'a'}[event.code];
+  if (!key || !interactive || !rfb || rfb.viewOnly) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  window.fennecComputerShortcut(key);
 }, true);
 document.addEventListener('paste', event => {
   const text = event.clipboardData?.getData('text/plain');

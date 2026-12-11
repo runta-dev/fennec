@@ -265,3 +265,31 @@ func TestZCodeLocalModeSwitchUsesIndependentCredentials(t *testing.T) {
 		}
 	}
 }
+
+// FEN-1182: the gateway on :3425 lists models, but ZCode's Magpie provider
+// stays empty (an isolated HOME whose own Magpie has no accounts). ZCode's
+// route needs a model; preparation of every other agent goes on.
+func TestZCodeUnreadyProviderIsRouteProblem(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("ZCODE_DATA_BASE_DIR", "")
+	t.Setenv("PATH", filepath.Join(home, "bin"))
+	previous := http.DefaultTransport
+	http.DefaultTransport = zcodeCatalogTransport{testing: t}
+	t.Cleanup(func() { http.DefaultTransport = previous })
+	nativeFixture(t, home, ".zcode/v2/provider_config.json", `{"schemaVersion":1,"config":{"defaultModelSelection":{"providerId":"native","modelId":"own"}}}`)
+	nativeFixture(t, home, "bin/magpie", "#!/bin/sh\nexit 0\n")
+	if err := os.Chmod(filepath.Join(home, "bin/magpie"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	routes := []AgentRoute{{Agent: "codex", Model: "codex/gpt-6"}, {Agent: "zcode"}}
+	if err := PrepareZCodeRoutes(context.Background(), home, routes); err != nil {
+		t.Fatalf("ZCode stopped the whole preparation: %v", err)
+	}
+	if routes[1].Problem != "model_selection_required" || routes[1].Model != "" {
+		t.Fatal(routes[1])
+	}
+	if routes[0].Model != "codex/gpt-6" || routes[0].Problem != "" {
+		t.Fatal(routes[0])
+	}
+}

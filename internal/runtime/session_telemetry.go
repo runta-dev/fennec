@@ -20,6 +20,11 @@ import (
 // cloud_session_started and, once an hour, how many agent sessions are
 // running as cloud_sessions_active. Only the kind of session and counts are
 // sent: never the agent, folder, prompt, title or session ID.
+//
+// FEN-1316: a session opened by Get started's Open in Terminal carries that
+// click's random attempt ID as the fennec.attempt label; it is sent as
+// run_id on the session's started, created and exited events, so they can
+// be joined with the click. Other sessions send no run_id.
 
 // sessionTelemetryEvery is how often launch records are looked at.
 var sessionTelemetryEvery = 30 * time.Second
@@ -36,6 +41,18 @@ func WatchSessionTelemetry(ctx context.Context, home string) {
 		since = time.Now()
 		writeSessionMark(seen, since)
 	}
+	exitedPath := filepath.Join(home, ".local/fennec/telemetry-sessions-exited")
+	exitedSince := readSessionMark(exitedPath)
+	if exitedSince.IsZero() {
+		exitedSince = time.Now()
+		writeSessionMark(exitedPath, exitedSince)
+	}
+	createdPath := filepath.Join(home, ".local/fennec/telemetry-sessions-created")
+	createdSince := readSessionMark(createdPath)
+	if createdSince.IsZero() {
+		createdSince = time.Now()
+		writeSessionMark(createdPath, createdSince)
+	}
 	runtime := NewLocalRuntime(home)
 	scan := time.NewTicker(sessionTelemetryEvery)
 	defer scan.Stop()
@@ -49,6 +66,22 @@ func WatchSessionTelemetry(ctx context.Context, home string) {
 			if next := reportSessionLaunches(home, since); next.After(since) {
 				since = next
 				writeSessionMark(seen, since)
+			}
+			if runtime.Query != nil {
+				listCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+				// all: finished terminals too, which Herdr keeps for a day.
+				raw, err := runtime.Query(listCtx, "terminal.list", map[string]any{"all": true})
+				cancel()
+				if err == nil {
+					if next := reportCreatedSessions(raw, createdSince); next.After(createdSince) {
+						createdSince = next
+						writeSessionMark(createdPath, createdSince)
+					}
+					if next := reportSessionExits(raw, exitedSince); next.After(exitedSince) {
+						exitedSince = next
+						writeSessionMark(exitedPath, exitedSince)
+					}
+				}
 			}
 		case <-count.C:
 			listCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
@@ -95,9 +128,18 @@ func reportSessionLaunches(home string, since time.Time) time.Time {
 		if kind == "" {
 			continue
 		}
-		telemetry.Record("cloud_session_started", telemetry.Fields{"step": kind})
+		telemetry.Record("cloud_session_started", withAttempt(telemetry.Fields{"step": kind}, launch.Labels))
 	}
 	return newest
+}
+
+// withAttempt adds the launching click's attempt ID as run_id when labels
+// carry a valid one (FEN-1316).
+func withAttempt(fields telemetry.Fields, labels map[string]string) telemetry.Fields {
+	if attempt := labels[AttemptLabel]; ValidAttempt(attempt) {
+		fields["run_id"] = attempt
+	}
+	return fields
 }
 
 // launchKind is the step of a cloud session: interactive (a person's agent
@@ -173,4 +215,116 @@ func readSessionMark(path string) time.Time {
 func writeSessionMark(path string, at time.Time) {
 	_ = os.MkdirAll(filepath.Dir(path), 0o700)
 	_ = os.WriteFile(path, []byte(strconv.FormatInt(at.UnixNano(), 10)), 0o600)
+}
+
+// FEN-1254: cloud_session_exited says how each agent session on the cloud
+// computer ended, from the facts Herdr keeps for a finished terminal (it
+// keeps finished terminals for a day, and this looks every 30 seconds): the
+// agent, its exit code or signal, Herdr's reason, how long it ran and
+// whether it was a person's session or a thread's. Never the title, folder,
+// command line, output or session ID. These reason fields are on every exit,
+// so a session that ends within its first minute (FEN-1316) is told apart by
+// duration_ms with op, exit_code and status beside it.
+
+// sessionExitReasons are the reasons herdr-core records when a terminal
+// finishes (runtime.rs finish_reason and record_finish).
+var sessionExitReasons = map[string]bool{"exited": true, "killed": true, "signaled": true, "holder_lost": true, "stopped_by_restart": true, "host_shutdown": true, "server_stop": true}
+
+// sessionExitAgents are the agents reported by name; any other is "other".
+var sessionExitAgents = map[string]bool{"claude": true, "codex": true, "agy": true, "grok": true, "kimi": true, "cursor": true, "opencode": true, "pi": true, "zcode": true}
+
+// reportSessionExits records cloud_session_exited for each agent session in
+// Herdr's terminal.list result that finished after since, and returns the
+// newest finish time it saw.
+func reportSessionExits(raw json.RawMessage, since time.Time) time.Time {
+	var listing struct {
+		Terminals []struct {
+			ExitCode   *float64          `json:"exit_code"`
+			Signal     *float64          `json:"signal"`
+			Reason     string            `json:"reason"`
+			CreatedMS  float64           `json:"created_ms"`
+			FinishedMS float64           `json:"finished_ms"`
+			Labels     map[string]string `json:"labels"`
+		} `json:"terminals"`
+	}
+	if len(raw) > 4<<20 || json.Unmarshal(raw, &listing) != nil {
+		return since
+	}
+	newest := since
+	for _, row := range listing.Terminals {
+		if row.FinishedMS <= 0 {
+			continue
+		}
+		finished := time.UnixMilli(int64(row.FinishedMS))
+		if !finished.After(since) {
+			continue
+		}
+		if finished.After(newest) {
+			newest = finished
+		}
+		agent := row.Labels["fennec.agent"]
+		if row.Labels["fennec.session"] == "" || agent == "" || agent == ShellAgent {
+			continue
+		}
+		fields := telemetry.Fields{"step": "interactive", "method": "other", "op": "other"}
+		if row.Labels["fennec.request"] != "" {
+			fields["step"] = "thread"
+		}
+		if sessionExitAgents[agent] {
+			fields["method"] = agent
+		}
+		if sessionExitReasons[row.Reason] {
+			fields["op"] = row.Reason
+		}
+		if row.ExitCode != nil {
+			fields["exit_code"] = int64(*row.ExitCode)
+		}
+		if row.Signal != nil {
+			fields["status"] = int64(*row.Signal)
+		}
+		if row.CreatedMS > 0 && row.FinishedMS >= row.CreatedMS {
+			fields["duration_ms"] = int64(row.FinishedMS - row.CreatedMS)
+		}
+		telemetry.Record("cloud_session_exited", withAttempt(fields, row.Labels))
+	}
+	return newest
+}
+
+// reportCreatedSessions uses confirmed terminals, including those already finished,
+// instead of launch intents. A separate watermark avoids replaying old launches.
+func reportCreatedSessions(raw json.RawMessage, since time.Time) time.Time {
+	var listing struct {
+		Terminals []struct {
+			CreatedMS float64           `json:"created_ms"`
+			Labels    map[string]string `json:"labels"`
+		} `json:"terminals"`
+	}
+	if len(raw) > 4<<20 || json.Unmarshal(raw, &listing) != nil {
+		return since
+	}
+	newest := since
+	for _, row := range listing.Terminals {
+		created := time.UnixMilli(int64(row.CreatedMS))
+		if row.CreatedMS <= 0 || !created.After(since) {
+			continue
+		}
+		if created.After(newest) {
+			newest = created
+		}
+		agent := row.Labels["fennec.agent"]
+		if row.Labels["fennec.session"] == "" || agent == "" || agent == ShellAgent || row.Labels[LoginLabel] != "" {
+			continue
+		}
+		if !sessionExitAgents[agent] {
+			agent = "other"
+		}
+		kind := "interactive"
+		if row.Labels["fennec.request"] != "" {
+			kind = "thread"
+		} else if row.Labels[BackgroundLabel] == "1" {
+			kind = "background"
+		}
+		telemetry.Record("agent_session_created", withAttempt(telemetry.Fields{"agent": agent, "location": "cloud", "step": kind}, row.Labels))
+	}
+	return newest
 }

@@ -11,6 +11,7 @@ import (
 	"fennec/internal/cloudops"
 	"fennec/internal/hookbridge"
 	cloudruntime "fennec/internal/runtime"
+	"fennec/internal/telemetry"
 	"fmt"
 	"io"
 	"net"
@@ -162,12 +163,12 @@ func serveWithIdleTimeout(ctx context.Context, input io.Reader, output io.Writer
 			observer(diag.snapshot(endedAt, activeSessions, relaySessions))
 		}
 	}()
-	capabilities := []string{"claude_settings_v1", "hook_bridge_v1", CapabilityViewHold, CapabilityImagePaste, CapabilityImageWebP, "probe_id", CapabilityTrafficPackets}
+	capabilities := []string{"claude_settings_v1", "hook_bridge_v1", CapabilityViewHold, CapabilityImagePaste, CapabilityImageWebP, "probe_id", CapabilityTrafficPackets, CapabilityScreenWindow}
 	if guard, ok := output.(interface{ TCPQueueGuarded() bool }); ok && guard.TCPQueueGuarded() {
 		capabilities = append(capabilities, CapabilityTCPOutputGuard)
 	}
 	if operate != nil {
-		capabilities = append(capabilities, "reconcile_routes", "reconcile_routes_sync", "model_accounts", "native_accounts", "deferred_catalog", "model_catalog", "native_models", "native_model_set", "native_login", "native_account", "native_account_logout", "reconfigure_runtime", "configuration_gzip", "model_accounts_gzip", "system_metrics", CapabilityListWait, "native_credential_set", "native_credential_watch", "connector_prepare", "connector_health", "mac_online", "magpie_credentials_sync", "preparation_health", "tailnet")
+		capabilities = append(capabilities, "enable_agent_sync", "enable_agent", "reconcile_routes", "reconcile_routes_sync", "model_accounts", "native_accounts", "deferred_catalog", "model_catalog", "native_models", "native_model_set", "native_login", "native_account", "native_account_logout", "reconfigure_runtime", "configuration_gzip", "model_accounts_gzip", "system_metrics", CapabilityListWait, "native_credential_set", "native_credential_watch", "connector_prepare", "connector_health", "mac_online", "magpie_credentials_sync", "preparation_health", "tailnet", "cloud_credential_prune", "cloud_credential_prune_scoped", "cloud_provider_remove")
 	}
 	if dial != nil {
 		capabilities = append(capabilities, CapabilityComputer)
@@ -276,6 +277,10 @@ func serveWithIdleTimeout(ctx context.Context, input io.Reader, output io.Writer
 					// for the egress ceiling (socketWindow). The shared
 					// scheduler still paces every bulk packet.
 					session.wire = newSocketWireWindow()
+					if frame.Target == SocketComputer && hasFeature(frame.Features, CapabilityScreenWindow) {
+						session.window = newWindowSize(screenWindow)
+						session.wire.screen = true
+					}
 				}
 				context.AfterFunc(sessionCtx, session.wire.close)
 			}
@@ -328,7 +333,8 @@ func serveWithIdleTimeout(ctx context.Context, input io.Reader, output io.Writer
 				if frame.Type == "operation" {
 					result, err := operate(session.ctx, *frame.Operation)
 					if err != nil || len(result) > 4<<20 {
-						emit(Frame{Type: "error", ID: frame.ID, Message: operationFailure(err)})
+						// error_code is only the kind of failure, for telemetry on the requesting device (FEN-1319).
+						emit(Frame{Type: "error", ID: frame.ID, ErrorCode: telemetry.ErrorKind(err), Message: operationFailure(err)})
 					} else {
 						emit(Frame{Type: "result", ID: frame.ID, Result: result, Timings: map[string]float64{"operation": float64(time.Since(opened).Microseconds()) / 1000}})
 					}
@@ -346,7 +352,11 @@ func serveWithIdleTimeout(ctx context.Context, input io.Reader, output io.Writer
 				if frame.Type == "attach" {
 					terminal, command, err = attachers[0](session.ctx, *frame.Terminal)
 				} else {
-					terminal, command, err = start(session.ctx, *frame.Launch)
+					launch := *frame.Launch
+					if len(frame.TermEnv) > 0 && len(launch.TerminalEnv) == 0 {
+						launch.TerminalEnv = cloudruntime.SanitizeTerminalEnv(frame.TermEnv)
+					}
+					terminal, command, err = start(session.ctx, launch)
 				}
 				if err != nil {
 					var reference cloudruntime.SessionReferenceError
@@ -381,7 +391,12 @@ func serveWithIdleTimeout(ctx context.Context, input io.Reader, output io.Writer
 				if !regexp.MustCompile(`^[A-Za-z0-9+._-]{1,64}$`).MatchString(terminalType) {
 					terminalType = "xterm-256color"
 				}
-				command.Env = append(command.Env, "TERM="+terminalType)
+				attachEnv := cloudruntime.SanitizeTerminalEnv(frame.TermEnv)
+				if attachEnv == nil {
+					attachEnv = map[string]string{}
+				}
+				attachEnv["TERM"] = terminalType
+				command.Env = cloudruntime.MergeTerminalEnv(command.Env, attachEnv)
 				file, err := pty.StartWithSize(command, &pty.Winsize{Rows: session.rows, Cols: session.columns})
 				if err == nil {
 					session.file, session.fd, err = pollablePTY(file)

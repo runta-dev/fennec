@@ -108,16 +108,17 @@ type Computer struct {
 
 // Metrics is one sample read from an added computer over SSH.
 type Metrics struct {
-	Name       string  `json:"name,omitempty"`
-	OSName     string  `json:"os_name,omitempty"`
-	OSVersion  string  `json:"os_version,omitempty"`
-	CPUCount   int     `json:"cpu_count,omitempty"`
-	CPUPercent float64 `json:"cpu_percent"`
-	Load1      float64 `json:"load_1"`
-	MemTotal   uint64  `json:"memory_total_bytes,omitempty"`
-	MemUsed    uint64  `json:"memory_used_bytes,omitempty"`
-	DiskTotal  uint64  `json:"disk_total_bytes,omitempty"`
-	DiskUsed   uint64  `json:"disk_used_bytes,omitempty"`
+	DevInstallPending bool    `json:"dev_install_pending,omitempty"`
+	Name              string  `json:"name,omitempty"`
+	OSName            string  `json:"os_name,omitempty"`
+	OSVersion         string  `json:"os_version,omitempty"`
+	CPUCount          int     `json:"cpu_count,omitempty"`
+	CPUPercent        float64 `json:"cpu_percent"`
+	Load1             float64 `json:"load_1"`
+	MemTotal          uint64  `json:"memory_total_bytes,omitempty"`
+	MemUsed           uint64  `json:"memory_used_bytes,omitempty"`
+	DiskTotal         uint64  `json:"disk_total_bytes,omitempty"`
+	DiskUsed          uint64  `json:"disk_used_bytes,omitempty"`
 }
 
 // Error codes in Status.Error and Computer.Error.

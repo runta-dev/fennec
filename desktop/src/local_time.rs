@@ -31,8 +31,8 @@ fn month_day_in<D: Datelike>(d: &D, language: &str) -> String {
 }
 
 /// FEN-1135: a day heading for the Activities timeline in the app's language:
-/// "Mon Dec 7" in English, "12月7日 周一" in zh-CN. Days outside `this_year`
-/// carry the year ("Mon Dec 7, 2025", "2025年12月7日 周一").
+/// "Mon Dec 7" in English, localized month-day + weekday in zh-CN. Days outside `this_year`
+/// carry the year ("Mon Dec 7, 2025", or year-month-day + weekday in zh-CN).
 pub fn day_heading<D: Datelike>(d: &D, this_year: i32) -> String {
     day_heading_in(d, this_year, crate::i18n::language())
 }

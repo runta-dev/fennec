@@ -164,7 +164,7 @@ func DecodeRouteResults(data []byte, routes []AgentRoute) ([]RouteResult, error)
 			if result.Status != routes[i].Problem {
 				return nil, fmt.Errorf("route blocker was not preserved")
 			}
-		} else if result.Status != "configured" && result.Status != "configuration_failed" && result.Status != "verification_failed" {
+		} else if result.Status != "configured" && result.Status != "configuration_failed" && result.Status != "verification_failed" && result.Status != "model_unavailable" {
 			return nil, fmt.Errorf("invalid route result status")
 		}
 	}
@@ -203,7 +203,12 @@ func ReconcileLocalRoutes(ctx context.Context, home string, routes []AgentRoute)
 	writeShell := func(ctx context.Context, script string) error {
 		command := exec.CommandContext(ctx, "/bin/sh", "-s")
 		command.Stdin = strings.NewReader(script)
-		return command.Run()
+		stderr := &boundedBuffer{limit: 4096}
+		command.Stderr = stderr
+		if err := command.Run(); err != nil {
+			return remoteStepFailure("model configuration command failed", err, stderr.Bytes())
+		}
+		return nil
 	}
 	results := make([]RouteResult, 0, len(routes))
 	for _, route := range routes {
@@ -212,6 +217,18 @@ func ReconcileLocalRoutes(ctx context.Context, home string, routes []AgentRoute)
 		}
 		if route.Problem != "" {
 			results = append(results, RouteResult{Agent: route.Agent, Model: route.Model, Status: route.Problem})
+			continue
+		}
+		if route.Agent == "codex" {
+			status := "configured"
+			if err := configureCloudCodexRoute(ctx, home, route.Model); err != nil {
+				status = "configuration_failed"
+				if errors.Is(err, ErrGatewayModelUnavailable) {
+					status = "model_unavailable"
+				}
+				log.Printf("model configuration: agent=codex stage=gateway status=%s error=%v", status, err)
+			}
+			results = append(results, RouteResult{Agent: route.Agent, Model: route.Model, Status: status})
 			continue
 		}
 		current, readErr := readFn(ctx, route.Agent)
@@ -224,6 +241,18 @@ func ReconcileLocalRoutes(ctx context.Context, home string, routes []AgentRoute)
 		if actual, parseErr := ParseAgentModel(string(current)); readErr == nil && parseErr == nil && configuredModelMatches(route.Agent, actual, route.Model) {
 			results = append(results, RouteResult{Agent: route.Agent, Model: route.Model, Status: "configured"})
 			continue
+		}
+		// Missing credentials/catalogue entries are actionable, not a generic
+		// CLI configuration failure. This reads metadata without inference.
+		if models, err := LocalGatewayModels(ctx); err == nil {
+			available := false
+			for _, model := range models {
+				available = available || model == route.Model
+			}
+			if !available {
+				results = append(results, RouteResult{Agent: route.Agent, Model: route.Model, Status: "model_unavailable"})
+				continue
+			}
 		}
 		if handled, fastErr := writeConfiguredMagpieModel(ctx, home, route.Agent, route.Model); handled {
 			if fastErr != nil {
@@ -259,6 +288,7 @@ func ReconcileLocalRoutes(ctx context.Context, home string, routes []AgentRoute)
 				if ctx.Err() != nil {
 					return nil, ctx.Err()
 				}
+				log.Printf("model configuration: agent=%s stage=reasoning error=%v", route.Agent, err)
 				results[i].Status = "configuration_failed"
 			} else {
 				results[i].Reasoning = route.Reasoning

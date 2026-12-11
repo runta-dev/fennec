@@ -12,6 +12,7 @@ import (
 	"fennec/internal/launchprofile"
 	"fennec/internal/project"
 	cloudruntime "fennec/internal/runtime"
+	"fennec/internal/telemetry"
 	"fennec/internal/terminalstream"
 	"fmt"
 	"golang.org/x/crypto/ssh"
@@ -46,7 +47,12 @@ type brokerConfiguration struct {
 
 // brokerCloudLaunch is the cloud computer's launch for a Mac run.
 func brokerCloudLaunch(config brokerConfiguration, request launchProjectRequest, intent launcher.LaunchIntent) *cloudruntime.LocalLaunch {
-	return &cloudruntime.LocalLaunch{ID: intent.RequestID, Agent: intent.Agent, LocalDirectory: request.Directory, Device: config.Device, Arguments: intent.Arguments, Hooks: intent.Hooks, ClaudeSettings: intent.ClaudeSettings, Background: intent.Background}
+	launch := &cloudruntime.LocalLaunch{ID: intent.RequestID, Agent: intent.Agent, LocalDirectory: request.Directory, Device: config.Device, Arguments: intent.Arguments, Hooks: intent.Hooks, ClaudeSettings: intent.ClaudeSettings, Background: intent.Background}
+	if cloudruntime.ValidAttempt(intent.Attempt) {
+		// FEN-1316: lets the cloud computer's session telemetry name the click.
+		launch.Labels = map[string]string{cloudruntime.AttemptLabel: intent.Attempt}
+	}
+	return launch
 }
 
 // Roots and agent enablement arrive only from the parent-owned pipe. A local
@@ -210,7 +216,11 @@ func serveLaunchBroker(ctx context.Context, home string, configuration func() br
 	for _, observe := range observers {
 		observe(channel)
 	}
-	return launcher.ServeBrokerPrepared(ctx, config.Socket, func(operation context.Context, intent launcher.LaunchIntent) (launcher.LaunchReceipt, error) {
+	return launcher.ServeBrokerPrepared(ctx, config.Socket, func(operation context.Context, intent launcher.LaunchIntent) (_ launcher.LaunchReceipt, resultErr error) {
+		if intent.Agent != "shell" && intent.Agent != "" {
+			done := telemetry.BeginOnboarding("session_request", intent.Agent)
+			defer func() { done(resultErr) }()
+		}
 		config := configuration()
 		request, err := brokerRequest(config, intent)
 		if err != nil {
@@ -241,7 +251,11 @@ func serveLaunchBroker(ctx context.Context, home string, configuration func() br
 			}
 			return launchBrokerProject(operation, executable, config, request, intent, filepath.Dir(config.Socket))
 		})
-	}, func(operation context.Context, intent launcher.LaunchIntent) (launcher.LaunchPlan, error) {
+	}, func(operation context.Context, intent launcher.LaunchIntent) (_ launcher.LaunchPlan, resultErr error) {
+		if intent.Agent != "shell" && intent.Agent != "" {
+			done := telemetry.BeginOnboarding("session_request", intent.Agent)
+			defer func() { done(resultErr) }()
+		}
 		defer launchprofile.Begin("plan.prepare")()
 		config := configuration()
 		request, err := brokerRequest(config, intent)

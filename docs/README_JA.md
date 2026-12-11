@@ -9,11 +9,11 @@
 Codex、Claude Code、Antigravity などのコーディングエージェントを、常時稼働のクラウドコンピューターで実行します。Mac を閉じてもエージェントは動き続け、手元の空いている Mac や Linux マシンに重いビルドを任せられます。iPhone からいつでも様子を確認できます。
 
 <p align="center">
-  <a href="https://github.com/runta-dev/fennec"><img src="https://img.shields.io/github/stars/runta-dev/fennec?style=flat&amp;label=%E2%98%85&amp;color=F38D25" alt="GitHub stars" /></a>
-  <a href="https://github.com/runta-dev/fennec/releases/latest"><img src="https://img.shields.io/github/v/release/runta-dev/fennec?style=flat&amp;color=181818&amp;label=release" alt="最新リリース" /></a>
-  <img src="https://img.shields.io/badge/macOS-Apple%20Silicon-181818?style=flat&amp;logo=apple&amp;logoColor=white" alt="macOS Apple Silicon" />
-  <a href="https://testflight.apple.com/join/D7rsJRPs"><img src="https://img.shields.io/badge/iOS-TestFlight-0D96F6?style=flat&amp;logo=apple&amp;logoColor=white" alt="iOS TestFlight" /></a>
-  <a href="https://runta.com/"><img src="https://img.shields.io/badge/Powered%20by-Runta-F38D25?style=flat" alt="Powered by Runta" /></a>
+  <a href="https://github.com/runta-dev/fennec"><img src="images/badges/github-stars.svg" alt="GitHub stars" /></a>
+  <a href="https://github.com/runta-dev/fennec/releases/latest"><img src="images/badges/latest-release.svg" alt="最新リリース" /></a>
+  <img src="images/badges/macos-apple-silicon.svg" alt="macOS Apple Silicon" />
+  <a href="https://apps.apple.com/app/fennec-by-runta/id6836194568"><img src="images/badges/ios-app-store.svg" alt="iOS App Store" /></a>
+  <a href="https://runta.com/"><img src="images/badges/powered-by-runta.svg" alt="Powered by Runta" /></a>
 </p>
 
 <p align="center">
@@ -99,7 +99,7 @@ fen stop <name>        # セッションを停止
 
 iPhone からすべてのセッションを確認し、返信やコマンドを追いかけ、エージェントの質問にその場で答えられます。長いタスクがあなたの返事待ちで止まりません。
 
-[TestFlight ベータに参加](https://testflight.apple.com/join/D7rsJRPs)
+[App Store でダウンロード](https://apps.apple.com/app/fennec-by-runta/id6836194568)
 
 </td>
 <td width="54%" align="center">
@@ -182,7 +182,7 @@ Fennec は次のエージェントに対応しています：
 
 ### iPhone
 
-[TestFlight ベータに参加](https://testflight.apple.com/join/D7rsJRPs)すると、iPhone からクラウドセッションを確認・操作できます。
+[App Store で Fennec をダウンロード](https://apps.apple.com/app/fennec-by-runta/id6836194568)すると、iPhone からクラウドセッションを確認・操作できます。
 
 ### `fen` CLI（Linux &amp; macOS）
 

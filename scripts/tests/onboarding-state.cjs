@@ -67,7 +67,9 @@ const context = vm.createContext({
     }
   },
   translate: s => s,
-  send: msg => sent.push(msg)
+  send: msg => sent.push(msg),
+  // panel.js loads before onboarding.js in index.html and declares this.
+  lastBillingPayload: {}
 });
 bodyEl.append = el => { stageEl = el; };
 
@@ -82,6 +84,7 @@ context.window.renderSignedOut();
 assert.equal(stageEl.hidden, false, 'onboarding splash visible when signed out');
 assert.equal(nodes['#onboarding-signin'].hidden, false);
 assert.equal(nodes['#onboarding-setup'].hidden, true);
+assert.equal(nodes['#onboarding-tagline'].textContent, '[[i18n:ui.onboarding_signin_tagline]]');
 assert.equal(bodyEl.classList.contains('is-onboarding'), true);
 nodes['#onboarding-login-btn'].onclick();
 assert.equal(sent.pop(), 'login');
@@ -112,10 +115,34 @@ context.window.renderPreparation({ stage: 'connecting', status: '' });
 assert.equal(stageEl.hidden, false);
 assert.equal(nodes['#onboarding-signin'].hidden, true);
 assert.equal(nodes['#onboarding-setup'].hidden, false);
+assert.equal(nodes['#onboarding-story-title'].textContent, '[[i18n:ui.onboarding_setup_tagline]]');
+assert.notEqual(nodes['#onboarding-story-title'].textContent, '[[i18n:ui.onboarding_signin_tagline]]');
 assert.equal(nodes['#onboarding-bar-fill'].style.width, '62%');
+assert.equal(nodes['#onboarding-stage-text'].hidden, false);
+assert.equal(nodes['#onboarding-stage-text'].textContent, '[[i18n:ui.cloud_setup_no_sign_ins_copied]]');
+
+// 2a. Setup stage tagline exists in all locales without trailing periods and keeps en-US exact.
+{
+  const catalog = JSON.parse(fs.readFileSync('native/macos/UI/translations.json', 'utf8')).messages;
+  const locales = [...new Set(Object.values(catalog).flatMap(row => Object.keys(row)))].sort();
+  const fullStops = ['.', String.fromCharCode(0x3002), String.fromCharCode(0xff0e)];
+  const checkEntry = entry => locales.find(l => !(entry?.[l] || '').trim() || fullStops.some(s => entry[l].trim().endsWith(s))) || null;
+  const entry = catalog['ui.onboarding_setup_tagline'];
+  assert.equal(entry['en-US'], 'Setting up your own cloud computer');
+  assert.equal(checkEntry(entry), null, 'ui.onboarding_setup_tagline covers all locales with no trailing period');
+  assert.equal(checkEntry({ ...entry, 'en-US': 'Setting up your own cloud computer.' }), 'en-US');
+}
+
+// 2b. Error/offline replaces the reassurance line with the actionable status.
+context.window.renderPreparation({ stage: 'failed', status: 'runtime_preparation_failed' });
+assert.equal(nodes['#onboarding-stage-text'].hidden, false);
+assert.equal(nodes['#onboarding-stage-text'].textContent, '[[i18n:ui.environment_preparation_failed]]');
+context.window.renderPreparation({ stage: 'connecting', status: '' });
+assert.equal(nodes['#onboarding-stage-text'].textContent, '[[i18n:ui.cloud_setup_no_sign_ins_copied]]');
 
 // 3. Core workspace readiness (agents_installed) smoothly exits onboarding into main UI.
 context.window.renderPreparation({ stage: 'agents_installed', status: 'ready' });
+assert.equal(nodes['#onboarding-stage-text'].hidden, true);
 assert.equal(stageEl.hidden, true, 'onboarding exits once core cloud workspace is ready');
 assert.equal(bodyEl.classList.contains('is-onboarding'), false);
 
@@ -145,6 +172,7 @@ assert.equal(bodyEl.classList.contains('is-onboarding'), false);
   const rafBody = makeNode('body');
   rafBody.append = el => { rafStage = el; };
   const rafCtx = vm.createContext({
+    lastBillingPayload: {},
     window: {
       renderSignedOut() {},
       renderAuthorized() {},
@@ -216,6 +244,7 @@ for (const completedBefore of [true, false]) {
   const localBody = makeNode('body');
   localBody.append = el => { localStage = el; };
   const ctx = vm.createContext({
+    lastBillingPayload: {},
     window: { renderSignedOut() {}, renderAuthorized() {}, renderLogin() {}, renderPreparation() {}, renderPreferences() {}, renderDeveloperPreferences() {} },
     Date,
     setTimeout: fn => { fn(); return 1; },
@@ -248,6 +277,7 @@ console.log('PASS full-screen sign-in splash, peeking mascot setup stage, and fa
   const localBody = makeNode('body');
   localBody.append = el => { localStage = el; };
   const ctx = vm.createContext({
+    lastBillingPayload: {},
     window: { renderSignedOut() {}, renderAuthorized() {}, renderLogin() {}, renderPreparation() {}, renderPreferences() {}, renderDeveloperPreferences() {} },
     Date, setTimeout: fn => { fn(); return 1; }, clearTimeout() {}, setInterval: () => 2, clearInterval() {},
     localStorage: { getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = v; } },
@@ -259,4 +289,46 @@ console.log('PASS full-screen sign-in splash, peeking mascot setup stage, and fa
   ctx.window.renderPreparation({ stage: 'installing_session_service', status: '', prepared_before: 'true' });
   assert.equal(localStage.hidden, true, 'an already prepared Mac never shows onboarding on update');
   console.log('PASS onboarding stays hidden for signed-in users outside first-time setup');
+}
+
+// 7. Billing-restricted onboarding and Desktop credit_notice open the Runta
+// dashboard plans/billing pages in the browser instead of the in-app plan view.
+{
+  const sent = [];
+  let plansOpened = 0;
+  const localNodes = {};
+  for (const key of Object.keys(nodes)) localNodes[key] = makeNode('div');
+  localNodes['#onboarding-secondary-btn'] = makeNode('button');
+  let localStage = null;
+  const localBody = makeNode('body');
+  localBody.append = el => { localStage = el; };
+  const ctx = vm.createContext({
+    lastBillingPayload: {},
+    window: { openPlans() { plansOpened++; }, renderSignedOut() {}, renderAuthorized() {}, renderLogin() {}, renderPreparation() {}, renderPreferences() {}, renderDeveloperPreferences() {} },
+    Date, setTimeout: fn => { fn(); return 1; }, clearTimeout() {}, setInterval: () => 2, clearInterval() {},
+    localStorage: { getItem: () => null, setItem() {} },
+    document: { body: localBody, createElement: tag => { const n = makeNode(tag); n.querySelector = s => localNodes[s] || null; n.querySelectorAll = () => []; return n; } },
+    translate: s => s, send: m => sent.push(m)
+  });
+  vm.runInContext(source, ctx);
+  ctx.window.showOnboardingPreview('billing');
+  assert.equal(localNodes['#onboarding-action-btn'].textContent, '[[i18n:ui.choose_a_plan]]');
+  localNodes['#onboarding-action-btn'].onclick();
+  assert.equal(plansOpened, 0, 'onboarding billing action avoids in-app plan view');
+  assert.equal(localStage.hidden, false, 'onboarding overlay stays open so user can retry');
+  assert.equal(sent.pop(), 'open-plans', 'onboarding Choose a plan opens <dashboard>/usage?view=plans');
+  localNodes['#onboarding-secondary-btn'].onclick();
+  assert.equal(sent.pop(), 'retry-runtime', 'onboarding Retry stays wired to retry-runtime');
+  ctx.lastBillingPayload = { plan: 'starter' };
+  ctx.window.showOnboardingPreview('billing');
+  assert.equal(localNodes['#onboarding-action-btn'].textContent, '[[i18n:ui.add_credits]]');
+  localNodes['#onboarding-action-btn'].onclick();
+  assert.equal(plansOpened, 0, 'onboarding active-plan action avoids in-app plan view');
+  assert.equal(sent.pop(), 'open-billing', 'onboarding active-plan user opens <dashboard>/billing');
+  const mainChannel = fs.readFileSync('desktop/src/app/main_channel.rs', 'utf8');
+  const creditNotice = mainChannel.slice(mainChannel.indexOf('fn credit_notice('), mainChannel.indexOf('fn archived_project_bar('));
+  assert.ok(creditNotice.includes('"/usage?view=plans"') && creditNotice.includes('cx.open_url(&plans_url)'), 'Desktop credit_notice opens <dashboard>/usage?view=plans in browser');
+  assert.ok(creditNotice.includes('"/billing"') && creditNotice.includes('cx.open_url(&billing_url)'), 'Desktop credit_notice keeps opening <dashboard>/billing for add credits');
+  assert.ok(!creditNotice.includes('billing-plans'), 'Desktop credit_notice no longer opens in-app billing-plans');
+  console.log('PASS onboarding and Desktop credit_notice open Runta dashboard plans/billing in browser');
 }

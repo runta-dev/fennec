@@ -24,6 +24,7 @@ type CapacityConfig struct {
 	BaseInterval   time.Duration
 	MaxInterval    time.Duration
 	MaxBudget      int
+	MaxProbeBudget int // A short third-party upload alone cannot justify the sustained ceiling.
 	IdleFraction   float64
 	IdleWindow     time.Duration
 	SampleInterval time.Duration
@@ -32,9 +33,10 @@ type CapacityConfig struct {
 func DefaultCapacityConfig() CapacityConfig {
 	return CapacityConfig{
 		ProbeBytes: 128 * 1024, ProbeSamples: 3, ProbeTarget: "https://speed.cloudflare.com/__up", ProbeTimeout: 30 * time.Second,
-		// The current 4 Mbps egress profile retains 10% headroom. Unknown or
-		// failed initial measurements still use the 128 KiB/s fallback.
-		BaseInterval: time.Hour, MaxInterval: 24 * time.Hour, MaxBudget: 4_000_000 / 8 * 9 / 10,
+		// Keep the conservative 4 Mbps probe ceiling. Only ten seconds of
+		// observed egress can justify the higher ceiling;
+		// both retain 10% headroom. Unknown links keep the 128 KiB/s fallback.
+		BaseInterval: time.Hour, MaxInterval: 24 * time.Hour, MaxBudget: 900_000, MaxProbeBudget: 450_000,
 		IdleFraction: 0.7, IdleWindow: time.Minute, SampleInterval: time.Second,
 	}
 }
@@ -45,7 +47,7 @@ func (c CapacityConfig) validate() error {
 		return errors.New("capacity probe requires an HTTPS upload endpoint")
 	}
 	if c.ProbeBytes <= 0 || c.ProbeBytes > 4*1024*1024 || c.ProbeSamples < 1 || c.ProbeSamples > 5 || c.ProbeTimeout <= 0 ||
-		c.BaseInterval <= 0 || c.MaxInterval < c.BaseInterval || c.MaxBudget < 2 ||
+		c.BaseInterval <= 0 || c.MaxInterval < c.BaseInterval || c.MaxBudget < 2 || c.MaxProbeBudget < 0 ||
 		c.IdleFraction <= 0 || c.IdleFraction > 1 || math.IsNaN(c.IdleFraction) ||
 		c.SampleInterval <= 0 || c.IdleWindow < c.SampleInterval || c.IdleWindow/c.SampleInterval > 3600 {
 		return errors.New("invalid capacity monitor configuration")
@@ -115,9 +117,13 @@ func (m *CapacityMonitor) Detect(ctx context.Context, cfg CapacityConfig) (int, 
 	slices.Sort(measurements)
 	bps := measurements[(len(measurements)-1)/2]
 	config := ConfigForCapacity(bps)
-	if config.BytesPerSecond > cfg.MaxBudget {
-		config.BytesPerSecond = cfg.MaxBudget
-		config.BulkBytesPerSecond = bulkBudget(cfg.MaxBudget)
+	ceiling := cfg.MaxBudget
+	if cfg.MaxProbeBudget > 0 {
+		ceiling = min(ceiling, cfg.MaxProbeBudget)
+	}
+	if config.BytesPerSecond > ceiling {
+		config.BytesPerSecond = ceiling
+		config.BulkBytesPerSecond = bulkBudget(ceiling)
 	}
 	m.mu.Lock()
 	target := m.target
@@ -206,17 +212,16 @@ func (m *CapacityMonitor) observe(observed int, cfg CapacityConfig) {
 	if observed <= 0 {
 		return
 	}
-	m.mu.Lock()
-	if observed <= m.bps+m.bps/10 {
-		m.mu.Unlock()
-		return
-	}
 	config := ConfigForCapacity(observed)
 	if config.BytesPerSecond > cfg.MaxBudget {
 		config.BytesPerSecond = cfg.MaxBudget
 		config.BulkBytesPerSecond = bulkBudget(cfg.MaxBudget)
 	}
-	if m.budget > 0 && config.BytesPerSecond <= m.budget {
+	m.mu.Lock()
+	// Compare applied rates, not the raw short probe. A fast probe may have
+	// been capped at MaxProbeBudget; it must not suppress sustained evidence
+	// that justifies the larger ceiling.
+	if m.budget > 0 && config.BytesPerSecond <= m.budget+m.budget/10 {
 		m.mu.Unlock()
 		return
 	}

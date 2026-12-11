@@ -190,9 +190,11 @@ func (c *client) handshake(password string) error {
 	if _, err := c.read(int(binary.BigEndian.Uint32(init[20:]))); err != nil {
 		return err
 	}
-	// Pixel format: 32bpp RGBA (red_shift=0, green_shift=8, blue_shift=16).
+	// Request native little-endian BGRX (red_shift=16, green_shift=8, blue_shift=0).
+	// Virtualization.framework sends BGRX even when asked for RGBX; requesting
+	// its native format keeps the wire contract and decoder consistent.
 	if err := c.write(uint8(0), [3]uint8{},
-		[4]uint8{32, 24, 0, 1}, [3]uint16{255, 255, 255}, [3]uint8{0, 8, 16}, [3]uint8{}); err != nil {
+		[4]uint8{32, 24, 0, 1}, [3]uint16{255, 255, 255}, [3]uint8{16, 8, 0}, [3]uint8{}); err != nil {
 		return err
 	}
 	// Encodings: Raw(0), DesktopSize(-223), ExtendedDesktopSize(-308).
@@ -250,7 +252,12 @@ func (c *client) screenshot() (*image.RGBA, error) {
 						if y+row >= c.h || x >= c.w {
 							continue
 						}
-						copy(fb.Pix[fb.PixOffset(x, y+row):fb.PixOffset(x, y+row)+min(w, c.w-x)*4], raw[row*w*4:])
+						dst := fb.Pix[fb.PixOffset(x, y+row) : fb.PixOffset(x, y+row)+min(w, c.w-x)*4]
+						src := raw[row*w*4:]
+						// Decode BGRX at the wire boundary, before PNG encoding.
+						for i := 0; i < len(dst); i += 4 {
+							dst[i], dst[i+1], dst[i+2], dst[i+3] = src[i+2], src[i+1], src[i], 255
+						}
 					}
 					got = true
 				case -223, -308:

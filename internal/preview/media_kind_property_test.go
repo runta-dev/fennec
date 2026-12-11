@@ -32,3 +32,23 @@ func TestPropertyTextPreviewsOpenAsDocuments(t *testing.T) {
 		}
 	})
 }
+
+// Go's sniffer reads "LP" at offset 34 as an EOT font; text with those
+// letters there still opens as a document (FEN-1251).
+func TestTextWithEOTMarkerOpensAsDocument(t *testing.T) {
+	store, workspace := fixture(t)
+	content := "Notes\n" + strings.Repeat("x", 28) + "LP and more text, ending in é"
+	if err := os.WriteFile(filepath.Join(workspace, "notes.yaml"), []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	metadata, err := store.Register("amber-cedar", "notes.yaml", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if metadata.Kind != "document" {
+		t.Fatalf("opens as %q (%s), want document", metadata.Kind, metadata.MIME)
+	}
+	if !looksLikeText([]byte("ab\xc3")) || looksLikeText([]byte("ab\x00c")) {
+		t.Fatal("looksLikeText: a cut-off last character is text, a zero byte is not")
+	}
+}

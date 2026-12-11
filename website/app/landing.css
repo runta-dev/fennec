@@ -1,9 +1,17 @@
 /* Homepage storytelling; shared styles and the Computer Use page stay separate. */
 .fennec-landing .hero { padding-top:65px; padding-bottom:36px; }
+/* The homepage headline and subheadline are larger than other pages' hero
+   text (design-system.css); the headline is set in Geist like the Pricing
+   title and balances its lines so no word is left alone on the last one. */
+:root .fennec-landing .hero h1 { font-family:var(--font-display); font-weight:500; font-size:clamp(34px, 4vw + 20px, 64px); letter-spacing:-0.045em; line-height:1.02; margin-bottom:20px; text-wrap:balance; }
+/* The hero's GitHub button is solid black so it reads over the glow; it
+   hovers like every outline button (design-system.css). */
+:root .fennec-landing .hero .button.secondary { background:#000; color:#fafafa; }
+:root .fennec-landing .hero > p { font-size:clamp(17px, 0.6vw + 13px, 20px); line-height:1.5; max-width:900px; text-wrap:pretty; color:color-mix(in srgb, var(--text) 85%, transparent); }
 .fennec-landing .hero-actions { flex-wrap:wrap; }
-/* Download buttons name the platform in a quieter tone to the right of the label. */
-.download-label { display:inline-flex; align-items:baseline; gap:8px; }
-.download-label small { font-size:.8em; font-weight:400; opacity:.65; }
+/* Rows holding a Download button align to the top, so the Apple Silicon hint
+   under it (fennec.css) hangs below the row instead of shifting its neighbours. */
+.fennec-landing .hero-actions { align-items:flex-start; }
 .agent-icon-stack { display:inline-flex; align-items:center; flex-shrink:0; margin-block:-1px; }
 .agent-icon-badge { display:inline-flex; align-items:center; justify-content:center; width:20px; height:20px; border-radius:50%; overflow:hidden; border:1.5px solid #f0f0f0; box-sizing:border-box; position:relative; flex-shrink:0; }
 .agent-icon-badge:not(:first-child) { margin-left:-6px; }
@@ -17,8 +25,12 @@
 .agent-icon-stack-sm { margin-block:0; }
 .agent-icon-stack-sm .agent-icon-badge { width:18px; height:18px; border-color:#fafafa; }
 .agent-icon-stack-sm .agent-icon-badge:not(:first-child) { margin-left:-5px; }
-.fennec-landing .demo-wrap { max-width:1184px; }
+.fennec-landing .demo-wrap { max-width:1184px; margin-bottom:64px; }
 .fennec-landing .demo-wrap:has(.workflow-demo) { max-width:1400px; }
+.supported-agents-grid ul { display:flex; flex-wrap:wrap; gap:8px; list-style:none; padding:0; margin:0; }
+.supported-agents-grid li { display:flex; align-items:center; gap:9px; padding:9px 13px; border:1px solid var(--border); border-radius:8px; background:var(--surface); font-size:13px; font-weight:400; white-space:nowrap; transition:border-color 0.22s ease; }
+.supported-agents-grid li:hover { border-color:var(--border-strong); }
+.supported-agents-grid li img { width:20px; height:20px; object-fit:contain; flex-shrink:0; }
 .fennec-landing .supported-agents { margin-top:48px; margin-bottom:0; padding-bottom:62px; }
 .fennec-landing .supported-agents h2 { font-size:14px; margin-bottom:23px; }
 .fennec-landing .supported-agents p { font-size:12px; color:var(--muted); margin:23px 0 0; }
@@ -27,6 +39,8 @@
 .terminal-tools .terminal-tool img { display:inline-block; vertical-align:middle; margin:-3px 5px 0 0; object-fit:contain; }
 .landing-benefits, .landing-setup, .landing-compare, .landing-routing, .computer-use-aside { max-width:1120px; margin:0 auto; }
 .landing-benefits { border-top:1px solid var(--border); padding-top:72px; }
+.landing-pillar .benefit-row:last-child { border-bottom:none; }
+.benefit-row-mobile { overflow-x:clip; }
 .landing-section-heading h2 { font-size:42px; font-weight:500; line-height:1.16; letter-spacing:-1.7px; margin:0; }
 .landing-section-heading h2 > span { color:#858585; }
 .landing-section-heading .eyebrow { margin-bottom:18px; }
@@ -50,7 +64,7 @@
 .permission-proof li > svg { color:#f38d25; }
 .permission-proof strong { display:block; font-size:12px; font-weight:500; margin-bottom:4px; }
 .permission-proof small { font-size:11px; color:var(--muted); }
-.landing-setup { padding:80px 0 64px; }
+.landing-setup { padding:80px 0 64px; border-top:1px solid var(--border); }
 .setup-grid { display:grid; grid-template-columns:1fr 1.1fr; gap:100px; margin-top:40px; align-items:start; }
 .setup-steps { padding:0; margin:0; list-style:none; display:grid; gap:27px; }
 .setup-steps li { display:flex; gap:16px; }
@@ -66,7 +80,8 @@
 .setup-costs dt { font-weight:500; }
 .setup-costs dd { margin:0; color:var(--muted); line-height:1.5; }
 .setup-costs .costs-note { font-size:11px; margin:3px 0 20px; }
-.setup-actions { display:flex; align-items:center; gap:26px; margin-top:32px; }
+.setup-actions { display:flex; align-items:flex-start; gap:26px; margin-top:32px; }
+.setup-actions .text-link { min-height:42px; display:inline-flex; align-items:center; }
 .sr-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
 .computer-use-aside { display:flex; gap:28px; align-items:center; justify-content:space-between; padding:24px 0; border-block:1px solid var(--border); }
 .computer-use-aside strong { font-size:14px; font-weight:500; }
@@ -74,7 +89,6 @@
 .computer-use-aside > a { flex-shrink:0; }
 .landing-routing { padding:72px 0; }
 .landing-routing .landing-section-heading { margin-bottom:32px; }
-.final-setup-link { display:block; width:fit-content; margin:14px auto 0; color:var(--muted); font-size:11px; text-decoration:underline; text-underline-offset:3px; }
 @media(max-width:1200px) {
   .landing-benefits, .landing-setup, .landing-compare, .landing-routing, .computer-use-aside { margin-inline:32px; }
   .benefit-row, .setup-grid { gap:48px; }
@@ -86,6 +100,8 @@
 }
 @media(max-width:760px) {
   .fennec-landing .hero { padding-top:36px; padding-bottom:26px; }
+  .fennec-landing .demo-wrap { margin-bottom:40px; }
+  .supported-agents-grid li { padding:8px 10px; font-size:12px; }
   .agent-icon-badge { width:19px; height:19px; }
   .fennec-landing .supported-agents { margin-top:32px; padding-bottom:40px; }
   .fennec-landing .supported-agents ul { gap:14px 20px; }
@@ -114,6 +130,7 @@
 /* Fennec for iPhone: copy beside the replaying phone (components/MobileShowcase). */
 .landing-mobile { max-width:1120px; margin:0 auto; display:grid; grid-template-columns:1fr 1.1fr; align-items:center; gap:100px; padding:72px 0; border-bottom:1px solid var(--border); }
 .mobile-copy > p { font-size:14px; color:var(--muted); margin:24px 0 0; max-width:440px; }
+.benefit-copy.mobile-copy > p { margin:0; }
 .mobile-actions { display:flex; flex-wrap:wrap; gap:12px; margin-top:28px; }
 .mobile-copy > .benefit-detail { display:flex; gap:7px; align-items:baseline; font-size:12px; margin-top:26px; }
 .mobile-copy > .benefit-detail > svg { flex:none; position:relative; top:2px; }
@@ -153,37 +170,24 @@ html.motion-enabled [data-reveal][data-revealed="true"] {
   opacity: 1;
   transform: translateY(0);
 }
-html.motion-enabled .supported-agents[data-reveal] li {
+html.motion-enabled .supported-agents[data-reveal] li,
+html.motion-enabled .benefit-row-tools[data-reveal] .supported-agents-grid li {
   opacity: 0;
   transform: translateY(10px);
   transition: opacity 0.45s cubic-bezier(0.16, 1, 0.3, 1) calc(var(--i, 0) * 45ms),
               transform 0.45s cubic-bezier(0.16, 1, 0.3, 1) calc(var(--i, 0) * 45ms);
 }
-html.motion-enabled .supported-agents[data-revealed="true"] li {
+html.motion-enabled .supported-agents[data-revealed="true"] li,
+html.motion-enabled .benefit-row-tools[data-revealed="true"] .supported-agents-grid li {
   opacity: 1;
   transform: translateY(0);
 }
 
 /* Tactile buttons, links, and agent pills. */
-.fennec-landing .button {
-  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.22s ease, opacity 0.2s ease, background-color 0.2s ease;
-}
-.fennec-landing .button:hover {
-  opacity: 1;
-  transform: translateY(-1.5px);
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.1);
-}
-.fennec-landing .button:active {
-  transform: translateY(0) scale(0.985);
-}
+/* Button hover and press live in design-system.css. */
 .fennec-landing .button svg,
 .fennec-landing .text-link svg {
   transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
-}
-/* The button itself lifts 1.5px on hover, so the icon moves 3px to end up
-   visibly lower than at rest instead of standing still on screen. */
-.fennec-landing .button.primary:hover svg:first-child {
-  transform: translateY(3px);
 }
 .fennec-landing .text-link:hover svg {
   transform: translate(2.5px, -2.5px);
@@ -289,7 +293,8 @@ html.motion-enabled .supported-agents[data-revealed="true"] li {
     animation: none !important;
   }
   html.motion-enabled [data-reveal],
-  html.motion-enabled .supported-agents[data-reveal] li {
+  html.motion-enabled .supported-agents[data-reveal] li,
+  html.motion-enabled .benefit-row-tools[data-reveal] .supported-agents-grid li {
     opacity: 1 !important;
     transform: none !important;
     transition: none !important;

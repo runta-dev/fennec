@@ -151,7 +151,7 @@ func serveDesktopMCP(operation context.Context, session ssh.Session, broker *Bro
 	for key, value := range spec.Env {
 		cmd.Env = append(cmd.Env, key+"="+value)
 	}
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = session, session, session.Stderr()
+	cmd.Stdout, cmd.Stderr = session, session.Stderr()
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error {
 		if cmd.Process == nil {
@@ -161,7 +161,7 @@ func serveDesktopMCP(operation context.Context, session ssh.Session, broker *Bro
 	}
 	cmd.WaitDelay = time.Second
 	code := 0
-	if err := cmd.Run(); err != nil {
+	if err := runWithSessionStdin(cmd, session); err != nil {
 		code = 1
 		var exit *exec.ExitError
 		if errors.As(err, &exit) && exit.ExitCode() >= 0 {

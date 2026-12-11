@@ -15,7 +15,10 @@ export const metadata = {
   twitter: { card: 'summary_large_image', title: 'Fennec — Always-on home for your agents', description: 'Fennec runs your agents on a cloud computer that stays on. Machines you already own take the heavy work, and you keep your favorite tools.', images: ['/og-wide.png'] },
 };
 
-const themeScript = `(function(){try{var s=localStorage.getItem('fennec-theme');var t=(s==='dark'||s==='light')?s:(window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');document.documentElement.dataset.theme=t;document.documentElement.style.colorScheme=t;}catch(e){}})();`;
+// Marks <html data-at-top> while the page is scrolled less than 8px, so the
+// Fennec header can be transparent over the aurora at the top and turn dark
+// once the page scrolls (fennec.css). Without it the header stays dark.
+const scrollScript = `(function(){var r=document.documentElement,f=function(){r.toggleAttribute('data-at-top',scrollY<8)};f();addEventListener('scroll',f,{passive:true});})();`;
 
 // Google Analytics (Runta account, Fennec property, runfennec.com stream).
 // Ads storage is never used. Visitors in the EEA, the UK and Switzerland get
@@ -30,11 +33,13 @@ gtag('consent','default',{ad_storage:'denied',ad_user_data:'denied',ad_personali
 if(/(^|\\.)runfennec\\.com$|^fennec\\.runta\\.com$/.test(location.hostname)){gtag('js',new Date());gtag('config','${gaId}');}`;
 
 export default function Layout({ children }: { children: ReactNode }) {
+  // The site is always dark; there is no theme toggle.
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang="en" data-theme="dark" suppressHydrationWarning>
       <head>
-        <link rel="preload" href="/fonts/InterVariable.woff2" as="font" type="font/woff2" crossOrigin="anonymous"/>
-        <script dangerouslySetInnerHTML={{ __html: themeScript }}/>
+        <link rel="preload" href="/fonts/GeistVariable.woff2" as="font" type="font/woff2" crossOrigin="anonymous"/>
+        <link rel="preload" href="/fonts/Inter-SemiBold.woff2" as="font" type="font/woff2" crossOrigin="anonymous"/>
+        <script dangerouslySetInnerHTML={{ __html: scrollScript }}/>
         <script dangerouslySetInnerHTML={{ __html: gaScript }}/>
         <script async src={`https://www.googletagmanager.com/gtag/js?id=${gaId}`}/>
       </head>

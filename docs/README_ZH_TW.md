@@ -9,11 +9,11 @@
 在一台始終在線的雲端電腦上執行 Codex、Claude Code、Antigravity 等程式 Agent。闔上筆電，Agent 照常工作；你已有的閒置 Mac 和 Linux 機器可以分擔繁重的建置；用 iPhone 隨時查看進度。
 
 <p align="center">
-  <a href="https://github.com/runta-dev/fennec"><img src="https://img.shields.io/github/stars/runta-dev/fennec?style=flat&amp;label=%E2%98%85&amp;color=F38D25" alt="GitHub stars" /></a>
-  <a href="https://github.com/runta-dev/fennec/releases/latest"><img src="https://img.shields.io/github/v/release/runta-dev/fennec?style=flat&amp;color=181818&amp;label=release" alt="最新正式版" /></a>
-  <img src="https://img.shields.io/badge/macOS-Apple%20Silicon-181818?style=flat&amp;logo=apple&amp;logoColor=white" alt="macOS Apple Silicon" />
-  <a href="https://testflight.apple.com/join/D7rsJRPs"><img src="https://img.shields.io/badge/iOS-TestFlight-0D96F6?style=flat&amp;logo=apple&amp;logoColor=white" alt="iOS TestFlight" /></a>
-  <a href="https://runta.com/"><img src="https://img.shields.io/badge/Powered%20by-Runta-F38D25?style=flat" alt="由 Runta 提供支援" /></a>
+  <a href="https://github.com/runta-dev/fennec"><img src="images/badges/github-stars.svg" alt="GitHub stars" /></a>
+  <a href="https://github.com/runta-dev/fennec/releases/latest"><img src="images/badges/latest-release.svg" alt="最新正式版" /></a>
+  <img src="images/badges/macos-apple-silicon.svg" alt="macOS Apple Silicon" />
+  <a href="https://apps.apple.com/app/fennec-by-runta/id6836194568"><img src="images/badges/ios-app-store.svg" alt="iOS App Store" /></a>
+  <a href="https://runta.com/"><img src="images/badges/powered-by-runta.svg" alt="由 Runta 提供支援" /></a>
 </p>
 
 <p align="center">
@@ -99,7 +99,7 @@ fen stop <name>        # 停止指定工作階段
 
 在 iPhone 上查看所有工作階段，跟進回覆和指令，直接回答 Agent 的提問，長任務不會因為等你而卡住。
 
-[加入 TestFlight 測試版](https://testflight.apple.com/join/D7rsJRPs)
+[在 App Store 下載](https://apps.apple.com/app/fennec-by-runta/id6836194568)
 
 </td>
 <td width="54%" align="center">
@@ -182,7 +182,7 @@ Fennec 支援以下 Agent：
 
 ### iPhone
 
-[加入 TestFlight 測試版](https://testflight.apple.com/join/D7rsJRPs)，在 iPhone 上隨時查看並引導雲端工作階段。
+[在 App Store 下載 Fennec](https://apps.apple.com/app/fennec-by-runta/id6836194568)，在 iPhone 上隨時查看並引導雲端工作階段。
 
 ### `fen` CLI（Linux 與 macOS）
 

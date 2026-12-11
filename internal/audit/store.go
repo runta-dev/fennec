@@ -42,9 +42,12 @@ type Entry struct {
 	// Reason is the agent's justification for an escalation request.
 	Reason string `json:"reason,omitempty"`
 	// Grant is an opaque device+command key the user can allow after an
-	// auto-review refusal; Allowed is filled in on queries once they have.
-	Grant   string `json:"grant,omitempty"`
-	Allowed bool   `json:"allowed,omitempty"`
+	// auto-review refusal; GrantKeys carries the exact key plus normalized
+	// action-segment keys so equivalent retries are also allowed. Allowed is
+	// filled in on queries once the user has allowed it.
+	Grant     string   `json:"grant,omitempty"`
+	GrantKeys []string `json:"grant_keys,omitempty"`
+	Allowed   bool     `json:"allowed,omitempty"`
 	// Count is set on query results when repeats were grouped into this row.
 	Count int `json:"count,omitempty"`
 }

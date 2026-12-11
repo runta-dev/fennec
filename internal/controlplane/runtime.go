@@ -13,11 +13,13 @@ import (
 	"fennec/internal/control"
 	"fennec/internal/runta"
 	"fennec/internal/setup"
+	"fennec/internal/telemetry"
 	"fmt"
 	"io"
 	"log"
 	"net"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -70,17 +72,21 @@ func (c *Controller) runtimeSnapshot() RuntimeState {
 	online := c.Connectivity == nil || c.Connectivity.Online()
 	// Asked before taking c.mu: the services take their own lock.
 	connection := ""
+	unreachableCause := ""
 	if online && c.CloudConnection != nil {
 		connection = c.CloudConnection(account.Epoch)
+		if connection == "unreachable" && c.UnreachableCause != nil {
+			unreachableCause = c.UnreachableCause(account.Epoch)
+		}
 	}
-	result := c.runtimeState(account, online, connection)
+	result := c.runtimeState(account, online, connection, unreachableCause)
 	if online && result.RuntimeID != "" && c.RunningTerminal != nil {
 		result.Terminal = c.RunningTerminal(account.Epoch, result.RuntimeID)
 	}
 	return result
 }
 
-func (c *Controller) runtimeState(account account.Snapshot, online bool, connection string) RuntimeState {
+func (c *Controller) runtimeState(account account.Snapshot, online bool, connection, unreachableCause string) RuntimeState {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.runtime.Epoch != account.Epoch {
@@ -112,6 +118,7 @@ func (c *Controller) runtimeState(account account.Snapshot, online bool, connect
 	// stage returns to ready as soon as it does.
 	if connection == "unreachable" && account.Active() && result.Stage == "ready" {
 		result.Stage = "unreachable"
+		result.Error = unreachableCause
 	}
 	result.Preparation = runtimePreparation(result)
 	return result
@@ -122,6 +129,7 @@ func (c *Controller) ensureRuntime(_ context.Context, _ json.RawMessage) (any, e
 		return nil, &control.Fault{Code: "login_required", Message: "Sign in before preparing a runtime"}
 	}
 	online := c.Connectivity == nil || c.Connectivity.Refresh()
+	unreachable := online && c.CloudConnection != nil && c.CloudConnection(epoch) == "unreachable"
 	c.mu.Lock()
 	if c.cloudPausedEpoch != epoch {
 		c.cloudPaused = false
@@ -140,7 +148,7 @@ func (c *Controller) ensureRuntime(_ context.Context, _ json.RawMessage) (any, e
 		c.mu.Unlock()
 		return c.runtimeSnapshot(), nil
 	}
-	if c.runtime.Epoch == epoch && (c.runtime.Running || c.runtime.Stage == "ready") {
+	if c.runtime.Epoch == epoch && (c.runtime.Running || (c.runtime.Stage == "ready" && !unreachable)) {
 		c.mu.Unlock()
 		return c.runtimeSnapshot(), nil
 	}
@@ -209,6 +217,9 @@ func (c *Controller) ensureRuntime(_ context.Context, _ json.RawMessage) (any, e
 				log.Printf("cloud computer preparation %d: %s %s %s", generation, event["stage"], event["runtime_id"], event["status"])
 			}
 			c.runtime.Events[event["type"]] = event
+			if event["type"] == "runtime_progress" && event["stage"] == "replacing" {
+				c.runtime.RuntimeID = ""
+			}
 			if id := event["runtime_id"]; id != "" {
 				c.runtime.RuntimeID = id
 			}
@@ -284,9 +295,30 @@ func (c *Controller) ensureRuntime(_ context.Context, _ json.RawMessage) (any, e
 						c.lastFailureKey = ""
 						c.consecutiveFailures = 0
 					}
+					if stepKey := repeatedStepFailureKey(err); stepKey != "" {
+						if stepKey == c.lastStepFailureKey {
+							c.consecutiveStepFailures++
+						} else {
+							c.lastStepFailureKey = stepKey
+							c.consecutiveStepFailures = 1
+						}
+						elapsed := time.Duration(0)
+						if !c.preparation.started.IsZero() {
+							elapsed = time.Since(c.preparation.started)
+						}
+						if retryable && (c.consecutiveStepFailures >= maxRepeatedStepFailureRetries || (c.consecutiveStepFailures >= 2 && elapsed >= maxRepeatedStepFailureDuration)) {
+							retryable = false
+							log.Printf("cloud computer preparation %d: stopping automatic retries after %d consecutive failures in %s (%s elapsed)", generation, c.consecutiveStepFailures, stepKey, elapsed.Round(time.Millisecond))
+						}
+					} else {
+						c.lastStepFailureKey = ""
+						c.consecutiveStepFailures = 0
+					}
 				} else {
 					c.lastFailureKey = ""
 					c.consecutiveFailures = 0
+					c.lastStepFailureKey = ""
+					c.consecutiveStepFailures = 0
 				}
 				c.runtimeRetry = retryable
 				c.preparation.failed(err, ctx.Err(), retryable)
@@ -296,11 +328,15 @@ func (c *Controller) ensureRuntime(_ context.Context, _ json.RawMessage) (any, e
 				if setup.HerdrUpdateRequired(err) {
 					c.runtime.Error = setup.HerdrUpdateRequiredStatus
 					c.runtimeAgain = false
+				} else if runta.BillingRestricted(err) {
+					c.runtime.Error = "billing_restricted"
 				}
 			}
 		} else {
 			c.lastFailureKey = ""
 			c.consecutiveFailures = 0
+			c.lastStepFailureKey = ""
+			c.consecutiveStepFailures = 0
 			c.runtime.Offline = false
 			c.runtime.Error = ""
 			c.runtime.Stage = "ready"
@@ -382,9 +418,90 @@ func (c *Controller) retryRuntime(ctx context.Context, raw json.RawMessage) (any
 	}
 	c.lastFailureKey = ""
 	c.consecutiveFailures = 0
+	c.lastStepFailureKey = ""
+	c.consecutiveStepFailures = 0
 	c.runtime.Stage = "retrying"
 	c.mu.Unlock()
 	return c.ensureRuntime(ctx, raw)
+}
+
+func BillingRestrictedMessage(dashboardURL string) string {
+	base := strings.TrimRight(strings.TrimSpace(dashboardURL), "/")
+	if base == "" {
+		base = "https://dashboard.runta.com"
+	}
+	return fmt.Sprintf("Your cloud computer cannot run due to billing; choose a Runta saving plan at %s/usage?view=plans or add credits at %s/billing, then run fen runtime start", base, base)
+}
+
+func (c *Controller) dashboardURL() string {
+	if c.Account == nil {
+		return ""
+	}
+	return c.Account.DashboardURL()
+}
+
+func (c *Controller) brokerReady() bool {
+	if c.Services == nil {
+		return true
+	}
+	state, ok := c.Services().(map[string]any)
+	if !ok {
+		return true
+	}
+	ready, _ := state["broker_ready"].(bool)
+	return ready
+}
+
+// EnsureStartedForLaunch auto-starts a stopped or paused cloud computer on an
+// explicit user launch and waits for it to become ready.
+func (c *Controller) EnsureStartedForLaunch(ctx context.Context) error {
+	if c.Prepare == nil {
+		return nil
+	}
+	state := c.runtimeSnapshot()
+	if state.Stage != "unreachable" {
+		return nil
+	}
+	if state.Error == "billing_restricted" {
+		return &control.Fault{Code: "billing_restricted", Message: BillingRestrictedMessage(c.dashboardURL())}
+	}
+	if state.Error != "stopped" && state.Error != "paused" {
+		return nil
+	}
+	if _, err := c.ensureRuntime(ctx, nil); err != nil {
+		return err
+	}
+	ticker := time.NewTicker(50 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		state = c.runtimeSnapshot()
+		if !state.Running {
+			switch state.Stage {
+			case "ready":
+				if c.brokerReady() {
+					return nil
+				}
+			case "failed":
+				if state.Preparation["status"] == "billing_restricted" {
+					return &control.Fault{Code: "billing_restricted", Message: BillingRestrictedMessage(c.dashboardURL())}
+				}
+				return &control.Fault{Code: "runtime_unavailable", Message: "Cloud computer failed to start; run fen runtime retry", Retryable: true}
+			case "disabled":
+				return &control.Fault{Code: "cloud_disabled", Message: "Create a cloud computer to continue"}
+			case "offline":
+				return &control.Fault{Code: "runtime_unavailable", Message: "Offline; waiting for network", Retryable: true}
+			case "unreachable":
+				return &control.Fault{Code: "runtime_unavailable", Message: "Cloud computer is still unreachable", Retryable: true}
+			case "idle":
+				return &control.Fault{Code: "login_required", Message: "Sign in before preparing a runtime"}
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-ticker.C:
+		}
+	}
 }
 
 // Start restores runtime services after daemon startup or a successful device
@@ -434,6 +551,8 @@ func (c *Controller) Start(ctx context.Context) {
 						c.mu.Lock()
 						c.lastFailureKey = ""
 						c.consecutiveFailures = 0
+						c.lastStepFailureKey = ""
+						c.consecutiveStepFailures = 0
 						c.mu.Unlock()
 					}
 					c.mu.Lock()
@@ -496,8 +615,31 @@ const maxFailureRetryDelay = time.Minute
 
 // maxDeterministicFailureRetries caps consecutive automatic retries when the
 // same deterministic setup failure repeats, so the UI surfaces the failing
-// step and a Retry button instead of looping every minute forever (FEN-702).
-const maxDeterministicFailureRetries = 5
+// step and a Retry button instead of looping every minute forever (FEN-702,
+// FEN-1292).
+const maxDeterministicFailureRetries = 3
+
+// maxRepeatedStepFailureRetries caps consecutive automatic retries when the
+// same preparation step keeps failing with the same error kind (including
+// network or timeout errors while online), so preparation surfaces an
+// actionable failure and Retry button instead of burning ~20 minutes
+// (FEN-1292).
+const maxRepeatedStepFailureRetries = 3
+
+// maxRepeatedStepFailureDuration caps cumulative wall-clock time spent
+// automatically retrying the same failing step after at least two passes.
+const maxRepeatedStepFailureDuration = 5 * time.Minute
+
+func repeatedStepFailureKey(err error) string {
+	if err == nil || errors.Is(err, context.Canceled) {
+		return ""
+	}
+	var stepErr *setup.StepError
+	if !errors.As(err, &stepErr) || stepErr.Step == "" {
+		return ""
+	}
+	return fmt.Sprintf("%s:%s", stepErr.Step, telemetry.ErrorKind(err))
+}
 
 func deterministicFailureKey(err error) string {
 	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
@@ -610,7 +752,7 @@ func (c *Controller) QuiesceForUninstall(ctx context.Context) error {
 		}
 	}
 	defer c.authActions.Unlock()
-	if err := c.Account.CancelAuthorization(ctx); err != nil {
+	if err := c.Account.CancelAuthorizationForUninstall(ctx); err != nil {
 		return err
 	}
 	return c.QuiescePreparation(ctx)

@@ -23,10 +23,10 @@ var fixtures = map[string]string{
 	"scripts/thread-metrics.py":                            "patterns that match Chinese thread messages (FEN-815)",
 	"internal/board/action_entry.go":                       "multilingual login intent detection (FEN-703)",
 	"desktop/src/app/main_channel/forms_tests.rs":          "multilingual message form wrapping fixtures (FEN-556)",
-	"ios/Fennec/Projects/MessageFormView.swift":            "debug-only multilingual message form wrapping fixture (FEN-556)",
+	"ios/Fennec/Workspaces/MessageFormView.swift":          "debug-only multilingual message form wrapping fixture (FEN-556)",
 	"ios/FennecUITests/MessageFormUITests.swift":           "localized form placeholder assertions (FEN-556)",
-	"ios/FennecUITests/NewProjectUITests.swift":            "localized new project menu assertions (FEN-622)",
-	"ios/FennecUITests/ProjectHomeSupport.swift":           "localized Account and Sign out labels in the shared sign-out step (FEN-828)",
+	"ios/FennecUITests/NewWorkspaceUITests.swift":          "localized new workspace menu assertions (FEN-622)",
+	"ios/FennecUITests/WorkspaceHomeSupport.swift":         "localized Account and Sign out labels in the shared sign-out step (FEN-828)",
 	"desktop/src/app/agenda_live_tests.rs":                 "multilingual agenda wrapping fixtures",
 	"desktop/src/app/preview_focus_tests.rs":               "CJK text typed into the composer after previews close (FEN-867)",
 	"ios/FennecUITests/UsagesUITests.swift":                "localized Usages and project menu assertions (FEN-940)",
@@ -100,6 +100,10 @@ func sourceLanguage(path string, data []byte) error {
 	}
 	// OKR view design mockups (FEN-856, FEN-866) show real Chinese AGENDA.md sample content.
 	if strings.HasPrefix(path, "design/okr-view/") && strings.HasSuffix(path, ".html") {
+		return nil
+	}
+	// Bilingual design mockup generator (FEN-1149) embeds zh/en sample copy in Python 3.12 f-strings.
+	if path == "docs/design/fen-1149-plan-upsell/build.py" {
 		return nil
 	}
 	if path == "README.md" {

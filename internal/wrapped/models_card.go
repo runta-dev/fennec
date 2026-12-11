@@ -442,9 +442,9 @@ func modelsCard(r Report) (Card, bool) {
 		mostUsed = "default"
 	}
 	n := len(rollup.distinct)
-	tried := "You stuck with one model all year."
+	tried := "You stuck with 1 model all year."
 	if n > 1 {
-		tried = "You tried " + numberWord(n) + " models this year."
+		tried = "You tried " + grouped(n) + " models this year."
 	}
 	foot := "Split by tokens where the logs count them per model, else by turns, replies or sessions."
 	grain, periods, claudeNote := modelTimeFromRollup(r, rollup)

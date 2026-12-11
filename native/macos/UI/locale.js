@@ -3,13 +3,15 @@ const messages = window.FennecMessages;
 const languageSelect = document.querySelector('#language');
 const supportedLanguages = ['zh-CN', 'zh-TW', 'en-US', 'en-GB', 'ja', 'ko'];
 // Until the saved setting arrives, follow the system language (FEN-29).
-function systemLanguage(tag = globalThis.navigator?.language || '') {
+function systemLanguage(tag = globalThis.FennecSystemLanguage ?? 'en-US') {
+  if (typeof tag !== 'string') return 'en-US';
   tag = tag.toLowerCase().replace(/_/g, '-');
-  if (/^zh-(hant|tw|hk|mo)/.test(tag)) return 'zh-TW';
-  if (tag.startsWith('zh')) return 'zh-CN';
-  if (tag.startsWith('ja')) return 'ja';
-  if (tag.startsWith('ko')) return 'ko';
-  if (tag.startsWith('en-gb')) return 'en-GB';
+  if (!/^[a-z]{2,3}(?:-[a-z0-9]{1,8})*$/.test(tag)) return 'en-US';
+  if (/^zh-(hant|tw|hk|mo)(-|$)/.test(tag)) return 'zh-TW';
+  if (/^zh(-|$)/.test(tag)) return 'zh-CN';
+  if (/^ja(-|$)/.test(tag)) return 'ja';
+  if (/^ko(-|$)/.test(tag)) return 'ko';
+  if (/^en-gb(-|$)/.test(tag)) return 'en-GB';
   return 'en-US';
 }
 // FEN-588: the setting is "system" (follow the Mac, the default) or a
@@ -26,7 +28,7 @@ const messageToken = /\[\[i18n:([a-zA-Z][a-zA-Z0-9_.]*)\]\]/g;
 function messageText(key, locale = language) {
   if (!Object.prototype.hasOwnProperty.call(messages,key)) return null;
   const entry = messages[key];
-  return entry[locale] ?? (locale === 'en-GB' ? entry['en-US'] : locale === 'zh-TW' ? entry['zh-CN'] : undefined) ?? entry['en-US'];
+  return entry[locale] ?? entry['en-US'];
 }
 function uiCopy(text, locale) {
   const separator = locale === 'ja' ? '\u3001' : locale?.startsWith('zh') ? '\uff0c' : ' · ';

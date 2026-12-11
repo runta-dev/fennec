@@ -17,13 +17,46 @@ whose `Refresh` compares the systemd process's executable inode with the target
 and restarts the owned service when necessary. It does not kill agent sessions
 or alter credentials, models, reasoning effort or the saved Magpie toggle.
 
-The runtime, `0.1.4177-runta.6`, is based on upstream commit
-`e6e0585bd3d92a79dab08f0955789a5801382b71`. Codex omits the backend's output
+The runtime, `0.1.5916-runta.9`, is based on upstream commit
+`003ea565e1e3097cc60c3c581a3c295c1b640778`, with Runta release source
+`cc459455e`. It preserves the downstream fixes described below. Codex omits the backend's output
 `metadata.turn_id` from replayed history. The downstream excludes this
 top-level attribution when checking WebSocket continuation. Version `runta.3`
 extends that comparison as described below; substantive content changes still
 force full requests. Runta versions do not self-update
 from the upstream release feed, which would otherwise overwrite the fix.
+
+Version `runta.9` integrates upstream through the commit immediately after
+`v0.1.5916`. It improves account/model discovery, routing, Claude continuation,
+and plugin renewal locking. A print fallback stays alive across turns, but
+after a gateway restart another failed interactive submission can start a new
+print session and replay history. Antigravity migration is outside this rollout.
+
+Installed WorkBuddy, Qoder, Factory and ZCode auth plugins require at least
+0.2.63, 0.2.92, 0.1.66 and 0.1.77 respectively. The first three use the new
+host's shared credential renewal lock. Do not install unused providers merely
+to meet this list. Keep exact installed package versions and lockfiles with the
+deployment record. Fennec synchronizes those installed plugin versions from
+the Mac during preparation.
+
+On Linux, first use migrates the complete Bun runtime from
+`~/.cache/magpie/bun` to `~/.config/magpie/runtimes/bun` (respecting XDG
+overrides). Preserve that configuration directory as persistent data. Bun's
+minimum remains 1.4.2. macOS storage does not change.
+
+The macOS dependency archive contains the complete arm64 Magpie app, signed
+with the existing Fennec Local Development identity; it is not a notarized
+upstream installer. Fennec Desktop and Menubar discover the installed Magpie
+app rather than embedding a separate version. Their cloud setup and bootstrap
+use the same Go runtime pin.
+
+Before upgrading, retain the old executable/app, launch configuration, full Bun
+runtime, plugin manifest and package lockfiles. Roll back by stopping the owned
+gateway, restoring that executable/app and the old runtime location, and
+restarting it. Keep the latest credentials: a refresh token in an old backup
+may already have been consumed. New lock-aware plugins can fall back on the old
+host, but lose its new renewal lock protection. Verify the listening gateway's
+version, models and a continued conversation after either change.
 
 Version `runta.2` also disables unused next-prompt suggestions in Magpie's hidden
 Claude child. These requests resent full history even when the main Messages
@@ -78,11 +111,15 @@ source is Magpie commit `3f2a4c670`.
 
 To upgrade:
 
-1. Validate and tag the private downstream on `main`. Run its `Runta runtime`
-   workflow and verify the successful run's source SHA and artifact checksums.
+1. Validate and tag the private downstream on `main`. Build with its `Runta
+   runtime` workflow or `fennec-terminal build-exec` from a clean checkout;
+   verify the embedded source SHA and artifact checksums. Exclude validation
+   fixtures from the release tree, since worker snapshots include untracked files.
 2. Publish its Linux binaries, `LICENSE`, `THIRD_PARTY_NOTICES`, `SHA256SUMS`
    and `provenance.txt` in a Fennec dependency release named `magpie-v<version>`.
    Mark it non-latest so it does not replace the Fennec application update feed.
+   Include the complete signed macOS app archive when upgrading the Mac too,
+   retaining upstream entitlements and disclosing its signing/notarization status.
 3. Update the version and both checksums in `internal/setup/toolchain.go`.
    Run `TestMagpieRuntimeInstall`, the setup/gateway/cli suites and UI/language
    checks. Build and install the development application according to the macOS

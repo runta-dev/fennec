@@ -38,7 +38,7 @@ final class AntigravityUITests: XCTestCase {
         attach(app, "Antigravity-Request")
 
         app.navigationBars.buttons.element(boundBy: 0).tap()
-        XCTAssertTrue(app.projectHome.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.workspaceHome.waitForExistence(timeout: 5))
         app.signOutIfSignedIn()
     }
 

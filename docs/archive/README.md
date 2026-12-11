@@ -5,8 +5,7 @@ Their observations, failures, approvals, and pending actions apply only to the
 recorded source/build and session. They do not authorize new actions or establish
 the current installed state. Raw benchmark artifacts remain in `docs/benchmarks`.
 
-Use [the current documentation index](../README.md) and [release requirements](../../TODO.md)
-for active references. Historical evidence is retained rather than deleted so
+Use [the current documentation index](../README.md) for active references. Historical evidence is retained rather than deleted so
 that regressions and unverified release gates remain traceable.
 
 ## Onboarding and implementation observations

@@ -12,10 +12,12 @@ import (
 )
 
 type PlanPurchase struct {
-	Plan       string `json:"plan"`
-	Checkout   bool   `json:"checkout"`
-	UpdateCard bool   `json:"update_card"`
-	RequestID  string `json:"request_id"`
+	Plan                          string `json:"plan"`
+	Checkout                      bool   `json:"checkout"`
+	UpdateCard                    bool   `json:"update_card"`
+	RequestID                     string `json:"request_id"`
+	ExpectedUpgradeEffectiveAt    string `json:"expected_upgrade_effective_at,omitempty"`
+	ExpectedUpgradeAmountDueCents *int64 `json:"expected_upgrade_amount_due_cents,omitempty"`
 }
 
 func (m *Manager) Plan(ctx context.Context) (map[string]any, error) {
@@ -89,14 +91,17 @@ func (m *Manager) PurchasePlan(parent context.Context, request PlanPurchase) (ma
 		return fallback, nil
 	}
 	method, path := http.MethodPut, "/billing/plan"
-	body := map[string]string{"plan": request.Plan}
+	body := map[string]any{"plan": request.Plan}
 	if request.UpdateCard {
 		delete(body, "plan")
 	}
 	if request.Checkout {
 		method, path = http.MethodPost, "/billing/checkout"
-		body["return_url"] = m.DashboardURL() + "/billing?fennec_checkout=success"
-		body["cancel_url"] = m.DashboardURL() + "/billing?fennec_checkout=cancel"
+		body["return_url"] = "fennec://billing/checkout/success?request_id=" + url.QueryEscape(request.RequestID)
+		body["cancel_url"] = "fennec://billing/checkout/cancel?request_id=" + url.QueryEscape(request.RequestID)
+	} else if !request.UpdateCard && request.ExpectedUpgradeEffectiveAt != "" && request.ExpectedUpgradeAmountDueCents != nil {
+		body["expected_upgrade_effective_at"] = request.ExpectedUpgradeEffectiveAt
+		body["expected_upgrade_amount_due_cents"] = *request.ExpectedUpgradeAmountDueCents
 	}
 	encoded, err := json.Marshal(body)
 	if err != nil {
@@ -125,6 +130,10 @@ func (m *Manager) PurchasePlan(parent context.Context, request PlanPurchase) (ma
 		failure, _ := envelope["error"].(map[string]any)
 		if failure["authorization_reason"] == "required_scope_missing" {
 			return map[string]any{"reauth_required": true}, nil
+		}
+		if response.StatusCode == http.StatusConflict &&
+			((!request.Checkout && request.ExpectedUpgradeEffectiveAt != "") || failure["code"] == "plan_upgrade_quote_expired") {
+			return map[string]any{"state": "quote_expired", "plan": request.Plan}, nil
 		}
 		state := "unknown"
 		if failure["code"] == "card_declined" {

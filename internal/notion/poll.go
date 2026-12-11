@@ -434,7 +434,7 @@ func buildCommentEvent(c Comment) monitorutil.Event {
 		{Key: "link", Value: link},
 	}
 	detail := monitorutil.FormatUntrustedDetail(
-		"Notion page comment (reply directly as the user via notion_reply; if anything is unclear, ask the external person directly)",
+		"Notion page comment (notify the project owner in Fennec only; do not reply on Notion)",
 		fields,
 		c.Text,
 	)
@@ -502,7 +502,7 @@ func buildDatabaseEntryEvent(db DatabaseSummary, entry PageSummary) monitorutil.
 		bodyLines = append(bodyLines, "", strings.TrimSpace(entry.Snippet))
 	}
 	detail := monitorutil.FormatUntrustedDetail(
-		"Notion database entry (reply directly as the user via notion_reply; if anything is unclear, ask the external person directly)",
+		"Notion database entry (notify the project owner in Fennec only; do not reply on Notion)",
 		fields,
 		strings.Join(bodyLines, "\n"),
 	)

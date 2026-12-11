@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
@@ -48,9 +49,10 @@ const (
 )
 
 type chatgptPreference struct {
-	Enabled bool   `json:"enabled"`
-	Port    int    `json:"port"`
-	Token   string `json:"token"`
+	RuntimeID string `json:"runtime_id,omitempty"`
+	Enabled   bool   `json:"enabled"`
+	Port      int    `json:"port"`
+	Token     string `json:"token"`
 	// Upgrade is the app-server's last 101 response (without its accept
 	// value) and EarlyInput whether the cloud service holds ChatGPT's frames
 	// until the app-server answers. Kept across daemon restarts so ChatGPT's
@@ -63,39 +65,56 @@ type chatgptPreference struct {
 }
 
 type chatgptBridge struct {
+	home               string
 	services           *daemonServices
 	path               string
 	launchctl          func(context.Context, ...string) error
 	restartApplication func(context.Context, string) (bool, error)
 
-	mu       sync.Mutex
-	ctx      context.Context
-	pref     chatgptPreference
-	listener net.Listener
-	envError string
-	active   int
-	served   uint64
-	lastErr  string
-	conns    map[net.Conn]string
-	upgrade  []byte // last app-server 101 response, without its accept value
-	live     map[net.Conn]*chatgptLive
-	draining bool // the daemon is stopping (see drain)
+	mu        sync.Mutex
+	ctx       context.Context
+	user      string
+	runtimeID string
+	pref      chatgptPreference
+	listener  net.Listener
+	envError  string
+	active    int
+	served    uint64
+	lastErr   string
+	conns     map[net.Conn]string
+	upgrade   []byte // last app-server 101 response, without its accept value
+	live      map[net.Conn]*chatgptLive
+	draining  bool // the daemon is stopping (see drain)
 
 	reads       chatgptReads // answers to ChatGPT's startup reads
 	readsDirty  bool
 	readsSaving bool
 }
 
+func chatgptStatePath(home, user string) string {
+	if home == "" || user == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(user))
+	return filepath.Join(home, ".config/fennec/users", hex.EncodeToString(sum[:]), "chatgpt.json")
+}
+
 func newChatGPTBridge(home string, services *daemonServices) *chatgptBridge {
-	return &chatgptBridge{services: services, path: filepath.Join(home, ".config/fennec/chatgpt.json"), launchctl: func(ctx context.Context, arguments ...string) error {
+	return &chatgptBridge{home: home, services: services, launchctl: func(ctx context.Context, arguments ...string) error {
 		return exec.CommandContext(ctx, "/bin/launchctl", arguments...).Run()
 	}, restartApplication: restartChatGPT}
 }
 
-func (b *chatgptBridge) load() chatgptPreference {
+func (b *chatgptBridge) loadLocked(path, runtimeID string) (chatgptPreference, bool) {
 	var pref chatgptPreference
-	if data, err := os.ReadFile(b.path); err == nil {
-		json.Unmarshal(data, &pref)
+	matched := false
+	if path != "" {
+		if data, err := os.ReadFile(path); err == nil && json.Unmarshal(data, &pref) == nil {
+			matched = pref.RuntimeID != "" && pref.RuntimeID == runtimeID
+		}
+	}
+	if !matched {
+		pref = chatgptPreference{RuntimeID: runtimeID}
 	}
 	if pref.Port <= 0 || pref.Port > 65535 {
 		pref.Port = chatgptDefaultPort
@@ -105,7 +124,7 @@ func (b *chatgptBridge) load() chatgptPreference {
 		rand.Read(nonce[:])
 		pref.Token = hex.EncodeToString(nonce[:])
 	}
-	return pref
+	return pref, matched
 }
 
 func (b *chatgptBridge) url() string {
@@ -117,12 +136,8 @@ func (b *chatgptBridge) url() string {
 func (b *chatgptBridge) run(ctx context.Context) {
 	b.mu.Lock()
 	b.ctx = ctx
-	b.pref = b.load()
-	b.loadReadsLocked()
-	if b.pref.Upgrade != "" {
-		b.upgrade = []byte(b.pref.Upgrade)
-	}
-	if b.pref.Enabled {
+	b.clearLegacyLocked()
+	if b.path != "" && b.pref.Enabled {
 		b.enableLocked()
 	}
 	b.mu.Unlock()
@@ -133,6 +148,89 @@ func (b *chatgptBridge) run(ctx context.Context) {
 		b.listener = nil
 	}
 	b.mu.Unlock()
+}
+
+func (b *chatgptBridge) clearLegacyLocked() {
+	if b.home == "" {
+		return
+	}
+	legacy := filepath.Join(b.home, ".config/fennec/chatgpt.json")
+	if _, err := os.Stat(legacy); err != nil {
+		return
+	}
+	unset, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := b.launchctl(unset, "unsetenv", chatgptEnvironment); err != nil {
+		b.envError = "launchctl unsetenv failed"
+		return
+	}
+	b.envError = ""
+	_ = os.Remove(legacy)
+}
+
+// bind scopes the bridge to user and runtimeID under
+// ~/.config/fennec/users/<sha256(user)>/chatgpt.json. Switching accounts or
+// runtimes disables the previous bridge first, and a new account or runtime
+// starts disabled.
+func (b *chatgptBridge) bind(user, runtimeID string) error {
+	if user == "" || runtimeID == "" {
+		return b.reset()
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.user == user && b.runtimeID == runtimeID && b.path != "" {
+		return nil
+	}
+	var disableErr error
+	if (b.user != "" && b.user != user) || (b.user == "" && (b.pref.Enabled || b.listener != nil)) {
+		b.pref.Enabled = false
+		disableErr = b.disableLocked()
+	}
+	sameUserSwitch := b.user == user && b.runtimeID != "" && b.runtimeID != runtimeID
+	path := chatgptStatePath(b.home, user)
+	pref, matched := b.loadLocked(path, runtimeID)
+	b.user = user
+	b.runtimeID = runtimeID
+	b.path = path
+	b.pref = pref
+	b.upgrade = nil
+	b.reads = chatgptReads{Results: map[string]json.RawMessage{}}
+	b.readsDirty = false
+	if matched {
+		if b.pref.Upgrade != "" {
+			b.upgrade = []byte(b.pref.Upgrade)
+		}
+		b.loadReadsLocked()
+		if b.pref.Enabled && b.ctx != nil {
+			return b.enableLocked()
+		}
+		return disableErr
+	}
+	_, fileExists := os.Stat(path)
+	if sameUserSwitch || b.listener != nil || fileExists == nil {
+		b.pref.Enabled = false
+		if err := b.disableLocked(); err != nil && disableErr == nil {
+			disableErr = err
+		}
+	}
+	return disableErr
+}
+
+// reset disables the bridge and clears the bound account and runtime on logout
+// or account switch.
+func (b *chatgptBridge) reset() error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.pref.Enabled = false
+	err := b.disableLocked()
+	b.user = ""
+	b.runtimeID = ""
+	b.path = ""
+	b.pref = chatgptPreference{}
+	b.upgrade = nil
+	b.reads = chatgptReads{Results: map[string]json.RawMessage{}}
+	b.readsDirty = false
+	return err
 }
 
 func (b *chatgptBridge) enableLocked() error {
@@ -166,8 +264,10 @@ func (b *chatgptBridge) disableLocked() error {
 		b.listener.Close()
 		b.listener = nil
 	}
-	if err := writePrivateJSON(b.path, b.pref); err != nil {
-		return err
+	if b.path != "" {
+		if err := writePrivateJSON(b.path, b.pref); err != nil {
+			return err
+		}
 	}
 	unset, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -214,6 +314,9 @@ func (b *chatgptBridge) handlers() map[string]control.Handler {
 			defer b.mu.Unlock()
 			if b.ctx == nil {
 				return nil, &control.Fault{Code: "busy", Message: "Daemon is starting", Retryable: true}
+			}
+			if *request.Enabled && b.path == "" {
+				return nil, &control.Fault{Code: "not_ready", Message: "Prepare the shared runtime first"}
 			}
 			b.pref.Enabled = *request.Enabled
 			var err error
@@ -625,6 +728,10 @@ func (b *chatgptBridge) switchLocation(enabled bool) error {
 	if b.ctx == nil {
 		b.mu.Unlock()
 		return &control.Fault{Code: "busy", Message: "Daemon is starting", Retryable: true}
+	}
+	if enabled && b.path == "" {
+		b.mu.Unlock()
+		return &control.Fault{Code: "not_ready", Message: "Prepare the shared runtime first"}
 	}
 	b.pref.Enabled = enabled
 	var err error

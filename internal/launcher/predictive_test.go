@@ -36,6 +36,21 @@ func TestFramesCarrySequenceAndTypingGap(t *testing.T) {
 	if pasted[0].DelayMS != 0 {
 		t.Fatal("pastes are written immediately")
 	}
+	// Multi-chunk bracketed pastes must also stay free of cadence delays on
+	// continuation and closing chunks (FEN-1176).
+	chunks := [][]byte{[]byte("\x1b[200~first "), []byte("middle "), []byte("end\x1b[201~")}
+	for i, chunk := range chunks {
+		wasPasting := interaction.Pasting()
+		encoded := interaction.Frames(chunk)
+		isPasted := wasPasting || interaction.Pasting()
+		got := framesWithSequence(encoded, inputStamp{seq: uint64(i * 10), gap: time.Second}, true, isPasted)
+		if !isPasted || got[0].DelayMS != 0 {
+			t.Fatalf("chunk %d: pasted=%v delay=%d", i, isPasted, got[0].DelayMS)
+		}
+	}
+	if interaction.Pasting() {
+		t.Fatal("paste state should clear after closing marker")
+	}
 	if off := framesWithSequence(interaction.Frames([]byte("x")), inputStamp{gap: time.Second}, false, false); off[0].DelayMS != 0 {
 		t.Fatal("no gap without the cadence capability")
 	}

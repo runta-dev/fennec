@@ -1,6 +1,7 @@
 package board
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -24,7 +25,9 @@ func TestIgnoredWakesNeverSuppressOwnerWake(t *testing.T) {
 		if err := s.LedgerActed(project.ID, "custom-monitor", false); err != nil {
 			t.Fatal(err)
 		}
-		message, err := s.WakeOwner(project.ID, OwnerWake{Ingestion: "custom-monitor", Kind: "stuck"}, "Check the task")
+		// Each check reports something new; identical pending wakes are
+		// coalesced since FEN-1238 (TestIdenticalPendingWakesCoalesce).
+		message, err := s.WakeOwner(project.ID, OwnerWake{Ingestion: "custom-monitor", Kind: "stuck"}, fmt.Sprintf("Check the task (attempt %d)", attempt+1))
 		if err != nil || message.ID == 0 || !message.Quiet || message.Wake == nil {
 			t.Fatalf("wake=%+v err=%v", message, err)
 		}
@@ -37,6 +40,33 @@ func TestIgnoredWakesNeverSuppressOwnerWake(t *testing.T) {
 	ledger := book.Ledger["custom-monitor"]
 	if ledger.Fired != 10 || ledger.Ignored != 10 {
 		t.Fatalf("ledger=%+v", ledger)
+	}
+}
+
+// FEN-1238: a fire identical to a wake still pending reuses that message and
+// is not counted again; a different body is a new wake.
+func TestIdenticalPendingWakesCoalesce(t *testing.T) {
+	s, project, now := ledgerStore(t)
+	wake := OwnerWake{Ingestion: "custom-monitor", Kind: "stuck"}
+	first, err := s.WakeOwner(project.ID, wake, "Check the task")
+	if err != nil {
+		t.Fatal(err)
+	}
+	*now = now.Add(time.Minute)
+	again, err := s.WakeOwner(project.ID, wake, "Check the task")
+	if err != nil || again.ID != first.ID {
+		t.Fatalf("identical pending wake: first=%d again=%+v err=%v", first.ID, again, err)
+	}
+	other, err := s.WakeOwner(project.ID, wake, "Check another task")
+	if err != nil || other.ID == first.ID {
+		t.Fatalf("different wake reused %d: %+v err=%v", first.ID, other, err)
+	}
+	book, err := s.WatcherBook(project.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fired := book.Ledger["custom-monitor"].Fired; fired != 2 {
+		t.Fatalf("fired=%d, want 2", fired)
 	}
 }
 
@@ -62,7 +92,7 @@ func TestLegacyDemotedLedgerWakesNormally(t *testing.T) {
 func TestWatcherLedgerCounts(t *testing.T) {
 	s, p, now := ledgerStore(t)
 	for i := 0; i < 4; i++ {
-		if _, err := s.WakeOwner(p.ID, OwnerWake{Ingestion: "board-patrol", Kind: "stuck", Finding: "stuck 20 min"}, "body"); err != nil {
+		if _, err := s.WakeOwner(p.ID, OwnerWake{Ingestion: "board-patrol", Kind: "stuck", Finding: "stuck 20 min"}, fmt.Sprintf("body %d", i)); err != nil {
 			t.Fatal(err)
 		}
 		*now = now.Add(time.Minute)

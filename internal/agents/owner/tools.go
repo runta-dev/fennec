@@ -78,8 +78,6 @@ type Tools struct {
 	DiscordWebSend DiscordWebSendFunc
 	// Outbound drafts and sends approved messages to outside people (FEN-715).
 	Outbound *Outbound
-	// NotionReply posts a comment to a Notion page or discussion thread (FEN-714).
-	NotionReply NotionReplyFunc
 }
 
 // Reviews tracks the "→ review" events handed to one run and which of
@@ -560,8 +558,6 @@ func (t Tools) Call(name string, raw json.RawMessage) (string, error) {
 		return t.activity(raw)
 	case "discord_reply":
 		return t.discordReply(raw)
-	case "notion_reply":
-		return t.notionReply(raw)
 	case "outbound":
 		return t.outbound(raw)
 	case "thread":
@@ -636,6 +632,14 @@ func (t Tools) Call(name string, raw json.RawMessage) (string, error) {
 	return "", fmt.Errorf("unknown tool %q", name)
 }
 
+// idempotentWindow bounds duplicate detection for rapid retried or racing
+// thread create / follow_up calls (FEN-1238).
+const idempotentWindow = 2 * time.Minute
+
+func normalizeIdem(s string) string {
+	return strings.ToLower(strings.Join(strings.Fields(strings.TrimSpace(s)), " "))
+}
+
 // create files a thread (action=create); model, with its agent, is what
 // that agent runs (FEN-743).
 func (t Tools) create(title, body, agent, model string, images []board.Attachment, origin *board.Origin) (string, error) {
@@ -652,6 +656,27 @@ func (t Tools) create(title, body, agent, model string, images []board.Attachmen
 	}
 	if model != "" && agent == "" {
 		return "", errors.New("model needs agent: name the agent that should run it")
+	}
+	// FEN-1238: prevent duplicate thread creation on retries or rapid back-to-back wakes.
+	if list, err := t.Store.Requests(p.ID); err == nil {
+		wantTitle := normalizeIdem(title)
+		cutoff := time.Now().Add(-idempotentWindow)
+		for _, existing := range list {
+			if existing.Deleted || existing.Created.Before(cutoff) {
+				continue
+			}
+			if normalizeIdem(existing.Title) != wantTitle {
+				continue
+			}
+			if existing.Author != t.Author {
+				continue
+			}
+			ref := fmt.Sprintf("%s-%d", p.Key, existing.Number)
+			if t.created != nil {
+				*t.created = append(*t.created, ref)
+			}
+			return fmt.Sprintf("Already filed %s %q in %s; reusing existing thread (idempotent).", ref, existing.Title, p.Name), nil
+		}
 	}
 	var usage *Usage
 	if t.Usage != nil {
@@ -703,6 +728,9 @@ func (t Tools) thread(action, title, body, agent, ref, status, text string, imag
 		prevStatus := r.Status
 		switch status {
 		case "done":
+			if r.Status == board.Resolved {
+				return fmt.Sprintf("%s-%d is already done.", p.Key, n), nil
+			}
 			r, err = t.Store.Stop(p.ID, n, t.Author, board.StopDone)
 		case "stop":
 			r, err = t.Store.Stop(p.ID, n, t.Author, board.StopOnly)
@@ -774,7 +802,22 @@ func (t Tools) thread(action, title, body, agent, ref, status, text string, imag
 		if strings.TrimSpace(text) == "" {
 			return "", errors.New("follow_up needs text")
 		}
-		r, err := t.Store.FollowUp(p.ID, n, t.Author, strings.TrimSpace(text), images)
+		trimmed := strings.TrimSpace(text)
+		// FEN-1238: skip duplicate follow_up with identical normalized text within the idempotent window.
+		if existing, reqErr := t.Store.Request(p.ID, n); reqErr == nil && len(existing.Messages) > 0 {
+			wantBody := normalizeIdem(trimmed)
+			cutoff := time.Now().Add(-idempotentWindow)
+			for i := len(existing.Messages) - 1; i >= 0; i-- {
+				m := existing.Messages[i]
+				if m.At.Before(cutoff) {
+					break
+				}
+				if m.Author == t.Author && len(m.Attachments) == len(images) && normalizeIdem(m.Body) == wantBody {
+					return fmt.Sprintf("Already sent this follow-up to %s-%d (%s, idempotent).", p.Key, n, existing.Status), nil
+				}
+			}
+		}
+		r, err := t.Store.FollowUp(p.ID, n, t.Author, trimmed, images)
 		if err != nil {
 			return "", err
 		}

@@ -37,6 +37,7 @@ import (
 // daemonServices owns the account-scoped processes. UI clients never own these
 // contexts, pipes, credentials, preferences or reconnect timers.
 type daemonServices struct {
+	directRoutes                               map[string]directRouteUpdate
 	preparationUsableStarted                   time.Time
 	preparationUsableEpoch                     uint64
 	boardScopes                                rememberedBoardScopes
@@ -44,6 +45,7 @@ type daemonServices struct {
 	boardCloudWrites                           atomic.Uint64
 	auditStore                                 *audit.Store
 	fenbase                                    *fenbaseControl
+	settings                                   *desktopSettings
 	sandboxPolicy                              func() sandbox.Policy
 	network                                    *connectivity.Monitor
 	nativeLoginMu                              sync.Mutex
@@ -84,25 +86,28 @@ type daemonServices struct {
 	preparing                                  bool
 	inventory                                  map[string]bool
 	brokerRunning, brokerReady, connectorReady bool
-	connectorAddress                           string
-	connectorInput                             *io.PipeWriter
-	decisionMu                                 sync.Mutex
-	linkCancel                                 context.CancelFunc
-	linkAddress                                string
-	approvals                                  map[string]localssh.Event
-	approvalOrder                              []string
-	status                                     map[string]string
-	coverage                                   map[string]string
-	entryQueue                                 chan string
-	entryPending                               map[string]bool
-	entryInstaller                             func(context.Context, string) (string, error)
-	integrationReconciler                      func(string, string, string)
-	trustWait                                  chan bool
-	permissions                                *localssh.Broker
-	relayDrain                                 *localssh.RelayDrain
-	relayMetrics                               *localssh.RelayLinkMetrics
-	hookLeases                                 map[string]hookLease
-	chatgpt                                    *chatgptBridge
+	// liveCredentials is the running native credential sync, for an
+	// explicit import to resend an agent's sign-in at once (FEN-1264).
+	liveCredentials       *credentialSync
+	connectorAddress      string
+	connectorInput        *io.PipeWriter
+	decisionMu            sync.Mutex
+	linkCancel            context.CancelFunc
+	linkAddress           string
+	approvals             map[string]localssh.Event
+	approvalOrder         []string
+	status                map[string]string
+	coverage              map[string]string
+	entryQueue            chan string
+	entryPending          map[string]bool
+	entryInstaller        func(context.Context, string) (string, error)
+	integrationReconciler func(string, string, string)
+	trustWait             chan bool
+	permissions           *localssh.Broker
+	relayDrain            *localssh.RelayDrain
+	relayMetrics          *localssh.RelayLinkMetrics
+	hookLeases            map[string]hookLease
+	chatgpt               *chatgptBridge
 }
 
 func newDaemonServices(home string, account *account.Manager, monitors ...*connectivity.Monitor) *daemonServices {
@@ -158,10 +163,14 @@ func (s *daemonServices) initialize(lifecycle context.Context, computer cloudCom
 		return nil
 	}
 	old := s.cancel
+	oldUser := s.user
 	s.mu.Unlock()
 	if old != nil {
 		old()
 		s.workers.Wait()
+	}
+	if s.chatgpt != nil && oldUser != "" && oldUser != user {
+		_ = s.chatgpt.reset()
 	}
 	directory := filepath.Join(s.home, ".config/fennec/ssh")
 	if err := localssh.BindOwner(directory, user); err != nil {
@@ -242,17 +251,35 @@ func (s *daemonServices) prepare(ctx context.Context, principal account.Principa
 	s.mu.Unlock()
 	s.setInventory(epoch, true, nil)
 	defer s.setInventory(epoch, false, nil)
+	s.mu.Lock()
+	deadChannel := s.epoch == epoch && s.channel != nil && s.channel.needsRecovery()
+	owner, runtimeID := s.user, s.config.RuntimeID
+	s.mu.Unlock()
+	if deadChannel && owner != "" && runtimeID != "" {
+		if err := s.quiesceCloud(ctx, owner, runtimeID, epoch); err != nil {
+			return err
+		}
+	}
 	if handled, err := s.reconfigureExisting(ctx, epoch, output); handled {
 		return err
 	}
 	configurationMode := newDesktopSettings(s.home).value
+	preparationStarted := time.Now()
 	events := &serviceEvents{emit: func(event map[string]json.RawMessage) {
 		if ctx.Err() == nil && newDesktopSettings(s.home).value.sameMagpie(configurationMode) {
+			s.preserveDirectRoutes(epoch, preparationStarted, event)
+			json.NewEncoder(output).Encode(event)
 			s.runtimeEvent(epoch, event)
 		}
 	}}
-	return prepareRuntime(ctx, computer, io.MultiWriter(output, events), preparationRetainer{Runtime: func(resolved resolvedComputer) error {
-		return s.initialize(lifecycle, computer, epoch, resolved.Owner)
+	return prepareRuntime(ctx, computer, events, preparationRetainer{Runtime: func(resolved resolvedComputer) error {
+		if err := s.initialize(lifecycle, computer, epoch, resolved.Owner); err != nil {
+			return err
+		}
+		if s.chatgpt != nil {
+			_ = s.chatgpt.bind(resolved.Owner, resolved.ID)
+		}
+		return nil
 	}, Inventory: func(ids []string) {
 		s.setInventory(epoch, true, ids)
 	}, Connection: func(runtimeID string, connection *ssh.Client) bool {
@@ -338,6 +365,10 @@ func (s *daemonServices) runtimeEvent(epoch uint64, event map[string]json.RawMes
 	if s.epoch != epoch || s.ctx == nil || s.ctx.Err() != nil {
 		return
 	}
+	if kind == "runtime_progress" && decodeText(event, "stage") == "replacing" {
+		s.config.RuntimeID = ""
+		s.config.PreparedRuntimeID = ""
+	}
 	if runtimeID != "" && s.config.RuntimeID == "" {
 		s.config.RuntimeID = runtimeID
 		if saved, ok := cloudtarget.ReadTakeoverPreferences(cloudtarget.TakeoverPreferencesPath(s.home), runtimeID); ok {
@@ -347,6 +378,20 @@ func (s *daemonServices) runtimeEvent(epoch uint64, event map[string]json.RawMes
 				}
 			}
 			s.config.Roots = saved.Roots
+		} else {
+			// A cloud computer this Mac never chose agents for starts with
+			// none: a replacement does not inherit the old one's Run in cloud
+			// (its provider consent is gone too), so Get started asks again.
+			s.selected = map[string]bool{}
+			s.config.Roots = nil
+		}
+		// Outside s.mu: settings.update takes s.mu while holding its own lock.
+		if settings, home := s.settings, s.home; settings != nil {
+			go func() {
+				if settings.bindOnboardingRuntime(runta.ActiveEnvironment(home).Name, runtimeID) {
+					log.Printf("onboarding: cloud computer %s is new to this Mac; Get started and agent confirmations start over", runtimeID)
+				}
+			}()
 		}
 	}
 	switch kind {
@@ -415,6 +460,9 @@ func (s *daemonServices) runtimeEvent(epoch uint64, event map[string]json.RawMes
 						listingStarted := time.Now()
 						var firstListing sync.Once
 						channel.mu.Lock()
+						channel.checkStatus = func(checkCtx context.Context) string {
+							return s.diagnoseUnreachableRuntime(checkCtx, epoch, channel.runtimeID)
+						}
 						channel.onListing = func(ctx context.Context, data []byte) {
 							firstListing.Do(func() {
 								log.Printf("session preparation first list ready elapsed_ms=%d", time.Since(listingStarted).Milliseconds())
@@ -584,6 +632,7 @@ func (s *daemonServices) startLinkLocked() {
 	metrics := s.relayMetrics
 	config := localssh.LinkConfig{RuntimeID: runtimeID, LocalAddress: s.connectorAddress, Name: name, Directory: filepath.Join(s.home, ".config/fennec/ssh"), Network: s.network, VerifiedOwner: s.user, Drain: s.relayDrain, Metrics: metrics}
 	config.SharedSSH = func(ctx context.Context) (*ssh.Client, error) { return s.linkSSH(ctx, epoch, runtimeID) }
+	config.VerifyShared = func(ctx context.Context) error { return s.verifyLinkTransport(ctx, epoch, runtimeID) }
 	config.Bootstrap = func(ctx context.Context, request localssh.LinkBootstrap) (localssh.LinkBootstrapResult, error) {
 		return s.bootstrapLink(ctx, epoch, runtimeID, request)
 	}
@@ -595,7 +644,7 @@ func (s *daemonServices) startLinkLocked() {
 		return err
 	}
 	config.Notify = func(ctx context.Context, health localssh.LinkHealth) {
-		health.Fresh = false
+		health.Fresh, health.First = false, false
 		for ctx.Err() == nil {
 			step, cancel := context.WithTimeout(ctx, 15*time.Second)
 			result, err := s.connectorHealthOperation(step, epoch, runtimeID, "mac_online", health)

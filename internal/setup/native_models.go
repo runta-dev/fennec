@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -18,10 +19,11 @@ import (
 )
 
 type NativeModelChoice struct {
-	ID       string   `json:"id"`
-	Name     string   `json:"name"`
-	Provider string   `json:"provider,omitempty"`
-	Efforts  []string `json:"efforts,omitempty"`
+	ID          string   `json:"id"`
+	Name        string   `json:"name"`
+	Description string   `json:"description,omitempty"`
+	Provider    string   `json:"provider,omitempty"`
+	Efforts     []string `json:"efforts,omitempty"`
 }
 type NativeModelSelection struct {
 	Agent  string `json:"agent"`
@@ -46,7 +48,8 @@ func NativeModelFamily(agent, model string) bool {
 	case "codex":
 		return regexp.MustCompile(`^(gpt-|chatgpt-|codex-|o[1-9](?:-|$))[a-zA-Z0-9._-]*$`).MatchString(model)
 	case "claude":
-		return model == "sonnet" || model == "opus" || model == "haiku" || model == "opusplan" || regexp.MustCompile(`^claude-[a-zA-Z0-9._-]+(?:\[1m\])?$`).MatchString(model)
+		base := strings.TrimSuffix(model, "[1m]")
+		return base == "sonnet" || base == "opus" || base == "haiku" || base == "opusplan" || base == "fable" || regexp.MustCompile(`^claude-[a-zA-Z0-9._-]+$`).MatchString(base)
 	case "pi":
 		provider, id, ok := strings.Cut(model, "/")
 		return ok && provider != "" && provider != "magpie" && id != ""
@@ -246,35 +249,9 @@ func nativeModels(ctx context.Context, home, agent string, refresh, execute bool
 			}
 		}
 	case "claude":
-		for _, id := range []string{"sonnet", "opus", "haiku"} {
-			add(NativeModelChoice{ID: id, Name: strings.ToUpper(id[:1]) + id[1:], Provider: "anthropic"})
-		}
 		raw, _ := readNativeFile(filepath.Join(root, "claude/.claude.json"))
-		var cache struct {
-			Options []struct {
-				Value    string `json:"value"`
-				Label    string `json:"label"`
-				Disabled bool   `json:"disabled"`
-			} `json:"additionalModelOptionsCache"`
-			Access []struct {
-				Name     string `json:"apiName"`
-				Entitled bool   `json:"entitled"`
-			} `json:"modelAccessCache"`
-		}
-		if json.Unmarshal(raw, &cache) == nil {
-			denied := map[string]bool{}
-			for _, a := range cache.Access {
-				if !a.Entitled {
-					denied[a.Name] = true
-				} else {
-					add(NativeModelChoice{ID: a.Name, Name: a.Name, Provider: "anthropic"})
-				}
-			}
-			for _, m := range cache.Options {
-				if !m.Disabled && !denied[m.Value] {
-					add(NativeModelChoice{ID: m.Value, Name: m.Label, Provider: "anthropic"})
-				}
-			}
+		for _, choice := range claudeNativeModels(cfg, raw) {
+			add(choice)
 		}
 	case "pi":
 		providers := nativePiProviders(root)
@@ -335,6 +312,253 @@ func nativeModels(ctx context.Context, home, agent string, refresh, execute bool
 		}
 	}
 	return state, nil
+}
+
+type claudeModelInfo struct {
+	id, family, variant   string
+	major, minor, date    int
+	hasMinor, ctx1M, okay bool
+}
+
+var (
+	claudeDateSuffix      = regexp.MustCompile(`-(\d{8})$`)
+	claudeModernIDPattern = regexp.MustCompile(`^claude-([a-z]+)-(\d{1,2})(?:[.-](\d{1,2}))?(?:-([a-z0-9-]+))?$`)
+	claudeLegacyIDPattern = regexp.MustCompile(`^claude-(\d{1,2})(?:[.-](\d{1,2}))?-([a-z]+)(?:-([a-z0-9-]+))?$`)
+	claudeContextPattern  = regexp.MustCompile(`(?i)\b\d+[km]\b`)
+	claudeVersionPattern  = regexp.MustCompile(`\b\d+(?:\.\d+)?\b`)
+	claudeLabelIDPattern  = regexp.MustCompile(`\bclaude-[a-zA-Z0-9._-]+(?:\[1m\])?`)
+)
+
+func parseClaudeModelID(id string) claudeModelInfo {
+	base := strings.TrimSuffix(id, "[1m]")
+	info := claudeModelInfo{id: id, ctx1M: base != id}
+	if !strings.HasPrefix(base, "claude-") {
+		info.family = strings.ToLower(base)
+		return info
+	}
+	if m := claudeDateSuffix.FindStringSubmatch(base); m != nil {
+		info.date, _ = strconv.Atoi(m[1])
+		base = strings.TrimSuffix(base, m[0])
+	}
+	var maj, min string
+	if m := claudeModernIDPattern.FindStringSubmatch(strings.ToLower(base)); m != nil {
+		info.family, maj, min, info.variant = m[1], m[2], m[3], m[4]
+	} else if m := claudeLegacyIDPattern.FindStringSubmatch(strings.ToLower(base)); m != nil {
+		maj, min, info.family, info.variant = m[1], m[2], m[3], m[4]
+	} else {
+		return info
+	}
+	if info.major, _ = strconv.Atoi(maj); info.major <= 0 {
+		return claudeModelInfo{id: id, ctx1M: info.ctx1M}
+	}
+	if min != "" {
+		info.minor, _ = strconv.Atoi(min)
+		info.hasMinor = true
+	}
+	info.okay = true
+	return info
+}
+
+func claudeTitle(s string) string {
+	if s == "" {
+		return ""
+	}
+	return strings.ToUpper(s[:1]) + strings.ToLower(s[1:])
+}
+
+func claudeHasVersion(label string) bool {
+	return claudeVersionPattern.MatchString(claudeContextPattern.ReplaceAllString(label, ""))
+}
+
+func claudeWith1M(label string, ctx1M bool) string {
+	if ctx1M && !strings.Contains(strings.ToLower(label), "1m") {
+		return label + " (1M)"
+	}
+	return label
+}
+
+func claudeLabelModelID(label string, ctx1M bool) string {
+	id := nativeModelID("claude", strings.TrimRight(claudeLabelIDPattern.FindString(label), "."))
+	if !strings.HasPrefix(id, "claude-") {
+		return ""
+	}
+	if ctx1M && !strings.HasSuffix(id, "[1m]") {
+		id += "[1m]"
+	}
+	return id
+}
+
+func claudeModelDisplayName(id, label string) string {
+	label, info := strings.TrimSpace(label), parseClaudeModelID(id)
+	if label != "" && claudeHasVersion(label) {
+		return claudeWith1M(label, info.ctx1M)
+	}
+	if info.okay {
+		name := fmt.Sprintf("%s %d", claudeTitle(info.family), info.major)
+		if info.hasMinor {
+			name = fmt.Sprintf("%s.%d", name, info.minor)
+		}
+		for _, w := range strings.Split(info.variant, "-") {
+			if w != "" {
+				name += " " + claudeTitle(w)
+			}
+		}
+		return claudeWith1M(name, info.ctx1M)
+	}
+	if label != "" {
+		return claudeWith1M(label, info.ctx1M)
+	}
+	return id
+}
+
+func claudeNativeModels(cfg map[string]any, raw []byte) []NativeModelChoice {
+	type opt struct {
+		Value, Label, Description string
+		Disabled                  bool
+	}
+	type acc struct {
+		Name        string `json:"apiName"`
+		Label       string `json:"label"`
+		DisplayName string `json:"displayName"`
+		Description string `json:"description"`
+		Entitled    bool   `json:"entitled"`
+	}
+	var top map[string]json.RawMessage
+	var options []opt
+	var access []acc
+	if len(raw) > 0 && json.Unmarshal(raw, &top) == nil {
+		_ = json.Unmarshal(top["additionalModelOptionsCache"], &options)
+		if data := top["modelAccessCache"]; len(data) > 0 && json.Unmarshal(data, &access) != nil {
+			var byID map[string]acc
+			if json.Unmarshal(data, &byID) == nil {
+				keys := make([]string, 0, len(byID))
+				for k := range byID {
+					keys = append(keys, k)
+				}
+				sort.Strings(keys)
+				for _, k := range keys {
+					e := byID[k]
+					if e.Name == "" {
+						e.Name = k
+					}
+					access = append(access, e)
+				}
+			}
+		}
+	}
+
+	env, _ := cfg["env"].(map[string]any)
+	denied, entitledSet := map[string]bool{}, map[string]bool{}
+	labels, descs := map[string]string{}, map[string]string{}
+	optionLabels, optionDescs := map[string]string{}, map[string]string{}
+	var entitledIDs, optionIDs []string
+	for _, a := range access {
+		id := nativeModelID("claude", a.Name)
+		if id == "" {
+			continue
+		}
+		if !a.Entitled {
+			denied[id] = true
+			continue
+		}
+		entitledSet[id] = true
+		entitledIDs = append(entitledIDs, id)
+		if a.Label != "" && labels[id] == "" {
+			labels[id] = a.Label
+		} else if a.DisplayName != "" && labels[id] == "" {
+			labels[id] = a.DisplayName
+		}
+		if d := strings.TrimSpace(a.Description); d != "" && descs[id] == "" {
+			descs[id] = d
+		}
+	}
+	isDenied := func(id string) bool {
+		base := strings.TrimSuffix(id, "[1m]")
+		return denied[id] || (base != id && denied[base] && !entitledSet[id])
+	}
+	for _, m := range options {
+		id := nativeModelID("claude", m.Value)
+		if id == "" || m.Disabled || isDenied(id) {
+			continue
+		}
+		optionIDs = append(optionIDs, id)
+		if m.Label != "" {
+			labels[id] = m.Label
+			optionLabels[id] = m.Label
+		}
+		if d := strings.TrimSpace(m.Description); d != "" {
+			descs[id] = d
+			optionDescs[id] = d
+		}
+	}
+
+	allIDs := append(optionIDs, entitledIDs...)
+	seen, deduped := map[string]bool{}, map[string]bool{}
+	resolveAlias := func(alias string) NativeModelChoice {
+		base := strings.TrimSuffix(alias, "[1m]")
+		ctx1M, title := base != alias, claudeTitle(base)
+		pinned := nativeModelID("claude", stringValue(env["ANTHROPIC_DEFAULT_"+strings.ToUpper(base)+"_MODEL"]))
+		if !strings.HasPrefix(pinned, "claude-") {
+			pinned = ""
+		}
+		if pinned != "" {
+			resolved := pinned
+			if ctx1M && !strings.HasSuffix(resolved, "[1m]") {
+				resolved += "[1m]"
+			}
+			deduped[resolved] = true
+			name, desc := claudeModelDisplayName(resolved, labels[resolved]), resolved
+			if parseClaudeModelID(resolved).family != base {
+				name = fmt.Sprintf("%s (%s)", title, claudeWith1M(name, ctx1M))
+			}
+			if descs[resolved] != "" {
+				desc = descs[resolved]
+			}
+			return NativeModelChoice{ID: alias, Name: name, Description: desc, Provider: "anthropic"}
+		}
+		if label := strings.TrimSpace(optionLabels[alias]); label != "" {
+			resolved := claudeLabelModelID(label, ctx1M)
+			if resolved != "" {
+				deduped[resolved] = true
+			}
+			if resolved != "" || claudeHasVersion(label) {
+				return NativeModelChoice{ID: alias, Name: claudeWith1M(label, ctx1M), Description: optionDescs[alias], Provider: "anthropic"}
+			}
+		}
+		if ctx1M {
+			return NativeModelChoice{ID: alias, Name: title + " (1M) · latest", Description: optionDescs[alias], Provider: "anthropic"}
+		}
+		return NativeModelChoice{ID: alias, Name: title + " · latest", Description: optionDescs[alias], Provider: "anthropic"}
+	}
+
+	var choices []NativeModelChoice
+	addAlias := func(id string) {
+		if !seen[id] && !isDenied(id) {
+			seen[id] = true
+			choices = append(choices, resolveAlias(id))
+		}
+	}
+	for _, alias := range []string{"sonnet", "opus", "haiku"} {
+		addAlias(alias)
+	}
+	for _, id := range allIDs {
+		switch strings.TrimSuffix(id, "[1m]") {
+		case "sonnet", "opus", "haiku", "fable":
+			addAlias(id)
+		}
+	}
+	for _, id := range allIDs {
+		if seen[id] || deduped[id] {
+			continue
+		}
+		seen[id] = true
+		name, desc := claudeModelDisplayName(id, labels[id]), descs[id]
+		if desc == "" && strings.HasPrefix(id, "claude-") && name != id {
+			desc = id
+		}
+		choices = append(choices, NativeModelChoice{ID: id, Name: name, Description: desc, Provider: "anthropic"})
+	}
+	return choices
 }
 func nativePiProviders(root string) map[string]bool {
 	return nativePiProviderFiles(func(name string) []byte { data, _ := readNativeFile(filepath.Join(root, name)); return data })

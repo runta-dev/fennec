@@ -162,7 +162,7 @@ func ExistingDir(dir string) bool {
 func KnownDirs(home string) []string {
 	dirs := append([]string{}, SystemKnownDirs...)
 	if filepath.IsAbs(home) {
-		for _, rel := range []string{".local/bin", ".npm-global/bin", ".bun/bin", ".cursor/bin", ".volta/bin"} {
+		for _, rel := range []string{".local/bin", ".claude/local", ".npm-global/bin", ".bun/bin", ".cursor/bin", ".volta/bin"} {
 			dirs = append(dirs, filepath.Join(home, filepath.FromSlash(rel)))
 		}
 		if nvm := NvmDefaultBin(home); nvm != "" {

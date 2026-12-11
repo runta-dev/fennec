@@ -1,12 +1,15 @@
 package runtime
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
 
@@ -124,7 +127,13 @@ func startFakeCodexAppServer(t *testing.T, socketPath string, initial []codexApp
 }
 
 func TestCodexAppServerListReadSendStop(t *testing.T) {
-	home := t.TempDir()
+	// Use a short temp directory so the AF_UNIX control socket stays under the
+	// 104/108-byte sun_path limit on macOS and Linux.
+	home, err := os.MkdirTemp("/tmp", "fx-")
+	if err != nil {
+		t.Fatalf("MkdirTemp: %v", err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(home) })
 	sock := CodexAppServerSocket(filepath.Join(home, ".local/fennec/chatgpt/codex"))
 	tid := "01a24213-ee9a-7791-8d53-9fa1ed530705"
 	ephemeralID := "01a24213-ee9a-7791-8d53-9fa1ed530706"
@@ -226,5 +235,138 @@ func TestCodexAppServerListReadSendStop(t *testing.T) {
 	_ = json.Unmarshal(rawAfter, &after)
 	if len(after.Terminals) != 1 {
 		t.Fatalf("expected archived app-server thread removed from list, got %d", len(after.Terminals))
+	}
+}
+
+func TestCodexAppServerAttachArgs(t *testing.T) {
+	got := codexAppServerAttachArgs("/tmp/app-server.sock", "/tmp/work", "01a24213-ee9a-7791-8d53-9fa1ed530705")
+	want := []string{
+		"-c", "check_for_update_on_startup=false",
+		"--remote", "unix:///tmp/app-server.sock",
+		"-C", "/tmp/work",
+		"resume", "01a24213-ee9a-7791-8d53-9fa1ed530705",
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("attach args = %q, want %q", got, want)
+	}
+
+	gotNoCwd := codexAppServerAttachArgs("/tmp/app-server.sock", "", "01a24213-ee9a-7791-8d53-9fa1ed530705")
+	wantNoCwd := []string{
+		"-c", "check_for_update_on_startup=false",
+		"--remote", "unix:///tmp/app-server.sock",
+		"resume", "01a24213-ee9a-7791-8d53-9fa1ed530705",
+	}
+	if !slices.Equal(gotNoCwd, wantNoCwd) {
+		t.Fatalf("attach args without cwd = %q, want %q", gotNoCwd, wantNoCwd)
+	}
+}
+
+func TestCodexAppServerAttachDisablesUpdateCheck(t *testing.T) {
+	home, err := os.MkdirTemp("/tmp", "fxa-")
+	if err != nil {
+		t.Fatalf("MkdirTemp: %v", err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(home) })
+
+	codexHome := filepath.Join(home, ".local/fennec/chatgpt/codex")
+	sock := CodexAppServerSocket(codexHome)
+	cwd := filepath.Join(home, "work")
+	if err := os.MkdirAll(cwd, 0700); err != nil {
+		t.Fatalf("MkdirAll cwd: %v", err)
+	}
+	tid := "01a24213-ee9a-7791-8d53-9fa1ed530705"
+	sessionID := "01a24213ee9a77918d539fa1ed530705"
+
+	_, stopServer := startFakeCodexAppServer(t, sock, []codexAppServerThread{{
+		ID:     tid,
+		Name:   "Attach test",
+		Cwd:    cwd,
+		Source: "vscode",
+	}})
+	defer stopServer()
+
+	fakeBinDir := filepath.Join(home, ".local/fennec/agents/bin")
+	if err := os.MkdirAll(fakeBinDir, 0700); err != nil {
+		t.Fatalf("MkdirAll fakeBinDir: %v", err)
+	}
+	fakeCodex := filepath.Join(fakeBinDir, "codex")
+	script := "#!/bin/sh\nprintf 'CODEX_HOME=%s\\n' \"$CODEX_HOME\"\nfor a in \"$@\"; do printf 'ARG=%s\\n' \"$a\"; done\n"
+	if err := os.WriteFile(fakeCodex, []byte(script), 0700); err != nil {
+		t.Fatalf("WriteFile fake codex: %v", err)
+	}
+
+	rt := &LocalRuntime{Home: home}
+	address := codexAppServerAddress(sock, sessionID)
+	var out, diag bytes.Buffer
+	code, err := rt.Attach(context.Background(), address, sessionID, strings.NewReader(""), &out, &diag)
+	if err != nil || code != 0 {
+		t.Fatalf("Attach code=%d err=%v diag=%q", code, err, diag.String())
+	}
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	wantLines := []string{
+		"CODEX_HOME=" + codexHome,
+		"ARG=-c",
+		"ARG=check_for_update_on_startup=false",
+		"ARG=--remote",
+		"ARG=unix://" + sock,
+		"ARG=-C",
+		"ARG=" + cwd,
+		"ARG=resume",
+		"ARG=" + tid,
+	}
+	if !slices.Equal(lines, wantLines) {
+		t.Fatalf("Attach invocation =\n%s\nwant:\n%s", strings.Join(lines, "\n"), strings.Join(wantLines, "\n"))
+	}
+	if _, err := os.Stat(filepath.Join(codexHome, "config.toml")); !os.IsNotExist(err) {
+		t.Fatalf("Attach must not create or modify user config.toml, stat err=%v", err)
+	}
+}
+
+func TestResolveCodexBinaryMatchesAppServerPrecedence(t *testing.T) {
+	home := t.TempDir()
+	agentsBin := filepath.Join(home, ".local/fennec/agents/bin/codex")
+	nodeBin := filepath.Join(home, ".local/fennec/node/bin/codex")
+	writeExe := func(path string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	fallback := filepath.Join(home, "custom/codex")
+	lookup := func(name string) (string, error) {
+		if name == "codex" {
+			return fallback, nil
+		}
+		return "", os.ErrNotExist
+	}
+
+	rt := &LocalRuntime{Home: home, Lookup: lookup}
+	if got, err := rt.findCodexBinary(); err != nil || got != fallback {
+		t.Fatalf("fallback findCodexBinary() = %q, %v; want %q", got, err, fallback)
+	}
+
+	writeExe(agentsBin)
+	if got, err := rt.findCodexBinary(); err != nil || got != agentsBin {
+		t.Fatalf("managed-only findCodexBinary() = %q, %v; want %q", got, err, agentsBin)
+	}
+	if got, err := resolveCodexBinary(home, lookup); err != nil || got != agentsBin {
+		t.Fatalf("managed-only resolveCodexBinary() = %q, %v; want %q", got, err, agentsBin)
+	}
+
+	writeExe(nodeBin)
+	gotAttach, err := rt.findCodexBinary()
+	if err != nil || gotAttach != nodeBin {
+		t.Fatalf("both-present findCodexBinary() = %q, %v; want %q", gotAttach, err, nodeBin)
+	}
+	gotServer, err := resolveCodexBinary(home, lookup)
+	if err != nil || gotServer != nodeBin {
+		t.Fatalf("both-present resolveCodexBinary() = %q, %v; want %q", gotServer, err, nodeBin)
+	}
+	if gotAttach != gotServer {
+		t.Fatalf("attach binary %q != app-server binary %q", gotAttach, gotServer)
 	}
 }

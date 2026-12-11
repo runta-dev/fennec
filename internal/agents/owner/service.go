@@ -20,8 +20,6 @@ type Deps struct {
 	DiscordReply DiscordReplyFunc
 	// DiscordWebSend sends Discord messages as the logged-in web user (FEN-554).
 	DiscordWebSend DiscordWebSendFunc
-	// NotionReply posts comments to Notion pages or discussions (FEN-714).
-	NotionReply NotionReplyFunc
 	// Outbound drafts messages to outside people and sends them once the
 	// person approved (FEN-715).
 	Outbound *Outbound
@@ -32,7 +30,7 @@ type Deps struct {
 // (FENNEC_OWNER_*, see ReuseConfigFromEnv).
 func Start(ctx context.Context, d Deps) <-chan struct{} {
 	done := make(chan struct{})
-	r := Runner{Store: d.Board, Ingestions: d.Ingestions, DiscordReply: d.DiscordReply, DiscordWebSend: d.DiscordWebSend, NotionReply: d.NotionReply, Outbound: d.Outbound, Reuse: ReuseConfigFromEnv(), Agenda: AgendaConfigFromEnv(), Usage: boardQuota(d.Board), ModelUsage: boardQuotaNow(d.Board)}
+	r := Runner{Store: d.Board, Ingestions: d.Ingestions, DiscordReply: d.DiscordReply, DiscordWebSend: d.DiscordWebSend, Outbound: d.Outbound, Reuse: ReuseConfigFromEnv(), Agenda: AgendaConfigFromEnv(), Usage: boardQuota(d.Board), ModelUsage: boardQuotaNow(d.Board)}
 	go func() {
 		defer close(done)
 		if err := r.Run(ctx); err != nil {

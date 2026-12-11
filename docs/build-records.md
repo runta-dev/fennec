@@ -217,3 +217,31 @@ judges `build.disk_guard_runs` (budget 6 a day).
 
 Reproduced on 2026-12-04 under a manually started Nightly tests run: a main push while Jarvis was over the load gate (FEN-829).
 A second push while the batch service was idle and Jarvis over the gate measured admission through the reserved lane.
+
+## Development installation and running builds (FEN-1257)
+
+After acquiring the existing install lock and ruling out an identical or older
+package, the Mac development installer publishes its PID in
+`~/.cache/fennec/build-install.pending`. Workload samples expose
+`dev_install_pending`; normal and reserved build placement both treat that Mac
+as busy. Dead installer PIDs do not block admission.
+
+Mac build-exec commands take a shared lease on
+`~/.cache/fennec/build-install.lock` before preparing their checkout, then
+recheck the pending PID. They retain that lease until the command exits. The
+installer takes an exclusive lease and retains it through installation and
+readiness verification. This closes the race between a workload sample and
+actual execution, without changing the existing installation or build-slot locks.
+
+The installer waits up to 900 seconds for build leases
+(`FENNEC_DEV_BUILD_WAIT_SECONDS`). It still checks relay activity for clients
+that predate leases. A busy or unreadable relay status, or a build lease timeout,
+defers installation with exit 75 and a `DEFERRED` result; it does not force a
+restart. The delivery timer retries without incrementing the package's failure
+count. Pending markers are removed only by their owning installer; app startup
+does not inherit its lease. No already-started build is replayed.
+
+This applies only to development delivery. Release downloads and in-app updates
+retain their existing behavior. Both the installer and cloud build-exec binary
+need this revision for the full admission protocol; older running commands are
+covered by the conservative relay-idle check during rollout.

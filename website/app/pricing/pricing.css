@@ -1,0 +1,95 @@
+/* Pricing page (app/pricing/page.tsx): the five plans side by side, each card
+   with its name, price, button and what it includes; fewer columns on
+   narrower screens. Flat cards on the page background, one
+   accent for the checks, the badges and the featured plan's border. */
+.pricing-page { --plan-accent: #c8641a; max-width: calc(1360px + 2 * var(--site-gutter, 24px)); margin: 0 auto; padding: 72px var(--site-gutter, 24px) 96px; }
+:root[data-theme="dark"] .pricing-page { --plan-accent: #f28629; }
+
+.pricing-head { text-align: center; margin-bottom: 40px; }
+.pricing-head h1 { font-family: var(--font-display); font-size: clamp(44px, 4vw + 20px, 64px); font-weight: 500; letter-spacing: -0.045em; line-height: 1; margin: 0; }
+
+/* Pay as you go, Starter, Pro and Enterprise, the plans Runta hosts, sit in
+   one box beside Self-hosted, under a heading that links to Runta's pricing.
+   All five cards are the same width: Self-hosted's column is a fifth of what is left once
+   the box's padding, borders and inner gaps (--plans-extra) are taken out,
+   and Self-hosted drops by the box's padding and heading so its top and
+   bottom line up with the boxed cards. */
+.plans { --gap: 16px; --box-pad: 16px; --head-h: 28px; --head-gap: 14px; --plans-extra: calc(4 * var(--gap) + 2 * var(--box-pad) + 2px); display: grid; grid-template-columns: calc((100% - var(--plans-extra)) / 5) minmax(0, 1fr); gap: var(--gap); align-items: stretch; }
+.plans > .plan { margin: calc(1px + var(--box-pad) + var(--head-h) + var(--head-gap)) 0 calc(1px + var(--box-pad)); }
+.plan-group { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-template-rows: var(--head-h) 1fr; gap: var(--head-gap) var(--gap); padding: var(--box-pad); border: 1px solid color-mix(in srgb, var(--plan-accent) 45%, transparent); border-radius: 20px; background: linear-gradient(180deg, color-mix(in srgb, var(--plan-accent) 7%, transparent), color-mix(in srgb, var(--text) 2%, transparent) 30%); }
+/* The Fennec Cloud box glows a soft fox orange: a faint ring hugging its
+   edge and a wide halo around it. */
+.plan-group { box-shadow: 0 0 0 1px color-mix(in srgb, var(--plan-accent) 18%, transparent), 0 0 32px -4px color-mix(in srgb, var(--plan-accent) 38%, transparent), 0 0 90px -10px color-mix(in srgb, var(--plan-accent) 26%, transparent); }
+.plan-group-head { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; padding-left: 4px; white-space: nowrap; }
+.plan-group-name { display: inline-flex; align-items: center; gap: 6px; font-size: 15px; font-weight: 500; color: var(--text); }
+.plan-group-name img { width: 28px; height: 28px; }
+.plan-group-head a { display: inline-flex; align-items: center; gap: 4px; font-size: 14px; color: var(--muted); }
+.plan-group-head a img { width: 18px; height: 18px; margin-left: 2px; }
+.plan-group-head a svg { color: var(--muted); transition: transform .18s ease, color .18s ease; }
+.plan-group-head a:hover { opacity: 1; color: var(--text); }
+.plan-group-head a:hover svg { color: var(--plan-accent); transform: translate(1px, -1px); }
+/* Glowing cards (components/GlowingCards.tsx): a wide orange arc, most of
+   the card's edge, over its border, aimed by --glow-angle at the pointer and
+   faded in by --glow-active as the pointer comes near. The arc is a conic
+   gradient masked to a 1.5px ring with a broad drop-shadow glow. */
+.plan { position: relative; }
+.plan::after { content: ""; position: absolute; inset: -1px; border-radius: inherit; padding: 1.5px; pointer-events: none; background: conic-gradient(from calc(var(--glow-angle, 0deg) - 130deg), transparent 0deg, #f28629 55deg, #fb923c 130deg, #f28629 205deg, transparent 260deg); -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; filter: drop-shadow(0 0 24px rgba(242, 134, 41, .8)); opacity: var(--glow-active, 0); transition: opacity .2s ease; }
+.plan { display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 24px; }
+/* The featured plan (Starter, Most popular) and Pay as you go: the same edge
+   as the other cards, a faint accent wash at the top of the card and a soft
+   glow beneath it. */
+.plan.is-featured, .plan.is-glow {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--plan-accent) 10%, var(--card)) 0%, var(--card) 42%);
+  box-shadow: 0 18px 48px -24px color-mix(in srgb, var(--plan-accent) 60%, transparent);
+}
+.plan-head { padding-bottom: 18px; margin-bottom: 18px; border-bottom: 1px solid var(--border); }
+.plan-head h2 { display: flex; align-items: center; gap: 10px; margin: 0 0 6px; font-size: 19px; font-weight: 500; letter-spacing: -0.01em; }
+.plan-head p { margin: 0; font-size: 14px; color: var(--muted); }
+.plan-badge { font-size: 12px; font-weight: 500; letter-spacing: 0; color: var(--plan-accent); border: 1px solid color-mix(in srgb, var(--plan-accent) 45%, transparent); border-radius: 6px; padding: 2px 8px; }
+.plan-price { margin-top: 20px; }
+.plan-price > div { display: flex; align-items: baseline; gap: 2px; margin-bottom: 4px; }
+.plan-price strong { font-size: 30px; font-weight: 500; letter-spacing: -0.02em; }
+/* Prices and specs use tabular figures so digits line up across the cards. */
+.plan-price, .plan li { font-variant-numeric: tabular-nums; }
+.plan-price span { font-size: 14px; color: var(--muted); }
+
+.plan ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.plan li { display: flex; align-items: flex-start; gap: 10px; font-size: 15px; line-height: 1.4; }
+.plan li svg { flex-shrink: 0; margin-top: 2px; color: var(--plan-accent); }
+.plan-action { width: 100%; justify-content: center; margin-top: 18px; white-space: nowrap; }
+/* The featured plan's button is filled with the fox orange in both themes;
+   dark text keeps it readable (white on this orange is too faint). */
+.pricing-page .plan.is-featured .plan-action.primary { background: #f28629; color: #111113; }
+.pricing-page .plan.is-featured .plan-action.primary:hover { background: #fa943a; color: #111113; }
+/* Unlike the rest of the site, the plan buttons change background on hover:
+   outline ones are edged in white and fill orange with dark text, and
+   Starter's orange brightens. */
+.pricing-page .plan-action.secondary { border-color: #fff; transition: transform .18s ease, border-color .18s ease, color .18s ease, background-color .18s ease; }
+/* Hovering anywhere on a card readies its button: orange border and label. */
+.pricing-page .plan:hover .plan-action.secondary { border-color: #f28629; color: #f28629; }
+.pricing-page .plan .plan-action.secondary:hover { background: #f28629; color: #111113; border-color: #f28629; }
+
+.pricing-notes { max-width: 480px; margin: 48px auto 0; }
+.pricing-notes dl { margin: 0; display: grid; border-top: 1px solid var(--border); }
+.pricing-notes dl > div { display: grid; grid-template-columns: 100px 1fr; gap: 16px; padding: 16px 0; border-bottom: 1px solid var(--border); }
+.pricing-notes dt { font-size: 14px; font-weight: 500; }
+.pricing-notes dd { margin: 0; font-size: 14px; line-height: 1.5; color: var(--muted); }
+
+/* Too narrow for five across: Self-hosted takes its own row above the box. */
+@media (max-width: 1400px) {
+  .plans { grid-template-columns: minmax(0, 1fr); }
+  .plans > .plan { margin: 0; }
+}
+@media (max-width: 1180px) {
+  .plans { max-width: 880px; margin: 0 auto; }
+  .plan-group { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: var(--head-h); }
+}
+@media (max-width: 680px) {
+  .plans { max-width: 560px; --box-pad: 10px; }
+  .plan-group { grid-template-columns: minmax(0, 1fr); border-radius: 18px; }
+}
+@media (max-width: 640px) {
+  .pricing-page { padding-top: 40px; padding-bottom: 64px; }
+  .plan { padding: 20px; }
+  .pricing-notes dl > div { grid-template-columns: 1fr; gap: 4px; }
+}

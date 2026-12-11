@@ -9,6 +9,8 @@ import (
 	"os"
 	"strings"
 	"syscall"
+
+	"fennec/internal/control"
 )
 
 // ErrorKind reduces err to one of the schema's error values, so no error
@@ -32,7 +34,16 @@ func ErrorKind(err error) string {
 	if errors.As(err, &classified) {
 		switch kind := classified.TelemetryKind(); kind {
 		case "quota", "provider", "auth", "billing", "rate_limited", "timeout", "http_4xx", "http_5xx", "not_found", "conflict", "no_model",
-			"network", "canceled", "disk", "remote_command", "decode", "unavailable", "invalid":
+			"network", "canceled", "disk", "remote_command", "decode", "unavailable", "invalid", "model":
+			return kind
+		}
+	}
+	// A control fault's Error() is only its message, so its code decides the
+	// kind (FEN-1319). A code without a kind here falls through to its cause
+	// and, last, to unknown; RPCCode still reports which code it was.
+	var fault *control.Fault
+	if errors.As(err, &fault) {
+		if kind := faultKinds[fault.Code]; kind != "" {
 			return kind
 		}
 	}
@@ -81,6 +92,72 @@ func ErrorKind(err error) string {
 		return "network"
 	}
 	return "unknown"
+}
+
+// faultKinds maps control fault codes to the schema's error values.
+var faultKinds = map[string]string{
+	"credentials_required":        "auth",
+	"login_required":              "auth",
+	"not_signed_in":               "auth",
+	"model_unavailable":           "model",
+	"model_selection_required":    "model",
+	"provider_import_unsupported": "provider",
+	"billing_restricted":          "billing",
+	"not_ready":                   "unavailable",
+	"runtime_unavailable":         "unavailable",
+	"unavailable":                 "unavailable",
+	"cloud_disabled":              "unavailable",
+	"consent_required":            "invalid",
+	"invalid_params":              "invalid",
+	"not_found":                   "not_found",
+	"conflict":                    "conflict",
+}
+
+// rpcCodes are the schema's rpc_code values: the control fault codes of
+// enabling an agent, importing its sign-in and preparing the cloud computer,
+// and the three ways a cloud operation ends without a result.
+var rpcCodes = map[string]bool{
+	"credentials_required": true, "provider_import_unsupported": true, "provider_remove_failed": true,
+	"model_unavailable": true, "model_selection_required": true, "consent_required": true,
+	"configuration_failed": true, "verification_failed": true, "local_gateway_not_found": true,
+	"unsupported_agent": true, "local_provider_unavailable": true, "local_credential_command": true,
+	"unsupported_operation": true, "not_ready": true, "login_required": true, "not_signed_in": true,
+	"not_installed": true, "account_changed": true, "invalid_params": true, "runtime_unavailable": true,
+	"unavailable": true, "billing_restricted": true, "cloud_disabled": true, "busy": true, "internal": true,
+	"not_found": true, "conflict": true,
+	"operation_outcome_unknown": true, "operation_failed": true, "operation_not_confirmed": true,
+}
+
+// RPCCode is the schema's rpc_code for err (FEN-1319): the code of the
+// control fault it carries, or the fixed code of an error with a
+// TelemetryCode method (a cloud operation that ended without a result). A
+// code outside the schema's list is "other", so no free text is ever sent.
+// It is "" when err carries no code; the field is then left out.
+func RPCCode(err error) string {
+	code := ""
+	var fault *control.Fault
+	var coded interface{ TelemetryCode() string }
+	switch {
+	case err == nil:
+		return ""
+	case errors.As(err, &fault):
+		code = fault.Code
+	case errors.As(err, &coded):
+		code = coded.TelemetryCode()
+	default:
+		return ""
+	}
+	if rpcCodes[code] {
+		return code
+	}
+	return "other"
+}
+
+// AddRPCCode sets fields' rpc_code when err carries one.
+func AddRPCCode(fields Fields, err error) {
+	if code := RPCCode(err); code != "" {
+		fields["rpc_code"] = code
+	}
 }
 
 // Status is the HTTP status code carried by err (an error with an

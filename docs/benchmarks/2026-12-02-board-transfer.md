@@ -331,3 +331,56 @@ After authentication, query historical gateway/worker logs and traces first;
 if per-flow counters were not collected, a synchronized live gateway/worker
 and guest capture is needed to attribute the remaining carrier retransmissions.
 The UI payload fix is verified, but that attribution is still open on FEN-501.
+
+## Attribution of the carrier retransmissions (FEN-1308)
+
+Production telemetry for the two `ss` windows above was read on 2026-12-11
+(UTC+8) from `runta-prod` Cloud Logging, read-only. The cause was the Runta
+worker's per-runtime egress shaper, not the SSH gateway and not the Mac's
+access network.
+
+- The guest's TCP peer `10.0.2.1` is the worker tunnel on the same host, so
+  the retransmissions and the 150–214 ms RTT (median 191 ms; windowed minimum
+  65–95 ms) belong to the guest-to-host hop. The same hop now measures
+  0.013 ms minimum RTT. The peer's receive window stayed at 281–289 KB in all
+  90 samples: the tunnel, gateway and Mac were not pushing back.
+- Worker `7406da24-6787-499a-8a40-fbcf46ba7899` (pool `ovh`) had applied
+  `limit_bps=4000000` to runtime `01a215a7-9396-70a3-ba79-b249287951d2` on
+  2026-12-01 00:32:02 (UTC+8). The limit became 8,000,000 on 2026-12-03
+  15:24:47 (UTC+8).
+- The egress gateway's one-minute summaries for that runtime report
+  23.8–27.2 MB of guest TCP upload in every minute from 03:04 to 03:15 (UTC+8)
+  on December 2: 397–453 KB/s of payload against a 500 KB/s cap that also
+  carries headers, ACKs for 5–22 MB/min of downloads, UDP and the SSH carrier.
+  The shaper was full for the whole observation. The SSH carrier received
+  21.5–23.0 KB/s of it, with 6.9% and 8.0% of acknowledged bytes retransmitted
+  in the two windows.
+- The shaper at that time was a TBF with its default FIFO (100 ms): one queue
+  shared by every flow, tail-dropping the carrier's segments together with the
+  bulk uploads. This is the mechanism FEN-607 measured later the same day.
+- SSH gateway logs in the window contain only rejected scanner connections.
+  Neither the gateway, the worker tunnel nor the worker exports per-connection
+  retransmission, queue or qdisc counters, so there is no direct host-side
+  drop count; the attribution rests on the guest counters plus the logged rate
+  limit and egress volume.
+
+Runta PR 2186 (`fq_codel` under the TBF, `TCP_NODELAY` on the tunnel socket)
+merged on 2026-12-07. The worker restarted with changed binaries on
+2026-12-08 23:29 (UTC+8) and the runtime cold-started on 2026-12-10 19:16
+(UTC+8). A light live sample on 2026-12-11 01:32:53–01:33:38 (UTC+8), while the
+guest was uploading 3–7 MB/min through the egress gateway:
+
+| Carrier measurement | 2026-12-02 windows | 2026-12-11 sample |
+| --- | --- | --- |
+| Smoothed RTT to the host, median | 191 ms | 4.9 ms |
+| Retransmitted bytes per acknowledged bytes | 6.9% / 8.0% | 20 bytes in 1,354,208 |
+| Largest send queue | 112,076 bytes | 17,476 bytes |
+| Peak acknowledged bytes in one second | about 30 KB | 359 KB |
+
+512 KiB and 1 MiB of random data sent to the Mac over the relay took 2.66 s
+and 4.77 s including about 0.3 s of SSH setup, roughly 220–235 KB/s end to
+end, ten times the December 2 rate. The live sample ran at lower background
+upload than December 2 and used no saturating load, so it does not prove the
+behaviour of the new queue under a full shaper; FEN-1293 measured that
+separately. The host's `tc` state could not be read: the worker is an OVH
+host outside the Google Cloud project, and no qdisc metric is exported.

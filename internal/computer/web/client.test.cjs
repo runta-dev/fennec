@@ -68,7 +68,7 @@ test('inline preview never forwards clipboard or enables input on a click', asyn
 test('low bandwidth profile lowers JPEG bytes without raising CPU compression cost', async () => {
   const check = await client();
   assert.equal(check.rfb.qualityLevel, 0);
-  assert.equal(check.rfb.compressionLevel, 2);
+  assert.equal(check.rfb.compressionLevel, 1);
   check.context.window.fennecComputerQuality(6);
   assert.equal(check.rfb.qualityLevel, 6);
   check.context.window.fennecComputerQuality(-1);
@@ -136,4 +136,53 @@ test('page removal fences pending status reads and reconnect callbacks', async (
   await new Promise(setImmediate);
   assert.equal(check.timers.size, 0);
   assert.equal(check.rfb, original);
+});
+
+test('remote copy reaches the Mac only while the screen is open for input (FEN-1199)', async () => {
+  const check = await client();
+  check.rfb.handlers.clipboard({detail: {text: 'preview'}});
+  assert.deepEqual(check.messages.filter(message => typeof message === 'object'), []);
+  check.context.window.fennecComputerMode(true);
+  check.rfb.handlers.clipboard({detail: {text: 'copied'}});
+  check.rfb.handlers.clipboard({detail: {text: ''}});
+  // client.js builds the message in the vm realm; copy it so the prototype check compares like with like.
+  assert.deepEqual(check.messages.filter(message => typeof message === 'object').map(message => ({...message})), [{clipboard: 'copied'}]);
+});
+
+test('Command C, X and A become the remote Ctrl shortcut (FEN-1199)', async () => {
+  const check = await client();
+  check.context.window.fennecComputerShortcut('c');
+  assert.deepEqual(check.rfb.keys, []);
+  check.context.window.fennecComputerMode(true);
+  check.event('mousedown');
+  check.rfb.keys.length = 0;
+  check.event('keydown', {key: 'c', code: 'KeyC', metaKey: true});
+  assert.deepEqual(check.rfb.keys, [[0xffeb, 'MetaLeft', false], [0xffec, 'MetaRight', false], [0xffe3, 'ControlLeft', true], [0x63, 'KeyC'], [0xffe3, 'ControlLeft', false]]);
+  check.rfb.keys.length = 0;
+  check.context.window.fennecComputerShortcut('x');
+  assert.deepEqual(check.rfb.keys.at(-2), [0x78, 'KeyX']);
+  check.context.window.fennecComputerShortcut('z');
+  assert.deepEqual(check.rfb.keys.at(-2), [0x78, 'KeyX']);
+});
+
+test('interactive mode reconnects through idle without pausing and ignores Escape during IME composition', async () => {
+  const check = await client();
+  check.context.window.fennecComputerMode(true);
+  const original = check.rfb;
+  check.setState('idle');
+  original.disconnect();
+  await new Promise(setImmediate);
+  assert.equal(check.timers.size, 1);
+  const [retry] = check.timers.values();
+  check.timers.clear();
+  retry();
+  await new Promise(setImmediate);
+  assert.notEqual(check.rfb, original);
+  assert.match(check.rfb.url, /&resume=1$/);
+
+  const countBefore = check.messages.length;
+  check.event('keydown', {key: 'Escape', isComposing: true});
+  assert.equal(check.messages.length, countBefore);
+  check.event('keydown', {key: 'Escape', keyCode: 229});
+  assert.equal(check.messages.length, countBefore);
 });

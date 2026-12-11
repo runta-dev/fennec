@@ -2,7 +2,7 @@
 
 Runta owns pricing and the default-off `fennec_plans_enabled` feature flag.
 The plan API is unavailable while the flag is off. Fennec then keeps the
-legacy default: request 2 vCPU / 4 GiB, limit 8 vCPU / 16 GiB, 100 GiB disk.
+legacy default: request 2 vCPU / 4 GiB, limit 8 vCPU / 16 GiB, 50 GiB disk.
 
 | Plan | Monthly price | CPU / memory request | CPU / memory limit | Disk | Monthly CPU / memory / disk allowance |
 | --- | --- | --- | --- | --- | --- |

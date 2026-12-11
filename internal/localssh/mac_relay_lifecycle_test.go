@@ -219,9 +219,20 @@ func TestMacRelayRetriesTransientHandshakeBeforeSendingCommand(t *testing.T) {
 	h := newMacServer(t, 0)
 	options := h.options()
 	dial := options.Dial
-	var attempts atomic.Int32
+	var retries, dataDials, healthDials atomic.Int32
+	options.Report = func(phase string, _ error) {
+		if strings.HasPrefix(phase, "dial retry ") {
+			retries.Add(1)
+		}
+	}
 	options.Dial = func(ctx context.Context) (net.Conn, error) {
-		if attempts.Add(1) <= 2 {
+		switch relayDialRoleFromContext(ctx) {
+		case relayDialData:
+			dataDials.Add(1)
+		case relayDialHealth:
+			healthDials.Add(1)
+		}
+		if retries.Load() < 2 {
 			return closedRelayConnection(t), nil
 		}
 		return dial(ctx)
@@ -231,8 +242,8 @@ func TestMacRelayRetriesTransientHandshakeBeforeSendingCommand(t *testing.T) {
 	if err != nil || out != "ran after handshake recovery\n" {
 		t.Fatal(out, stderr, err)
 	}
-	if got := attempts.Load(); got != 4 {
-		t.Fatalf("dialed %d times, want two failed data attempts followed by data and health connections", got)
+	if retries.Load() != 2 || dataDials.Load() != 3 || healthDials.Load() != 3 {
+		t.Fatalf("retries=%d dataDials=%d healthDials=%d, want 2 retries and 3 parallel data+health dials", retries.Load(), dataDials.Load(), healthDials.Load())
 	}
 	select {
 	case <-h.opened:
@@ -245,15 +256,20 @@ func TestMacRelayRetryFailureSaysCommandWasNotStarted(t *testing.T) {
 	shortRelayRetry(t)
 	h := newMacServer(t, 0)
 	options := h.options()
-	var attempts atomic.Int32
-	options.Dial = func(context.Context) (net.Conn, error) {
-		attempts.Add(1)
+	var dataDials, healthDials atomic.Int32
+	options.Dial = func(ctx context.Context) (net.Conn, error) {
+		switch relayDialRoleFromContext(ctx) {
+		case relayDialData:
+			dataDials.Add(1)
+		case relayDialHealth:
+			healthDials.Add(1)
+		}
 		return closedRelayConnection(t), nil
 	}
 	client := h.client(t, options)
 	_, stderr, err := run(t, client, "must not run", "")
-	if err == nil || attempts.Load() != 3 {
-		t.Fatalf("error=%v attempts=%d", err, attempts.Load())
+	if err == nil || dataDials.Load() != 3 || healthDials.Load() != 3 {
+		t.Fatalf("error=%v dataDials=%d healthDials=%d", err, dataDials.Load(), healthDials.Load())
 	}
 	if !strings.Contains(stderr, "command was not started after 3 attempts") || !strings.Contains(stderr, "retry shortly") {
 		t.Fatal(stderr)
@@ -271,17 +287,24 @@ func TestMacRelayDoesNotRetryHostKeyFailure(t *testing.T) {
 	options := h.options()
 	options.MacHostKey = newSigner(t).PublicKey()
 	dial := options.Dial
-	var attempts atomic.Int32
+	var dataDials, retries atomic.Int32
+	options.Report = func(phase string, _ error) {
+		if strings.HasPrefix(phase, "dial retry ") {
+			retries.Add(1)
+		}
+	}
 	options.Dial = func(ctx context.Context) (net.Conn, error) {
-		attempts.Add(1)
+		if relayDialRoleFromContext(ctx) == relayDialData {
+			dataDials.Add(1)
+		}
 		return dial(ctx)
 	}
 	client := h.client(t, options)
 	if _, _, err := run(t, client, "must not run", ""); err == nil {
 		t.Fatal("relay accepted an unexpected Mac host key")
 	}
-	if attempts.Load() != 1 {
-		t.Fatalf("retried a permanent host-key failure %d times", attempts.Load())
+	if dataDials.Load() != 1 || retries.Load() != 0 {
+		t.Fatalf("retried a permanent host-key failure: dataDials=%d retries=%d", dataDials.Load(), retries.Load())
 	}
 }
 

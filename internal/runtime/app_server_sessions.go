@@ -617,18 +617,17 @@ func (r *LocalRuntime) codexAppServerTerminal(ctx context.Context, address, id s
 }
 
 func (r *LocalRuntime) findCodexBinary() (string, error) {
-	if r.Home != "" {
-		managed := filepath.Join(r.Home, ".local/fennec/agents/bin/codex")
-		if info, err := os.Stat(managed); err == nil && !info.IsDir() && info.Mode()&0111 != 0 {
-			return managed, nil
-		}
+	return resolveCodexBinary(r.Home, r.Lookup)
+}
+
+func codexAppServerAttachArgs(socket, cwd, uuid string) []string {
+	args := append([]string{}, agentcmd.NoUpdateArguments("codex")...)
+	args = append(args, "--remote", "unix://"+socket)
+	if cwd != "" {
+		args = append(args, "-C", cwd)
 	}
-	if r.Lookup != nil {
-		if found, err := r.Lookup("codex"); err == nil && found != "" {
-			return found, nil
-		}
-	}
-	return exec.LookPath("codex")
+	args = append(args, "resume", uuid)
+	return args
 }
 
 func (r *LocalRuntime) attachCodexAppServer(ctx context.Context, address, id string, input io.Reader, output, diagnostics io.Writer) (int, error) {
@@ -646,11 +645,7 @@ func (r *LocalRuntime) attachCodexAppServer(ctx context.Context, address, id str
 	} else if info, err := os.Stat(cwd); err != nil || !info.IsDir() {
 		cwd = r.Home
 	}
-	args := []string{"--remote", "unix://" + ep.Socket}
-	if cwd != "" {
-		args = append(args, "-C", cwd)
-	}
-	args = append(args, "resume", uuid)
+	args := codexAppServerAttachArgs(ep.Socket, cwd, uuid)
 
 	command := exec.CommandContext(ctx, codexBin, args...)
 	if cwd != "" {

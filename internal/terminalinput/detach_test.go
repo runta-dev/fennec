@@ -49,7 +49,16 @@ func TestStringControlsPreservePasteAndBoundBuffer(t *testing.T) {
 	if string(output) != input {
 		t.Fatalf("paste changed: %q", output)
 	}
-	input = "\x1b]" + strings.Repeat("x", 511)
+	// A multi-kilobyte OSC 52 clipboard reply split across reads stays atomic.
+	osc52 := "\x1b]52;c;" + strings.Repeat("QUFB", 1024) + "\x1b\\"
+	d = Decoder{}
+	if out, detached := d.Feed([]byte(osc52[:2048])); detached || len(out) != 0 {
+		t.Fatalf("split OSC 52 flushed early: len=%d detached=%v", len(out), detached)
+	}
+	if out, detached := d.Feed([]byte(osc52[2048:])); detached || string(out) != osc52 {
+		t.Fatalf("split OSC 52 corrupted: len=%d detached=%v", len(out), detached)
+	}
+	input = "\x1b]" + strings.Repeat("x", maxStringControlBytes-1)
 	out, _ := d.Feed([]byte(input))
 	if string(out) != input || len(d.pending) != 0 {
 		t.Fatal("unterminated string exceeded the buffer limit")

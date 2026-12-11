@@ -4,8 +4,12 @@ package setup
 // the runtime user's home and need neither sudo nor a system package manager.
 const NodeSetupScript = `set -eu
 base="$HOME/.local/fennec"
-mkdir -p "$base" "$HOME/.local/bin"
+mkdir -p "$base" "$base/install-locks" "$HOME/.local/bin"
 export PATH="$HOME/.local/bin:$PATH"
+if command -v flock >/dev/null 2>&1; then
+ exec 9>"$base/install-locks/node.lock"
+ flock -w 180 9 || { echo 'Node installation is busy; retry preparation' >&2; exit 75; }
+fi
 case "$(uname -m)" in
  x86_64) arch=x64; fd_arch=x86_64; sum=c33c39ed9c80deddde77c960d00119918b9e352426fd604ba41638d6526a4744; fd_sum=d9bfa25ec28624545c222992e1b00673b7c9ca5eb15393c40369f10b28f9c932 ;;
  aarch64|arm64) arch=arm64; fd_arch=aarch64; sum=25ba95dfb96871fa2ef977f11f95ea90818c8fa15c0f2110771db08d4ba423be; fd_sum=4e8e596646d047d904f2c5ca74b39dccc69978b6e1fb101094e534b0b59c1bb0 ;;
@@ -44,14 +48,33 @@ node_pid=$!
 fd_pid=$!
 wait "$node_pid"
 wait "$fd_pid"
+for tool in node npx; do
+ target="$base/node/bin/$tool"
+ link="$HOME/.local/bin/$tool"
+ if [ ! -x "$target" ]; then continue; fi
+ if [ -L "$link" ]; then
+  dest=$(readlink "$link")
+  case "$dest" in
+   "$target") continue ;;
+   "$base/node/"*|"$base/node."*) ;;
+   *) continue ;;
+  esac
+ elif [ -e "$link" ]; then
+  continue
+ fi
+ tmp="$link.tmp.$$"
+ rm -f "$tmp"
+ ln -s "$target" "$tmp"
+ mv -f "$tmp" "$link"
+done
 command -v fd >/dev/null
 `
 
 // The private downstream's runtime artifacts are published with Fennec so cloud
 // installation never needs credentials for the source repository.
-const MagpieRuntimeVersion = "0.1.4177-runta.8"
-const MagpieAMD64SHA256 = "014dbd5733052b5c66a7090af25b24af0df0f21d5c327a8eec3f6485b116c732"
-const MagpieARM64SHA256 = "a72aabb249628ab4d7db4f8105c46c4837a7eaef7f0a853df1c873f0994720bd"
+const MagpieRuntimeVersion = "0.1.5916-runta.9"
+const MagpieAMD64SHA256 = "2d5fe0ac5a3698db45d59ed92e59db045d6cbfd5236ed74311f848e850b96021"
+const MagpieARM64SHA256 = "d9c6b337615b6c0e0e580ea73aafc68fae2f295ab6d7821b3d86813e46634590"
 
 const MagpieSetupScript = `set -eu
 base="$HOME/.local/fennec"

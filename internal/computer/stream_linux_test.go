@@ -273,6 +273,47 @@ func TestNewScreenInSameChannelClosesEarlierStream(t *testing.T) {
 	}
 }
 
+func TestActiveInteractiveScreenNotRetiredBySameRequestStart(t *testing.T) {
+	store := board.Store{Home: t.TempDir(), Role: "cloud"}
+	project, err := store.CreateProject(board.Project{Name: "Interactive guard"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := strings.Repeat("c", 32)
+	msg, err := store.PostComputerForThread(project.ID, "Sign in to Google", id, 1156)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := &Record{
+		ID:        id,
+		Project:   project.ID,
+		State:     "active",
+		Message:   msg.ID,
+		Number:    1156,
+		streams:   1,
+		lastInput: time.Now(),
+	}
+	service := &Service{
+		Home:              store.Home,
+		records:           map[string]*Record{id: record},
+		activeInputWindow: time.Minute,
+	}
+	body := `{"url":"https://accounts.google.com","project":"` + project.ID + `","title":"Sign in again","number":1156}`
+	req := httptest.NewRequest(http.MethodPost, "http://computer.fennec/sessions", strings.NewReader(body))
+	resp := httptest.NewRecorder()
+	service.ServeHTTP(resp, req)
+	if resp.Code != http.StatusOK {
+		t.Fatalf("expected 200 reusing active interactive screen, got %d: %s", resp.Code, resp.Body.String())
+	}
+	if !strings.Contains(resp.Body.String(), `"id":"`+id+`"`) {
+		t.Fatalf("expected existing screen id %s, got %s", id, resp.Body.String())
+	}
+	state, err := store.ComputerState(project.ID, id)
+	if err != nil || state != "active" {
+		t.Fatalf("expected board state to remain active, got %q err=%v", state, err)
+	}
+}
+
 func isTimeout(err error) bool {
 	value, ok := err.(net.Error)
 	return ok && value.Timeout()

@@ -2,11 +2,13 @@ package controlplane
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"regexp"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -119,6 +121,16 @@ func TestPreparationTelemetryResolvePhase(t *testing.T) {
 	if e := events[2]; e["step"] != "resolve" || e["runtime_state"] != nil {
 		t.Fatalf("unsplit resolve: %v", e)
 	}
+	// FEN-1313: a runtime that stopped is unavailable, not unknown.
+	stopped := &runta.RuntimeState{Status: "stopped", SSHEnabled: true}
+	c.preparation.failed(&setup.StepError{Step: "resolve", Err: &runta.ResolveError{
+		Phase: runta.ResolveWaitReady, Elapsed: 399 * time.Millisecond, Last: stopped,
+		Err: &runta.ReadyWaitError{Waited: 399 * time.Millisecond, Last: stopped,
+			Err: &runta.RuntimeStateError{Status: "stopped", Reason: runta.RuntimeReasonStopped}},
+	}}, nil, true)
+	if events := r.Take(); len(events) != 1 || events[0]["step"] != "resolve_wait_ready" || events[0]["error"] != "unavailable" || events[0]["runtime_state"].(float64) != 601 {
+		t.Fatalf("stopped: %v", events)
+	}
 	if got := runtimeStateCode(&runta.RuntimeState{Status: "relocating", SSHEnabled: true}); got != 9901 {
 		t.Fatalf("unknown status code: %d", got)
 	}
@@ -223,3 +235,82 @@ func TestPreparationStepTimingsOnSuccess(t *testing.T) {
 		}
 	}
 }
+
+// FEN-1216: preparation_failed reports elapsed duration_ms for the failed pass
+// while preserving ResolveError's phase duration on resolve failures.
+func TestPreparationFailedDurationMS(t *testing.T) {
+	r := telemetrytest.Start(t)
+	c := &Controller{}
+
+	// Pass 1 fails at shell_check after running for ~5s.
+	c.beginPreparationLocked(1)
+	c.preparation.started = time.Now().Add(-5 * time.Second)
+	c.preparation.passStarted = c.preparation.started
+	c.preparation.failed(&setup.StepError{Step: "shell_check", Err: errors.New("EOF")}, nil, true)
+
+	// Pass 2 starts later and fails terminally after ~50ms.
+	c.beginPreparationLocked(1)
+	c.preparation.passStarted = time.Now().Add(-50 * time.Millisecond)
+	c.preparation.failed(&setup.StepError{Step: "shell_check", Err: errors.New("EOF")}, nil, false)
+
+	events := r.Take()
+	if len(events) != 3 {
+		t.Fatalf("expected 3 events, got %d: %v", len(events), events)
+	}
+	pass1 := events[0]
+	if pass1["event"] != "preparation_failed" || pass1["step"] != "shell_check" || pass1["retrying"] != true {
+		t.Fatalf("unexpected pass 1 event: %v", pass1)
+	}
+	pass1MS, ok := pass1["duration_ms"].(float64)
+	if !ok || pass1MS < 4000 {
+		t.Fatalf("pass 1 duration_ms=%v, want >= 4000", pass1["duration_ms"])
+	}
+
+	pass2 := events[1]
+	if pass2["event"] != "preparation_failed" || pass2["step"] != "shell_check" || pass2["retrying"] != false {
+		t.Fatalf("unexpected pass 2 event: %v", pass2)
+	}
+	pass2MS, ok := pass2["duration_ms"].(float64)
+	if !ok || pass2MS < 40 || pass2MS >= 4000 {
+		t.Fatalf("pass 2 duration_ms=%v, want in [40, 4000)", pass2["duration_ms"])
+	}
+
+	finished := events[2]
+	if finished["event"] != "operation_finished" || finished["op"] != "preparation" || finished["outcome"] != "failed" {
+		t.Fatalf("unexpected operation_finished event: %v", finished)
+	}
+	if totalMS := finished["duration_ms"].(float64); totalMS < 4000 {
+		t.Fatalf("total duration_ms=%v, want >= 4000", totalMS)
+	}
+}
+
+// FEN-1319: a failed pass carries the fixed code of the fault or cloud
+// operation failure behind it, never its text.
+func TestPreparationFailedRPCCode(t *testing.T) {
+	r := telemetrytest.Start(t)
+	c := &Controller{}
+	c.beginPreparationLocked(1)
+	c.preparation.failed(&setup.StepError{Step: "sync_accounts", Err: codedPreparationFailure{}}, nil, true)
+	c.beginPreparationLocked(1)
+	c.preparation.failed(&setup.StepError{Step: "sync_accounts", Err: errors.New("model accounts sync failed")}, nil, true)
+	events := r.Take()
+	if len(events) != 2 {
+		t.Fatalf("events: %v", events)
+	}
+	if e := events[0]; e["event"] != "preparation_failed" || e["step"] != "sync_accounts" || e["rpc_code"] != "operation_failed" {
+		t.Fatalf("coded failure: %v", e)
+	}
+	if e := events[1]; e["step"] != "sync_accounts" || e["rpc_code"] != nil {
+		t.Fatalf("failure without a code: %v", e)
+	}
+	if raw, _ := json.Marshal(events); strings.Contains(string(raw), "alice") {
+		t.Fatalf("free text sent: %s", raw)
+	}
+}
+
+type codedPreparationFailure struct{}
+
+func (codedPreparationFailure) Error() string {
+	return "operation not confirmed; inspect before retrying: /Users/alice/.codex/auth.json"
+}
+func (codedPreparationFailure) TelemetryCode() string { return "operation_failed" }

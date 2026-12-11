@@ -197,7 +197,7 @@ func TestAgentsParsed(t *testing.T) {
 	}
 	// Models: split by tokens per model; Cursor's fixture records none and is named on the by-agent card.
 	mc := cardByID(r, "models")
-	if mc.Lines[0] != "Your most-used model" || mc.Lines[1] != "Claude Fixture 1" || mc.Lines[2] != "You tried four models this year." {
+	if mc.Lines[0] != "Your most-used model" || mc.Lines[1] != "Claude Fixture 1" || mc.Lines[2] != "You tried 4 models this year." {
 		t.Fatalf("models card %+v", mc)
 	}
 	ba := cardByID(r, "models_by_agent")
@@ -379,8 +379,10 @@ func TestBookLines(t *testing.T) {
 	book := " \U0001F4D6"
 	for words, want := range map[int]string{16535: "16,535 words = more than The Little Prince" + book,
 		106232: "106,232 words = more than The Hobbit" + book, 190712: "190,712 words = more than Dune" + book, 187239: "187,239 words = more than The Hobbit" + book,
-		481103 * 3: "1,443,309 words = more than three times The Lord of the Rings" + book, 94188: "94,188 words = more than twice The Great Gatsby" + book,
-		481103 * 30: "14,433,090 words = more than 30 times The Lord of the Rings" + book} {
+		481103 * 3: "1,443,309 words = more than 3 times The Lord of the Rings" + book, 94188: "94,188 words = more than twice The Great Gatsby" + book,
+		481103 * 17:   "8,178,751 words = more than 17 times The Lord of the Rings" + book,
+		481103 * 30:   "14,433,090 words = more than 30 times The Lord of the Rings" + book,
+		481103 * 1234: "593,681,102 words = more than 1,234 times The Lord of the Rings" + book} {
 		if got := WordEquation(words).String(); got != want {
 			t.Errorf("WordEquation(%d) = %q, want %q", words, got, want)
 		}
@@ -734,10 +736,10 @@ func TestModelsCard(t *testing.T) {
 		t.Fatal("no card")
 	}
 	// m1 scores 30*0.2 = 6 against gpt-a's 10*0.6 = 6: the tie goes to the name first in order.
-	if c.Vars["most_used"] != "gpt-a" || c.Lines[2] != "You tried seven models this year." || c.Footnote != "Split by tokens where the logs count them per model, else by turns, replies or sessions." {
+	if c.Vars["most_used"] != "gpt-a" || c.Lines[2] != "You tried 7 models this year." || c.Footnote != "Split by tokens where the logs count them per model, else by turns, replies or sessions." {
 		t.Fatalf("card %q %q %v", c.Lines, c.Footnote, c.Vars["most_used"])
 	}
-	if anyDigit.MatchString(c.Lines[0] + c.Lines[2] + c.Footnote) {
+	if anyDigit.MatchString(c.Lines[0] + c.Footnote) {
 		t.Fatal("digits in models copy")
 	}
 	if _, ok := c.Vars["time_periods"]; ok {
@@ -761,6 +763,28 @@ func TestModelsCard(t *testing.T) {
 	}
 	if _, ok := modelsByAgentCard(Report{Agents: map[string]Stats{"kimi": {}}}); ok {
 		t.Fatal("by-agent card without models")
+	}
+}
+
+func TestModelsCardCountFormatting(t *testing.T) {
+	for _, tc := range []struct {
+		n    int
+		want string
+	}{
+		{1, "You stuck with 1 model all year."},
+		{17, "You tried 17 models this year."},
+		{1234, "You tried 1,234 models this year."},
+	} {
+		byModel := make(map[string]int, tc.n)
+		for i := 0; i < tc.n; i++ {
+			byModel["model-"+strconv.Itoa(i)] = 1
+		}
+		c, ok := modelsCard(Report{Agents: map[string]Stats{
+			"codex": {MessagesFromMe: 10, Models: &ModelStats{CountedPer: "turn", Days: 3, ByModel: byModel}},
+		}})
+		if !ok || c.Lines[2] != tc.want {
+			t.Errorf("%d models: got %q (ok=%v), want %q", tc.n, c.Lines, ok, tc.want)
+		}
 	}
 }
 

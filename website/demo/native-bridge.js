@@ -86,14 +86,25 @@
     document.addEventListener('pointerdown', () => emit('interact'), { capture: true });
     emit('ready');
   });
+  // Walkthrough marks from the host (demo-scenario.ts): a waiting session shows
+  // your reply, then flashes as it moves on. The list is rebuilt on each render,
+  // so every row's marks are set again here. demo-viewport.css draws them.
+  const markSessions = marks => {
+    for (const row of document.querySelectorAll('#runtime-list .runtime-row')) {
+      const mark = marks[row.querySelector('[data-session-id]')?.dataset.sessionId];
+      row.classList.toggle('demo-answering', mark?.mark === 'answering');
+      row.classList.toggle('demo-resumed', mark?.mark === 'resumed');
+      if (mark?.reply) row.dataset.demoReply = mark.reply; else delete row.dataset.demoReply;
+    }
+  };
   window.addEventListener('message', event => {
     if (event.source !== parent || event.origin !== location.origin || event.data?.source !== 'fennec-demo-host') return;
-    const { sessions, panel, activity, theme } = event.data;
+    const { sessions, marks, panel, activity, theme } = event.data;
     if ((theme === 'dark' || theme === 'light') && theme !== prefs.theme) {
       prefs = { ...prefs, theme };
       window.renderPreferences(prefs);
     }
-    if (sessions) window.renderHerdrSessions(sessions);
+    if (sessions) { window.renderHerdrSessions(sessions); markSessions(marks || {}); }
     if (activity) { entries = activity; audit(document.querySelector('#audit-filter').value); }
     if (panel && panel !== currentTab) {
       currentTab = panel;

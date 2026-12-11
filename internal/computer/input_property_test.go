@@ -9,7 +9,7 @@ import (
 )
 
 // However a viewer's RFB stream is cut into chunks, the scanner reports input
-// for exactly the chunks in which a key or pointer event ends and never gives
+// for exactly the chunks in which a key, pointer or clipboard event ends and never gives
 // up on a well-formed stream.
 func TestPropertyInputScannerSeesEveryKeyAndPointerAcrossChunks(t *testing.T) {
 	payload := func(r *rand.Rand, n int) []byte {
@@ -43,7 +43,8 @@ func TestPropertyInputScannerSeesEveryKeyAndPointerAcrossChunks(t *testing.T) {
 				length = -length
 			}
 			binary.BigEndian.PutUint32(b[4:], uint32(length))
-			return append(b, payload(r, n)...), false
+			// Pasting into the screen is operating it (FEN-1198).
+			return append(b, payload(r, n)...), true
 		case 6:
 			return append([]byte{150}, payload(r, 9)...), false
 		case 7:

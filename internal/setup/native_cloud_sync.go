@@ -46,9 +46,12 @@ func CloudSyncPreference(directory, user, runtime, agent string) string {
 	}
 }
 
-// ShouldSyncAgentToCloud is the single policy both live sync and preparation
-// call before uploading Mac credentials for an agent. home may be empty when
-// the caller has no sync-state digest file to consult for migration.
+// ShouldSyncAgentToCloud is the agent-level policy both live sync and
+// preparation call before gathering Mac credentials for an agent. What is
+// gathered is then limited by provider consent (ScopeNativeAccounts), so an
+// agent that is not opted out still copies nothing its owner has not allowed.
+// home may be empty when the caller has no sync-state digest file to consult
+// for migration.
 func ShouldSyncAgentToCloud(directory, user, runtime, home, agent string) bool {
 	if agent == "" || strings.Contains(agent, "/") {
 		return false

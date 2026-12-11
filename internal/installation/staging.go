@@ -8,8 +8,56 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 )
+
+var (
+	activeStagingMu sync.Mutex
+	activeStaging   = map[string]int{}
+)
+
+func stagingKey(dir string) string {
+	if resolved, err := canonicalPath(dir); err == nil {
+		return filepath.Clean(resolved)
+	}
+	return filepath.Clean(dir)
+}
+
+func trackPreparedStaging(dir string) {
+	if dir == "" {
+		return
+	}
+	key := stagingKey(dir)
+	activeStagingMu.Lock()
+	activeStaging[key]++
+	activeStagingMu.Unlock()
+}
+
+func untrackPreparedStaging(dir string) {
+	if dir == "" {
+		return
+	}
+	key := stagingKey(dir)
+	activeStagingMu.Lock()
+	if n := activeStaging[key]; n <= 1 {
+		delete(activeStaging, key)
+	} else {
+		activeStaging[key] = n - 1
+	}
+	activeStagingMu.Unlock()
+}
+
+func isPreparedStagingActive(dir string) bool {
+	if dir == "" {
+		return false
+	}
+	key := stagingKey(dir)
+	activeStagingMu.Lock()
+	active := activeStaging[key] > 0
+	activeStagingMu.Unlock()
+	return active
+}
 
 // An installation moves the previous bundle into .fennec-update-*/Fennec.app
 // and keeps it, so CLI clients still running from it keep their mapped
@@ -98,7 +146,7 @@ func PruneStaging(parent string) []string {
 	var removed []string
 	for _, dir := range dirs {
 		info, err := os.Lstat(dir)
-		if err != nil || !info.IsDir() || recentlyWritten(dir, now) {
+		if err != nil || !info.IsDir() || isPreparedStagingActive(dir) || recentlyWritten(dir, now) {
 			continue
 		}
 		inUse := false

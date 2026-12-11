@@ -94,7 +94,7 @@ func TestThreadTool(t *testing.T) {
 	if r, _ = s.Request(p.ID, n); r.Status != board.Resolved || r.Failure != "" || r.Stop == nil || r.Stop.Then != board.StopDone {
 		t.Fatalf("after done %s %q %+v", r.Status, r.Failure, r.Stop)
 	}
-	if out = call("done"); !strings.Contains(out, "is now done.") {
+	if out = call("done"); !strings.Contains(out, "is already done.") {
 		t.Fatalf("done twice = %q", out)
 	}
 	if _, err = tools.Call("post", json.RawMessage(`{"text":"Filed NR-1."}`)); err != nil {

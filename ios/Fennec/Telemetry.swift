@@ -47,8 +47,8 @@ final class Telemetry {
         }
     }
     enum Operation: String, CaseIterable {
-        case login, channelOpen = "channel_open", projectSwitch = "project_switch"
-        case messageSend = "message_send", projectsLoad = "projects_load"
+        case login, channelOpen = "channel_open", workspaceSwitch = "project_switch"
+        case messageSend = "message_send", workspacesLoad = "projects_load"
         case threadsLoad = "threads_load", messagesLoad = "messages_load"
     }
 

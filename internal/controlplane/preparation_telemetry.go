@@ -25,10 +25,11 @@ type preparationStepTiming struct {
 // preparationTiming follows one preparation, from its first pass to ready or
 // to giving up, across automatic retries.
 type preparationTiming struct {
-	epoch    uint64
-	started  time.Time
-	attempts int
-	slow     *time.Timer
+	epoch       uint64
+	started     time.Time
+	passStarted time.Time
+	attempts    int
+	slow        *time.Timer
 	// offlineSince is when the connection to the cloud computer was lost;
 	// the next ready is then timed as a reconnect, not a preparation.
 	offlineSince time.Time
@@ -43,7 +44,7 @@ type preparationTiming struct {
 // are the concurrent core install steps (FEN-1034: a Herdr Core refusal was
 // sent as unknown); TestPreparationStepsAreKnown keeps prepare_runtime.go's
 // step names in this list.
-var knownStages = []string{"resolve", "resolve_discover", "resolve_start", "resolve_wait_ready", "resolve_ssh", "shell_check", "start_resident", "install_magpie", "start_magpie", "sync_accounts", "install_node", "install_agents", "recover_routes",
+var knownStages = []string{"resolve", "resolve_discover", "resolve_start", "resolve_wait_ready", "resolve_ssh", "shell_check", "start_resident", "install_magpie", "start_magpie", "sync_accounts", "install_node", "install_agents", "route_prerequisites", "recover_routes",
 	"capacity", "herdr", "terminal_binary",
 	"refresh_model_catalog", "save_preparation_checkpoint", "finalize_preparation", "check_connectivity",
 	"allocating", "migrating_credentials", "installing_session_service", "installing_magpie", "starting_magpie", "configuring_routes", "agents_installed"}
@@ -118,8 +119,11 @@ func (c *Controller) beginPreparationLocked(epoch uint64) {
 }
 
 func (p *preparationTiming) startPass(at time.Time) {
+	telemetry.Onboarding("cloud_request", "start", "", telemetry.Fields{"attempts": p.attempts})
+	p.passStarted = at
 	p.currentStep = "prepare"
 	p.stepStarted = at
+	telemetry.Onboarding("prepare", "start", "", nil)
 	p.steps = nil
 }
 
@@ -133,7 +137,9 @@ func (p *preparationTiming) progress(stage string, at time.Time) {
 	if next == p.currentStep {
 		return
 	}
+	telemetry.Onboarding(p.currentStep, "success", "", telemetry.Fields{"duration_ms": at.Sub(p.stepStarted).Milliseconds()})
 	p.finishCurrentStep(at)
+	telemetry.Onboarding(next, "start", "", nil)
 	p.currentStep = next
 	p.stepStarted = at
 }
@@ -187,6 +193,8 @@ func (p *preparationTiming) ready() {
 		return
 	}
 	now := time.Now()
+	telemetry.Onboarding(p.currentStep, "success", "", telemetry.Fields{"duration_ms": now.Sub(p.stepStarted).Milliseconds()})
+	telemetry.Onboarding("cloud_ready", "success", "", telemetry.Fields{"duration_ms": now.Sub(p.started).Milliseconds()})
 	p.finishCurrentStep(now)
 	attempts := p.attempts
 	steps := p.steps
@@ -207,7 +215,17 @@ func (p *preparationTiming) failed(err, ctxErr error, retrying bool) {
 	if err == nil {
 		err = ctxErr
 	}
-	fields := telemetry.Fields{"step": "unknown", "error": telemetry.ErrorKind(err), "retrying": retrying, "attempts": p.attempts}
+	passStart := p.passStarted
+	if passStart.IsZero() {
+		passStart = p.started
+	}
+	fields := telemetry.Fields{
+		"step":        "unknown",
+		"error":       telemetry.ErrorKind(err),
+		"retrying":    retrying,
+		"attempts":    p.attempts,
+		"duration_ms": max(int64(0), time.Since(passStart).Milliseconds()),
+	}
 	var step *setup.StepError
 	if errors.As(err, &step) {
 		fields["step"] = stageName(step.Step)
@@ -221,6 +239,8 @@ func (p *preparationTiming) failed(err, ctxErr error, retrying bool) {
 		fields["duration_ms"] = resolve.Elapsed.Milliseconds()
 		fields["runtime_state"] = runtimeStateCode(resolve.Last)
 	}
+	telemetry.AddRPCCode(fields, err)
+	telemetry.Onboarding(fields["step"].(string), "failed", "", fields)
 	telemetry.Record("preparation_failed", fields)
 	if retrying {
 		return

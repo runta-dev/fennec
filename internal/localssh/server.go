@@ -76,6 +76,11 @@ type Broker struct {
 	// Drain coordinates graceful shutdown of in-flight commands and transfers
 	// during a planned daemon upgrade restart (FEN-863).
 	Drain *RelayDrain
+	// Credentials and CredentialHelper supply git/gh credentials to approved
+	// escalations (credentials.go). Nil and "" mean the user's git and gh and
+	// this executable.
+	Credentials      CredentialSource
+	CredentialHelper string
 }
 
 func NewBroker(directory string, output io.Writer) *Broker {
@@ -223,6 +228,7 @@ func RunWithApproval(ctx context.Context, directory string, input io.Reader, out
 	if err != nil {
 		return err
 	}
+	defer listener.Close()
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	paired := func(key ssh.PublicKey) bool { return authorizedKey(filepath.Join(directory, "authorized_keys"), key) }
@@ -289,6 +295,7 @@ func RunWithApproval(ctx context.Context, directory string, input io.Reader, out
 		runPolicy := policy
 		rationale := ""
 		grant := GrantKey(fingerprint, inner)
+		grantKeys := GrantKeys(fingerprint, inner)
 		refuse := func(decision, message, detail string) {
 			entry := audit.Entry{
 				Kind:           "exec",
@@ -303,6 +310,7 @@ func RunWithApproval(ctx context.Context, directory string, input io.Reader, out
 			}
 			if Grantable(decision) {
 				entry.Grant = grant
+				entry.GrantKeys = grantKeys
 			}
 			broker.recordAudit(entry)
 			io.WriteString(session.Stderr(), message)
@@ -346,7 +354,10 @@ func RunWithApproval(ctx context.Context, directory string, input io.Reader, out
 			return
 		}
 		started := time.Now()
-		runCtx, cancelRun := context.WithTimeout(operation, 10*time.Minute)
+		// build-exec builds get a longer cap than ordinary commands; both are
+		// killed as soon as the caller disconnects or signals (FEN-1225).
+		limit := relayExecLimitFor(command)
+		runCtx, cancelRun := context.WithTimeout(operation, limit)
 		defer cancelRun()
 		cmd, effectiveMode := sandbox.Command(runCtx, runPolicy, home, "", command)
 		// The cloud computer runs this command on the Mac: a selected agent it
@@ -355,8 +366,18 @@ func RunWithApproval(ctx context.Context, directory string, input io.Reader, out
 			cmd.Env = os.Environ()
 		}
 		cmd.Env = append(cmd.Env, relayEnv+"=1")
+		// An approved escalation cannot read the login Keychain; supply git
+		// and gh credentials from outside the sandbox for this command only.
+		var credentials *credentialRelay
+		if runPolicy.Mode == sandbox.ModeEscalated && effectiveMode == sandbox.ModeEscalated {
+			helper := broker.CredentialHelper
+			if helper == "" {
+				helper, _ = credentialHelperPath()
+			}
+			credentials = startCredentialRelay(runCtx, command, helper, cmd.Env, broker.Credentials)
+			cmd.Env = append(cmd.Env, credentials.Env()...)
+		}
 		var stderrPreview boundedCapture
-		cmd.Stdin = session
 		cmd.Stdout = session
 		cmd.Stderr = io.MultiWriter(session.Stderr(), &stderrPreview)
 		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
@@ -377,7 +398,8 @@ func RunWithApproval(ctx context.Context, directory string, input io.Reader, out
 			}
 		}()
 		code := 0
-		runErr := cmd.Run()
+		runErr := runWithSessionStdin(cmd, session)
+		credentials.Close()
 		logRelayExec(command, started, code, runErr, operation.Err() != nil, runCtx.Err())
 		if e := runErr; e != nil {
 			code = 1
@@ -388,6 +410,9 @@ func RunWithApproval(ctx context.Context, directory string, input io.Reader, out
 			if code < 0 {
 				code = 130
 			}
+		}
+		if runErr != nil && operation.Err() == nil && errors.Is(runCtx.Err(), context.DeadlineExceeded) {
+			io.WriteString(session.Stderr(), relayTimeoutNotice(limit))
 		}
 		errSnippet := stderrPreview.String()
 		blocked := false
@@ -403,6 +428,9 @@ func RunWithApproval(ctx context.Context, directory string, input io.Reader, out
 		detail := errSnippet
 		if rationale != "" {
 			detail = strings.TrimSpace(rationale + "\n" + errSnippet)
+		}
+		if supplied := credentials.Summary(); supplied != "" {
+			detail = strings.TrimSpace(supplied + "\n" + detail)
 		}
 		broker.recordAudit(audit.Entry{
 			Kind:           "exec",
@@ -462,7 +490,11 @@ func RunWithApproval(ctx context.Context, directory string, input io.Reader, out
 		}
 		cancel()
 	}()
-	go func() { <-ctx.Done(); server.Close() }()
+	go func() {
+		<-ctx.Done()
+		_ = listener.Close()
+		server.Close()
+	}()
 	if broker.Drain != nil {
 		go func() {
 			select {
@@ -474,8 +506,10 @@ func RunWithApproval(ctx context.Context, directory string, input io.Reader, out
 			}
 		}()
 	}
-	broker.emit(Event{Type: "listening", Address: listener.Addr().String(), Fingerprint: crypto.FingerprintSHA256(signer.PublicKey())})
-	err = server.Serve(listener)
+	if ctx.Err() == nil {
+		broker.emit(Event{Type: "listening", Address: listener.Addr().String(), Fingerprint: crypto.FingerprintSHA256(signer.PublicKey())})
+		err = server.Serve(listener)
+	}
 	if broker.Drain != nil && broker.Drain.Draining() {
 		select {
 		case <-ctx.Done():
@@ -702,4 +736,23 @@ func (c *boundedCapture) String() string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.buf.String()
+}
+
+// runWithSessionStdin copies SSH session stdin through a caller-owned pipe so
+// cmd.Wait does not block in os/exec.awaitGoroutines on session.Read after the
+// command exits when the client has not sent stdin EOF (FEN-1188).
+func runWithSessionStdin(cmd *exec.Cmd, stdin io.Reader) error {
+	pipe, err := cmd.StdinPipe()
+	if err != nil {
+		return err
+	}
+	if err := cmd.Start(); err != nil {
+		_ = pipe.Close()
+		return err
+	}
+	go func() {
+		defer pipe.Close()
+		_, _ = io.Copy(pipe, stdin)
+	}()
+	return cmd.Wait()
 }

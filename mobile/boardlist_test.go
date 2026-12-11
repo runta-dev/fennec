@@ -58,7 +58,7 @@ func TestBoardListsTurnTheFirstDeltaIntoTheWholeList(t *testing.T) {
 	// An empty list comes out as an empty array, not a missing one.
 	lists.apply("tok", requestsEvent{Type: "requests", Project: "q", Reset: true, Requests: []json.RawMessage{row(1, "a")}}, false)
 	out, ok = lists.apply("tok", requestsEvent{Type: "requests", Project: "q", Order: []int{}}, true)
-	if !ok || string(out) != `{"project":"q","requests":[],"reset":true,"type":"requests"}` {
+	if !ok || string(out) != `{"requests":[],"reset":true,"type":"requests","workspace":"q"}` {
 		t.Fatalf("emptied list = %s ok=%v", out, ok)
 	}
 

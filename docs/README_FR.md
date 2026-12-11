@@ -9,11 +9,11 @@
 Exécutez Codex, Claude Code, Antigravity et d'autres agents de code sur un ordinateur cloud toujours allumé. Fermez votre portable, ils continuent de travailler ; les Mac et machines Linux que vous possédez déjà peuvent prendre en charge les compilations lourdes, et vous pouvez les suivre depuis votre iPhone quand vous voulez.
 
 <p align="center">
-  <a href="https://github.com/runta-dev/fennec"><img src="https://img.shields.io/github/stars/runta-dev/fennec?style=flat&amp;label=%E2%98%85&amp;color=F38D25" alt="GitHub stars" /></a>
-  <a href="https://github.com/runta-dev/fennec/releases/latest"><img src="https://img.shields.io/github/v/release/runta-dev/fennec?style=flat&amp;color=181818&amp;label=release" alt="Dernière version" /></a>
-  <img src="https://img.shields.io/badge/macOS-Apple%20Silicon-181818?style=flat&amp;logo=apple&amp;logoColor=white" alt="macOS Apple Silicon" />
-  <a href="https://testflight.apple.com/join/D7rsJRPs"><img src="https://img.shields.io/badge/iOS-TestFlight-0D96F6?style=flat&amp;logo=apple&amp;logoColor=white" alt="iOS TestFlight" /></a>
-  <a href="https://runta.com/"><img src="https://img.shields.io/badge/Powered%20by-Runta-F38D25?style=flat" alt="Powered by Runta" /></a>
+  <a href="https://github.com/runta-dev/fennec"><img src="images/badges/github-stars.svg" alt="GitHub stars" /></a>
+  <a href="https://github.com/runta-dev/fennec/releases/latest"><img src="images/badges/latest-release.svg" alt="Dernière version" /></a>
+  <img src="images/badges/macos-apple-silicon.svg" alt="macOS Apple Silicon" />
+  <a href="https://apps.apple.com/app/fennec-by-runta/id6836194568"><img src="images/badges/ios-app-store.svg" alt="iOS App Store" /></a>
+  <a href="https://runta.com/"><img src="images/badges/powered-by-runta.svg" alt="Powered by Runta" /></a>
 </p>
 
 <p align="center">
@@ -99,7 +99,7 @@ fen stop <name>        # Arrêter une session
 
 Suivez toutes les sessions, les réponses et les commandes, et répondez aux questions de l'agent depuis votre iPhone, pour que les longues tâches ne restent pas bloquées à vous attendre.
 
-[Rejoindre la bêta TestFlight](https://testflight.apple.com/join/D7rsJRPs)
+[Télécharger dans l'App Store](https://apps.apple.com/app/fennec-by-runta/id6836194568)
 
 </td>
 <td width="54%" align="center">
@@ -182,7 +182,7 @@ Fennec fonctionne avec ces agents :
 
 ### iPhone
 
-[Rejoignez la bêta TestFlight](https://testflight.apple.com/join/D7rsJRPs) pour suivre et piloter vos sessions cloud depuis votre iPhone.
+[Téléchargez Fennec dans l'App Store](https://apps.apple.com/app/fennec-by-runta/id6836194568) pour suivre et piloter vos sessions cloud depuis votre iPhone.
 
 ### CLI `fen` (Linux et macOS)
 

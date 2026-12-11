@@ -15,7 +15,11 @@ struct FennecApp: App {
         PerfBuild.markAppInit()
         #endif
         Task.detached(priority: .userInitiated) { _ = L10n.messages }
+        LegacyProjectState.migrate()
         let app = AppModel()
+        #if DEBUG
+        UITestIdleProbe.startIfRequested()
+        #endif
         _app = State(initialValue: app)
         BackgroundRefresh.app = app
         Telemetry.shared.start()
@@ -27,7 +31,7 @@ struct FennecApp: App {
             Group {
                 if let form = previewForm {
                     #if DEBUG
-                    MessageFormPreview(form: form).environment(app.projectStore)
+                    MessageFormPreview(form: form).environment(app.workspaceStore)
                     #endif
                 } else if isRestoring {
                     Theme.bg.ignoresSafeArea()
@@ -57,11 +61,21 @@ struct FennecApp: App {
                 }
             }
             #endif
+            // FEN-1251: signing in or out replaces the window's content in
+            // one step. Sign out also swaps the board, so an animation from
+            // inside the old page (Activities animates its thread rows when
+            // they change) used to animate the swap: the old navigation
+            // stack, still on Account, stayed behind as a second window, and
+            // after the next sign-in the app showed Account, not home.
+            .transaction(value: app.auth.status == .signedIn || app.preview) { transaction in
+                transaction.disablesAnimations = true
+                transaction.animation = nil
+            }
             .id(app.environment)
             .environment(app)
             .environment(app.auth)
             .environment(app.store)
-            .environment(app.projectStore)
+            .environment(app.workspaceStore)
             .tint(Theme.fg)
             .environment(\.locale, Locale(identifier: L10n.language))
             .onChange(of: scenePhase) { _, phase in
@@ -81,7 +95,7 @@ struct FennecApp: App {
                     // the cached list now and then while the app is away.
                     BackgroundRefresh.schedule()
                     grace.begin {
-                        app.projectStore.stopWatching()
+                        app.workspaceStore.stopWatching()
                         // FEN-68: the connection may die while the app is
                         // suspended. Say so now, so the first read back in the
                         // foreground checks it (and dials a new one alongside)

@@ -1,6 +1,7 @@
 package account
 
 import (
+	"context"
 	"time"
 
 	"fennec/internal/telemetry"
@@ -12,6 +13,13 @@ const (
 	loginTimeoutCodeExpired = "code_expired"
 	loginTimeoutPollNetwork = "poll_network"
 	loginTimeoutOther       = "other"
+
+	// Who ended a canceled sign-in, recorded in step (FEN-1219): the app's
+	// Cancel (or `fen`, iOS), Deny on the Runta page in the browser
+	// (access_denied), or an uninstall stopping the sign-in.
+	loginCanceledApp       = "app"
+	loginCanceledDenied    = "denied"
+	loginCanceledUninstall = "uninstall"
 )
 
 // loginTiming is the sign-in being timed for telemetry's login operation.
@@ -20,6 +28,11 @@ type loginTiming struct {
 	method        string
 	started       time.Time
 	timeoutReason string
+	cancelReason  string
+	// polling: the code came back and the browser link was handed to the
+	// app; polls: how many token polls Runta answered since (FEN-1219).
+	polling bool
+	polls   int
 }
 
 func (m *Manager) beginLoginLocked(epoch uint64, method string) {
@@ -27,6 +40,7 @@ func (m *Manager) beginLoginLocked(epoch uint64, method string) {
 		method = "browser"
 	}
 	m.login = loginTiming{epoch: epoch, method: method, started: time.Now()}
+	telemetry.Onboarding("sign_in", "start", "", nil)
 }
 
 func (m *Manager) setLoginTimeoutReason(epoch uint64, reason string) {
@@ -35,6 +49,45 @@ func (m *Manager) setLoginTimeoutReason(epoch uint64, reason string) {
 		m.login.timeoutReason = reason
 	}
 	m.mu.Unlock()
+}
+
+// loginPolling marks that the sign-in for epoch has its code and is waiting
+// for the browser: from here the app shows the code and opens the link.
+func (m *Manager) loginPolling(epoch uint64) {
+	m.mu.Lock()
+	if m.login.epoch == epoch && !m.login.started.IsZero() {
+		m.login.polling = true
+	}
+	m.mu.Unlock()
+}
+
+// loginPollAnswered counts a token poll Runta answered for epoch.
+func (m *Manager) loginPollAnswered(epoch uint64) {
+	m.mu.Lock()
+	if m.login.epoch == epoch && !m.login.started.IsZero() {
+		m.login.polls++
+	}
+	m.mu.Unlock()
+}
+
+// CancelAuthorizationForUninstall is CancelAuthorization for an uninstall,
+// so the canceled sign-in is not counted as one the person canceled.
+func (m *Manager) CancelAuthorizationForUninstall(ctx context.Context) error {
+	m.mu.Lock()
+	epoch := m.login.epoch
+	if !m.login.started.IsZero() {
+		m.login.cancelReason = loginCanceledUninstall
+	}
+	m.mu.Unlock()
+	err := m.CancelAuthorization(ctx)
+	if err != nil {
+		m.mu.Lock()
+		if m.login.epoch == epoch {
+			m.login.cancelReason = ""
+		}
+		m.mu.Unlock()
+	}
+	return err
 }
 
 // endLoginLocked records how the sign-in begun for epoch ended: code is ""
@@ -55,8 +108,26 @@ func (m *Manager) endLoginLocked(epoch uint64, code string) {
 			fields["step"] = loginTimeoutStep(login.timeoutReason)
 		case "canceled":
 			fields["outcome"] = "canceled"
+			fields["step"] = loginCancelStep(code, login.cancelReason)
+		}
+		// FEN-1219: no attempts = it ended before the code came back (the
+		// browser was never opened); 0 = code shown, no poll answered yet.
+		if login.polling {
+			fields["attempts"] = login.polls
 		}
 	}
+	action := "success"
+	if code != "" {
+		action = "failed"
+	}
+	if fields["error"] == "canceled" {
+		action = "cancel"
+	}
+	detail := telemetry.Fields{"duration_ms": fields["duration_ms"]}
+	if kind, ok := fields["error"]; ok {
+		detail["error"] = kind
+	}
+	telemetry.Onboarding("sign_in", action, "", detail)
 	if code == "" {
 		// FEN-1115: the funnel's first step, joined to the next by account ID.
 		telemetry.RecordWhenSignedIn("operation_finished", fields)
@@ -71,6 +142,17 @@ func loginTimeoutStep(reason string) string {
 		return reason
 	default:
 		return loginTimeoutOther
+	}
+}
+
+func loginCancelStep(code, reason string) string {
+	switch {
+	case code == "access_denied":
+		return loginCanceledDenied
+	case reason == loginCanceledUninstall:
+		return loginCanceledUninstall
+	default:
+		return loginCanceledApp
 	}
 }
 

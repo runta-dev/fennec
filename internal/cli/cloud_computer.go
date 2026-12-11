@@ -9,6 +9,7 @@ import (
 	"fennec/internal/cloudstate"
 	"fennec/internal/cloudtarget"
 	"fennec/internal/runta"
+	"log"
 	"os"
 	hostruntime "runtime"
 	"time"
@@ -20,6 +21,7 @@ import (
 // carried as the runtime ID by every session path; Owner scopes local
 // preferences, the Mac connector's trusted devices, and fingerprints.
 type resolvedComputer struct {
+	Fresh bool
 	ID    string
 	Owner string
 }
@@ -104,7 +106,13 @@ func (c runtaComputer) Resolve(ctx context.Context, progress func(stage, id, sta
 	// Telemetry tells the resolve phases apart (FEN-1031): which one failed,
 	// how long it ran and the last runtime state seen, never an identifier.
 	phase, phaseStarted := runta.ResolveDiscover, time.Now()
-	enter := func(next string) { phase, phaseStarted = next, time.Now() }
+	enter := func(next string) {
+		log.Printf("cloud resolve phase=%s elapsed_ms=%d", phase, time.Since(phaseStarted).Milliseconds())
+		phase, phaseStarted = next, time.Now()
+	}
+	defer func() {
+		log.Printf("cloud resolve phase=%s elapsed_ms=%d", phase, time.Since(phaseStarted).Milliseconds())
+	}()
 	var last *runta.RuntimeState
 	observe := func(r runta.Runtime) {
 		state := runta.StateOf(r)
@@ -114,7 +122,20 @@ func (c runtaComputer) Resolve(ctx context.Context, progress func(stage, id, sta
 		var runtime runta.Runtime
 		var err error
 		user, userErr := client.CurrentUser(resolveCtx)
-		if userErr == nil {
+		if userErr != nil {
+			return "", userErr
+		}
+		pending, pendingErr := c.pendingReplacement(user)
+		if pendingErr != nil {
+			return "", pendingErr
+		}
+		if pending.Runtime.ID != "" {
+			runtime, err = c.replaceFailedComputer(resolveCtx, &client, pending.Runtime, progress)
+			if err != nil {
+				return "", err
+			}
+		}
+		if runtime.ID == "" {
 			if selectedID := runta.LoadSelectedRuntime(c.home, user); selectedID != "" {
 				rt, getErr := client.Get(resolveCtx, selectedID)
 				if getErr == nil && rt.Owner == user && runta.IsFennecRuntime(rt) && rt.Status != "deleted" && rt.Status != "deleting" {
@@ -136,25 +157,34 @@ func (c runtaComputer) Resolve(ctx context.Context, progress func(stage, id, sta
 				return "", err
 			}
 		}
+		if pending.Runtime.ID == "" && (runtime.Status == "failed" || runtime.Status == "error") {
+			runtime, err = c.replaceFailedComputer(resolveCtx, &client, runtime, progress)
+			if err != nil {
+				return "", err
+			}
+		}
 		observe(runtime)
-		computer = resolvedComputer{ID: runtime.ID, Owner: runtime.Owner}
+		computer = resolvedComputer{ID: runtime.ID, Owner: runtime.Owner, Fresh: runtime.Status == "creating"}
 		if err := resolved(computer); err != nil {
 			return "", err
 		}
+		// After an accepted Start or Resume the status can still read
+		// stopped or paused for a moment, so the wait tolerates it (FEN-1313).
+		wait := client.WaitReady
 		switch runtime.Status {
 		case "shutdown", "stopped":
 			enter(runta.ResolveStart)
-			err = client.Start(resolveCtx, runtime.ID)
+			err, wait = client.Start(resolveCtx, runtime.ID), client.WaitReadyAfterStart
 		case "paused", "suspended":
 			enter(runta.ResolveStart)
-			err = client.Resume(resolveCtx, runtime.ID)
+			err, wait = client.Resume(resolveCtx, runtime.ID), client.WaitReadyAfterStart
 		}
 		if err != nil {
 			return "", err
 		}
 		if runtime.Status != "running" || runtime.Degraded || !runtime.SSHEnabled {
 			enter(runta.ResolveWaitReady)
-			err = client.WaitReady(resolveCtx, runtime.ID, func(r runta.Runtime) {
+			err = wait(resolveCtx, runtime.ID, func(r runta.Runtime) {
 				observe(r)
 				progress("starting", r.ID, r.Status)
 			})

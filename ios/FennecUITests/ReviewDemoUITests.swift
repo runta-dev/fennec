@@ -2,7 +2,7 @@ import XCTest
 
 /// App Review's sign-in: appreview@runta.com sends no code, any code opens the
 /// demo, and every main screen works in it with nothing from the network:
-/// the project home, threads (reply, Mark done), the session behind a thread's
+/// the workspace home, threads (reply, Mark done), the session behind a thread's
 /// live card with recorded replies and its terminal, file and web page
 /// previews, Account's cloud usage, the privacy policy links, and Sign out.
 /// Also the QR sign-in page a reviewer may open first.
@@ -32,7 +32,7 @@ final class ReviewDemoUITests: XCTestCase {
         // The demo survives a relaunch, and Sign out returns to sign-in.
         app.terminate()
         app.launch()
-        XCTAssertTrue(app.projectHome.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.workspaceHome.waitForExistence(timeout: 10))
         app.signOutIfSignedIn()
         XCTAssertTrue(app.buttons["Sign in with email"].waitForExistence(timeout: 10))
     }
@@ -114,13 +114,13 @@ final class ReviewDemoUITests: XCTestCase {
         }
     }
 
-    /// Projects: the home list, a thread, a reply the sample agent answers,
+    /// Workspaces: the home list, a thread, a reply the sample agent answers,
     /// Mark done, and a working request's live card.
-    func testDemoProjects() {
+    func testDemoWorkspaces() {
         let app = signedInDemo()
         let reviewed = app.descendants(matching: .any)["request-117"].firstMatch
         XCTAssertTrue(reviewed.waitForExistence(timeout: 5))
-        attach(app, "08-projects")
+        attach(app, "08-workspaces")
 
         reviewed.tap()
         XCTAssertTrue(app.buttons["Mark done"].waitForExistence(timeout: 5))
@@ -151,7 +151,7 @@ final class ReviewDemoUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["thread-live"].firstMatch.waitForExistence(timeout: 5))
         attach(app, "11-thread-live")
         app.navigationBars.buttons.element(boundBy: 0).tap()
-        XCTAssertTrue(app.projectHome.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.workspaceHome.waitForExistence(timeout: 5))
     }
 
     /// Account: the cloud computer's meters and billing are filled in.

@@ -56,7 +56,7 @@ func TestRequestLifecycle(t *testing.T) {
 		t.Fatal(list, err)
 	}
 	q, err := s.Running()
-	if err != nil || len(q) != 2 || q[0].Project != "fennec" || q[0].Working != 1 || len(q[0].Active) != 1 || q[0].Active[0].Number != 2 || len(q[0].Active[0].Messages) != 1 {
+	if err != nil || len(q) != 1 || q[0].Project != "fennec" || q[0].Working != 1 || len(q[0].Active) != 1 || q[0].Active[0].Number != 2 || len(q[0].Active[0].Messages) != 1 {
 		t.Fatal(q, err)
 	}
 	found, n, err := s.Find("fen-2")

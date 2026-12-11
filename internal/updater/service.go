@@ -501,6 +501,9 @@ func (s *Service) Install(ctx context.Context) (result Snapshot, installErr erro
 		return current, fmt.Errorf("update installer unavailable")
 	}
 	s.installing = true
+	s.errText = ""
+	s.manual = ""
+	s.retryable = false
 	staged := s.staged
 	bundle := s.cfg.Bundle
 	prepared := s.prepared
@@ -550,11 +553,7 @@ func (s *Service) Install(ctx context.Context) (result Snapshot, installErr erro
 	s.installing = false
 	if err != nil {
 		log.Printf("update install: %v", err)
-		s.errText = "Could not install update"
-		s.retryable = true
-		// Installing the published disk image by hand is always safe: Gatekeeper
-		// checks it. It is offered for every failure but never adopts anything.
-		s.manual = s.manualDownloadLocked()
+		manual := s.manualDownloadLocked()
 		switch {
 		case legacy:
 			// Move back to non-.app staged name so the user can retry without re-downloading.
@@ -568,12 +567,25 @@ func (s *Service) Install(ctx context.Context) (result Snapshot, installErr erro
 			}
 			s.staged = ""
 			s.state = "error"
+			s.retryable = true
+			s.errText = "Could not install update"
+			// Installing the published disk image by hand is always safe: Gatekeeper
+			// checks it. It is offered for every failure but never adopts anything.
+			s.manual = manual
 			_ = os.RemoveAll(filepath.Dir(staged))
 			if fellBack {
 				s.errText = "Update could not be installed automatically. Download the latest version to update."
 			}
+			return s.snapshotLocked(time.Now()), err
 		}
-		return s.snapshotLocked(time.Now()), err
+		// Keep the persistent "ready" snapshot clean so a reopened UI sees a
+		// retryable update rather than a stale failure, while still returning
+		// error details for this install call.
+		snap := s.snapshotLocked(time.Now())
+		snap.Error = "Could not install update"
+		snap.Retry = true
+		snap.Manual = manual
+		return snap, err
 	}
 	if prepared != nil {
 		prepared.Close()
@@ -581,7 +593,9 @@ func (s *Service) Install(ctx context.Context) (result Snapshot, installErr erro
 	}
 	_ = os.RemoveAll(filepath.Dir(staged))
 	s.staged = ""
+	s.errText = ""
 	s.manual = ""
+	s.retryable = false
 	snap = s.snapshotLocked(time.Now())
 	return snap, nil
 }

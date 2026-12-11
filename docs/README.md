@@ -9,12 +9,7 @@ not rebuild the application or rerun historical live benchmarks.
 - [User guide](../README.md) and localized guides ([Simplified Chinese](README_ZH.md), [Traditional Chinese](README_ZH_TW.md), [Japanese](README_JA.md), [Korean](README_KO.md), [Spanish](README_ES.md), [French](README_FR.md), [German](README_DE.md), [Portuguese](README_PT.md), [Russian](README_RU.md)): written for
   end users (what Fennec does, supported agents, install). Keep implementation
   details out of them and link the technical pages from this index instead.
-- [Design](../DESIGN.md): implemented architecture and remaining offline-task
-  requirements. The old scaffold descriptions have been removed.
 - [Development](../DEVELOP.md): builds, signing, source checks, and installed tests.
-- [Release requirements](../TODO.md): acceptance gates; unchecked means not accepted,
-  not necessarily unimplemented.
-- [Backlog](../BACKLOG.md): remaining billing and account items.
 
 ## Implementation references
 
@@ -51,10 +46,7 @@ not rebuild the application or rerun historical live benchmarks.
 - [Performance ledger](performance-baseline.md): measurements tied to named builds.
 - [Terminal responsiveness](tui-responsiveness-proposal.md): current source summary
   followed by dated implementation and experiment records.
-- [SSH backlog investigation](ssh-backlog-investigation.md) and
-  [Mac relay investigation](mac-relay-recovery-investigation.md): historical diagnoses.
-- [Mac relay heartbeat investigation](mac-relay-heartbeat-investigation.md):
-  reproduced five-second keepalive false disconnects during bulk transfers.
+- [SSH backlog investigation](ssh-backlog-investigation.md): historical diagnosis.
 - [Benchmark provenance](benchmarks/README.md): raw artifact catalog, measurement
   boundaries, source versions, and known metadata gaps.
 

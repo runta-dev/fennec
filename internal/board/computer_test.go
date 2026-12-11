@@ -124,22 +124,23 @@ func TestStaleThreadClosesActiveComputerAndDecision(t *testing.T) {
 		t.Fatalf("resolved thread left standalone screen active: %+v", channel.Messages[0].Computer)
 	}
 
-	proj2, req2 := needsYouRequest(t, store, "Sign in to Metronome")
+	store2 := testStore(t)
+	proj2, req2 := needsYouRequest(t, store2, "Sign in to Metronome")
 	secondID := strings.Repeat("d", 32)
-	screen2, err := store.PostComputer(proj2.ID, "Sign in to Metronome", secondID)
+	screen2, err := store2.PostComputer(proj2.ID, "Sign in to Metronome", secondID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.PostDecision(proj2.ID, req2.Number, "Sign in to Metronome", Decision{Kind: DecisionAction, Reply: "Done", Entry: &ActionEntry{ComputerMessage: screen2.ID}}, 0); err != nil {
+	if _, err := store2.PostDecision(proj2.ID, req2.Number, "Sign in to Metronome", Decision{Kind: DecisionAction, Reply: "Done", Entry: &ActionEntry{ComputerMessage: screen2.ID}}, 0); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.FollowUp(proj2.ID, req2.Number, "person", "Skip Metronome", nil); err != nil {
+	if _, err := store2.FollowUp(proj2.ID, req2.Number, "person", "Skip Metronome", nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.Main(proj2.ID); err != nil {
+	if _, err := store2.Main(proj2.ID); err != nil {
 		t.Fatal(err)
 	}
-	if state, err := store.ComputerState(proj2.ID, secondID); err != nil || state != "done" {
+	if state, err := store2.ComputerState(proj2.ID, secondID); err != nil || state != "done" {
 		t.Fatalf("steered thread left decision screen active: state=%q err=%v", state, err)
 	}
 }

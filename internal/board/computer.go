@@ -102,13 +102,20 @@ func (s Store) PostComputer(project, body, id string) (MainMessage, error) {
 var computerIDPattern = regexp.MustCompile(`^[a-f0-9]{32}$`)
 
 func (s Store) PostComputerForThread(project, body, id string, number int) (MainMessage, error) {
+	return s.PostComputerForThreadKeeping(project, body, id, number, 0)
+}
+
+// PostComputerForThreadKeeping posts a new active computer screen and retires
+// earlier active screens in the channel except keepMessageID (FEN-1198: keeps
+// a screen the user is actively interacting with alive).
+func (s Store) PostComputerForThreadKeeping(project, body, id string, number, keepMessageID int) (MainMessage, error) {
 	if !computerIDPattern.MatchString(id) || strings.TrimSpace(body) == "" || number < 0 {
 		return MainMessage{}, errors.New("invalid computer message")
 	}
 	var message MainMessage
 	_, err := s.changeMain(project, func(channel *MainChannel) error {
 		now := s.now()
-		retireActiveComputers(channel, 0, now)
+		retireActiveComputers(channel, keepMessageID, now)
 		message = MainMessage{ID: channel.Next, Author: "owner", Agent: true, Body: body, At: now, Computer: &ComputerMessage{ID: id, State: "active", Number: number}}
 		channel.Next++
 		channel.Messages = append(channel.Messages, message)

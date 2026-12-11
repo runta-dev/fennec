@@ -140,7 +140,7 @@ function providerIconSpec(provider) {
   const plugin = providerManagement?.plugins?.find(item => item.id === provider);
   const brand = plugin?.pid || provider;
   const agent = ({'kimi-code':'kimi', zai:'zcode'})[brand] || brand;
-  const icons = {claude:'claudecode-color.svg', codex:'codex-color.svg', kimi:'kimi-color.svg', zcode:'zcode-color.svg', cursor:'cursor.svg', devin:'devin.svg', gemini:'gemini-color.svg'};
+  const icons = {claude:'claudecode-color.svg', codex:'codex-color.svg', kimi:'kimi-color.svg', zcode:'zcode-color.svg', cursor:'cursor.svg', devin:'devin.svg', gemini:'gemini-color.svg', magpie:'magpie.svg'};
   const resource = detectedAgents.find(item => item.id === agent)?.icon || icons[agent];
   return resource ? {src:'icons/' + resource} : gatewayProviderIconSpec(provider);
 }
@@ -176,7 +176,6 @@ async function loadProviderManagement() {
     if (!Array.isArray(value?.providers) || value.fileError) throw new Error('Provider catalog unavailable');
     providerEnglishNames(value);
     providerManagement = value;
-    syncGatewayModelsFromProviders(value.providers);
     for (const [key, editor] of providerEditors) {
       if (!editor.dataset.editing) providerEditors.delete(key);
     }
@@ -641,14 +640,21 @@ let providerAddOpen = false;
 let providerAddSheet = null;
 let providerAddQuery = '';
 const providerModelsOpen = new Set();
+// Agents send the user here when the cloud computer has no model (FEN-1182).
+window.openProviderAdd = () => {
+  if (typeof tab === 'function') tab('providers');
+  providerAddOpen = true;
+  window.renderProviders?.();
+  document.querySelector('.provider-add-sheet input.provider-find')?.focus({preventScroll:true});
+};
 
 function providerAddIcon(name) {
   const key = String(name || '').replace(/-color$/, '');
   const spec = gatewayProviderIconSpec(key);
-  const icon = document.createElement(spec.src ? 'img' : 'span');
-  icon.className = spec.src ? 'agent-icon' : 'provider-placeholder';
-  if (spec.src) { icon.src = spec.src; icon.alt = ''; icon.draggable = false; }
-  else icon.innerHTML = GENERIC_PROVIDER_SVG;
+  if (spec.src) return window.createAgentIcon(spec.src);
+  const icon = document.createElement('span');
+  icon.className = 'provider-placeholder';
+  icon.innerHTML = GENERIC_PROVIDER_SVG;
   return icon;
 }
 
@@ -778,6 +784,51 @@ function drawProviderAdd(sheet, searching = false) {
   const providers = providerManagement?.providers || [];
   const plugins = providerManagement?.plugins || [];
   let any = false;
+  const localAgents = (localProviderImports?.agents || []).filter(item => matches(item.name, item.agent, item.account, ...(item.providers || [])));
+  const showMagpieImport = localProviderImports?.magpie?.installed === true && matches('magpie', ...(localProviderImports.magpie.providers || []));
+  if (localAgents.length || showMagpieImport) {
+    any = true;
+    const {grid, section} = providerAddSection(tiles, 'provider_kind_local_import', 'provider_kind_local_import_hint');
+    for (const item of localAgents) {
+      const busy = localProviderImportsBusy === 'agent:' + item.agent;
+      const tip = [item.account, item.imported ? providerText('provider_imported') : ''].filter(Boolean).join(' · ');
+      const tile = providerAddTile(item.agent, item.name, tip, item.imported, 1, () => {
+        if (localProviderImportsBusy) return;
+        localProviderImportsBusy = 'agent:' + item.agent;
+        localProviderImportsError = '';
+        send('local-provider-imports:' + JSON.stringify({action: 'import_agent', agent: item.agent}));
+        drawProviderAdd(sheet);
+      });
+      tile.disabled = !!localProviderImportsBusy;
+      if (busy) {
+        const badge = document.createElement('span');
+        badge.className = 'provider-tile-action';
+        badge.textContent = providerText('provider_importing');
+        tile.append(badge);
+      }
+      grid.append(tile);
+    }
+    if (showMagpieImport) {
+      const busy = localProviderImportsBusy === 'magpie';
+      const magpie = localProviderImports.magpie;
+      const tile = providerAddTile('magpie', providerText('provider_import_magpie'), providerText('provider_import_magpie_hint'), !!(magpie.imported && magpie.count > 0), 1, () => {
+        if (localProviderImportsBusy) return;
+        localProviderImportsBusy = 'magpie';
+        localProviderImportsError = '';
+        send('local-provider-imports:' + JSON.stringify({action: 'import_magpie'}));
+        drawProviderAdd(sheet);
+      });
+      tile.disabled = !!localProviderImportsBusy;
+      if (busy) {
+        const badge = document.createElement('span');
+        badge.className = 'provider-tile-action';
+        badge.textContent = providerText('provider_importing');
+        tile.append(badge);
+      }
+      grid.append(tile);
+    }
+    if (localProviderImportsError) providerMessage(section, localProviderImportsError);
+  }
   const subscribed = agent => {
     const have = providers.find(item => item.account?.agent === agent);
     return have ? (have.account.logins?.length || 1) : 0;
@@ -871,6 +922,7 @@ function appendProviderAdd(list) {
     if (providerAddOpen && providerAddSheet?.querySelector('.provider-signin[data-running]')) return;
     providerAddOpen = !providerAddOpen;
     if (!providerAddOpen) { providerAddSheet = null; providerAddQuery = ''; }
+    else window.loadLocalProviderImports?.(true);
     window.renderProviders();
     if (providerAddOpen) document.querySelector('.provider-add-sheet input.provider-find')?.focus({preventScroll:true});
   };
@@ -906,25 +958,48 @@ function appendProviderAdd(list) {
   list.append(row);
 }
 
-function syncGatewayModelsFromProviders(providers) {
-  if (!Array.isArray(providers) || typeof window.renderModelCatalog !== 'function') return;
-  if (typeof gatewayModels !== 'undefined' && Array.isArray(gatewayModels) && gatewayModels.length > 0) return;
-  const models = [];
-  const catalog = [];
-  for (const provider of providers) {
-    if (!provider || provider.off || !provider.id) continue;
-    const group = provider.name || provider.id;
-    const account = provider.account?.user || '';
-    for (const model of provider.models || []) {
-      if (!model?.on || !model.id) continue;
-      const id = model.id.includes('/') ? model.id : `${provider.id}/${model.id}`;
-      models.push(id);
-      catalog.push({id, name:model.name || model.id, group, provider:provider.id, account});
-    }
-  }
-  if (models.length) window.renderModelCatalog(models, catalog);
-}
-
 function providerCount() {
   return (providerManagement?.providers || []).length;
 }
+
+// Local provider imports: signed-in native agents on this Mac and (only when
+// installed) local Magpie. Names and accounts only, never credential values.
+let localProviderImports = null;
+let localProviderImportsRequested = false;
+let localProviderImportsBusy = '';
+let localProviderImportsError = '';
+window.loadLocalProviderImports = (force = false) => {
+  if (!authorized || (localProviderImportsRequested && !force)) return;
+  localProviderImportsRequested = true;
+  send('local-provider-imports:' + JSON.stringify({action: 'list'}));
+};
+window.getLocalSignedInAgentIds = () => new Set((localProviderImports?.agents || []).map(item => item.agent));
+window.localProviderImportsResponse = value => {
+  localProviderImportsBusy = '';
+  if (value && Array.isArray(value.agents)) {
+    localProviderImports = value;
+    localProviderImportsError = '';
+    if (value.imported_agent || value.imported_magpie) {
+      providerManagementRevision++;
+      loadProviderManagement().then(() => window.renderProviders?.());
+      send('load-providers');
+      send('refresh');
+    }
+    if (typeof window.renderAgents === 'function' && typeof detectedAgents !== 'undefined') window.renderAgents(detectedAgents);
+  } else {
+    localProviderImportsRequested = false;
+    localProviderImportsError = typeof value?.error === 'string' ? value.error : providerText('provider_action_failed');
+  }
+  if (providerAddOpen && providerAddSheet) drawProviderAdd(providerAddSheet);
+};
+window.resetLocalProviderImports = () => {
+  localProviderImports = null;
+  localProviderImportsRequested = false;
+  localProviderImportsBusy = '';
+  localProviderImportsError = '';
+};
+window.loadProvidersAfterChange = () => {
+  providerManagementRevision++;
+  loadProviderManagement().then(() => window.renderProviders?.());
+  send('load-providers');
+};

@@ -1,12 +1,4 @@
 @font-face {
-  font-family: Inter;
-  src: url('/fonts/InterVariable.woff2') format('woff2');
-  font-style: normal;
-  font-weight: 100 900;
-  font-display: swap;
-}
-
-@font-face {
   font-family: 'Geist Mono';
   src: url('/fonts/GeistMonoVariable.woff2') format('woff2');
   font-style: normal;
@@ -14,10 +6,46 @@
   font-display: swap;
 }
 
+/* Geist (sans) for all site text: Latin subset from Google Fonts, 29 KB; same
+   OFL as Geist Mono (public/fonts/Geist-LICENSE.txt). Characters outside it
+   fall through to the system font. */
+@font-face {
+  font-family: Geist;
+  src: url('/fonts/GeistVariable.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+/* Inter SemiBold, only for the "Fennec" wordmark, so it matches the "Runta"
+   wordmark on runta.com (Inter 600, letter-spacing -0.025em). Latin subset
+   from Google Fonts, 24 KB; license in public/fonts/Inter-LICENSE.txt. */
+@font-face {
+  font-family: Inter;
+  src: url('/fonts/Inter-SemiBold.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+}
+
+/* Until Geist arrives, text uses Arial resized to Geist's width and line
+   height, so nothing reflows when it swaps in. Measured in Chrome on the
+   site's prose: Geist is about 102.5% of Arial's width; ascent 1.01 em,
+   descent 0.29 em (the overrides are those divided by the size-adjust). */
+@font-face {
+  font-family: 'Geist Fallback';
+  src: local('Arial'), local('ArialMT'), local('Helvetica Neue');
+  size-adjust: 102.5%;
+  ascent-override: 98.54%;
+  descent-override: 28.29%;
+  line-gap-override: 0%;
+}
+
 :root,
 :root[data-theme='light'] {
-  --font-sans: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-sans: Geist, 'Geist Fallback', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --font-mono: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-display: var(--font-sans);
   --bg: #fafafa;
   --surface: #ffffff;
   --surface-raised: #ffffff;
@@ -87,9 +115,8 @@
 }
 :root .site-header nav { font-size: 14px; gap: 24px; }
 :root[data-theme] .site-header { background: var(--bg); border-color: var(--site-rule); }
-:root .wordmark { font-weight: 500; letter-spacing: -0.04em; }
+:root .wordmark { font-family: Inter, var(--font-sans); font-weight: 600; letter-spacing: -0.025em; }
 :root .nav-download { padding: 7px 16px; font-size: 14px; gap: 8px; background: var(--text); color: var(--bg); }
-:root .theme-toggle { width: 32px; height: 32px; }
 :root .hero {
   max-width: calc(var(--site-width) + 2 * var(--site-gutter));
   margin-inline: auto;
@@ -110,12 +137,21 @@
 :root .button { min-height: 42px; padding: 9px 20px; font-size: 16px; font-weight: 400; gap: 8px; border: 1px solid transparent; }
 :root .button.primary { background: var(--text); color: var(--bg); }
 :root .button.secondary { background: transparent; color: var(--text); border-color: var(--border-strong); }
-:root .button:hover { transform: none; box-shadow: none; background: var(--surface-hover); color: var(--text); border-color: var(--border-strong); }
-:root .button.primary:hover { background: var(--primary-hover); color: var(--bg); }
+/* Hovered buttons keep their colours: they lift 2px (and press in on click)
+   at full opacity (the site-wide a:hover fade does not apply to them), with
+   no glow; outline buttons also brighten their border towards white. */
+:root .button, :root .nav-download { transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease; }
+:root .button:hover, :root .nav-download:hover { opacity: 1; transform: translateY(-2px); }
+:root .button:active, :root .nav-download:active { transform: translateY(0) scale(.98); }
+:root .button:hover, :root .nav-download:hover { box-shadow: none; }
+:root .button.secondary:hover { border-color: rgba(255, 255, 255, .65); }
+@media (prefers-reduced-motion: reduce) { :root .button:hover, :root .nav-download:hover, :root .button:active, :root .nav-download:active { transform: none; } }
 :root .platform-note { font-size: 14px; color: var(--muted); margin-top: 12px; }
 :root .hero-loop { margin: 8px auto 28px; max-width: 760px; }
+/* The homepage demo breaks out of the page column: up to 96px wider than
+   the header's content on each side, with slimmer side margins. */
 :root .fennec-landing .demo-wrap,
-:root .fennec-landing .demo-wrap:has(.workflow-demo) { max-width: calc(var(--site-width) + 2 * var(--site-gutter)); padding-inline: var(--site-gutter); }
+:root .fennec-landing .demo-wrap:has(.workflow-demo) { max-width: calc(var(--site-width) + 2 * 96px + 32px); padding-inline: 16px; }
 :root .workflow-demo { font-family: var(--font-sans); }
 :root .mac-menubar { background: var(--surface-subtle); color: var(--text); border: 1px solid var(--border-strong); box-shadow: none; }
 :root .mac-menubar-item img { filter: brightness(0); }
@@ -169,6 +205,8 @@
 :root .faq-section details { border: 1px solid var(--border); background: var(--surface); border-radius: 8px; margin-top: 8px; padding-inline: 16px; }
 :root .faq-section details summary { padding-block: 16px; }
 :root .faq-section details p { font-size: 14px; line-height: 1.6; }
+:root .faq-section details p a { color: var(--text); text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 3px; }
+:root .faq-section details p a:hover { opacity: 1; text-decoration-color: currentColor; }
 :root .final-cta { background: var(--bg); border-block: 1px solid var(--site-rule); }
 :root .final-cta h2 { font-size: clamp(40px, 5vw, 64px); font-weight: 400; line-height: 1; letter-spacing: -0.03em; }
 :root .final-cta-fox { animation: none; filter: none; }
@@ -213,15 +251,6 @@
 
 :root[data-theme] .fennec-landing {
   background: var(--bg);
-}
-:root[data-theme] .fennec-landing :is(.benefit-proof, .permission-showcase, .mobile-stage, .magpie-architecture, .architecture-side) {
-  background-color: var(--frost-base);
-  background-image:
-    url('/textures/frost-noise.svg'),
-    radial-gradient(ellipse at 12% 8%, var(--frost-light), transparent 65%),
-    radial-gradient(ellipse at 92% 85%, var(--frost-shade), transparent 70%);
-  background-size: 128px 128px, 100% 100%, 100% 100%;
-  background-blend-mode: var(--frost-blend), normal, normal;
 }
 :root .fennec-landing :is(.landing-benefits, .landing-mobile, .landing-setup, .landing-compare, .computer-use-aside, .landing-routing, .faq-section) {
   position: relative;

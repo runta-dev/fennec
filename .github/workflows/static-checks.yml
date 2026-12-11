@@ -3,9 +3,6 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
-concurrency:
-  group: static-checks-main
-  cancel-in-progress: false
 permissions:
   contents: read
 jobs:
@@ -13,6 +10,9 @@ jobs:
     name: Go and language checks
     if: github.ref == 'refs/heads/main'
     runs-on: [self-hosted, Linux, X64, fennec-ci]
+    concurrency:
+      group: static-checks-main-go
+      cancel-in-progress: true
     timeout-minutes: 15
     env:
       GOMAXPROCS: '2'
@@ -46,12 +46,24 @@ jobs:
     name: Desktop compile check
     if: github.ref == 'refs/heads/main'
     runs-on: [self-hosted, macOS, ARM64]
-    timeout-minutes: 75
+    concurrency:
+      group: static-checks-main-desktop
+      cancel-in-progress: true
+    timeout-minutes: 30
     env:
       CARGO_BUILD_JOBS: '4'
+      FENNEC_DEV_LOCK_TIMEOUT: '600'
     steps:
+      - name: Use available local proxy when GitHub is unreachable
+        shell: bash
+        run: |
+          if ! curl --silent --fail --head --connect-timeout 5 --max-time 8 https://github.com >/dev/null 2>&1 &&
+             curl --silent --fail --head --proxy http://127.0.0.1:17897 --connect-timeout 5 --max-time 8 https://github.com >/dev/null 2>&1; then
+            printf '%s\n' 'https_proxy=http://127.0.0.1:17897' 'HTTPS_PROXY=http://127.0.0.1:17897' >> "$GITHUB_ENV"
+          fi
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - name: Checkout native dependencies
         run: git submodule update --init --depth 1 desktop/vendor/ghostty desktop/vendor/herdr-core
       - name: Desktop cargo test --no-run
-        run: exec sh scripts/ci-guard.sh --label desktop-compile -- sh scripts/check-macos.sh desktop-compile
+        timeout-minutes: 25
+        run: exec sh scripts/ci-guard.sh --label desktop-compile --timeout 1500 -- sh scripts/check-macos.sh desktop-compile

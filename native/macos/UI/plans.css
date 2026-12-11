@@ -1,10 +1,25 @@
 .plan-page { padding: 0 0 12px; }
 .plan-page > button:first-child { border: 0; background: transparent; color: var(--muted); padding-left: 0; }
 .plan-page > .plan-primary { display: block; margin: 12px 0 0 auto; }
-.plan-comparison { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; padding: 12px 0; }
+main:has(> .plan-picker:not([hidden])) { display: flex; flex-direction: column; overflow: hidden; }
+.plan-page.plan-picker { display: flex; flex-direction: column; flex: 1; min-height: 0; padding: 0; }
+.plan-picker-content { flex: 1; min-height: 0; overflow-y: auto; }
+.plan-picker-content > button:first-child { border: 0; background: transparent; color: var(--muted); padding-left: 0; }
+.plan-picker-footer { display: flex; flex-shrink: 0; justify-content: flex-end; padding: 10px 0 12px; }
+.plan-comparison { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; padding: 12px 0; }
 .plan-comparison > div + div { border-left: 1px solid var(--line); padding-left: 16px; }
 .plan-comparison button { font-size: 12px; }
-.billing-value.plan-allowance { white-space: normal; text-align: right; font-size: 12px; }
+.plan-comparison strong, .plan-comparison .plan-detail:not(.plan-warning) { white-space: nowrap; }
+.billing-value.plan-allowance { white-space: nowrap; text-align: right; font-size: 12px; }
+.plan-account-heading { margin: 12px 4px 8px; }
+.plan-account-card { padding: 0; overflow: hidden; }
+.plan-account-card .billing-row { padding: 10px 13px; }
+.plan-account-card .billing-row + .billing-row { border-top: 1px solid var(--line); }
+.plan-account-card .billing-plan-action { width: 100%; border: 0; border-top: 1px solid var(--line); border-radius: 0; padding: 10px 13px; margin: 0; text-align: left; font-weight: 400; background: transparent; }
+.plan-account-card .billing-plan-action::after { content: '›'; float: right; }
+.plan-account-card .plan-comparison { padding: 12px; }
+.plan-status { font-size: 12px; margin-bottom: 10px; line-height: 1.5; }
+.plan-status button { font-weight: 400; margin-left: 8px; }
 .plan-page h3 { font-size: 15px; font-weight: 600; margin: 14px 0; }
 .plan-options { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
 .plan-option { display: flex; align-items: start; gap: 12px; padding: 14px; border-top: 1px solid var(--line); cursor: pointer; }
@@ -14,6 +29,7 @@
 .plan-detail { font-size: 12px; color: var(--muted); line-height: 1.6; margin: 5px 0; }
 .plan-detail.plan-warning { color: #f38d25; }
 .plan-actions { display: flex; justify-content: end; gap: 8px; margin-top: 10px; }
-button.plan-primary { background: #f38d25; color: #171717; border: 0; border-radius: 8px; padding: 9px 14px; font-weight: 600; }
+button.plan-primary { background: #f38d25; color: #171717; border: 0; border-radius: 8px; padding: 9px 14px; font-weight: 400; }
+.plan-page button, .plan-comparison button, .credit-notice button { font-weight: 400; }
 .plan-primary:disabled { opacity: .5; }
 .plan-message, .credit-notice { border: 1px solid #f38d2540; background: #f38d2510; border-radius: 10px; padding: 12px; margin-bottom: 12px; font-size: 13px; }

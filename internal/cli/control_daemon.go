@@ -7,8 +7,10 @@ import (
 	"encoding/xml"
 	"errors"
 	"fennec/internal/control"
+	"fennec/internal/controlplane"
 	"fennec/internal/installation"
 	"fennec/internal/launchprofile"
+	"fennec/internal/runta"
 	"fennec/internal/setup"
 	"fennec/internal/uninstall"
 	"fmt"
@@ -413,7 +415,8 @@ func waitForBroker(ctx context.Context) error {
 
 func waitForAgentBroker(ctx context.Context, agent string) error {
 	defer launchprofile.Begin("broker.wait_ready")()
-	if home, err := os.UserHomeDir(); err == nil && uninstall.Pending(home) {
+	home, _ := os.UserHomeDir()
+	if home != "" && uninstall.Pending(home) {
 		return fmt.Errorf("Fennec uninstall is pending; finish it before starting a cloud agent")
 	}
 	if err := ensureControl(ctx); err != nil {
@@ -425,6 +428,7 @@ func waitForAgentBroker(ctx context.Context, agent string) error {
 	}
 	client := control.Client{Socket: socket}
 	started := time.Now()
+	autoStarted := false
 	ticker := time.NewTicker(100 * time.Millisecond)
 	defer ticker.Stop()
 	for {
@@ -433,8 +437,10 @@ func waitForAgentBroker(ctx context.Context, agent string) error {
 				Status string `json:"status"`
 			} `json:"account"`
 			Runtime struct {
-				Stage  string `json:"stage"`
-				Events map[string]struct {
+				Stage       string            `json:"stage"`
+				Error       string            `json:"error"`
+				Preparation map[string]string `json:"preparation"`
+				Events      map[string]struct {
 					Results string `json:"results"`
 				} `json:"events"`
 			} `json:"runtime"`
@@ -448,7 +454,14 @@ func waitForAgentBroker(ctx context.Context, agent string) error {
 		}
 		// A launch now would only fail later on the dead connection.
 		if state.Runtime.Stage == "unreachable" {
-			return fmt.Errorf("Fennec can't reach your cloud computer right now; it reconnects automatically, so try again shortly")
+			if agent != "" && !autoStarted && (state.Runtime.Error == "stopped" || state.Runtime.Error == "paused") {
+				autoStarted = true
+				if err := client.Call(ctx, "runtime.ensure", nil, nil); err != nil {
+					return err
+				}
+				continue
+			}
+			return fmt.Errorf("%s", unreachableRuntimeMessage(state.Runtime.Error, home))
 		}
 		if state.Services.Ready && brokerAgentReady(agent, state.Services.Active) {
 			return nil
@@ -472,6 +485,16 @@ func waitForAgentBroker(ctx context.Context, agent string) error {
 			return fmt.Errorf("sign in with fen login first")
 		}
 		if state.Runtime.Stage == "failed" {
+			if state.Runtime.Preparation["status"] == "billing_restricted" {
+				if agent != "" && !autoStarted {
+					autoStarted = true
+					if err := client.Call(ctx, "runtime.ensure", nil, nil); err != nil {
+						return err
+					}
+					continue
+				}
+				return fmt.Errorf("%s", unreachableRuntimeMessage("billing_restricted", home))
+			}
 			return fmt.Errorf("runtime preparation failed; inspect fen status and use fen runtime retry")
 		}
 		select {
@@ -479,6 +502,23 @@ func waitForAgentBroker(ctx context.Context, agent string) error {
 			return ctx.Err()
 		case <-ticker.C:
 		}
+	}
+}
+
+func unreachableRuntimeMessage(cause, home string) string {
+	switch cause {
+	case "stopped":
+		return "Your cloud computer is stopped; run fen runtime start to start it"
+	case "paused":
+		return "Your cloud computer is paused; run fen runtime start to resume it"
+	case "deleted":
+		return "Your cloud computer was deleted and is being recreated; try again shortly"
+	case "failed":
+		return "Your cloud computer failed; run fen runtime retry (or fen runtime start) to replace it"
+	case "billing_restricted":
+		return controlplane.BillingRestrictedMessage(runta.ActiveEnvironment(home).Dashboard)
+	default:
+		return "Fennec can't reach your cloud computer right now; it reconnects automatically, so try again shortly"
 	}
 }
 

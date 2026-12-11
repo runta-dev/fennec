@@ -9,6 +9,7 @@ import (
 
 type preparationInputs struct {
 	native                   setup.ModelAccountsRequest
+	credentials              credentialScope
 	routes                   []setup.AgentRoute
 	plugins                  []setup.ModelPlugin
 	fingerprint              string
@@ -77,7 +78,14 @@ func gatherPreparationInputs(ctx context.Context, home, token, owner, runtimeID,
 		if inputs.err != nil {
 			return
 		}
-		parts := []any{versions, inputs.routes, inputs.plugins, inputs.native}
+		var served []setup.AgentRoute
+		for _, route := range inputs.routes {
+			if prefs.magpieFor(route.Agent) {
+				served = append(served, route)
+			}
+		}
+		inputs.native, inputs.credentials = scopeCloudCredentials(home, owner, inputs.native, served, true)
+		parts := []any{versions, inputs.routes, inputs.plugins, inputs.native, inputs.credentials.fingerprint()}
 		if gitIdentity.Valid() {
 			parts = append(parts, gitIdentity)
 		}
@@ -87,7 +95,8 @@ func gatherPreparationInputs(ctx context.Context, home, token, owner, runtimeID,
 		}
 		inputs.fingerprint, inputs.configurationFingerprint, inputs.fingerprintErr = preparationFingerprints(home, token, runtimeID, parts, artifacts, true)
 	} else {
-		inputs.fingerprint, inputs.configurationFingerprint, inputs.fingerprintErr = preparationFingerprints(home, token, runtimeID, withGitIdentity([]any{versions, inputs.native}, gitIdentity), artifacts, false)
+		inputs.native, inputs.credentials = scopeCloudCredentials(home, owner, inputs.native, nil, false)
+		inputs.fingerprint, inputs.configurationFingerprint, inputs.fingerprintErr = preparationFingerprints(home, token, runtimeID, withGitIdentity([]any{versions, inputs.native, inputs.credentials.fingerprint()}, gitIdentity), artifacts, false)
 	}
 	inputs.changedInputs, inputs.hasPreviousInputs = recordPreparationInputs(home, token, runtimeID, magpie, nativeAgents, versions, inputs.routes, inputs.plugins, inputs.native)
 	return

@@ -4,7 +4,10 @@ const zcodeInstallScript = `set -eu
 export PATH="$HOME/.local/fennec/node/bin:$HOME/.local/fennec/agents/bin:$HOME/.local/bin:$PATH"
 if command -v zcode >/dev/null 2>&1 && zcode --version >/dev/null 2>&1; then exit 0; fi
 umask 077
-mkdir -p "$HOME/.local/fennec/agent-versions" "$HOME/.local/fennec/agents/bin" "$HOME/.local/bin"
+mkdir -p "$HOME/.local/fennec/install-locks" "$HOME/.local/fennec/agent-versions" "$HOME/.local/fennec/agents/bin" "$HOME/.local/bin"
+exec 9>"$HOME/.local/fennec/install-locks/zcode.lock"
+flock -w 180 9 || { echo 'Agent installation is busy; retry preparation' >&2; exit 75; }
+if command -v zcode >/dev/null 2>&1 && zcode --version >/dev/null 2>&1; then exit 0; fi
 stage=$(mktemp -d "$HOME/.local/fennec/agent-versions/zcode.XXXXXX")
 trap 'rm -rf -- "$stage"' EXIT HUP INT TERM
 npm install --prefix "$stage/tools" --no-audit --no-fund node@24.14.0 pnpm@10.33.2

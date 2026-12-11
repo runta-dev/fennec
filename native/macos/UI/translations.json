@@ -1,19 +1,28 @@
 {
   "messages": {
-    "ui.credit_low_detail": {"en-US":"Your cloud computer stops when it runs out. A Runta saving plan keeps it on all month for one price.","en-GB":"Your cloud computer stops when it runs out. A Runta saving plan keeps it on all month for one price.","zh-CN":"用完后云电脑会停止。Runta 月度节省计划按月固定价格，云电脑全月在线。","zh-TW":"用完後雲端電腦會停止。Runta 月度節省方案按月固定價格，雲端電腦全月上線。","ja":"残高がなくなるとクラウドコンピュータは停止します。Runta 月額プランなら一定料金でひと月稼働できます。","ko":"잔액이 소진되면 클라우드 컴퓨터가 중지됩니다. Runta 요금제는 월 정액으로 한 달 내내 사용할 수 있습니다."},
-    "desktop.credit_low_detail": {"en-US":"Your cloud computer stops when it runs out. A Runta saving plan keeps it on all month for one price.","en-GB":"Your cloud computer stops when it runs out. A Runta saving plan keeps it on all month for one price.","zh-CN":"用完后云电脑会停止。Runta 月度节省计划按月固定价格，云电脑全月在线。"},
-    "ui.credit_reset_detail": {"en-US":"Hours reset on {date}. Add credits to keep going until then.","en-GB":"Hours reset on {date}. Add credits to keep going until then.","zh-CN":"{date}额度重置；在此之前充值即可继续使用。","zh-TW":"{date}額度重置；在此之前儲值即可繼續使用。","ja":"{date}に利用枠がリセットされます。それまでは残高を追加して利用を続けられます。","ko":"{date}에 이용 한도가 초기화됩니다. 그 전까지는 크레딧을 추가하여 계속 이용할 수 있습니다."},
-    "desktop.credit_reset_detail": {"en-US":"Hours reset on {date}. Add credits to keep going until then.","en-GB":"Hours reset on {date}. Add credits to keep going until then.","zh-CN":"{date}额度重置；在此之前充值即可继续使用。"},
-    "ui.plans_allowance": {"en-US":"{used} used / {total} {unit} · {remaining} left","en-GB":"{used} used / {total} {unit} · {remaining} left","zh-CN":"已用 {used} / {total} {unit} · 剩余 {remaining}","zh-TW":"已用 {used} / {total} {unit} · 剩餘 {remaining}","ja":"{used} 使用 / {total} {unit} · 残り {remaining}","ko":"{used} 사용 / {total} {unit} · {remaining} 남음"},
+    "ui.gs_start_agent_from_terminal": {"en-US": "Start {agent} from your terminal", "zh-CN": "从终端启动 {agent}", "zh-TW": "從終端機啟動 {agent}", "ja": "ターミナルから {agent} を起動", "ko": "터미널에서 {agent} 시작", "en-GB": "Start {agent} from your terminal"},
+    "ui.gs_open_terminal": {"en-US": "Open in Terminal", "zh-CN": "在终端中打开", "zh-TW": "在終端機中開啟", "ja": "ターミナルで開く", "ko": "터미널에서 열기", "en-GB": "Open in Terminal"},
+    "ui.gs_terminal_opening": {"en-US": "Opening your terminal…", "zh-CN": "正在打开终端…", "zh-TW": "正在開啟終端機…", "ja": "ターミナルを開いています…", "ko": "터미널을 여는 중…", "en-GB": "Opening your terminal…"},
+    "ui.gs_terminal_opened": {"en-US": "Terminal opened. Waiting for your cloud session…", "zh-CN": "终端已打开，正在等待云端会话…", "zh-TW": "終端機已開啟，正在等待雲端工作階段…", "ja": "ターミナルが開きました。クラウドセッションを待っています…", "ko": "터미널이 열렸습니다. 클라우드 세션을 기다리는 중…", "en-GB": "Terminal opened. Waiting for your cloud session…"},
+    "ui.gs_terminal_manual": {"en-US": "Or copy and run in a new terminal window:", "zh-CN": "也可以复制并在新终端窗口中运行：", "zh-TW": "也可以複製並在新的終端機視窗中執行：", "ja": "またはコピーして新しいターミナルで実行：", "ko": "또는 복사하여 새 터미널 창에서 실행하세요:", "en-GB": "Or copy and run in a new terminal window:"},
+    "ui.gs_terminal_failed": {"en-US": "Could not open your terminal. Run {command} in a new terminal window", "zh-CN": "无法打开终端。请在新终端窗口运行 {command}", "zh-TW": "無法開啟終端機。請在新的終端機視窗執行 {command}", "ja": "ターミナルを開けませんでした。新しいターミナルで {command} を実行してください", "ko": "터미널을 열지 못했습니다. 새 터미널 창에서 {command}을(를) 실행하세요", "en-GB": "Could not open your terminal. Run {command} in a new terminal window"},
+    "ui.gs_terminal_denied": {"en-US": "macOS denied terminal access. Run {command} yourself, or allow Fennec in System Settings", "zh-CN": "macOS 拒绝了终端访问。请手动运行 {command}，或在系统设置中允许 Fennec", "zh-TW": "macOS 拒絕了終端機存取。請手動執行 {command}，或在系統設定中允許 Fennec", "ja": "macOS がターミナルへのアクセスを拒否しました。{command} を手動で実行するか、システム設定で Fennec を許可してください", "ko": "macOS가 터미널 접근을 거부했습니다. {command}을(를) 직접 실행하거나 시스템 설정에서 Fennec을 허용하세요", "en-GB": "macOS denied terminal access. Run {command} yourself, or allow Fennec in System Settings"},
+    "ui.credit_low_detail": {"en-US":"Your cloud computer stops when it runs out. A Runta saving plan keeps it on all month for one price","en-GB":"Your cloud computer stops when it runs out. A Runta saving plan keeps it on all month for one price","zh-CN":"用完后云电脑会停止。Runta 月度节省计划按月固定价格，云电脑全月在线","zh-TW":"用完後雲端電腦會停止。Runta 月度節省方案按月固定價格，雲端電腦全月上線","ja":"残高がなくなるとクラウドコンピュータは停止します。Runta 月額プランなら一定料金でひと月稼働できます","ko":"잔액이 소진되면 클라우드 컴퓨터가 중지됩니다. Runta 요금제는 월 정액으로 한 달 내내 사용할 수 있습니다"},
+    "desktop.credit_low_detail": {"en-US":"Your cloud computer stops when it runs out. A Runta saving plan keeps it on all month for one price","en-GB":"Your cloud computer stops when it runs out. A Runta saving plan keeps it on all month for one price","zh-CN":"用完后云电脑会停止。Runta 月度节省计划按月固定价格，云电脑全月在线"},
+    "ui.credit_reset_detail": {"en-US":"Hours reset on {date}. Add credits to keep going until then","en-GB":"Hours reset on {date}. Add credits to keep going until then","zh-CN":"{date}额度重置；在此之前充值即可继续使用","zh-TW":"{date}額度重置；在此之前儲值即可繼續使用","ja":"{date}に利用枠がリセットされます。それまでは残高を追加して利用を続けられます","ko":"{date}에 이용 한도가 초기화됩니다. 그 전까지는 크레딧을 추가하여 계속 이용할 수 있습니다"},
+    "desktop.credit_reset_detail": {"en-US":"Hours reset on {date}. Add credits to keep going until then","en-GB":"Hours reset on {date}. Add credits to keep going until then","zh-CN":"{date}额度重置；在此之前充值即可继续使用"},
+    "ui.plans_allowance": {"en-US":"{used} / {total} {unit}","en-GB":"{used} / {total} {unit}","zh-CN":"{used} / {total} {unit}","zh-TW":"{used} / {total} {unit}","ja":"{used} / {total} {unit}","ko":"{used} / {total} {unit}"},
+    "ui.plan_change_cancel": {"en-US":"Change or cancel plan","en-GB":"Change or cancel plan","zh-CN":"更换或取消套餐","zh-TW":"變更或取消方案","ja":"プランの変更・解約","ko":"요금제 변경 또는 취소"},
+    "ui.plans_unconfirmed": {"en-US":"Still waiting for your plan. Return here after checkout to check again","en-GB":"Still waiting for your plan. Return here after checkout to check again","zh-CN":"套餐尚未生效。付款后回到这里会继续确认","zh-TW":"方案尚未生效。付款後返回這裡會繼續確認","ja":"プランを確認中です。お支払い後に戻ると再確認します","ko":"요금제를 기다리고 있습니다. 결제 후 돌아오면 다시 확인합니다"},
     "ui.plans_upgrade_to": {"en-US":"Upgrade to {plan}","en-GB":"Upgrade to {plan}","zh-CN":"升级到 {plan}","zh-TW":"升級到 {plan}","ja":"{plan} にアップグレード","ko":"{plan}으로 업그레이드"},
-    "ui.plans_card_updated": {"en-US":"Your payment method has been updated.","en-GB":"Your payment method has been updated.","zh-CN":"付款方式已更新。","zh-TW":"付款方式已更新。","ja":"支払い方法を更新しました。","ko":"결제 수단이 업데이트되었습니다."},
-    "ios.balance_time_remaining": {"en-US":"About {hours} hours left at your recent usage","en-GB":"About {hours} hours left at your recent usage","zh-CN":"按最近用量约可再用 {hours} 小时"},
-    "ui.plans_scheduled": {"en-US": "Your upgrade to {plan} is scheduled for the next hour.", "en-GB": "Your upgrade to {plan} is scheduled for the next hour.", "zh-CN": "已安排在下一整点升级到 {plan}。", "zh-TW": "已安排在下一整點升級到 {plan}。", "ja": "次の正時に {plan} へアップグレードします。", "ko": "다음 정각에 {plan}으로 업그레이드될 예정입니다."},
-    "ui.plans_scheduled_downgrade": {"en-US": "Your change to {plan} is scheduled for the end of this billing period.", "zh-CN": "已安排在本计费周期结束后切换到 {plan}。"},
+    "ui.plans_card_updated": {"en-US":"Your payment method has been updated","en-GB":"Your payment method has been updated","zh-CN":"付款方式已更新","zh-TW":"付款方式已更新","ja":"支払い方法を更新しました","ko":"결제 수단이 업데이트되었습니다"},
+    "ios.balance_time_remaining": {"en-US":"About {hours} hours left at your recent usage","en-GB":"About {hours} hours left at your recent usage","zh-CN":"按最近用量约可再用 {hours} 小时","zh-TW":"按近期用量約可再用 {hours} 小時","ja":"直近の使用量ベースで残り約 {hours} 時間","ko":"최근 사용량 기준 약 {hours}시간 남음"},
+    "ui.plans_scheduled": {"en-US": "Your upgrade to {plan} is scheduled for the next hour", "en-GB": "Your upgrade to {plan} is scheduled for the next hour", "zh-CN": "已安排在下一整点升级到 {plan}", "zh-TW": "已安排在下一整點升級到 {plan}", "ja": "次の正時に {plan} へアップグレードします", "ko": "다음 정각에 {plan}으로 업그레이드될 예정입니다"},
+    "ui.plans_scheduled_downgrade": {"en-US": "Your change to {plan} is scheduled for the end of this billing period", "zh-CN": "已安排在本计费周期结束后切换到 {plan}", "zh-TW": "已安排在本計費週期結束後切換到 {plan}", "ja": "現在の請求期間終了時に {plan} へ変更されます", "ko": "이번 결제 주기가 끝나면 {plan}으로 변경될 예정입니다"},
     "desktop.close": {"en-US":"Close","en-GB":"Close","zh-CN":"关闭"},
     "desktop.add_credits": {"en-US":"Add credits","en-GB":"Add credits","zh-CN":"充值"},
     "desktop.choose_a_plan": {"en-US":"Choose a plan","en-GB":"Choose a plan","zh-CN":"选择套餐"},
-    "ios.credit_exhausted_detail": {"en-US": "Your account balance has run out. Queued requests continue once your account is active again.", "en-GB": "Your account balance has run out. Queued requests continue once your account is active again.", "zh-CN": "账户余额已用完。账户恢复后，排队中的请求会自动继续。"},
+    "ios.credit_exhausted_detail": {"en-US": "Your account balance has run out. Queued requests continue once your account is active again", "en-GB": "Your account balance has run out. Queued requests continue once your account is active again", "zh-CN": "账户余额已用完。账户恢复后，排队中的请求会自动继续", "zh-TW": "帳戶餘額已用完。帳戶恢復後，排隊中的請求會自動繼續", "ja": "アカウント残高がなくなりました。アカウントが再び有効になると、待機中のリクエストが再開されます", "ko": "계정 잔액이 소진되었습니다. 계정이 다시 활성화되면 대기 중인 요청이 계속 진행됩니다"},
     "ui.credit_low": {"en-US": "{amount} left", "en-GB": "{amount} left", "zh-CN": "余额剩 {amount}", "zh-TW": "餘額剩 {amount}", "ja": "残高 {amount}", "ko": "잔액 {amount}"},
     "desktop.credit_low": {"en-US": "{amount} left", "en-GB": "{amount} left", "zh-CN": "余额剩 {amount}"},
     "ui.credit_days": {"en-US": "{amount} left, about {days} days at your recent usage", "en-GB": "{amount} left, about {days} days at your recent usage", "zh-CN": "余额剩 {amount}，按最近 7 天用量约可再用 {days} 天", "zh-TW": "餘額剩 {amount}，按最近 7 天用量約可再用 {days} 天", "ja": "残高 {amount}、最近の使用量で約 {days} 日分", "ko": "잔액 {amount}, 최근 사용량 기준 약 {days}일"},
@@ -22,10 +31,10 @@
     "desktop.credit_hours": {"en-US": "{amount} left, about {hours} hours at your recent usage", "en-GB": "{amount} left, about {hours} hours at your recent usage", "zh-CN": "余额剩 {amount}，按最近 7 天用量约还能用 {hours} 小时"},
     "ui.credit_exhausted": {"en-US": "Your balance is used up, and your cloud computer has stopped", "en-GB": "Your balance is used up, and your cloud computer has stopped", "zh-CN": "余额已用完，云电脑已停止", "zh-TW": "餘額已用完，雲端電腦已停止", "ja": "残高を使い切ったため、クラウドコンピュータは停止しました", "ko": "잔액이 소진되어 클라우드 컴퓨터가 중지되었습니다"},
     "desktop.credit_exhausted": {"en-US": "Your balance is used up, and your cloud computer has stopped", "en-GB": "Your balance is used up, and your cloud computer has stopped", "zh-CN": "余额已用完，云电脑已停止"},
-    "ui.credit_out_detail": {"en-US": "Choose a Runta saving plan or add credits and it starts again on its own. Your files and sessions are kept.", "en-GB": "Choose a Runta saving plan or add credits and it starts again on its own. Your files and sessions are kept.", "zh-CN": "开通 Runta 月度节省计划或充值后，云电脑会自动启动；文件和会话都保留。", "zh-TW": "開通 Runta 月度節省方案或儲值後，雲端電腦會自動啟動；檔案和工作階段都保留。", "ja": "Runta 月額プランに加入するか残高を追加すると自動で再開します。ファイルとセッションは保持されます。", "ko": "Runta 월간 요금제를 구독하거나 크레딧을 추가하면 자동으로 다시 시작됩니다. 파일과 세션은 유지됩니다."},
-    "desktop.credit_out_detail": {"en-US": "Choose a Runta saving plan or add credits and it starts again on its own. Your files and sessions are kept.", "en-GB": "Choose a Runta saving plan or add credits and it starts again on its own. Your files and sessions are kept.", "zh-CN": "开通 Runta 月度节省计划或充值后，云电脑会自动启动；文件和会话都保留。"},
-    "ui.credit_manual": {"en-US": "Your account is restricted. Contact support@runta.com.", "en-GB": "Your account is restricted. Contact support@runta.com.", "zh-CN": "账户已被限制，请联系 support@runta.com。", "zh-TW": "帳戶已被限制，請聯絡 support@runta.com。", "ja": "アカウントが制限されています。support@runta.com にお問い合わせください。", "ko": "계정이 제한되었습니다. support@runta.com으로 문의하세요."},
-    "desktop.credit_manual": {"en-US": "Your account is restricted. Contact support@runta.com.", "en-GB": "Your account is restricted. Contact support@runta.com.", "zh-CN": "账户已被限制，请联系 support@runta.com。"},
+    "ui.credit_out_detail": {"en-US": "Choose a Runta saving plan or add credits and it starts again on its own. Your files and sessions are kept", "en-GB": "Choose a Runta saving plan or add credits and it starts again on its own. Your files and sessions are kept", "zh-CN": "开通 Runta 月度节省计划或充值后，云电脑会自动启动；文件和会话都保留", "zh-TW": "開通 Runta 月度節省方案或儲值後，雲端電腦會自動啟動；檔案和工作階段都保留", "ja": "Runta 月額プランに加入するか残高を追加すると自動で再開します。ファイルとセッションは保持されます", "ko": "Runta 월간 요금제를 구독하거나 크레딧을 추가하면 자동으로 다시 시작됩니다. 파일과 세션은 유지됩니다"},
+    "desktop.credit_out_detail": {"en-US": "Choose a Runta saving plan or add credits and it starts again on its own. Your files and sessions are kept", "en-GB": "Choose a Runta saving plan or add credits and it starts again on its own. Your files and sessions are kept", "zh-CN": "开通 Runta 月度节省计划或充值后，云电脑会自动启动；文件和会话都保留"},
+    "ui.credit_manual": {"en-US": "Your account is restricted. Contact support@runta.com", "en-GB": "Your account is restricted. Contact support@runta.com", "zh-CN": "账户已被限制，请联系 support@runta.com", "zh-TW": "帳戶已被限制，請聯絡 support@runta.com", "ja": "アカウントが制限されています。support@runta.com にお問い合わせください", "ko": "계정이 제한되었습니다. support@runta.com으로 문의하세요"},
+    "desktop.credit_manual": {"en-US": "Your account is restricted. Contact support@runta.com", "en-GB": "Your account is restricted. Contact support@runta.com", "zh-CN": "账户已被限制，请联系 support@runta.com"},
     "ui.credit_payment_failed": {"en-US": "Payment failed, and your cloud computer has stopped", "en-GB": "Payment failed, and your cloud computer has stopped", "zh-CN": "付款失败，云电脑已停止", "zh-TW": "付款失敗，雲端電腦已停止", "ja": "支払いに失敗し、クラウドコンピュータは停止しました", "ko": "결제에 실패하여 클라우드 컴퓨터가 중지되었습니다"},
     "desktop.credit_payment_failed": {"en-US": "Payment failed, and your cloud computer has stopped", "en-GB": "Payment failed, and your cloud computer has stopped", "zh-CN": "付款失败，云电脑已停止"},
     "ui.credit_plan_exhausted": {"en-US": "This month's plan hours are used up, and your cloud computer has stopped", "en-GB": "This month's plan hours are used up, and your cloud computer has stopped", "zh-CN": "本月套餐额度已用完，云电脑已停止", "zh-TW": "本月方案額度已用完，雲端電腦已停止", "ja": "今月のプラン時間を使い切ったため、クラウドコンピュータは停止しました", "ko": "이번 달 요금제 시간이 소진되어 클라우드 컴퓨터가 중지되었습니다"},
@@ -33,31 +42,31 @@
     "ui.credit_plan_ending": {"en-US": "{plan} ends on {date}, then pay as you go", "en-GB": "{plan} ends on {date}, then pay as you go", "zh-CN": "{plan} 将于 {date} 结束，之后按量付费", "zh-TW": "{plan} 將於 {date} 結束，之後按量付費", "ja": "{plan} は {date} に終了し、その後は従量課金になります", "ko": "{plan}은 {date}에 종료되며 이후 사용량에 따라 요금이 부과됩니다"},
     "desktop.credit_plan_ending": {"en-US": "{plan} ends on {date}, then pay as you go", "en-GB": "{plan} ends on {date}, then pay as you go", "zh-CN": "{plan} 将于 {date} 结束，之后按量付费"},
     "ui.plans_title": {"en-US": "Choose a Runta saving plan", "en-GB": "Choose a Runta saving plan", "zh-CN": "选择 Runta 月度节省计划", "zh-TW": "選擇 Runta 月度節省方案", "ja": "Runta 月額プランを選択", "ko": "Runta 월간 요금제 선택"},
-    "ui.plans_unavailable": {"en-US": "Plans are temporarily unavailable. Please try again.", "en-GB": "Plans are temporarily unavailable. Please try again.", "zh-CN": "暂时无法加载套餐，请稍后重试。", "zh-TW": "暫時無法載入方案，請稍後重試。", "ja": "現在プランを読み込めません。しばらくしてから再試行してください。", "ko": "현재 요금제를 불러올 수 없습니다. 잠시 후 다시 시도하세요."},
-    "ui.plans_disk_warning": {"en-US": "Your cloud computer uses {used} GiB; Starter has a 50 GiB disk.", "en-GB": "Your cloud computer uses {used} GiB; Starter has a 50 GiB disk.", "zh-CN": "你的云电脑已用 {used} GiB，Starter 磁盘为 50 GiB。", "zh-TW": "你的雲端電腦已用 {used} GiB，Starter 磁碟為 50 GiB。", "ja": "クラウドコンピュータは {used} GiB を使用しています。Starter のディスクは 50 GiB です。", "ko": "클라우드 컴퓨터가 {used} GiB를 사용 중입니다. Starter 디스크는 50 GiB입니다."},
-    "ui.plans_starter_spec": {"en-US": "2–4 vCPU · 4–8 GiB memory · 50 GiB disk", "en-GB": "2–4 vCPU · 4–8 GiB memory · 50 GiB disk", "zh-CN": "2–4 vCPU · 4–8 GiB 内存 · 50 GiB 磁盘", "zh-TW": "2–4 vCPU · 4–8 GiB 記憶體 · 50 GiB 磁碟", "ja": "2–4 vCPU · 4–8 GiB メモリ · 50 GiB ディスク", "ko": "2–4 vCPU · 4–8 GiB 메모리 · 50 GiB 디스크"},
+    "ui.plans_unavailable": {"en-US": "Plans are temporarily unavailable. Please try again", "en-GB": "Plans are temporarily unavailable. Please try again", "zh-CN": "暂时无法加载套餐，请稍后重试", "zh-TW": "暫時無法載入方案，請稍後重試", "ja": "現在プランを読み込めません。しばらくしてから再試行してください", "ko": "현재 요금제를 불러올 수 없습니다. 잠시 후 다시 시도하세요"},
+    "ui.plans_disk_warning": {"en-US": "Your cloud computer uses {used} GiB; Starter has a 50 GiB disk", "en-GB": "Your cloud computer uses {used} GiB; Starter has a 50 GiB disk", "zh-CN": "你的云电脑已用 {used} GiB，Starter 磁盘为 50 GiB", "zh-TW": "你的雲端電腦已用 {used} GiB，Starter 磁碟為 50 GiB", "ja": "クラウドコンピュータは {used} GiB を使用しています。Starter のディスクは 50 GiB です", "ko": "클라우드 컴퓨터가 {used} GiB를 사용 중입니다. Starter 디스크는 50 GiB입니다"},
+    "ui.plans_starter_spec": {"en-US": "4 vCPU · 8 GiB · 50 GiB", "en-GB": "4 vCPU · 8 GiB · 50 GiB", "zh-CN": "4 vCPU · 8 GiB · 50 GiB", "zh-TW": "4 vCPU · 8 GiB · 50 GiB", "ja": "4 vCPU · 8 GiB · 50 GiB", "ko": "4 vCPU · 8 GiB · 50 GiB"},
     "desktop.plans_starter_spec": {"en-US": "2–4 vCPU · 4–8 GiB memory · 50 GiB disk", "en-GB": "2–4 vCPU · 4–8 GiB memory · 50 GiB disk", "zh-CN": "2–4 vCPU · 4–8 GiB 内存 · 50 GiB 磁盘"},
-    "ui.plans_pro_spec": {"en-US": "4–8 vCPU · 8–16 GiB memory · 100 GiB disk", "en-GB": "4–8 vCPU · 8–16 GiB memory · 100 GiB disk", "zh-CN": "4–8 vCPU · 8–16 GiB 内存 · 100 GiB 磁盘", "zh-TW": "4–8 vCPU · 8–16 GiB 記憶體 · 100 GiB 磁碟", "ja": "4–8 vCPU · 8–16 GiB メモリ · 100 GiB ディスク", "ko": "4–8 vCPU · 8–16 GiB 메모리 · 100 GiB 디스크"},
+    "ui.plans_pro_spec": {"en-US": "8 vCPU · 16 GiB · 100 GiB", "en-GB": "8 vCPU · 16 GiB · 100 GiB", "zh-CN": "8 vCPU · 16 GiB · 100 GiB", "zh-TW": "8 vCPU · 16 GiB · 100 GiB", "ja": "8 vCPU · 16 GiB · 100 GiB", "ko": "8 vCPU · 16 GiB · 100 GiB"},
     "desktop.plans_pro_spec": {"en-US": "4–8 vCPU · 8–16 GiB memory · 100 GiB disk", "en-GB": "4–8 vCPU · 8–16 GiB memory · 100 GiB disk", "zh-CN": "4–8 vCPU · 8–16 GiB 内存 · 100 GiB 磁盘"},
     "ui.plans_starter_hours": {"en-US": "3,000 vCPU · 6,000 GiB memory · 37,500 GiB disk hours a month", "en-GB": "3,000 vCPU · 6,000 GiB memory · 37,500 GiB disk hours a month", "zh-CN": "每月 3,000 vCPU · 6,000 GiB 内存 · 37,500 GiB 磁盘小时", "zh-TW": "每月 3,000 vCPU · 6,000 GiB 記憶體 · 37,500 GiB 磁碟小時", "ja": "月あたり 3,000 vCPU · 6,000 GiB メモリ · 37,500 GiB ディスク時間", "ko": "매월 3,000 vCPU · 6,000 GiB 메모리 · 37,500 GiB 디스크 시간"},
     "desktop.plans_starter_hours": {"en-US": "3,000 vCPU · 6,000 GiB memory · 37,500 GiB disk hours a month", "en-GB": "3,000 vCPU · 6,000 GiB memory · 37,500 GiB disk hours a month", "zh-CN": "每月 3,000 vCPU · 6,000 GiB 内存 · 37,500 GiB 磁盘小时"},
     "ui.plans_pro_hours": {"en-US": "6,000 vCPU · 12,000 GiB memory · 75,000 GiB disk hours a month", "en-GB": "6,000 vCPU · 12,000 GiB memory · 75,000 GiB disk hours a month", "zh-CN": "每月 6,000 vCPU · 12,000 GiB 内存 · 75,000 GiB 磁盘小时", "zh-TW": "每月 6,000 vCPU · 12,000 GiB 記憶體 · 75,000 GiB 磁碟小時", "ja": "月あたり 6,000 vCPU · 12,000 GiB メモリ · 75,000 GiB ディスク時間", "ko": "매월 6,000 vCPU · 12,000 GiB 메모리 · 75,000 GiB 디스크 시간"},
     "desktop.plans_pro_hours": {"en-US": "6,000 vCPU · 12,000 GiB memory · 75,000 GiB disk hours a month", "en-GB": "6,000 vCPU · 12,000 GiB memory · 75,000 GiB disk hours a month", "zh-CN": "每月 6,000 vCPU · 12,000 GiB 内存 · 75,000 GiB 磁盘小时"},
-    "ui.plans_terms": {"en-US": "Enough for one cloud computer at full size all month; usage beyond that is charged from your balance at list price. Cancel anytime.", "en-GB": "Enough for one cloud computer at full size all month; usage beyond that is charged from your balance at list price. Cancel anytime.", "zh-CN": "足够一台满规格云电脑全月在线；超出后按标准价从余额扣费。可随时取消。", "zh-TW": "足夠一台滿規格雲端電腦全月上線；超出後按標準價從餘額扣費。可隨時取消。", "ja": "最大構成のクラウドコンピュータ1台をひと月稼働できます。超過分は標準料金で残高から引かれます。いつでも解約できます。", "ko": "최대 사양 클라우드 컴퓨터 한 대를 한 달 내내 사용할 수 있습니다. 초과 사용량은 잔액에서 기본 요금으로 차감됩니다. 언제든 해지할 수 있습니다."},
-    "ui.plans_smaller": {"en-US": "Your cloud computer goes down to 4 vCPU / 8 GiB with a 50 GiB disk.", "en-GB": "Your cloud computer goes down to 4 vCPU / 8 GiB with a 50 GiB disk.", "zh-CN": "你的云电脑会降为 4 vCPU / 8 GiB、50 GiB 磁盘。", "zh-TW": "你的雲端電腦會降為 4 vCPU / 8 GiB、50 GiB 磁碟。", "ja": "クラウドコンピュータは 4 vCPU / 8 GiB、50 GiB ディスクに縮小されます。", "ko": "클라우드 컴퓨터가 4 vCPU / 8 GiB, 50 GiB 디스크로 축소됩니다."},
+    "ui.plans_terms": {"en-US": "Enough for one cloud computer at full size all month; usage beyond that is charged from your balance at list price. Cancel anytime", "en-GB": "Enough for one cloud computer at full size all month; usage beyond that is charged from your balance at list price. Cancel anytime", "zh-CN": "足够一台满规格云电脑全月在线；超出后按标准价从余额扣费。可随时取消", "zh-TW": "足夠一台滿規格雲端電腦全月上線；超出後按標準價從餘額扣費。可隨時取消", "ja": "最大構成のクラウドコンピュータ1台をひと月稼働できます。超過分は標準料金で残高から引かれます。いつでも解約できます", "ko": "최대 사양 클라우드 컴퓨터 한 대를 한 달 내내 사용할 수 있습니다. 초과 사용량은 잔액에서 기본 요금으로 차감됩니다. 언제든 해지할 수 있습니다"},
+    "ui.plans_smaller": {"en-US": "Your cloud computer goes down to 4 vCPU / 8 GiB with a 50 GiB disk", "en-GB": "Your cloud computer goes down to 4 vCPU / 8 GiB with a 50 GiB disk", "zh-CN": "你的云电脑会降为 4 vCPU / 8 GiB、50 GiB 磁盘", "zh-TW": "你的雲端電腦會降為 4 vCPU / 8 GiB、50 GiB 磁碟", "ja": "クラウドコンピュータは 4 vCPU / 8 GiB、50 GiB ディスクに縮小されます", "ko": "클라우드 컴퓨터가 4 vCPU / 8 GiB, 50 GiB 디스크로 축소됩니다"},
     "ui.plans_continue": {"en-US": "Continue · ${price} / month", "en-GB": "Continue · ${price} / month", "zh-CN": "继续 · ${price} / 月", "zh-TW": "繼續 · ${price} / 月", "ja": "続ける · 月額 ${price}", "ko": "계속 · 월 ${price}"},
     "ui.plans_subscribe": {"en-US": "Subscribe · ${price} / month", "en-GB": "Subscribe · ${price} / month", "zh-CN": "开通 · ${price} / 月", "zh-TW": "開通 · ${price} / 月", "ja": "加入する · 月額 ${price}", "ko": "구독 · 월 ${price}"},
     "ui.plans_confirm": {"en-US": "Subscribe to {plan}?", "en-GB": "Subscribe to {plan}?", "zh-CN": "开通 {plan}？", "zh-TW": "開通 {plan}？", "ja": "{plan} に加入しますか？", "ko": "{plan}을 구독할까요?"},
     "ui.plans_card": {"en-US": "{brand} ending {last4}", "en-GB": "{brand} ending {last4}", "zh-CN": "尾号 {last4} 的 {brand}", "zh-TW": "尾號 {last4} 的 {brand}", "ja": "{brand}（下4桁 {last4}）", "ko": "{brand} 끝자리 {last4}"},
     "ui.plans_other_card": {"en-US": "Use another card", "en-GB": "Use another card", "zh-CN": "换一张卡", "zh-TW": "換一張卡", "ja": "別のカードを使う", "ko": "다른 카드 사용"},
-    "ui.plans_wait": {"en-US": "Finish payment in the payment window", "en-GB": "Finish payment in the payment window", "zh-CN": "请在付款窗口完成付款", "zh-TW": "請在付款視窗完成付款", "ja": "支払いウィンドウで支払いを完了してください", "ko": "결제 창에서 결제를 완료하세요"},
-    "ui.plans_open_payment": {"en-US": "Open payment window", "en-GB": "Open payment window", "zh-CN": "打开付款窗口", "zh-TW": "開啟付款視窗", "ja": "支払いウィンドウを開く", "ko": "결제 창 열기"},
-    "ui.plans_cancelled": {"en-US": "Payment not finished. You weren't charged.", "en-GB": "Payment not finished. You weren't charged.", "zh-CN": "没有完成付款，没有扣款", "zh-TW": "沒有完成付款，沒有扣款", "ja": "支払いは完了していません。請求はありません。", "ko": "결제가 완료되지 않았으며 청구되지 않았습니다."},
-    "ui.plans_declined": {"en-US": "Your card was declined. No plan was started and nothing was charged.", "en-GB": "Your card was declined. No plan was started and nothing was charged.", "zh-CN": "银行卡被拒绝。没有开通套餐，也没有扣款。", "zh-TW": "銀行卡被拒絕。沒有開通方案，也沒有扣款。", "ja": "カードが拒否されました。プランは開始されず、請求もありません。", "ko": "카드가 거절되었습니다. 요금제가 시작되지 않았으며 청구되지 않았습니다."},
+    "ui.plans_wait": {"en-US":"Finish payment in your browser. If you close the page, return here to check your plan","en-GB":"Finish payment in your browser. If you close the page, return here to check your plan","zh-CN":"请在浏览器完成付款。关闭网页后，可回到这里核对套餐状态","zh-TW":"請在瀏覽器完成付款。關閉網頁後，可回到這裡核對方案狀態","ja":"ブラウザで支払いを完了してください。ページを閉じた場合は、ここでプランを確認できます","ko":"브라우저에서 결제를 완료하세요. 페이지를 닫았다면 여기에서 요금제를 확인하세요"},
+    "ui.plans_open_payment": {"en-US":"Open payment in browser","en-GB":"Open payment in browser","zh-CN":"在浏览器打开付款页","zh-TW":"在瀏覽器開啟付款頁","ja":"ブラウザで支払いを開く","ko":"브라우저에서 결제 열기"},
+    "ui.plans_cancelled": {"en-US": "Payment not finished. You weren't charged", "en-GB": "Payment not finished. You weren't charged", "zh-CN": "没有完成付款，没有扣款", "zh-TW": "沒有完成付款，沒有扣款", "ja": "支払いは完了していません。請求はありません", "ko": "결제가 완료되지 않았으며 청구되지 않았습니다"},
+    "ui.plans_declined": {"en-US": "Your card was declined. No plan was started and nothing was charged", "en-GB": "Your card was declined. No plan was started and nothing was charged", "zh-CN": "银行卡被拒绝。没有开通套餐，也没有扣款", "zh-TW": "銀行卡被拒絕。沒有開通方案，也沒有扣款", "ja": "カードが拒否されました。プランは開始されず、請求もありません", "ko": "카드가 거절되었습니다. 요금제가 시작되지 않았으며 청구되지 않았습니다"},
     "ui.plans_verify": {"en-US": "Your bank needs to confirm this payment", "en-GB": "Your bank needs to confirm this payment", "zh-CN": "你的银行需要验证这笔付款", "zh-TW": "你的銀行需要驗證這筆付款", "ja": "銀行による支払いの認証が必要です", "ko": "은행에서 결제 인증을 요구합니다"},
-    "ui.plans_slow": {"en-US": "Card saved. {plan} is starting. Usually under a minute. We'll notify you; you can close the panel.", "en-GB": "Card saved. {plan} is starting. Usually under a minute. We'll notify you; you can close the panel.", "zh-CN": "银行卡已保存，{plan} 正在开通。通常不到一分钟。开通后会通知你，可以先关掉面板。", "zh-TW": "銀行卡已儲存，{plan} 正在開通。通常不到一分鐘。開通後會通知你，可以先關掉面板。", "ja": "カードを保存しました。{plan} を開始しています。通常1分以内に完了します。通知するのでパネルは閉じて構いません。", "ko": "카드가 저장되었으며 {plan}을 시작 중입니다. 보통 1분 이내에 완료됩니다. 알림을 보내드리니 패널을 닫아도 됩니다."},
-    "ui.plans_failed": {"en-US": "Your card is saved, but {plan} didn't start. Try again, or contact support@runta.com.", "en-GB": "Your card is saved, but {plan} didn't start. Try again, or contact support@runta.com.", "zh-CN": "银行卡已保存，但 {plan} 没有开通。请重试，或联系 support@runta.com。", "zh-TW": "銀行卡已儲存，但 {plan} 沒有開通。請重試，或聯絡 support@runta.com。", "ja": "カードは保存されましたが、{plan} は開始されませんでした。再試行するか support@runta.com にお問い合わせください。", "ko": "카드는 저장되었지만 {plan}이 시작되지 않았습니다. 다시 시도하거나 support@runta.com으로 문의하세요."},
-    "ui.plans_unknown": {"en-US": "We could not confirm the payment result. Check your plan before trying again.", "en-GB": "We could not confirm the payment result. Check your plan before trying again.", "zh-CN": "暂时无法确认付款结果，请先核对套餐状态再重试。", "zh-TW": "暫時無法確認付款結果，請先核對方案狀態再重試。", "ja": "支払い結果を確認できません。再試行する前にプランの状態をご確認ください。", "ko": "결제 결과를 확인할 수 없습니다. 다시 시도하기 전에 요금제 상태를 확인하세요."},
+    "ui.plans_slow": {"en-US": "Card saved. {plan} is starting. Usually under a minute. We'll notify you; you can close the panel", "en-GB": "Card saved. {plan} is starting. Usually under a minute. We'll notify you; you can close the panel", "zh-CN": "银行卡已保存，{plan} 正在开通。通常不到一分钟。开通后会通知你，可以先关掉面板", "zh-TW": "銀行卡已儲存，{plan} 正在開通。通常不到一分鐘。開通後會通知你，可以先關掉面板", "ja": "カードを保存しました。{plan} を開始しています。通常1分以内に完了します。通知するのでパネルは閉じて構いません", "ko": "카드가 저장되었으며 {plan}을 시작 중입니다. 보통 1분 이내에 완료됩니다. 알림을 보내드리니 패널을 닫아도 됩니다"},
+    "ui.plans_failed": {"en-US": "Your card is saved, but {plan} didn't start. Try again, or contact support@runta.com", "en-GB": "Your card is saved, but {plan} didn't start. Try again, or contact support@runta.com", "zh-CN": "银行卡已保存，但 {plan} 没有开通。请重试，或联系 support@runta.com", "zh-TW": "銀行卡已儲存，但 {plan} 沒有開通。請重試，或聯絡 support@runta.com", "ja": "カードは保存されましたが、{plan} は開始されませんでした。再試行するか support@runta.com にお問い合わせください", "ko": "카드는 저장되었지만 {plan}이 시작되지 않았습니다. 다시 시도하거나 support@runta.com으로 문의하세요"},
+    "ui.plans_unknown": {"en-US": "We could not confirm the payment result. Check your plan before trying again", "en-GB": "We could not confirm the payment result. Check your plan before trying again", "zh-CN": "暂时无法确认付款结果，请先核对套餐状态再重试", "zh-TW": "暫時無法確認付款結果，請先核對方案狀態再重試", "ja": "支払い結果を確認できません。再試行する前にプランの状態をご確認ください", "ko": "결제 결과를 확인할 수 없습니다. 다시 시도하기 전에 요금제 상태를 확인하세요"},
     "ui.plans_success": {"en-US": "{plan} is active", "en-GB": "{plan} is active", "zh-CN": "{plan} 已开通", "zh-TW": "{plan} 已開通", "ja": "{plan} が有効になりました", "ko": "{plan}이 활성화되었습니다"},
     "ui.plans_done": {"en-US": "Done", "en-GB": "Done", "zh-CN": "完成", "zh-TW": "完成", "ja": "完了", "ko": "완료"},
     "ui.plans_back": {"en-US": "Back to plans", "en-GB": "Back to plans", "zh-CN": "返回套餐", "zh-TW": "返回方案", "ja": "プランに戻る", "ko": "요금제로 돌아가기"},
@@ -65,7 +74,12 @@
     "desktop.plans_month": {"en-US": "/ month", "en-GB": "/ month", "zh-CN": "/ 月"},
     "ui.plans_update_card": {"en-US": "Update payment method", "en-GB": "Update payment method", "zh-CN": "更新付款方式", "zh-TW": "更新付款方式", "ja": "支払い方法を更新", "ko": "결제 수단 업데이트"},
     "ui.plans_today": {"en-US": "Charged today", "en-GB": "Charged today", "zh-CN": "今天扣款", "zh-TW": "今天扣款", "ja": "本日の請求額", "ko": "오늘 청구 금액"},
-    "ui.plans_upgrade_terms": {"en-US": "The upgrade takes effect according to your Runta billing cycle. Review the updated plan after confirmation.", "en-GB": "The upgrade takes effect according to your Runta billing cycle. Review the updated plan after confirmation.", "zh-CN": "升级按 Runta 账期规则生效，确认后请查看更新后的套餐。", "zh-TW": "升級按 Runta 帳期規則生效，確認後請查看更新後的方案。", "ja": "アップグレードは Runta の請求期間に従って適用されます。確認後に更新されたプランをご確認ください。", "ko": "업그레이드는 Runta 결제 주기에 따라 적용됩니다. 확인 후 변경된 요금제를 확인하세요."},
+    "ui.plans_upgrade_terms": {"en-US": "The upgrade takes effect according to your Runta billing cycle. Review the updated plan after confirmation", "en-GB": "The upgrade takes effect according to your Runta billing cycle. Review the updated plan after confirmation", "zh-CN": "升级按 Runta 账期规则生效，确认后请查看更新后的套餐", "zh-TW": "升級按 Runta 帳期規則生效，確認後請查看更新後的方案", "ja": "アップグレードは Runta の請求期間に従って適用されます。確認後に更新されたプランをご確認ください", "ko": "업그레이드는 Runta 결제 주기에 따라 적용됩니다. 확인 후 변경된 요금제를 확인하세요"},
+    "ui.plans_upgrade_confirm": {"en-US": "Upgrade to {plan}?", "en-GB": "Upgrade to {plan}?", "zh-CN": "升级到 {plan}？", "zh-TW": "升級到 {plan}？", "ja": "{plan} にアップグレードしますか？", "ko": "{plan}으로 업그레이드할까요?"},
+    "ui.plans_upgrade_prorated": {"en-US": "{plan} starts at the next hour with a new billing period. You'll be charged {due} for the first month ({full} minus a {credit} prorated credit for unused Starter time), then {full} / month on renewal", "en-GB": "{plan} starts at the next hour with a new billing period. You'll be charged {due} for the first month ({full} minus a {credit} prorated credit for unused Starter time), then {full} / month on renewal", "zh-CN": "{plan} 将在下一整点生效并开启新账期。首月实扣 {due}（{full} 减去 Starter 剩余时间按比例抵扣的 {credit}），次月续费 {full} / 月", "zh-TW": "{plan} 將於下一整點生效並開啟新帳期。首月實扣 {due}（{full} 減去 Starter 剩餘時間按比例折抵的 {credit}），次月續費 {full} / 月", "ja": "{plan} は次の正時に新しい請求期間で開始されます。初月は {due}（{full} から Starter の未使用分の日割りクレジット {credit} を差し引いた額）、次回更新以降は月額 {full} が請求されます", "ko": "{plan}은 다음 정각에 새 결제 주기로 시작됩니다. 첫 달에는 {due}({full}에서 Starter 미사용 기간의 비례 크레딧 {credit} 차감)가 청구되며, 이후 갱신 시 월 {full}가 청구됩니다"},
+    "ui.plans_upgrade_full": {"en-US": "{plan} starts at the next hour with a new billing period, at {full} / month", "en-GB": "{plan} starts at the next hour with a new billing period, at {full} / month", "zh-CN": "{plan} 将在下一整点生效并开启新账期，费用为 {full} / 月", "zh-TW": "{plan} 將於下一整點生效並開啟新帳期，費用為 {full} / 月", "ja": "{plan} は次の正時に新しい請求期間で開始され、月額 {full} が請求されます", "ko": "{plan}은 다음 정각에 새 결제 주기로 시작되며 월 {full}가 청구됩니다"},
+    "ui.plans_upgrade_confirm_action": {"en-US": "Upgrade for {due}", "en-GB": "Upgrade for {due}", "zh-CN": "确认升级 · {due}", "zh-TW": "確認升級 · {due}", "ja": "{due} でアップグレード", "ko": "{due}로 업그레이드"},
+    "ui.plans_quote_expired": {"en-US": "Upgrade price changed at the hour boundary. Review the updated quote and confirm again", "en-GB": "Upgrade price changed at the hour boundary. Review the updated quote and confirm again", "zh-CN": "跨整点后升级报价已更新，请核对新金额后重新确认", "zh-TW": "跨整點後升級報價已更新，請核對新金額後重新確認", "ja": "正時を過ぎたためアップグレードの見積もりが更新されました。新しい金額をご確認のうえ再度確定してください", "ko": "정각이 지나 업그레이드 견적이 변경되었습니다. 업데이트된 금액을 확인한 뒤 다시 확정하세요"},
     "ui.provider_billing_plan": {"en-US":"Plan","zh-CN":"订阅","zh-TW":"訂閱","ja":"プラン","ko":"플랜"},
     "ui.provider_billing_payg": {"en-US":"Pay as you go","zh-CN":"按量付费","zh-TW":"隨用隨付","ja":"従量課金","ko":"종량제"},
     "ui.provider_billing_mixed": {"en-US":"Plan + pay as you go","zh-CN":"订阅 + 按量付费","zh-TW":"訂閱 + 隨用隨付","ja":"プラン＋従量課金","ko":"플랜 + 종량제"},
@@ -80,6 +94,21 @@
     "ui.provider_disconnect": {"en-US":"Disconnect","zh-CN":"断开","zh-TW":"中斷連接","ja":"切断","ko":"연결 해제"},
     "ui.provider_remove": {"en-US":"Remove","zh-CN":"移除","zh-TW":"移除","ja":"削除","ko":"제거"},
     "ui.provider_remove_confirmation": {"en-US":"Remove this saved account?","zh-CN":"移除此已保存的账号？","zh-TW":"移除此已儲存的帳號？","ja":"保存済みのこのアカウントを削除しますか？","ko":"저장된 이 계정을 제거하시겠습니까?"},
+    "ui.cloud_credentials_allow_title": {"en-US":"Allow {provider} on your cloud computer?","zh-CN":"允许在云电脑上使用 {provider}？","zh-TW":"允許在雲端電腦上使用 {provider}？","ja":"クラウドコンピュータで {provider} を許可しますか？","ko":"클라우드 컴퓨터에서 {provider}을(를) 허용할까요?"},
+    "ui.cloud_credentials_allow_note": {"en-US":"Copies {items} from this Mac to your cloud computer. Agents you run there can use it","zh-CN":"会把 {items} 从这台 Mac 复制到云电脑。你在那里运行的智能体都可以使用","zh-TW":"會把 {items} 從這台 Mac 複製到雲端電腦。你在那裡執行的智慧體都可以使用","ja":"{items} をこの Mac からクラウドコンピュータにコピーします。そこで実行するエージェントが使えます","ko":"{items}을(를) 이 Mac에서 클라우드 컴퓨터로 복사합니다. 그곳에서 실행하는 에이전트가 사용할 수 있습니다"},
+    "ui.cloud_credentials_allow": {"en-US":"Allow","zh-CN":"允许","zh-TW":"允許","ja":"許可","ko":"허용"},
+    "ui.cloud_credentials_needs_permission": {"en-US":"Needs your permission to use this provider","zh-CN":"需要你允许使用此服务商","zh-TW":"需要你允許使用此服務商","ja":"このプロバイダの使用には許可が必要です","ko":"이 공급자를 사용하려면 허용이 필요합니다"},
+    "ui.cloud_credentials_section": {"en-US":"On your cloud computer","zh-CN":"云电脑上的凭据","zh-TW":"雲端電腦上的憑證","ja":"クラウドコンピュータ上の認証情報","ko":"클라우드 컴퓨터의 자격 증명"},
+    "ui.cloud_credentials_section_note": {"en-US":"Credentials copied from this Mac. Revoking removes the copy from your cloud computer","zh-CN":"从这台 Mac 复制的凭据。撤销会从云电脑上移除副本","zh-TW":"從這台 Mac 複製的憑證。撤銷會從雲端電腦上移除副本","ja":"この Mac からコピーした認証情報です。取り消すとクラウドコンピュータ上のコピーが削除されます","ko":"이 Mac에서 복사한 자격 증명입니다. 취소하면 클라우드 컴퓨터의 복사본이 삭제됩니다"},
+    "ui.cloud_credentials_revoke": {"en-US":"Revoke","zh-CN":"撤销","zh-TW":"撤銷","ja":"取り消す","ko":"취소"},
+    "ui.cloud_credentials_revoke_confirmation": {"en-US":"Remove these credentials from your cloud computer? Cloud agents that use them stop until you allow them again","zh-CN":"从云电脑上移除这些凭据？使用它们的云端智能体会停止，直到你再次允许","zh-TW":"從雲端電腦上移除這些憑證？使用它們的雲端智慧體會停止，直到你再次允許","ja":"クラウドコンピュータからこの認証情報を削除しますか？使っているクラウドのエージェントは、再度許可するまで停止します","ko":"클라우드 컴퓨터에서 이 자격 증명을 삭제할까요? 이를 사용하는 클라우드 에이전트는 다시 허용할 때까지 멈춥니다"},
+    "ui.cloud_credentials_not_allowed": {"en-US":"Not allowed","zh-CN":"未允许","zh-TW":"未允許","ja":"未許可","ko":"허용 안 됨"},
+    "ui.cloud_credentials_used_by": {"en-US":"Used by {agents}","zh-CN":"{agents} 在使用","zh-TW":"{agents} 正在使用","ja":"{agents} が使用","ko":"{agents}에서 사용"},
+    "ui.cloud_credentials_removal_pending": {"en-US":"Removal finishes when your cloud computer connects","zh-CN":"云电脑连接后完成移除","zh-TW":"雲端電腦連線後完成移除","ja":"クラウドコンピュータの接続後に削除が完了します","ko":"클라우드 컴퓨터가 연결되면 삭제가 완료됩니다"},
+    "ui.cloud_credentials_item_api_key": {"en-US":"API key","zh-CN":"API 密钥","zh-TW":"API 金鑰","ja":"API キー","ko":"API 키"},
+    "ui.cloud_credentials_item_sign_in": {"en-US":"sign-in","zh-CN":"登录凭据","zh-TW":"登入憑證","ja":"サインイン情報","ko":"로그인 정보"},
+    "ui.cloud_credentials_item_endpoint": {"en-US":"endpoint {host}","zh-CN":"接口地址 {host}","zh-TW":"介面位址 {host}","ja":"エンドポイント {host}","ko":"엔드포인트 {host}"},
+    "ui.cloud_credentials_item_env": {"en-US":"variable {name}","zh-CN":"环境变量 {name}","zh-TW":"環境變數 {name}","ja":"環境変数 {name}","ko":"환경 변수 {name}"},
     "ui.provider_add_account": {"en-US":"Add account","zh-CN":"添加账号","zh-TW":"新增帳號","ja":"アカウントを追加","ko":"계정 추가"},
     "ui.provider_api_keys": {"en-US":"API keys","zh-CN":"API 密钥","zh-TW":"API 金鑰","ja":"API キー","ko":"API 키"},
     "ui.provider_accounts": {"en-US":"Accounts","zh-CN":"账号","zh-TW":"帳號","ja":"アカウント","ko":"계정"},
@@ -87,7 +116,7 @@
     "ui.provider_remove_key_confirmation": {"en-US":"Remove this API key?","zh-CN":"移除此 API 密钥？","zh-TW":"移除此 API 金鑰？","ja":"この API キーを削除しますか？","ko":"이 API 키를 삭제할까요?"},
     "ui.provider_remove_provider": {"en-US":"Remove provider","zh-CN":"移除服务商","zh-TW":"移除服務商","ja":"プロバイダを削除","ko":"공급자 삭제"},
     "ui.provider_remove_provider_confirmation": {"en-US":"Remove this provider and its saved settings?","zh-CN":"移除此服务商及其保存的设置？","zh-TW":"移除此服務商及其儲存的設定？","ja":"このプロバイダと保存した設定を削除しますか？","ko":"이 공급자와 저장된 설정을 삭제할까요?"},
-    "ui.provider_remove_account_provider_confirmation": {"en-US":"Remove it from Magpie? Its accounts stay signed in.","zh-CN":"从 Magpie 移除？账号仍保持登录。","zh-TW":"從 Magpie 移除？帳號仍保持登入。","ja":"Magpie から削除しますか？アカウントはサインインしたままです。","ko":"Magpie에서 삭제할까요? 계정은 로그인 상태로 유지됩니다."},
+    "ui.provider_remove_account_provider_confirmation": {"en-US":"Remove this provider? Its sign-ins are deleted from the cloud computer.","zh-CN":"移除此服务商？它在云电脑上的登录会被删除。","zh-TW":"移除此服務商？它在雲端電腦上的登入會被刪除。","ja":"このプロバイダーを削除しますか？クラウドコンピューター上のサインインも削除されます。","ko":"이 공급자를 삭제할까요? 클라우드 컴퓨터의 로그인도 삭제됩니다."},
     "ui.provider_models_toggle": {"en-US":"Models · {count}","zh-CN":"模型 · {count}","zh-TW":"模型 · {count}","ja":"モデル · {count}","ko":"모델 · {count}"},
     "ui.provider_choose_site": {"en-US":"Which site is your account on?","zh-CN":"你的账号在哪个站点？","zh-TW":"你的帳號在哪個站點？","ja":"アカウントはどのサイトですか？","ko":"계정이 어느 사이트에 있나요?"},
     "ui.provider_risk_note": {"en-US":"{name} may suspend accounts it sees used outside its own apps. Use an account you can afford to lose.","zh-CN":"{name} 可能会封禁在其官方应用之外使用的账号。请使用可以承受损失的账号。","zh-TW":"{name} 可能會停用在其官方應用程式之外使用的帳號。請使用可以承受損失的帳號。","ja":"{name} は公式アプリ以外での利用を検知するとアカウントを停止することがあります。失っても困らないアカウントを使ってください。","ko":"{name}은(는) 공식 앱 밖에서 사용된 계정을 정지할 수 있습니다. 잃어도 괜찮은 계정을 사용하세요."},
@@ -102,7 +131,7 @@
     "ui.provider_kind_subscriptions_hint": {"en-US":"sign in, no key","zh-CN":"登录即可，无需密钥","zh-TW":"登入即可，無需金鑰","ja":"サインインのみ、キー不要","ko":"로그인만, 키 불필요"},
     "ui.provider_kind_plugins": {"en-US":"From plugins","zh-CN":"来自插件","zh-TW":"來自外掛","ja":"プラグインから","ko":"플러그인에서"},
     "ui.provider_kind_plugins_hint": {"en-US":"signed in by a plugin","zh-CN":"由插件登录","zh-TW":"由外掛登入","ja":"プラグインでサインイン","ko":"플러그인으로 로그인"},
-    "ui.provider_kind_removed": {"en-US":"Removed from Magpie","zh-CN":"已从 Magpie 移除","zh-TW":"已從 Magpie 移除","ja":"Magpie から削除済み","ko":"Magpie에서 삭제됨"},
+    "ui.provider_kind_removed": {"en-US":"Removed","zh-CN":"已移除","zh-TW":"已移除","ja":"削除済み","ko":"삭제됨"},
     "ui.provider_kind_removed_hint": {"en-US":"still signed in","zh-CN":"仍保持登录","zh-TW":"仍保持登入","ja":"サインインしたまま","ko":"로그인 유지 중"},
     "ui.provider_add_back": {"en-US":"Add it back","zh-CN":"重新添加","zh-TW":"重新新增","ja":"元に戻す","ko":"다시 추가"},
     "ui.provider_add_back_title": {"en-US":"Its accounts and model picks as they were","zh-CN":"恢复原来的账号和模型选择","zh-TW":"恢復原本的帳號和模型選擇","ja":"アカウントとモデルの選択を元どおりに","ko":"계정과 모델 선택을 그대로 복원"},
@@ -111,9 +140,15 @@
     "ui.provider_kind_relays": {"en-US":"Relays","zh-CN":"中转","zh-TW":"中轉","ja":"リレー","ko":"릴레이"},
     "ui.provider_kind_relays_hint": {"en-US":"one key, many vendors","zh-CN":"一个密钥，多家厂商","zh-TW":"一個金鑰，多家廠商","ja":"1 つのキーで複数ベンダー","ko":"키 하나로 여러 공급업체"},
     "ui.provider_already_added": {"en-US":"{name} is already added — open it","zh-CN":"{name} 已添加，点击打开","zh-TW":"{name} 已新增，點擊開啟","ja":"{name} は追加済みです。開く","ko":"{name}은(는) 이미 추가됨 — 열기"},
-    "ui.provider_add_none": {"en-US":"Nothing called “{query}”. More providers are in Magpie.","zh-CN":"没有找到“{query}”。更多服务商请在 Magpie 中添加。","zh-TW":"沒有找到「{query}」。更多服務商請在 Magpie 中新增。","ja":"「{query}」は見つかりません。その他のプロバイダは Magpie で追加できます。","ko":"“{query}”을(를) 찾을 수 없습니다. 더 많은 공급자는 Magpie에서 추가하세요."},
-    "ui.provider_add": {"en-US":"Add a provider","zh-CN":"添加服务商","zh-TW":"新增服務商","ja":"プロバイダを追加","ko":"공급자 추가"},
-    "ui.provider_add_first": {"en-US":"Add your first provider","zh-CN":"添加第一个服务商","zh-TW":"新增第一個服務商","ja":"最初のプロバイダを追加","ko":"첫 공급자 추가"},
+    "ui.provider_add_none": {"en-US":"Nothing called “{query}”.","zh-CN":"没有找到“{query}”。","zh-TW":"沒有找到「{query}」。","ja":"「{query}」は見つかりません。","ko":"“{query}”을(를) 찾을 수 없습니다."},
+    "ui.provider_add": {"en-US":"Add model providers","zh-CN":"添加模型服务商","zh-TW":"新增模型服務商","ja":"モデルプロバイダーを追加","ko":"모델 공급자 추가"},
+    "ui.provider_add_first": {"en-US":"Add model providers","zh-CN":"添加模型服务商","zh-TW":"新增模型服務商","ja":"モデルプロバイダーを追加","ko":"모델 공급자 추가"},
+    "ui.provider_kind_local_import": {"en-US":"Import from this Mac","zh-CN":"从本机导入","zh-TW":"從本機匯入","ja":"この Mac からインポート","ko":"이 Mac에서 가져오기"},
+    "ui.provider_kind_local_import_hint": {"en-US":"already signed in locally","zh-CN":"本机已登录的凭据","zh-TW":"本機已登入的憑證","ja":"ローカルでサインイン済み","ko":"로컬에 로그인됨"},
+    "ui.provider_import_magpie": {"en-US":"Magpie","zh-CN":"Magpie","zh-TW":"Magpie","ja":"Magpie","ko":"Magpie"},
+    "ui.provider_import_magpie_hint": {"en-US":"Import saved providers and accounts from this Mac","zh-CN":"导入本机已保存的服务商和账号","zh-TW":"匯入本機已儲存的服務商與帳號","ja":"この Mac に保存されたプロバイダーとアカウントをインポート","ko":"이 Mac에 저장된 공급자와 계정을 가져오기"},
+    "ui.provider_importing": {"en-US":"Importing…","zh-CN":"导入中…","zh-TW":"匯入中…","ja":"インポート中…","ko":"가져오는 중…"},
+    "ui.provider_imported": {"en-US":"Imported","zh-CN":"已导入","zh-TW":"已匯入","ja":"インポート済み","ko":"가져옴"},
     "ui.provider_find": {"en-US":"Find a provider","zh-CN":"查找服务商","zh-TW":"搜尋服務商","ja":"プロバイダを検索","ko":"공급자 찾기"},
     "ui.provider_add_submit": {"en-US":"Add","zh-CN":"添加","zh-TW":"新增","ja":"追加","ko":"추가"},
     "ui.provider_api_key": {"en-US":"API key","zh-CN":"API 密钥","zh-TW":"API 金鑰","ja":"API キー","ko":"API 키"},
@@ -122,7 +157,8 @@
     "ui.provider_action_failed": {"en-US":"Could not complete this action. Try again.","zh-CN":"未能完成操作，请重试。","zh-TW":"未能完成操作，請重試。","ja":"操作を完了できませんでした。もう一度お試しください。","ko":"작업을 완료할 수 없습니다. 다시 시도하세요."},
     "ui.machines": {"en-US": "Machines", "zh-CN": "机器", "zh-TW": "機器", "ja": "マシン", "ko": "머신"},
     "ui.providers": {"en-US": "Providers", "zh-CN": "服务商", "zh-TW": "服務商", "ja": "プロバイダー", "ko": "제공업체"},
-    "ui.providers_empty": {"en-US":"Add a provider to use models.","en-GB":"Add a provider to use models.","zh-CN":"添加服务商后即可使用模型。","zh-TW":"新增服務商後即可使用模型。","ja":"プロバイダを追加するとモデルを利用できます。","ko":"공급자를 추가하면 모델을 사용할 수 있습니다."},
+    "ui.providers_empty_title": {"en-US":"No model providers yet","en-GB":"No model providers yet","zh-CN":"尚未添加模型服务商","zh-TW":"尚未新增模型服務商","ja":"モデルプロバイダーがありません","ko":"모델 공급자가 없습니다"},
+    "ui.providers_empty": {"en-US":"Add an account or API key to use models.","en-GB":"Add an account or API key to use models.","zh-CN":"添加账号或 API 密钥后即可使用模型。","zh-TW":"新增帳號或 API 金鑰後即可使用模型。","ja":"アカウントまたは API キーを追加するとモデルを利用できます。","ko":"계정 또는 API 키를 추가하면 모델을 사용할 수 있습니다."},
     "ui.providers_sign_in": {"en-US":"Sign in to an agent","zh-CN":"登录智能体","zh-TW":"登入智慧代理","ja":"エージェントにサインイン","ko":"에이전트에 로그인"},
     "ui.providers_unavailable": {"en-US":"Could not refresh usage. Try again shortly.","zh-CN":"暂时无法刷新用量，请稍后重试。","zh-TW":"暫時無法重新整理用量，請稍後再試。","ja":"使用量を更新できません。しばらくしてからお試しください。","ko":"사용량을 새로 고칠 수 없습니다. 잠시 후 다시 시도하세요."},
     "ui.provider_remaining": {"en-US":"{percent}% left","zh-CN":"剩余 {percent}%","zh-TW":"剩餘 {percent}%","ja":"残り {percent}%","ko":"{percent}% 남음"},
@@ -489,6 +525,13 @@
     "desktop.computer_ended": {"en-US": "Screen sharing ended", "zh-CN": "屏幕共享已结束"},
     "desktop.computer_minimize": {"en-US": "Minimize", "zh-CN": "最小化"},
     "desktop.notification_sounds": {"en-US": "Message notification sound", "zh-CN": "消息通知音"},
+    "desktop.custom_sound": {"en-US": "Custom sound file", "zh-CN": "自定义音频文件"},
+    "desktop.custom_sound_default": {"en-US": "fennec-task-done (default)", "zh-CN": "fennec-task-done（默认）"},
+    "desktop.custom_sound_preview": {"en-US": "Preview", "zh-CN": "试听"},
+    "desktop.custom_sound_choose": {"en-US": "Choose…", "zh-CN": "选择…"},
+    "desktop.custom_sound_reset": {"en-US": "Restore default", "zh-CN": "恢复默认"},
+    "desktop.custom_sound_prompt": {"en-US": "Choose", "zh-CN": "选择"},
+    "desktop.custom_sound_invalid": {"en-US": "Choose an MP3, WAV, M4A or AIFF file under 20 MB", "zh-CN": "请选择 20 MB 以内的 MP3、WAV、M4A 或 AIFF 文件"},
     "desktop.on": {"en-US": "On", "zh-CN": "开启"},
     "desktop.off": {"en-US": "Off", "zh-CN": "关闭"},
     "desktop.idle": {"en-US": "Idle", "zh-CN": "空闲"},
@@ -539,7 +582,7 @@
     "desktop.key": {"en-US": "Key", "zh-CN": "编号前缀"},
     "desktop.key_hint": {"en-US": "Requests are numbered {key}-1, {key}-2, …", "zh-CN": "请求编号为 {key}-1、{key}-2…"},
     "desktop.key_taken": {"en-GB":"Another workspace already uses this key (deleted workspaces keep theirs). Choose a different one.","en-US":"Another workspace already uses this key (deleted workspaces keep theirs). Choose a different one.","zh-CN":"这个编号前缀已被其他工作区使用（已删除的工作区也会保留前缀），请换一个。"},
-    "desktop.name_taken": {"en-GB":"Another workspace already uses this name. Choose a different one.","en-US":"Another workspace already uses this name. Choose a different one.","zh-CN":"这个名称已被其他工作区使用，请换一个。"},
+    "desktop.name_taken": {"en-GB":"Another workspace already uses this name. Choose a different one","en-US":"Another workspace already uses this name. Choose a different one","zh-CN":"这个名称已被其他工作区使用，请换一个"},
     "desktop.loading": {"en-US": "Loading…", "zh-CN": "加载中…"},
     "desktop.load_failed": {"en-US": "Can't load right now", "zh-CN": "暂时无法加载"},
     "desktop.minutes": {"en-US": "{n}m", "zh-CN": "{n} 分钟"},
@@ -740,7 +783,7 @@
     "desktop.thread_overview": {"en-US": "Overview", "zh-CN": "概览"},
     "desktop.thread_session": {"en-US": "Session", "zh-CN": "会话"},
     "desktop.thread_brief": {"en-US": "Request written for the agent", "zh-CN": "写给智能体的需求"},
-    "desktop.thread_working": {"en-US": "{agent} is working…", "zh-CN": "{agent} 正在处理…"},
+    "desktop.thread_working": {"en-US": "{agent} is working", "zh-CN": "{agent} 正在处理"},
     "desktop.thread_failed_no_session": {"en-US": "{ref} failed, so it has no session output to show", "zh-CN": "{ref} 已失败，没有可以显示的会话输出", "zh-TW": "{ref} 已失敗，沒有可以顯示的工作階段輸出", "ja": "{ref} は失敗したため、表示できるセッション出力はありません", "ko": "{ref} 실패로 표시할 세션 출력이 없습니다"},
     "desktop.thread_done_no_session": {"en-US": "{ref} is done and has no session left to show", "zh-CN": "{ref} 已完成，没有可以显示的会话", "zh-TW": "{ref} 已完成，沒有可以顯示的工作階段", "ja": "{ref} は完了しており、表示できるセッションはありません", "ko": "{ref} 완료되어 표시할 세션이 없습니다"},
     "desktop.thread_not_started": {"en-US": "{ref} hasn't started yet, so it has no session to open", "zh-CN": "{ref} 还没开始，暂时没有可以打开的会话"},
@@ -873,11 +916,11 @@
     },
     "desktop.delivering": {"en-US": "Delivering", "zh-CN": "待交付"},
     "desktop.written_by": {"en-US": "Written by", "zh-CN": "作者"},
-    "ios.projects": {"en-US": "Projects", "zh-CN": "项目"},
-    "ios.project_demo_only": {"en-US": "Not available in the demo", "zh-CN": "演示模式下不可用"},
+    "ios.workspaces": {"en-US": "Workspaces", "zh-CN": "工作区"},
+    "ios.workspace_demo_only": {"en-US": "Not available in the demo", "zh-CN": "演示模式下不可用"},
     "ios.marked_done": {"en-US": "Marked done", "zh-CN": "已标记完成"},
     "ios.undo": {"en-US": "Undo", "zh-CN": "撤销"},
-    "ios.projects_stale": {"en-US": "Last synced {age} ago · statuses may be out of date", "zh-CN": "{age}前同步 · 状态可能不是最新的"},
+    "ios.workspaces_stale": {"en-US": "Last synced {age} ago · statuses may be out of date", "zh-CN": "{age}前同步 · 状态可能不是最新的"},
     "ios.link_to_request": {"en-US": "Link to request…", "zh-CN": "关联到请求…"},
     "ios.link_title": {"en-US": "Link {ref}", "zh-CN": "关联 {ref}"},
     "ios.copy_reference": {"en-US": "Copy {ref}", "zh-CN": "复制 {ref}"},
@@ -1253,6 +1296,22 @@
       "en-US": "No QR code in that image.",
       "zh-CN": "这张图片中没有二维码。"
     },
+    "ios.pairing_open_again": {
+      "en-US": "No page in the browser? Click Open again on your Mac",
+      "zh-CN": "浏览器里没有授权页？在 Mac 上点击“重新打开”"
+    },
+    "ios.pairing_no_network": {
+      "en-US": "Can't reach Runta. Check this iPhone's internet connection",
+      "zh-CN": "无法连接 Runta，请检查这台 iPhone 的网络连接"
+    },
+    "ios.pairing_no_response": {
+      "en-US": "Runta isn't responding. Cancel and scan again in a few minutes",
+      "zh-CN": "Runta 暂时没有响应，请取消后过几分钟再扫一次"
+    },
+    "ios.pairing_expired": {
+      "en-US": "This code expired. Click Retry on your Mac and scan the new code",
+      "zh-CN": "二维码已过期。请在 Mac 上点击“重试”，再扫新的二维码"
+    },
     "ui.ok": {
       "en-US": "OK",
       "ja": "OK",
@@ -1309,8 +1368,8 @@
       "zh-CN": "1 个会话"
     },
     "ios.provider": {
-      "en-US": "Provider",
-      "zh-CN": "提供方"
+      "en-US": "Models",
+      "zh-CN": "模型"
     },
     "ios.sending": {
       "en-US": "Sending",
@@ -1439,6 +1498,14 @@
       "zh-TW": "匯出日誌",
       "ja": "ログを書き出す",
       "ko": "로그 내보내기"
+    },
+    "ui.report_issue": {
+      "en-US": "Report an issue",
+      "en-GB": "Report an issue",
+      "zh-CN": "报告问题",
+      "zh-TW": "回報問題",
+      "ja": "問題を報告",
+      "ko": "문제 신고"
     },
     "ui.share_analytics": {
       "en-US": "Share analytics",
@@ -1705,11 +1772,11 @@
       "zh-TW": "本機存取請求"
     },
     "ui.about_magpie": {
-      "en-US": "About Magpie",
-      "ja": "Magpie について",
-      "ko": "Magpie 소개",
-      "zh-CN": "关于 Magpie",
-      "zh-TW": "關於 Magpie"
+      "en-US": "About model providers",
+      "ja": "モデルプロバイダーについて",
+      "ko": "모델 공급자 정보",
+      "zh-CN": "关于模型服务商",
+      "zh-TW": "關於模型服務商"
     },
     "ui.account": {
       "en-US": "Account",
@@ -1768,11 +1835,11 @@
       "zh-TW": "智慧代理"
     },
     "ui.agents_installed_magpie_setup_pending": {
-      "en-US": "Agents installed; Magpie setup pending",
-      "ja": "インストール完了・Magpie 設定待ち",
-      "ko": "에이전트 설치됨 · Magpie 설정 대기 중",
-      "zh-CN": "智能体已安装，等待配置 Magpie",
-      "zh-TW": "智慧代理已安裝，等待設定 Magpie"
+      "en-US": "Waiting for model gateway configuration",
+      "ja": "モデルゲートウェイの設定待ち",
+      "ko": "모델 게이트웨이 설정 대기 중",
+      "zh-CN": "等待配置大模型网关",
+      "zh-TW": "等待設定大模型閘道"
     },
     "ui.all_sessions_files_and_data_on_this_cloud_computer_will_be_permanently_deleted": {
       "en-US": "All sessions, files, and data on this cloud computer will be permanently deleted.",
@@ -1782,11 +1849,12 @@
       "zh-TW": "雲電腦中的所有工作階段、檔案和資料都將永久刪除。"
     },
     "ui.allocating_cloud_computer": {
-      "en-US": "Allocating cloud computer",
-      "ja": "クラウドコンピューターを確保中",
-      "ko": "클라우드 컴퓨터 할당 중",
-      "zh-CN": "正在分配云电脑",
-      "zh-TW": "正在配置雲端電腦"
+      "en-GB": "Creating your cloud computer",
+      "en-US": "Creating your cloud computer",
+      "ja": "クラウドコンピューターを作成中",
+      "ko": "클라우드 컴퓨터 생성 중",
+      "zh-CN": "正在创建云电脑",
+      "zh-TW": "正在建立雲端電腦"
     },
     "ui.allow_in_system_settings": {
       "en-US": "Allow in System Settings",
@@ -1922,11 +1990,12 @@
       "zh-TW": "無法讀取本機模型"
     },
     "ui.checking_cloud_agents": {
-      "en-US": "Checking cloud agents",
-      "ja": "クラウドエージェントを確認中",
-      "ko": "큼라우드 에이전트 확인 중",
-      "zh-CN": "正在确认云端智能体",
-      "zh-TW": "正在確認雲端智慧代理"
+      "en-GB": "Checking cloud tools",
+      "en-US": "Checking cloud tools",
+      "ja": "クラウドツールを確認中",
+      "ko": "클라우드 도구 확인 중",
+      "zh-CN": "正在检查云端工具",
+      "zh-TW": "正在檢查雲端工具"
     },
     "ui.checking_latest_cloud_versions": {
       "en-US": "Checking latest cloud versions",
@@ -1963,6 +2032,13 @@
       "zh-CN": "选择模型",
       "zh-TW": "選擇模型"
     },
+    "ui.cloud_models_empty_sign_in": {"en-US":"No models on the cloud computer yet. Sign in to {agent} on the cloud computer or add models","en-GB":"No models on the cloud computer yet. Sign in to {agent} on the cloud computer or add models","zh-CN":"云电脑上还没有可用模型。请在云电脑上登录 {agent} 或添加模型","zh-TW":"雲端電腦上還沒有可用模型。請在雲端電腦登入 {agent} 或新增模型","ja":"クラウドコンピューターで使えるモデルがまだありません。クラウドで {agent} にサインインするか、モデルを追加してください","ko":"클라우드 컴퓨터에 아직 사용할 수 있는 모델이 없습니다. 클라우드에서 {agent}에 로그인하거나 모델을 추가하세요"},
+    "ui.cloud_models_empty_import": {"en-US":"No models on the cloud computer yet. Import your {agent} sign-in from this Mac, sign in on the cloud computer, or add models","en-GB":"No models on the cloud computer yet. Import your {agent} sign-in from this Mac, sign in on the cloud computer, or add models","zh-CN":"云电脑上还没有可用模型。请从这台 Mac 导入 {agent} 的登录、在云电脑上登录，或添加模型","zh-TW":"雲端電腦上還沒有可用模型。請從這台 Mac 匯入 {agent} 的登入、在雲端電腦登入，或新增模型","ja":"クラウドコンピューターで使えるモデルがまだありません。この Mac から {agent} のサインインを取り込むか、クラウドでサインインするか、モデルを追加してください","ko":"클라우드 컴퓨터에 아직 사용할 수 있는 모델이 없습니다. 이 Mac에서 {agent} 로그인을 가져오거나, 클라우드에서 로그인하거나, 모델을 추가하세요"},
+    "ui.cloud_models_pending_import": {"en-US":"Your {agent} sign-in was imported, but the cloud computer has not listed its models yet. Try again in a minute. If it keeps failing, sign in to {agent} again on this Mac","en-GB":"Your {agent} sign-in was imported, but the cloud computer has not listed its models yet. Try again in a minute. If it keeps failing, sign in to {agent} again on this Mac","zh-CN":"{agent} 的登录已导入，但云电脑还没有列出它的模型。请一分钟后重试；如果仍然失败，请在这台 Mac 上重新登录 {agent}","zh-TW":"{agent} 的登入已匯入，但雲端電腦還沒有列出它的模型。請一分鐘後重試；如果仍然失敗，請在這台 Mac 上重新登入 {agent}","ja":"{agent} のサインインは取り込みましたが、クラウドコンピューターにまだモデルが表示されていません。1 分ほどしてからもう一度お試しください。解決しない場合は、この Mac で {agent} にサインインし直してください","ko":"{agent} 로그인을 가져왔지만 클라우드 컴퓨터에 아직 모델이 표시되지 않습니다. 1분 후 다시 시도하세요. 계속 실패하면 이 Mac에서 {agent}에 다시 로그인하세요"},
+    "ui.agent_toggle_models_pending": {"en-US":"Sign-in imported, but its models are not listed yet. Try again in a minute","en-GB":"Sign-in imported, but its models are not listed yet. Try again in a minute","zh-CN":"登录已导入，但模型还没有列出，请一分钟后重试","zh-TW":"登入已匯入，但模型還沒有列出，請一分鐘後重試","ja":"サインインは取り込みましたが、モデルがまだ表示されていません。1 分ほどしてからもう一度お試しください","ko":"로그인을 가져왔지만 모델이 아직 표시되지 않습니다. 1분 후 다시 시도하세요"},
+    "ui.import_from_this_mac": {"en-US":"Import from this Mac","en-GB":"Import from this Mac","zh-CN":"从这台 Mac 导入","zh-TW":"從這台 Mac 匯入","ja":"この Mac から取り込む","ko":"이 Mac에서 가져오기"},
+    "ui.cloud_models_empty": {"en-US":"No models on the cloud computer yet. Add models","en-GB":"No models on the cloud computer yet. Add models","zh-CN":"云电脑上还没有可用模型。请添加模型","zh-TW":"雲端電腦上還沒有可用模型。請新增模型","ja":"クラウドコンピューターで使えるモデルがまだありません。モデルを追加してください","ko":"클라우드 컴퓨터에 아직 사용할 수 있는 모델이 없습니다. 모델을 추가하세요"},
+    "ui.cloud_models_failed": {"en-US":"Couldn't load models from the cloud computer","en-GB":"Couldn't load models from the cloud computer","zh-CN":"无法从云电脑读取模型列表","zh-TW":"無法從雲端電腦讀取模型列表","ja":"クラウドコンピューターからモデルを読み込めませんでした","ko":"클라우드 컴퓨터에서 모델을 불러오지 못했습니다"},
     "ui.choose_any_model_for_your_cloud_agents": {
       "en-US": "Choose any model for your cloud agents",
       "ja": "クラウドエージェントのモデルを自由に選べます",
@@ -1991,6 +2067,19 @@
       "zh-CN": "取消",
       "zh-TW": "取消"
     },
+    "ui.cloud_consent_title": {"en-US":"{agent} will run on your cloud computer","en-GB":"{agent} will run on your cloud computer","zh-CN":"{agent} 将在云电脑上运行","zh-TW":"{agent} 將在雲端電腦上執行","ja":"{agent} はクラウドコンピュータで実行されます","ko":"{agent}은(는) 클라우드 컴퓨터에서 실행됩니다"},
+    "ui.cloud_consent_body": {"en-US":"Keeps running while your Mac sleeps or is offline","en-GB":"Keeps running while your Mac sleeps or is offline","zh-CN":"Mac 睡眠或断网时，它也会继续运行","zh-TW":"Mac 睡眠或斷網時，它也會繼續執行","ja":"Macがスリープ中やオフラインでも実行を続けます","ko":"Mac이 잠자기 상태이거나 오프라인이어도 계속 실행됩니다"},
+    "ui.cloud_consent_continue": {"en-US":"Continue","en-GB":"Continue","zh-CN":"继续","zh-TW":"繼續","ja":"続行","ko":"계속"},
+    "ui.cloud_consent_switch_back": {"en-US":"Switch back to This Mac","en-GB":"Switch back to This Mac","zh-CN":"改回本机运行","zh-TW":"改回本機執行","ja":"このMacに戻す","ko":"이 Mac으로 되돌리기"},
+    "ui.cloud_consent_switch_back_hint": {"en-US":"Switch back anytime: {path}","en-GB":"Switch back anytime: {path}","zh-CN":"之后可以在这里切回本机：{path}","zh-TW":"之後可以在這裡切回本機：{path}","ja":"いつでもここで戻せます：{path}","ko":"언제든 여기서 되돌릴 수 있습니다: {path}"},
+    "ui.cloud_consent_menu_bar": {"en-US":"Menu bar","en-GB":"Menu bar","zh-CN":"菜单栏","zh-TW":"選單列","ja":"メニューバー","ko":"메뉴 막대"},
+    "ui.cloud_consent_turn_off": {"en-US":"turn off {name}","en-GB":"turn off {name}","zh-CN":"关闭{name}","zh-TW":"關閉{name}","ja":"{name}をオフ","ko":"{name} 끄기"},
+    "ui.cloud_consent_runta_cloud": {"en-US":"Runta Cloud","en-GB":"Runta Cloud","zh-CN":"Runta Cloud","zh-TW":"Runta Cloud","ja":"Runta Cloud","ko":"Runta Cloud"},
+    "ui.cloud_consent_keys": {"en-US":"↑↓ Select · Enter Confirm · Esc Quit","en-GB":"↑↓ Select · Enter Confirm · Esc Quit","zh-CN":"↑↓ 选择 · Enter 确认 · Esc 退出","zh-TW":"↑↓ 選擇 · Enter 確認 · Esc 退出","ja":"↑↓ 選択 · Enter 確定 · Esc 終了","ko":"↑↓ 선택 · Enter 확인 · Esc 종료"},
+    "ui.cloud_consent_choose": {"en-US":"Choose [1]","en-GB":"Choose [1]","zh-CN":"请选择 [1]","zh-TW":"請選擇 [1]","ja":"選択 [1]","ko":"선택 [1]"},
+    "ui.cloud_consent_switched": {"en-US":"{agent} now runs on This Mac","en-GB":"{agent} now runs on This Mac","zh-CN":"{agent} 已改为在本机运行","zh-TW":"{agent} 已改為在本機執行","ja":"{agent} はこのMacで実行されるようになりました","ko":"이제 {agent}은(는) 이 Mac에서 실행됩니다"},
+    "ui.cloud_consent_switch_unsaved": {"en-US":"Couldn't turn off Run in cloud. {agent} runs on This Mac this time","en-GB":"Couldn't turn off Run in cloud. {agent} runs on This Mac this time","zh-CN":"云端运行没能关闭，本次在本机运行 {agent}","zh-TW":"雲端執行未能關閉，本次在本機執行 {agent}","ja":"「クラウドで実行」をオフにできませんでした。今回は {agent} をこのMacで実行します","ko":"클라우드에서 실행을 끄지 못했습니다. 이번에는 이 Mac에서 {agent}을(를) 실행합니다"},
+    "ui.cloud_consent_not_started": {"en-US":"Not started","en-GB":"Not started","zh-CN":"未启动","zh-TW":"未啟動","ja":"開始していません","ko":"시작하지 않았습니다"},
     "ui.cloud_computer": {
       "en-US": "Cloud computer",
       "ja": "クラウドコンピューター",
@@ -2170,20 +2259,20 @@
       "zh-TW": "重新連線 ChatGPT？"
     },
     "ui.chatgpt_reconnect_with_magpie": {
-      "en-GB": "ChatGPT will reconnect to the cloud computer through Magpie, interrupting every conversation in progress",
-      "en-US": "ChatGPT will reconnect to the cloud computer through Magpie, interrupting every conversation in progress",
-      "ja": "ChatGPT は Magpie 経由でクラウドコンピューターに再接続し、進行中の会話はすべて中断されます",
-      "ko": "ChatGPT가 Magpie를 통해 클라우드 컴퓨터에 다시 연결되며, 진행 중인 모든 대화가 중단됩니다",
-      "zh-CN": "ChatGPT 将通过 Magpie 重新连接云电脑，所有正在进行的会话都会中断，是否继续？",
-      "zh-TW": "ChatGPT 將透過 Magpie 重新連線雲端電腦，所有進行中的對話都會中斷，是否繼續？"
+      "en-GB": "ChatGPT will reconnect to the cloud computer, interrupting every conversation in progress",
+      "en-US": "ChatGPT will reconnect to the cloud computer, interrupting every conversation in progress",
+      "ja": "ChatGPT は クラウドコンピューターに再接続し、進行中の会話はすべて中断されます",
+      "ko": "ChatGPT가 클라우드 컴퓨터에 다시 연결되며, 진행 중인 모든 대화가 중단됩니다",
+      "zh-CN": "ChatGPT 将重新连接云电脑，所有正在进行的会话都会中断，是否继续？",
+      "zh-TW": "ChatGPT 將重新連線雲端電腦，所有進行中的對話都會中斷，是否繼續？"
     },
     "ui.chatgpt_reconnect_without_magpie": {
-      "en-GB": "ChatGPT will reconnect to the cloud computer without Magpie, interrupting every conversation in progress",
-      "en-US": "ChatGPT will reconnect to the cloud computer without Magpie, interrupting every conversation in progress",
-      "ja": "ChatGPT は Magpie を使わずにクラウドコンピューターに再接続し、進行中の会話はすべて中断されます",
-      "ko": "ChatGPT가 Magpie 없이 클라우드 컴퓨터에 다시 연결되며, 진행 중인 모든 대화가 중단됩니다",
-      "zh-CN": "ChatGPT 将不经过 Magpie 重新连接云电脑，所有正在进行的会话都会中断，是否继续？",
-      "zh-TW": "ChatGPT 將不經過 Magpie 重新連線雲端電腦，所有進行中的對話都會中斷，是否繼續？"
+      "en-GB": "ChatGPT will reconnect to the cloud computer, interrupting every conversation in progress",
+      "en-US": "ChatGPT will reconnect to the cloud computer, interrupting every conversation in progress",
+      "ja": "ChatGPT は クラウドコンピューターに再接続し、進行中の会話はすべて中断されます",
+      "ko": "ChatGPT가 클라우드 컴퓨터에 다시 연결되며, 진행 중인 모든 대화가 중단됩니다",
+      "zh-CN": "ChatGPT 将重新连接云电脑，所有正在进行的会话都会中断，是否继续？",
+      "zh-TW": "ChatGPT 將重新連線雲端電腦，所有進行中的對話都會中斷，是否繼續？"
     },
     "ui.codex_desktop_restart_title": {
       "en-GB": "Restart ChatGPT?",
@@ -2231,11 +2320,12 @@
       "zh-TW": "正在設定智慧代理模型"
     },
     "ui.configuring_model_plugins": {
-      "en-US": "Configuring model plugins",
-      "ja": "モデルプラグインを設定中",
-      "ko": "모델 플러그인 설정 중",
-      "zh-CN": "正在配置模型插件",
-      "zh-TW": "正在設定模型外掛"
+      "en-GB": "Preparing cloud tools",
+      "en-US": "Preparing cloud tools",
+      "ja": "クラウドツールを準備中",
+      "ko": "클라우드 도구 준비 중",
+      "zh-CN": "正在准备云端工具",
+      "zh-TW": "正在準備雲端工具"
     },
     "ui.confirm_this_code_in_your_browser": {
       "en-US": "Confirm this code in your browser: ",
@@ -2511,11 +2601,12 @@
       "zh-TW": "正在偵測智慧代理版本"
     },
     "ui.discovering_available_agents": {
-      "en-US": "Discovering available agents",
-      "ja": "利用可能なエージェントを検出中",
-      "ko": "사용 가능한 에이전트 확인 중",
-      "zh-CN": "正在发现可用智能体",
-      "zh-TW": "正在發現可用智慧代理"
+      "en-GB": "Checking installed tools",
+      "en-US": "Checking installed tools",
+      "ja": "インストール済みツールを確認中",
+      "ko": "설치된 도구 확인 중",
+      "zh-CN": "正在检查已安装的工具",
+      "zh-TW": "正在檢查已安裝的工具"
     },
     "ui.disk": {
       "en-US": "Disk",
@@ -2560,11 +2651,12 @@
       "zh-TW": "雲端電腦準備失敗"
     },
     "ui.environment_started_agent_installation_pending": {
-      "en-US": "Environment started; agent installation pending",
-      "ja": "環境起動済み・エージェントのインストール待ち",
-      "ko": "환경 시작됨 · 에이전트 설치 대기 중",
-      "zh-CN": "环境已启动，等待安装智能体",
-      "zh-TW": "環境已啟動，等待安裝智慧代理"
+      "en-GB": "Cloud computer started; installing tools",
+      "en-US": "Cloud computer started; installing tools",
+      "ja": "クラウドコンピューターを起動しました・ツールをインストール中",
+      "ko": "클라우드 컴퓨터 시작됨 · 도구 설치 중",
+      "zh-CN": "云电脑已启动，正在安装工具",
+      "zh-TW": "雲端電腦已啟動，正在安裝工具"
     },
     "ui.error": {
       "en-US": "Error",
@@ -2637,18 +2729,19 @@
       "zh-TW": "正在安裝 Codex"
     },
     "ui.installing_magpie": {
-      "en-US": "Installing Magpie",
-      "ja": "Magpie をインストール中",
-      "ko": "Magpie 설치 중",
-      "zh-CN": "正在安装 Magpie",
-      "zh-TW": "正在安裝 Magpie"
-    },
-    "ui.installing_model_gateway": {
       "en-US": "Installing model gateway",
       "ja": "モデルゲートウェイをインストール中",
       "ko": "모델 게이트웨이 설치 중",
       "zh-CN": "正在安装大模型网关",
       "zh-TW": "正在安裝大模型閘道"
+    },
+    "ui.installing_model_gateway": {
+      "en-GB": "Installing cloud tools",
+      "en-US": "Installing cloud tools",
+      "ja": "クラウドツールをインストール中",
+      "ko": "클라우드 도구 설치 중",
+      "zh-CN": "正在安装云端工具",
+      "zh-TW": "正在安裝雲端工具"
     },
     "ui.installing_opencode": {
       "en-US": "Installing OpenCode",
@@ -2749,11 +2842,12 @@
       "zh-TW": "正在載入…"
     },
     "ui.loading_model_configuration": {
-      "en-US": "Loading model configuration",
-      "ja": "モデル設定を読み込み中",
-      "ko": "모델 설정 불러오는 중",
-      "zh-CN": "正在读取模型配置",
-      "zh-TW": "正在讀取模型設定"
+      "en-GB": "Preparing cloud tools",
+      "en-US": "Preparing cloud tools",
+      "ja": "クラウドツールを準備中",
+      "ko": "클라우드 도구 준비 중",
+      "zh-CN": "正在准备云端工具",
+      "zh-TW": "正在準備雲端工具"
     },
     "ui.loading_settings": {
       "en-US": "Loading settings",
@@ -2770,11 +2864,11 @@
       "zh-TW": "未找到本機模型閘道"
     },
     "ui.magpie_is_a_local_ai_gateway_for_connecting_agents_to_different_model_providers_and_switch": {
-      "en-US": "Magpie is a local AI gateway for connecting agents to different model providers and switching models for your cloud agents",
-      "ja": "Magpie はエージェントをさまざまなモデルプロバイダーに接続するローカル AI ゲートウェイです。クラウドエージェントで使うモデルを選択・切り替えできます。",
-      "ko": "Magpie는 에이전트를 여러 모델 제공업체에 연결하는 로컬 AI 게이트웨이입니다. 클라우드 에이전트에서 사용할 모델을 선택하고 전환할 수 있습니다.",
-      "zh-CN": "Magpie 是一个本地 AI 网关，可将智能体连接到不同的模型服务，并为云端智能体选择和切换模型",
-      "zh-TW": "Magpie 是一個本地 AI 閘道，可將智慧代理連接到不同的模型服務，並為雲端智慧代理選擇和切換模型"
+      "en-US": "Connect agents to different model providers and switch models for your cloud agents",
+      "ja": "エージェントをさまざまなモデルプロバイダーに接続し、クラウドエージェントのモデルを切り替えます",
+      "ko": "에이전트를 여러 모델 공급자에 연결하고 클라우드 에이전트의 모델을 전환합니다",
+      "zh-CN": "连接不同的模型服务商，为云端智能体切换模型",
+      "zh-TW": "連接不同的模型服務商，為雲端智慧代理切換模型"
     },
     "ui.memory": {
       "en-US": "Memory",
@@ -2784,11 +2878,12 @@
       "zh-TW": "記憶體"
     },
     "ui.migrating_model_credentials": {
-      "en-US": "Migrating model credentials",
-      "ja": "モデル認証情報を移行中",
-      "ko": "모델 인증 정보 이전 중",
-      "zh-CN": "正在迁移模型凭据",
-      "zh-TW": "正在移轉模型憑證"
+      "en-GB": "Getting your cloud computer ready",
+      "en-US": "Getting your cloud computer ready",
+      "ja": "クラウドコンピューターの準備を進めています",
+      "ko": "클라우드 컴퓨터 준비 중",
+      "zh-CN": "正在准备你的云电脑",
+      "zh-TW": "正在準備你的雲端電腦"
     },
     "ui.model": {
       "en-US": "Model",
@@ -2931,11 +3026,89 @@
       "zh-TW": "本機尚未設定模型憑證"
     },
     "ui.no_model_providers_configured": {
-      "en-US": "No model providers configured",
-      "ja": "モデルサービスが未設定です",
-      "ko": "설정된 모델 서비스가 없습니다",
-      "zh-CN": "尚未配置模型服务",
-      "zh-TW": "尚未設定模型服務"
+      "en-US": "No models configured",
+      "ja": "モデルが未設定です",
+      "ko": "설정된 모델이 없습니다",
+      "zh-CN": "尚未配置模型",
+      "zh-TW": "尚未設定模型"
+    },
+    "ui.show_more_agents": {
+      "en-US": "Show {count} more",
+      "ja": "他 {count} 件を表示",
+      "ko": "{count}개 더 보기",
+      "zh-CN": "展开其余 {count} 个",
+      "zh-TW": "展開其餘 {count} 個"
+    },
+    "ui.show_less_agents": {
+      "en-US": "Show less",
+      "ja": "折りたたむ",
+      "ko": "접기",
+      "zh-CN": "收起",
+      "zh-TW": "收合"
+    },
+    "ui.enable_agent_title": {
+      "en-US": "Run {agent} in cloud?",
+      "ja": "{agent} をクラウドで実行しますか？",
+      "ko": "{agent}을(를) 클라우드에서 실행할까요?",
+      "zh-CN": "在云端运行 {agent}？",
+      "zh-TW": "在雲端執行 {agent}？"
+    },
+    "ui.enable_agent_confirm": {
+      "en-US": "Confirm",
+      "ja": "確認",
+      "ko": "확인",
+      "zh-CN": "确认",
+      "zh-TW": "確認"
+    },
+    "ui.enable_agent_effect_sync": {"en-US": "Sync only {agent}’s model provider credentials from local sign-in or saved providers to your cloud computer", "zh-CN": "仅将 {agent} 对应的模型服务商凭据从本地登录或已保存的服务商同步到云电脑", "zh-TW": "僅將 {agent} 對應的模型服務商憑證從本機登入或已儲存的服務商同步到雲端電腦", "ja": "ローカルのログインまたは保存済みプロバイダーから {agent} のモデルプロバイダー認証情報のみをクラウドに同期します", "ko": "로컬 로그인 또는 저장된 공급자에서 {agent}의 모델 공급자 자격 증명만 클라우드 컴퓨터에 동기화합니다", "en-GB": "Sync only {agent}’s model provider credentials from local sign-in or saved providers to your cloud computer"},
+    "ui.enable_agent_effect_sessions": {
+      "en-US": "Future {command} commands will start new agent sessions on your cloud computer",
+      "ja": "今後の {command} コマンドはすべてクラウドコンピュータで新しいセッションを開始します",
+      "ko": "이후 모든 {command} 명령은 클라우드 컴퓨터에서 새 에이전트 세션을 시작합니다",
+      "zh-CN": "之后所有 {command} 命令都会在云电脑里启动新的智能体会话",
+      "zh-TW": "之後所有 {command} 命令都會在雲端電腦裡啟動新的智慧代理工作階段"
+    },
+    "ui.disabled_agents": {
+      "en-US": "Disabled",
+      "ja": "無効",
+      "ko": "비활성화됨",
+      "zh-CN": "已禁用",
+      "zh-TW": "已停用"
+    },
+    "ui.agent_turning_on": {"en-US":"Enabling…","zh-CN":"启用中…","zh-TW":"啟用中…","ja":"有効にしています…","ko":"활성화하는 중…"},
+    "ui.agent_turning_off": {"en-US":"Disabling…","zh-CN":"禁用中…","zh-TW":"停用中…","ja":"無効にしています…","ko":"비활성화하는 중…"},
+    "ui.agent_toggle_failed": {"en-US":"Couldn't finish. Try again","zh-CN":"没有完成，请重试","zh-TW":"沒有完成，請重試","ja":"完了できませんでした。もう一度お試しください","ko":"완료하지 못했습니다. 다시 시도하세요"},
+    "ui.agent_toggle_sign_in_first": {"en-US":"Sign in to the agent on this Mac first, then try again","zh-CN":"请先在这台 Mac 上登录该 agent，再重试","zh-TW":"請先在這台 Mac 上登入該 agent，再重試","ja":"先にこの Mac でエージェントにサインインしてから、もう一度お試しください","ko":"먼저 이 Mac에서 에이전트에 로그인한 뒤 다시 시도하세요"},
+    "ui.agent_toggle_import_unsupported": {"en-US":"Couldn't import this sign-in automatically. Add the provider in Providers","zh-CN":"无法自动导入该登录，请在服务商中添加","zh-TW":"無法自動匯入該登入，請在服務商中新增","ja":"このサインインは自動でインポートできません。プロバイダーで追加してください","ko":"이 로그인은 자동으로 가져올 수 없습니다. 공급자에서 추가하세요"},
+    "ui.agent_toggle_not_ready": {"en-US":"Fennec is still starting. Try again in a moment","zh-CN":"Fennec 仍在启动，请稍后重试","zh-TW":"Fennec 仍在啟動，請稍後重試","ja":"Fennec を起動中です。しばらくしてからもう一度お試しください","ko":"Fennec이 아직 시작 중입니다. 잠시 후 다시 시도하세요"},
+    "ui.agent_toggle_remove_failed": {"en-US":"Disabled, but its credentials couldn't be removed from the cloud computer. Remove them in Providers","zh-CN":"已禁用，但没能从云电脑删除它的凭据。请在服务商中移除","zh-TW":"已停用，但沒能從雲端電腦刪除它的憑證。請在服務商中移除","ja":"無効にしましたが、クラウドコンピューターから認証情報を削除できませんでした。プロバイダーで削除してください","ko":"비활성화했지만 클라우드 컴퓨터에서 자격 증명을 삭제하지 못했습니다. 공급자에서 삭제하세요"},
+    "ui.disable_agent_title": {
+      "en-US": "Disable {agent}?",
+      "ja": "{agent} を無効にしますか？",
+      "ko": "{agent}을(를) 비활성화할까요?",
+      "zh-CN": "禁用 {agent}？",
+      "zh-TW": "停用 {agent}？"
+    },
+    "ui.disable_agent_body": {
+      "en-US": "Stops all cloud sessions running for {agent}",
+      "ja": "クラウドで実行中の {agent} セッションをすべて終了します",
+      "ko": "클라우드에서 실행 중인 {agent} 세션을 모두 종료합니다",
+      "zh-CN": "将终止 {agent} 在云端运行的所有会话",
+      "zh-TW": "將終止 {agent} 在雲端執行的所有工作階段"
+    },
+    "ui.disable_agent_confirm": {
+      "en-US": "Confirm",
+      "ja": "確認",
+      "ko": "확인",
+      "zh-CN": "确认",
+      "zh-TW": "確認"
+    },
+    "ui.no_agents_on_mac": {
+      "en-US": "No coding agents on this Mac yet",
+      "ja": "このMacにはまだコーディングエージェントがありません",
+      "ko": "이 Mac에는 아직 코딩 에이전트가 없습니다",
+      "zh-CN": "这台 Mac 上还没有编程智能体",
+      "zh-TW": "這台 Mac 上還沒有程式設計代理"
     },
     "ui.not_installed": {
       "en-US": "Not installed",
@@ -3009,11 +3182,12 @@
       "zh-TW": "正在準備…"
     },
     "ui.preparing_session_service": {
-      "en-US": "Preparing session service",
-      "ja": "セッションサービスを準備中",
-      "ko": "세션 서비스 준비 중",
-      "zh-CN": "正在准备会话服务",
-      "zh-TW": "正在準備工作階段服務"
+      "en-GB": "Setting up cloud sessions",
+      "en-US": "Setting up cloud sessions",
+      "ja": "クラウドセッションを準備中",
+      "ko": "클라우드 세션 준비 중",
+      "zh-CN": "正在准备云端会话",
+      "zh-TW": "正在準備雲端工作階段"
     },
     "ui.quit": {
       "en-US": "Quit",
@@ -3023,11 +3197,12 @@
       "zh-TW": "結束"
     },
     "ui.reading_sign_in_credentials": {
-      "en-US": "Reading sign-in credentials",
-      "ja": "ログイン情報を読み込み中",
-      "ko": "로그인 정보 읽는 중",
-      "zh-CN": "正在读取登录凭证",
-      "zh-TW": "正在讀取登入憑證"
+      "en-GB": "Checking your cloud computer",
+      "en-US": "Checking your cloud computer",
+      "ja": "クラウドコンピューターを確認中",
+      "ko": "클라우드 컴퓨터 확인 중",
+      "zh-CN": "正在检查云电脑",
+      "zh-TW": "正在檢查雲端電腦"
     },
     "ui.ready_to_enable": {
       "en-US": "Ready to enable",
@@ -3073,11 +3248,11 @@
       "zh-TW": "在雲端電腦登入"
     },
     "ui.use_mac_account_on_cloud": {
-      "en-US": "Use {account} on your cloud computer?",
-      "ja": "クラウドコンピューターで {account} を使いますか？",
-      "ko": "클라우드 컴퓨터에서 {account}을(를) 사용할까요?",
-      "zh-CN": "要在云电脑上使用 {account} 吗？",
-      "zh-TW": "要在雲端電腦使用 {account} 嗎？"
+      "en-US": "Use this account on your cloud computer?",
+      "ja": "クラウドコンピューターでこのアカウントを使いますか？",
+      "ko": "클라우드 컴퓨터에서 이 계정을 사용할까요?",
+      "zh-CN": "要在云电脑上使用此账户吗？",
+      "zh-TW": "要在雲端電腦使用此帳戶嗎？"
     },
     "ui.sign_out_agent_title": {
       "en-US": "Sign out of this agent?",
@@ -3166,11 +3341,12 @@
       "zh-TW": "重新啟動 ChatGPT"
     },
     "ui.restoring_model_accounts": {
-      "en-US": "Restoring model accounts",
-      "ja": "モデルアカウントを復元中",
-      "ko": "모델 계정 복원 중",
-      "zh-CN": "正在恢复模型账户",
-      "zh-TW": "正在恢復模型帳戶"
+      "en-GB": "Getting your cloud computer ready",
+      "en-US": "Getting your cloud computer ready",
+      "ja": "クラウドコンピューターの準備を進めています",
+      "ko": "클라우드 컴퓨터 준비 중",
+      "zh-CN": "正在准备你的云电脑",
+      "zh-TW": "正在準備你的雲端電腦"
     },
     "ui.retry": {
       "en-US": "Retry",
@@ -3594,18 +3770,19 @@
       "zh-TW": "正在啟動雲端電腦"
     },
     "ui.starting_magpie": {
-      "en-US": "Starting Magpie",
-      "ja": "Magpie を起動中",
-      "ko": "Magpie 시작 중",
-      "zh-CN": "正在启动 Magpie",
-      "zh-TW": "正在啟動 Magpie"
-    },
-    "ui.starting_model_gateway": {
       "en-US": "Starting model gateway",
       "ja": "モデルゲートウェイを起動中",
       "ko": "모델 게이트웨이 시작 중",
       "zh-CN": "正在启动大模型网关",
       "zh-TW": "正在啟動大模型閘道"
+    },
+    "ui.starting_model_gateway": {
+      "en-GB": "Starting cloud tools",
+      "en-US": "Starting cloud tools",
+      "ja": "クラウドツールを起動中",
+      "ko": "클라우드 도구 시작 중",
+      "zh-CN": "正在启动云端工具",
+      "zh-TW": "正在啟動雲端工具"
     },
     "ui.starting_session": {
       "en-US": "Starting session…",
@@ -3692,11 +3869,11 @@
       "zh-TW": "本機"
     },
     "ui.this_model_address_is_local_to_your_mac_use_a_cloud_accessible_address_or_enable_magpie": {
-      "en-US": "This model address is local to your Mac. Use a cloud-accessible address or enable Magpie.",
-      "ja": "モデルのアドレスはこの Mac 専用です。クラウドから接続できるアドレスを使うか、Magpie を有効にしてください。",
-      "ko": "이 모델 주소는 Mac 전용입니다. 클라우드에서 접근 가능한 주소를 사용하거나 Magpie를 켜세요.",
-      "zh-CN": "本机模型地址无法在云端使用，请配置云端可访问的地址，或启用 Magpie",
-      "zh-TW": "本機模型位址無法在雲端使用，請設定雲端可存取的位址，或啟用 Magpie"
+      "en-US": "This model address is local to your Mac. Use a cloud-accessible address.",
+      "ja": "モデルのアドレスはこの Mac 専用です。クラウドから接続できるアドレスを使ってください。",
+      "ko": "이 모델 주소는 Mac 전용입니다. 클라우드에서 접근 가능한 주소를 사용하세요.",
+      "zh-CN": "本机模型地址无法在云端使用，请配置云端可访问的地址",
+      "zh-TW": "本機模型位址無法在雲端使用，請設定雲端可存取的位址"
     },
     "ui.type_the_cloud_computer_id_to_confirm": {
       "en-US": "Type the cloud computer ID to confirm",
@@ -3776,6 +3953,7 @@
       "zh-TW": "雲端電腦上的 Agent 帳號設定未完成，請重試。"
     },
     "ui.unable_to_load_account_usage": {
+      "en-GB": "Unable to load account usage.",
       "en-US": "Unable to load account usage.",
       "ja": "使用量を取得できません。再試行してください",
       "ko": "계정 사용량을 불러올 수 없습니다. 다시 시도하세요",
@@ -3860,11 +4038,12 @@
       "zh-TW": "透過啟動工作階段使用雲端電腦"
     },
     "ui.verifying_cloud_computer_resources": {
-      "en-US": "Verifying cloud computer resources",
-      "ja": "クラウドコンピューターのリソースを確認中",
-      "ko": "클라우드 컴퓨터 리소스 확인 중",
-      "zh-CN": "正在确认云电脑资源",
-      "zh-TW": "正在確認雲電腦資源"
+      "en-GB": "Checking your cloud computer",
+      "en-US": "Checking your cloud computer",
+      "ja": "クラウドコンピューターを確認中",
+      "ko": "클라우드 컴퓨터 확인 중",
+      "zh-CN": "正在检查云电脑",
+      "zh-TW": "正在檢查雲端電腦"
     },
     "ui.view": {
       "en-US": "View",
@@ -3903,18 +4082,19 @@
       "zh-TW": "等待接管服務"
     },
     "ui.waiting_for_model_gateway_configuration": {
-      "en-US": "Waiting for model gateway configuration",
-      "ja": "モデルゲートウェイの設定待ち",
-      "ko": "모델 게이트웨이 설정 대기 중",
-      "zh-CN": "等待配置大模型网关",
-      "zh-TW": "等待設定大模型閘道"
+      "en-GB": "Finishing cloud computer setup",
+      "en-US": "Finishing cloud computer setup",
+      "ja": "クラウドコンピューターの設定を完了中",
+      "ko": "클라우드 컴퓨터 설정 마무리 중",
+      "zh-CN": "正在完成云电脑准备",
+      "zh-TW": "正在完成雲端電腦準備"
     },
     "ui.waiting_for_model_provider_selection": {
-      "en-US": "Waiting for model provider selection",
-      "ja": "モデルサービスの選択待ち",
-      "ko": "모델 서비스 선택 대기 중",
-      "zh-CN": "等待选择模型服务",
-      "zh-TW": "等待選擇模型服務"
+      "en-US": "Waiting for model selection",
+      "ja": "モデルの選択待ち",
+      "ko": "모델 선택 대기 중",
+      "zh-CN": "等待选择模型",
+      "zh-TW": "等待選擇模型"
     },
     "ui.working": {
       "en-US": "Working",
@@ -4255,6 +4435,14 @@
       "zh-CN": "离线",
       "zh-TW": "離線"
     },
+    "ui.onboarding_setup_tagline": {
+      "en-GB": "Setting up your own cloud computer",
+      "en-US": "Setting up your own cloud computer",
+      "ja": "あなた専用のクラウドコンピュータをセットアップ中",
+      "ko": "나만의 클라우드 컴퓨터를 설정하는 중",
+      "zh-CN": "正在准备你自己的云电脑",
+      "zh-TW": "正在準備你自己的雲端電腦"
+    },
     "ui.onboarding_signin_tagline": {
       "en-GB": "Run your coding agents in the cloud,\nconnected to your Mac",
       "en-US": "Run your coding agents in the cloud,\nconnected to your Mac",
@@ -4334,6 +4522,22 @@
       "ko": "클라우드 컴퓨터를 설정하는 중…",
       "zh-CN": "正在准备你的云电脑…",
       "zh-TW": "正在準備你的雲端電腦…"
+    },
+    "ui.finishing_cloud_computer_setup": {
+      "en-GB": "Finishing cloud computer setup",
+      "en-US": "Finishing cloud computer setup",
+      "ja": "クラウドコンピューターの設定を完了中",
+      "ko": "클라우드 컴퓨터 설정 마무리 중",
+      "zh-CN": "正在完成云电脑准备",
+      "zh-TW": "正在完成雲端電腦準備"
+    },
+    "ui.cloud_setup_no_sign_ins_copied": {
+      "en-GB": "No agent sign-ins are copied until you choose",
+      "en-US": "No agent sign-ins are copied until you choose",
+      "ja": "あなたが選択するまでエージェントのサインイン情報はコピーされません",
+      "ko": "직접 선택하기 전까지 에이전트 로그인 정보는 복사되지 않습니다",
+      "zh-CN": "在你选择之前，不会复制任何智能体登录信息",
+      "zh-TW": "在你選擇之前，不會複製任何智慧代理登入資訊"
     },
     "ui.sign_in_again_to_enable_billing_access": {
       "en-GB": "Sign in again to authorize billing access",
@@ -4423,29 +4627,45 @@
       "zh-CN": "完全访问",
       "zh-TW": "完全存取"
     },
+    "ui.model_applies_to_new_sessions": {
+      "en-GB": "Applies to new sessions. Running sessions keep their model",
+      "en-US": "Applies to new sessions. Running sessions keep their model",
+      "ja": "新しいセッションに適用されます。実行中のセッションのモデルは変わりません",
+      "ko": "새 세션에 적용됩니다. 실행 중인 세션은 기존 모델을 유지합니다",
+      "zh-CN": "仅对新会话生效，正在运行的会话保持原有模型",
+      "zh-TW": "僅對新工作階段生效，執行中的工作階段維持原有模型"
+    },
     "ui.activity_title": {
-      "en-GB": "Activity",
-      "en-US": "Activity",
-      "ja": "アクティビティ",
-      "ko": "활동",
-      "zh-CN": "活动",
-      "zh-TW": "活動"
+      "en-GB": "Audit log",
+      "en-US": "Audit log",
+      "ja": "監査ログ",
+      "ko": "감사 로그",
+      "zh-CN": "审计日志",
+      "zh-TW": "稽核記錄"
+    },
+    "ui.activity_description": {
+      "en-GB": "When an agent in the cloud needs something on this Mac, the request shows up here. Kept for 7 days",
+      "en-US": "When an agent in the cloud needs something on this Mac, the request shows up here. Kept for 7 days",
+      "ja": "クラウドのエージェントがこの Mac で何かを必要としたとき、そのリクエストがここに表示されます。7 日間保存されます",
+      "ko": "클라우드의 에이전트가 이 Mac에서 무언가를 필요로 하면 그 요청이 여기에 표시됩니다. 7일간 보관됩니다",
+      "zh-CN": "云端的智能体需要用到这台 Mac 时，请求会显示在这里。保留 7 天",
+      "zh-TW": "雲端的智慧代理需要用到這台 Mac 時，請求會顯示在這裡。保留 7 天"
     },
     "ui.activity_filter": {
-      "en-GB": "Filter activity",
-      "en-US": "Filter activity",
-      "ja": "アクティビティを絞り込む",
-      "ko": "활동 필터",
-      "zh-CN": "筛选活动",
-      "zh-TW": "篩選活動"
+      "en-GB": "Filter audit log",
+      "en-US": "Filter audit log",
+      "ja": "監査ログを絞り込む",
+      "ko": "감사 로그 필터",
+      "zh-CN": "筛选审计日志",
+      "zh-TW": "篩選稽核記錄"
     },
     "ui.activity_empty": {
-      "en-GB": "No activity in the past 7 days",
-      "en-US": "No activity in the past 7 days",
-      "ja": "過去 7 日間のアクティビティはありません",
-      "ko": "최근 7일간 활동이 없습니다",
-      "zh-CN": "近 7 天暂无活动",
-      "zh-TW": "近 7 天暫無活動"
+      "en-GB": "Nothing in the past 7 days",
+      "en-US": "Nothing in the past 7 days",
+      "ja": "過去 7 日間の記録はありません",
+      "ko": "최근 7일간 기록이 없습니다",
+      "zh-CN": "近 7 天暂无记录",
+      "zh-TW": "近 7 天暫無記錄"
     },
     "ui.activity_empty_blocked": {
       "en-GB": "Nothing blocked",
@@ -4464,12 +4684,12 @@
       "zh-TW": "沒有放行記錄"
     },
     "ui.activity_clear": {
-      "en-GB": "Clear activity",
-      "en-US": "Clear activity",
-      "ja": "アクティビティを消去",
-      "ko": "활동 지우기",
-      "zh-CN": "清空活动",
-      "zh-TW": "清除活動"
+      "en-GB": "Clear log",
+      "en-US": "Clear log",
+      "ja": "ログを消去",
+      "ko": "로그 지우기",
+      "zh-CN": "清空记录",
+      "zh-TW": "清除記錄"
     },
     "ui.audit_decision_auto_review_approved": {
       "en-GB": "Approved by auto-review",
@@ -4858,6 +5078,38 @@
       "ko": "Fennec이 클라우드 컴퓨터를 준비하고 있습니다.",
       "zh-CN": "Fennec 正在准备你的云电脑。",
       "zh-TW": "Fennec 正在準備你的雲端電腦。"
+    },
+    "ui.gs_detecting_agents": {
+      "en-US": "Looking for agents installed on this Mac",
+      "en-GB": "Looking for agents installed on this Mac",
+      "zh-CN": "正在查找这台 Mac 上已安装的 agent",
+      "zh-TW": "正在尋找這台 Mac 上已安裝的 agent",
+      "ja": "この Mac にインストールされたエージェントを確認しています",
+      "ko": "이 Mac에 설치된 에이전트를 확인하고 있습니다"
+    },
+    "ui.gs_agents_failed": {
+      "en-US": "Couldn’t check the agents on this Mac",
+      "en-GB": "Couldn’t check the agents on this Mac",
+      "zh-CN": "无法检查这台 Mac 上的 agent",
+      "zh-TW": "無法檢查這台 Mac 上的 agent",
+      "ja": "この Mac のエージェントを確認できませんでした",
+      "ko": "이 Mac의 에이전트를 확인하지 못했습니다"
+    },
+    "ui.gs_loading_selection": {
+      "en-US": "Checking which agents are set up on your cloud computer",
+      "en-GB": "Checking which agents are set up on your cloud computer",
+      "zh-CN": "正在检查云电脑上已配置的 agent",
+      "zh-TW": "正在檢查雲端電腦上已設定的 agent",
+      "ja": "クラウドコンピュータに設定されたエージェントを確認しています",
+      "ko": "클라우드 컴퓨터에 설정된 에이전트를 확인하고 있습니다"
+    },
+    "ui.gs_wait_timed_out": {
+      "en-US": "This is taking longer than expected",
+      "en-GB": "This is taking longer than expected",
+      "zh-CN": "等待时间比预期更长",
+      "zh-TW": "等待時間比預期更長",
+      "ja": "予想より時間がかかっています",
+      "ko": "예상보다 오래 걸리고 있습니다"
     },
     "ui.gs_run_on_cloud": {
       "en-US": "Run an agent on the cloud computer",

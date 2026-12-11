@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fennec/internal/connectivity"
 	"fennec/internal/controlplane"
 	"fennec/internal/launcher"
@@ -10,6 +11,7 @@ import (
 	"fennec/internal/terminalstream"
 	"golang.org/x/crypto/ssh"
 	mathrand "math/rand/v2"
+	"net/http"
 	"strconv"
 	"sync"
 	"time"
@@ -43,9 +45,14 @@ type terminalChannel struct {
 	// FEN-1132: retrying is set while reconnects keep failing, so the next
 	// success announces that the network is back; lastRecover limits skipped
 	// backoffs; wake makes the reconnect loop try now.
-	retrying    bool
-	lastRecover time.Time
-	wake        chan struct{}
+	retrying         bool
+	lastRecover      time.Time
+	wake             chan struct{}
+	checkStatus      func(context.Context) string
+	statusChecked    bool
+	statusCheckedAt  time.Time
+	statusChecking   chan struct{}
+	unreachableCause string
 }
 
 func (channel *terminalChannel) start() <-chan struct{} {
@@ -288,6 +295,9 @@ func (channel *terminalChannel) get(ctx context.Context) (*terminalstream.Transp
 				channel.generation++
 				if reused {
 					channel.downSince = time.Time{}
+					channel.statusChecked = false
+					channel.statusCheckedAt = time.Time{}
+					channel.unreachableCause = ""
 					channel.backoffFailures = 0
 					channel.nextRetryAt = time.Time{}
 					channel.backoffNetEvent = nil
@@ -298,6 +308,9 @@ func (channel *terminalChannel) get(ctx context.Context) (*terminalstream.Transp
 				channel.nextRetryAt = time.Now().Add(channelBackoffDelay(channel.backoffFailures))
 				if channel.network != nil {
 					channel.backoffNetEvent = channel.network.Changes()
+				}
+				if channel.connectionFailed && !channel.downSince.IsZero() && time.Since(channel.downSince) >= unreachableAfter {
+					channel.startUnreachableCheckLocked(time.Now())
 				}
 			}
 			channel.err = err
@@ -334,6 +347,9 @@ func (channel *terminalChannel) get(ctx context.Context) (*terminalstream.Transp
 					if current {
 						channel.retrying = false
 						channel.downSince = time.Time{}
+						channel.statusChecked = false
+						channel.statusCheckedAt = time.Time{}
+						channel.unreachableCause = ""
 						channel.err = nil
 						channel.backoffFailures = 0
 						channel.nextRetryAt = time.Time{}
@@ -517,6 +533,173 @@ func (s *daemonServices) cloudConnection(epoch uint64) string {
 		return ""
 	}
 	return channel.connectionStatus(time.Now())
+}
+
+// billingRecheckInterval bounds how long a cached billing_restricted diagnosis
+// is held before re-checking, so adding credits on the dashboard clears the
+// stale block without requiring an app restart.
+var billingRecheckInterval = 30 * time.Second
+
+func (channel *terminalChannel) shouldRecheckCauseLocked(now time.Time) bool {
+	return channel.unreachableCause == "billing_restricted" && !channel.statusCheckedAt.IsZero() && now.Sub(channel.statusCheckedAt) >= billingRecheckInterval
+}
+
+func (channel *terminalChannel) startUnreachableCheckLocked(now time.Time) chan struct{} {
+	if channel.checkStatus == nil {
+		return nil
+	}
+	if channel.statusChecked && !channel.shouldRecheckCauseLocked(now) {
+		return nil
+	}
+	if channel.statusChecking != nil {
+		return channel.statusChecking
+	}
+	checking := make(chan struct{})
+	channel.statusChecking = checking
+	downSince := channel.downSince
+	check := channel.checkStatus
+	parent := channel.ctx
+	if parent == nil {
+		parent = context.Background()
+	}
+	go func() {
+		checkCtx, cancel := context.WithTimeout(parent, 5*time.Second)
+		cause := check(checkCtx)
+		cancel()
+		channel.mu.Lock()
+		if channel.downSince.Equal(downSince) && !channel.downSince.IsZero() {
+			channel.unreachableCause = cause
+			channel.statusChecked = true
+			channel.statusCheckedAt = now
+		}
+		if channel.statusChecking == checking {
+			channel.statusChecking = nil
+		}
+		close(checking)
+		channel.mu.Unlock()
+	}()
+	return checking
+}
+
+// unreachableStatus checks the Runta runtime status once per outage and caches
+// the classified cause until the channel recovers (re-checking billing_restricted
+// after billingRecheckInterval so adding credits takes effect).
+func (channel *terminalChannel) unreachableStatus(ctx context.Context, now time.Time) string {
+	if channel.connectionStatus(now) != "unreachable" {
+		return ""
+	}
+	channel.mu.Lock()
+	if channel.statusChecked && !channel.shouldRecheckCauseLocked(now) {
+		cause := channel.unreachableCause
+		channel.mu.Unlock()
+		return cause
+	}
+	wait := channel.startUnreachableCheckLocked(now)
+	channel.mu.Unlock()
+	if wait == nil {
+		return ""
+	}
+	select {
+	case <-wait:
+	case <-ctx.Done():
+	}
+	channel.mu.Lock()
+	cause := channel.unreachableCause
+	channel.mu.Unlock()
+	return cause
+}
+
+func (channel *terminalChannel) needsRecovery() bool {
+	channel.mu.Lock()
+	defer channel.mu.Unlock()
+	if channel.transport != nil && channel.transport.Alive() {
+		return false
+	}
+	return channel.err != nil || channel.connectionFailed
+}
+
+var getUnreachableRuntime = func(ctx context.Context, home, token, id string) (runta.Runtime, error) {
+	return runta.NewClient(home, token).Get(ctx, id)
+}
+
+func classifyUnreachableRuntime(r runta.Runtime, err error) string {
+	if err != nil {
+		if runta.BillingRestricted(err) {
+			return "billing_restricted"
+		}
+		var apiErr *runta.APIError
+		if errors.As(err, &apiErr) && apiErr.Status == http.StatusNotFound && apiErr.Code == "not_found" {
+			return "deleted"
+		}
+		return ""
+	}
+	if r.ErrorCode != "" && runta.BillingRestricted(&runta.APIError{Code: r.ErrorCode}) {
+		return "billing_restricted"
+	}
+	switch r.Status {
+	case "shutdown", "stopped":
+		return "stopped"
+	case "paused", "suspended":
+		return "paused"
+	case "deleted", "deleting":
+		return "deleted"
+	case "failed", "error", "crashed", "unavailable":
+		return "failed"
+	default:
+		return ""
+	}
+}
+
+func billingRestrictedSnapshot(billing map[string]any) bool {
+	if billing == nil {
+		return false
+	}
+	if state, _ := billing["access_state"].(string); state == "restricted" {
+		return true
+	}
+	switch notice, _ := billing["billing_notice"].(string); notice {
+	case "exhausted", "plan_exhausted", "payment_failed", "manual":
+		return true
+	}
+	return false
+}
+
+func diagnoseUnreachable(ctx context.Context, rt runta.Runtime, err error, getBilling func(context.Context) (map[string]any, error)) string {
+	cause := classifyUnreachableRuntime(rt, err)
+	if (cause == "stopped" || cause == "paused") && getBilling != nil {
+		if billing, bErr := getBilling(ctx); bErr == nil && billingRestrictedSnapshot(billing) {
+			return "billing_restricted"
+		}
+	}
+	return cause
+}
+
+func (s *daemonServices) diagnoseUnreachableRuntime(ctx context.Context, epoch uint64, runtimeID string) string {
+	if runtimeID == "" || s.account == nil {
+		return ""
+	}
+	_, principal, current, ok := s.account.Session()
+	if !ok || current != epoch {
+		return ""
+	}
+	token, isRunta := principal.RuntaToken()
+	if !isRunta {
+		return ""
+	}
+	rt, err := getUnreachableRuntime(ctx, s.home, token, runtimeID)
+	return diagnoseUnreachable(ctx, rt, err, s.account.Billing)
+}
+
+func (s *daemonServices) cloudUnreachableCause(epoch uint64) string {
+	s.mu.Lock()
+	channel, current := s.channel, s.epoch
+	s.mu.Unlock()
+	if channel == nil || current != epoch {
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	return channel.unreachableStatus(ctx, time.Now())
 }
 
 func (s *daemonServices) runningTerminal(epoch uint64, runtimeID string) *controlplane.TerminalStatus {

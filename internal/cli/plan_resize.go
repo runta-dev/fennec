@@ -285,6 +285,7 @@ func (s *daemonServices) reconcilePlanShape(ctx context.Context, idle int) (int,
 	// Disk can only grow while the runtime is fully shut down, so it is set
 	// here, between stop and start. Fennec's own connection may already have
 	// started the runtime again; then the disk waits for the next restart.
+	wait := client.WaitReady
 	stopped, err := client.Get(restartCtx, runtimeID)
 	if err != nil {
 		return 0, err
@@ -301,9 +302,12 @@ func (s *daemonServices) reconcilePlanShape(ctx context.Context, idle int) (int,
 			if getErr != nil || (current.Status != "starting" && current.Status != "running" && current.Status != "provisioning") {
 				return 0, err
 			}
+		} else {
+			// The accepted start may not show in the status yet (FEN-1313).
+			wait = client.WaitReadyAfterStart
 		}
 	}
-	if err := client.WaitReady(restartCtx, runtimeID, func(runta.Runtime) {}); err != nil {
+	if err := wait(restartCtx, runtimeID, func(runta.Runtime) {}); err != nil {
 		return 0, err
 	}
 	state.Pending = false

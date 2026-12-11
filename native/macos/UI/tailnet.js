@@ -225,7 +225,17 @@
       body.append(message);
       return;
     }
-    if (!status) { message.textContent = t('[[i18n:ui.loading]]'); body.append(message); return; }
+    if (!status) {
+      for (const [lw, vw] of [[78, 112], [64, 92]]) {
+        const sk = el('div', 'tailnet-row tailnet-skeleton-row');
+        sk.setAttribute('aria-hidden', 'true');
+        const l = el('span', 'setting-skeleton tailnet-skeleton-bar'); l.style.width = lw + 'px';
+        const v = el('span', 'setting-skeleton tailnet-skeleton-bar tailnet-skeleton-val'); v.style.width = vw + 'px';
+        sk.append(l, v);
+        body.append(sk);
+      }
+      return;
+    }
     if (s.state === 'running') {
       body.append(row('[[i18n:ui.tailnet_signed_in_as]]', s.user || s.tailnet));
       body.append(row('[[i18n:ui.tailnet_cloud_name]]', s.self?.dns_name || s.self?.name, true));
@@ -404,7 +414,7 @@
       title: device.dns_name || device.name,
       tags,
       // Requests whose builds or tests run there now (FEN-771).
-      sub: [device.online ? t('[[i18n:ui.tailnet_online]]') : t('[[i18n:ui.tailnet_offline]]'), ...(connected && computer.in_use?.length ? [t('[[i18n:ui.tailnet_in_use]]').replace('{refs}', computer.in_use.join(', '))] : [os, ip])].filter(Boolean).join(' · '),
+      sub: [device.online ? t('[[i18n:ui.tailnet_online]]') : t('[[i18n:ui.tailnet_offline]]'), ...(connected && computer.in_use?.length && typeof translate === 'function' ? [t('[[i18n:ui.tailnet_in_use]]').replace('{refs}', computer.in_use.join(', '))] : [os, ip])].filter(Boolean).join(' · '),
       online: device.online,
       offline: !device.online,
       action,
@@ -647,4 +657,5 @@
   drawPage();
   drawCard();
   drawHostRow();
+  if (typeof translate !== 'function' && typeof document.addEventListener === 'function') document.addEventListener('DOMContentLoaded', window.rerenderTailnet, { once: true });
 })();

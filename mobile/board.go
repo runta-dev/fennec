@@ -28,10 +28,27 @@ import (
 // that a shell would read specially is let through.
 var boardPath = regexp.MustCompile(`^/v1/[A-Za-z0-9/_.?=&%-]*$`)
 
-// requestList is a project's whole request list, a few hundred KB. It is read
+// requestList is a workspace's whole request list, a few hundred KB. It is read
 // on its own SSH channel: the resident server paces bulk output for terminals
 // that share the link, which took the list 2.3 s instead of 1.1 s (FEN-248).
-var requestList = regexp.MustCompile(`^/v1/projects/[A-Za-z0-9_-]+/requests(?:\?[A-Za-z0-9_=&%-]+)?$`)
+var requestList = regexp.MustCompile(`^/v1/(?:workspaces|projects)/[A-Za-z0-9_-]+/requests(?:\?[A-Za-z0-9_=&%-]+)?$`)
+
+// legacyBoardPath is a /v1/workspaces path under the name every cloud
+// computer serves: /v1/projects. A fennec-terminal from before FEN-1133 has
+// no /v1/workspaces routes.
+func legacyBoardPath(path string) string {
+	if path == "/v1/workspaces" || strings.HasPrefix(path, "/v1/workspaces/") || strings.HasPrefix(path, "/v1/workspaces?") {
+		return "/v1/projects" + strings.TrimPrefix(path, "/v1/workspaces")
+	}
+	return path
+}
+
+// routeMissing reports a board-call the cloud computer had no route for: its
+// 404 carries no message, while a workspace or request that is not there
+// answers "404 not found". No handler ran, so the call can be made again.
+func routeMissing(err error) bool {
+	return err != nil && strings.HasSuffix(strings.TrimSpace(err.Error()), "board-call: 404")
+}
 
 // boardScript runs one board API call on the cloud computer, the way the
 // desktop app does there (`fennec-terminal board-call`); the body, if any,
@@ -58,17 +75,33 @@ func boardReadScript(path string) (string, error) {
 }
 
 // Board makes one call to the board on the cloud computer and returns
-// its JSON reply: projects, requests, threads, the agenda
+// its JSON reply: workspaces, requests, threads, the agenda
 // (internal/board http.go has the API). Reads retry over a dropped link; changes never
 // repeat a call whose outcome is unknown.
+//
+// The app asks for /v1/workspaces. A cloud computer whose fennec-terminal is
+// from before FEN-1133 only has /v1/projects: the first call it has no route
+// for is made again under that name, and so is every call after it.
 func (s *Sessions) Board(method, path, body string) (out0 string, err error) {
 	defer func() { err = boardError(classify(err)) }()
+	if s.legacyBoard.Load() {
+		return s.board(method, legacyBoardPath(path), body)
+	}
+	out, err := s.board(method, path, body)
+	if legacy := legacyBoardPath(path); legacy != path && routeMissing(err) {
+		s.legacyBoard.Store(true)
+		return s.board(method, legacy, body)
+	}
+	return out, err
+}
+
+func (s *Sessions) board(method, path, body string) (string, error) {
 	script := func(string) (string, error) { return boardScript(method, path) }
 	if method == "GET" {
 		var raw []byte
 		var err error
 		compressedScript := func(string) (string, error) { return boardReadScript(path) }
-		if path != "/v1/projects" && !requestList.MatchString(path) {
+		if path != "/v1/workspaces" && path != "/v1/projects" && !requestList.MatchString(path) {
 			raw, _, err = s.runRead(compressedScript)
 		} else {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -198,17 +231,17 @@ type BoardWatch struct {
 	closed  bool
 
 	// The request list kept from earlier streams (FEN-248): lists and token
-	// are the Sessions' cache and its account; project is the one followed
+	// are the Sessions' cache and its account; workspace is the one followed
 	// and listed whether the app has its whole list from this stream yet.
-	lists   *boardLists
-	token   string
-	project string
-	thread  int
-	listed  bool
+	lists     *boardLists
+	token     string
+	workspace string
+	thread    int
+	listed    bool
 }
 
 // WatchBoard opens a board-watch stream: the board pushes changes to the
-// open project (and thread) instead of the app reading the board again and
+// open workspace (and thread) instead of the app reading the board again and
 // again. Say what to watch with Follow. A cloud computer whose
 // fennec-terminal is older fails at once (Closed with a message); keep
 // polling then.
@@ -280,20 +313,21 @@ func (s *Sessions) WatchBoard(out BoardEvents) (out0 *BoardWatch, err error) {
 	return watch, nil
 }
 
-// Follow says what to watch: a project, and a thread in it (0 for none).
-func (w *BoardWatch) Follow(project string, thread int) error {
-	sub := map[string]any{"project": project, "thread": thread}
+// Follow says what to watch: a workspace, and a thread in it (0 for none).
+// board-watch names the workspace "project" on the wire.
+func (w *BoardWatch) Follow(workspace string, thread int) error {
+	sub := map[string]any{"project": workspace, "thread": thread}
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.closed {
 		return errors.New("board watch closed")
 	}
 	w.thread = thread
-	if project != w.project {
-		// A new project on this stream: what the phone kept of it, so the
+	if workspace != w.workspace {
+		// A new workspace on this stream: what the phone kept of it, so the
 		// cloud sends only the changes (FEN-248).
-		w.project, w.listed = project, false
-		if have := w.lists.have(w.token, project); have != nil {
+		w.workspace, w.listed = workspace, false
+		if have := w.lists.have(w.token, workspace); have != nil {
 			sub["have"] = have
 		}
 	}
@@ -310,7 +344,7 @@ func (w *BoardWatch) subscribe(sub map[string]any) error {
 	return err
 }
 
-// received keeps the followed project's list up to date and returns the event
+// received keeps the followed workspace's list up to date and returns the event
 // for the app: a delta the app has no list for yet comes out as the whole
 // list (boardLists.apply).
 func (w *BoardWatch) received(line []byte) []byte {
@@ -323,15 +357,15 @@ func (w *BoardWatch) received(line []byte) []byte {
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if event.Project != w.project {
-		return line // for a project followed before; the app drops it
+	if event.id() != w.workspace {
+		return line // for a workspace followed before; the app drops it
 	}
 	whole, ok := w.lists.apply(w.token, event, !w.listed && !event.Reset)
 	if !ok {
 		// Not what was kept after all: ask for the whole list again and
 		// let the app wait for it.
 		if !w.closed {
-			w.subscribe(map[string]any{"project": w.project, "thread": w.thread, "reset": true})
+			w.subscribe(map[string]any{"project": w.workspace, "thread": w.thread, "reset": true})
 		}
 		return []byte(`{"type":"ping"}`)
 	}

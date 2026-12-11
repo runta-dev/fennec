@@ -27,15 +27,16 @@ final class RuntaAuth {
             case .authorizing:
                 if loginSpan == nil {
                     loginError = nil
+                    qrLogin = false
                     loginSpan = Telemetry.shared.begin(.login)
                 }
             case .signedIn: break
             case .failed:
-                Telemetry.shared.finish(loginSpan, error: loginError ?? Telemetry.LoginFailure(code: "authorization_failed"))
+                Telemetry.shared.finish(loginSpan, error: loginError ?? Telemetry.LoginFailure(code: "authorization_failed"), extra: loginFields(failed: true))
                 loginSpan = nil
                 Telemetry.shared.identify(nil)
             case .signedOut:
-                Telemetry.shared.finish(loginSpan, error: CancellationError())
+                Telemetry.shared.finish(loginSpan, error: CancellationError(), extra: loginFields(failed: false))
                 loginSpan = nil
                 Telemetry.shared.identify(nil)
             case .restoring:
@@ -109,20 +110,54 @@ final class RuntaAuth {
 
     /// True while redeeming a QR code from Fennec on the Mac (no browser sheet).
     private(set) var pairing = false
+    /// redeem was called and its own snapshot has not been applied yet. An
+    /// older snapshot from the watcher (a restore still finishing, common
+    /// right after the QR code switched environments) must not end the
+    /// pairing: the sign-in page then showed a bare spinner instead of the
+    /// waiting panel (FEN-1282).
+    private var redeemStarting = false
+
+    /// Why Runta is not answering while the QR sign-in waits ("network" or
+    /// "server"), nil while it answers (account.Snapshot.PollError).
+    private(set) var pollError: String?
+    /// The login being timed is a QR sign-in, and what stopped its polls last.
+    private var qrLogin = false
+    private var lastPollError: String?
+    /// The QR code ran out before the Mac approved it; kept while the manager
+    /// reports that expiry, so the message names the code and the next step.
+    private var pairingExpired = false
+
+    /// Telemetry for a QR sign-in (FEN-1282): method qr, and for a code that
+    /// expired whether Runta was answering (docs/telemetry.md, login step).
+    private func loginFields(failed: Bool) -> [String: Any] {
+        guard qrLogin else { return [:] }
+        var fields: [String: Any] = ["method": "qr"]
+        if failed, (loginError as? Telemetry.LoginFailure)?.code == "authorization_expired" {
+            fields["step"] = lastPollError == "network" ? "poll_network" : lastPollError == "server" ? "other" : "code_expired"
+        }
+        return fields
+    }
 
     /// Signs in with a QR code from Fennec on the Mac; the user approves it in
     /// the Mac's browser, and account.Manager.Redeem polls until then.
     func redeem(_ pairingURL: String) {
         loginError = nil
         loginSpan = Telemetry.shared.begin(.login)
+        qrLogin = true
+        lastPollError = nil
         pairing = true
+        redeemStarting = true
         let core = self.core
         Task.detached {
             do {
                 let snapshot = try goCall { core.redeem(pairingURL, error: $0) }
-                await MainActor.run { self.apply(snapshot) }
+                await MainActor.run {
+                    self.redeemStarting = false
+                    self.apply(snapshot)
+                }
             } catch {
                 await MainActor.run {
+                    self.redeemStarting = false
                     self.pairing = false
                     self.status = .failed("That isn't a Fennec sign-in code.")
                 }
@@ -311,7 +346,7 @@ final class RuntaAuth {
         let json: String? = await Task.detached { try? goCall { core.profile($0) } }.value
         guard !closed, status == .signedIn, requestedEpoch == epoch, requestedGeneration == profileGeneration else { return }
         applyProfile(json)
-        Telemetry.shared.finish(loginSpan)
+        Telemetry.shared.finish(loginSpan, extra: loginFields(failed: false))
         loginSpan = nil
     }
 
@@ -366,14 +401,17 @@ final class RuntaAuth {
         if let detail = failureDetail, let appleDiagnostic {
             failureDetail = "\(detail)\n\(appleDiagnostic)"
         }
-        status = Self.status(for: snapshot)
+        pollError = snapshot.status == "authorizing" ? snapshot.poll_error : nil
+        if pairing, snapshot.status == "authorizing" { lastPollError = snapshot.poll_error }
+        if snapshot.error != "authorization_expired" { pairingExpired = false } else if pairing { pairingExpired = true }
+        status = pairingExpired ? .failed(L10n.text("ios.pairing_expired")) : Self.status(for: snapshot)
         if case .failed = status, status != previous, let failureDetail {
             Self.logger.error("\(failureDetail, privacy: .public)")
         }
-        if !isAuthorizing { pairing = false }
+        if !isAuthorizing, !redeemStarting { pairing = false }
         if status == .signedIn, previous != .signedIn { Task { await loadProfile() } }
         // Signed out (or the key was rejected): the cached list was this account's.
-        if previous == .signedIn, status != .signedIn, status != .restoring { SessionStore.clearListCache(environment); ProjectStore.clearCache(environment) }
+        if previous == .signedIn, status != .signedIn, status != .restoring { SessionStore.clearListCache(environment); WorkspaceStore.clearCache(environment) }
     }
 
     nonisolated static func loginFailureDetail(_ snapshot: AccountSnapshot, environment: String, date: Date = .now) -> String? {
@@ -439,6 +477,7 @@ struct AccountSnapshot: Decodable {
     var email_code: Bool?
     var email_verifying: Bool?
     var detail: String?
+    var poll_error: String?
 }
 
 /// The Runta session token lives only in the iPhone Keychain.

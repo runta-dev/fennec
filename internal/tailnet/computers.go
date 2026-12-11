@@ -204,6 +204,11 @@ const probeScript = `LC_ALL=C; export LC_ALL
 os=$(uname -s)
 used_disk() { df -Pk "$1" 2>/dev/null | awk 'NR==2 {printf "disk_total_bytes=%.0f\ndisk_used_bytes=%.0f\n", $2*1024, ($2-$4)*1024}'; }
 if [ "$os" = Darwin ]; then
+  pending=$(cat "$HOME/.cache/fennec/build-install.pending" 2>/dev/null || true)
+  case "$pending" in
+    ''|*[!0-9]*) ;;
+    *) if kill -0 "$pending" 2>/dev/null; then echo dev_install_pending=1; fi ;;
+  esac
   echo os_name=macOS
   echo "os_version=$(sw_vers -productVersion 2>/dev/null)"
   echo "name=$(scutil --get ComputerName 2>/dev/null)"
@@ -237,6 +242,8 @@ func parseMetrics(out []byte) *Metrics {
 		value = strings.TrimSpace(value)
 		number, _ := strconv.ParseFloat(value, 64)
 		switch key {
+		case "dev_install_pending":
+			m.DevInstallPending = value == "1"
 		case "name":
 			m.Name = value
 		case "os_name":

@@ -10,6 +10,7 @@ import (
 	"fennec/internal/launchprofile"
 	"fennec/internal/runta"
 	"fennec/internal/setup"
+	"fennec/internal/telemetry"
 	"fennec/internal/terminalstream"
 	"fmt"
 	"golang.org/x/crypto/ssh"
@@ -170,6 +171,16 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 	inputsReady := make(chan struct{})
 	connectDone := launchprofile.Begin("prepare.connect")
 	connection, runtime, err := computer.Resolve(ctx, emit, func(resolved resolvedComputer) error {
+		if previous := setup.LoadCloudCredentialConsent(credentialConsentDir(home), resolved.Owner); previous.RuntimeID != resolved.ID && len(previous.Grants) > 0 {
+			// The Mac's sign-ins stop syncing until the owner confirms again
+			// for this computer; say so, or an empty model list has no cause
+			// in the log (FEN-1264).
+			log.Printf("session preparation: cloud computer %s replaced %s; %d provider grant(s) need a new confirmation", resolved.ID, previous.RuntimeID, len(previous.Grants))
+		}
+		if err := setup.BindCloudCredentialConsent(credentialConsentDir(home), resolved.Owner, resolved.ID); err != nil {
+			return err
+		}
+
 		if len(retain) == 1 && retain[0].Runtime != nil {
 			if err := retain[0].Runtime(resolved); err != nil {
 				return err
@@ -247,7 +258,9 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 		return nil
 	}
 	installation, installationErr := installationFingerprint(home, scope, runtime.ID, withGitIdentity(versions, gitIdentity), artifacts)
-	if retained && retain[0].Terminal != nil && installationErr == nil {
+	// A creating runtime has no installed terminal yet. Do not spend a full
+	// resident-probe timeout and cleanup round trip proving that absence.
+	if !runtime.Fresh && retained && retain[0].Terminal != nil && installationErr == nil {
 		if command, err := setup.InstalledTerminalCommand(artifacts, terminalstream.ProtocolVersion); err == nil {
 			check, cancel := context.WithTimeout(ctx, 3*time.Second)
 			err = startResident(check, command)
@@ -346,15 +359,62 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 		cacheStatus("installation_hit_configuration_changed")
 	}
 	if !installationReady {
-		if err := setup.Exec(ctx, connection, "test -d / && command -v sh >/dev/null"); err != nil {
+		replaceConnection := func(next *ssh.Client) {
+			if resident != nil {
+				resident.Close()
+				resident = nil
+			}
+			previous := connection
+			previousRetained := retained
+			connection = next
+			retained = false
+			if len(retain) == 1 && retain[0].Connection != nil {
+				retained = retain[0].Connection(runtime.ID, next)
+			}
+			if previous != nil && (!previousRetained || !retained) {
+				previous.Close()
+			}
+		}
+		err := runShellCheckWithRetry(
+			ctx,
+			connection,
+			func(stepCtx context.Context, client *ssh.Client) error {
+				return setup.Exec(stepCtx, client, shellCheckScript)
+			},
+			func(stepCtx context.Context) (*ssh.Client, error) {
+				return computer.Reconnect(stepCtx, runtime.ID)
+			},
+			replaceConnection,
+			shellCheckRetryBackoffs,
+		)
+		if err != nil {
 			return failStep("shell_check", runtime.ID, "shell check failed", connection, err)
 		}
 	}
 	json.NewEncoder(output).Encode(map[string]string{"type": "connector_ready", "runtime_id": runtime.ID})
 	// Fast ~5s onboarding critical path: verify guest capacity, start Herdr session
-	// daemon, and upload static Go fennec-terminal concurrently. Heavy Node.js +
-	// npm global agent CLI installations are offloaded after the UI workspace unlocks!
+	// daemon, and upload static Go fennec-terminal concurrently. Node.js and the
+	// primary onboarding agent CLIs (Codex, Claude Code) start warming in the
+	// background here without blocking session readiness.
+	var preinstall *earlyPreinstall
+	var preCtx context.Context
 	if !installationReady {
+		var cancelPreinstall context.CancelFunc
+		preCtx, cancelPreinstall = context.WithCancel(ctx)
+		preinstall = startEarlyPreinstall(
+			preCtx,
+			ids,
+			func(stepCtx context.Context) error {
+				return setup.Exec(stepCtx, connection, setup.NodeSetupScript)
+			},
+			func(stepCtx context.Context, a setup.Agent) error {
+				return installAgentBounded(stepCtx, connection, a)
+			},
+		)
+		defer func() {
+			cancelPreinstall()
+			preinstall.wait()
+		}()
 		emit("installing_session_service", runtime.ID, "")
 		installDone := launchprofile.Begin("prepare.install")
 		type setupStep struct {
@@ -458,6 +518,22 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 			return nil
 		}
 	}
+	// Overlap remaining eligible agent installs with Magpie setup and
+	// credential sync now that coreSteps and shared_services_ready are done
+	// and the checkpoint fast path did not match (FEN-1292).
+	if preinstall != nil {
+		var remaining []string
+		for _, route := range routes {
+			if route.Problem != "" {
+				continue
+			}
+			if prefs.magpieFor(route.Agent) && inputs.credentials.routeBlocked(route.Model) {
+				continue
+			}
+			remaining = append(remaining, route.Agent)
+		}
+		preinstall.startRemaining(preCtx, remaining)
+	}
 	// gatewayUp is false only when a Mac without Magpie could not install the
 	// cloud gateway (a computer without a persistent systemd user manager,
 	// or a failed download). Its agents still run on their own accounts, so
@@ -493,6 +569,17 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 		}
 	}
 	configureRoute := func(ctx context.Context, route setup.AgentRoute) ([]setup.RouteResult, error) {
+		// Confirmation may arrive while an unrelated CLI is downloading. Read
+		// its current choice and grant, not the snapshot taken before the click.
+		fresh, err := setup.ApplyModelPreferences(credentialConsentDir(home), inputs.credentials.user, []setup.AgentRoute{route})
+		if err != nil {
+			return nil, err
+		}
+		route = fresh[0]
+		consent := credentialScope{consent: setup.LoadCloudCredentialConsent(credentialConsentDir(home), inputs.credentials.user)}
+		if consent.routeBlocked(route.Model) {
+			return []setup.RouteResult{{Agent: route.Agent, Model: route.Model, Status: "consent_required"}}, nil
+		}
 		if route.Problem != "" {
 			return []setup.RouteResult{{Agent: route.Agent, Model: route.Model, Status: route.Problem}}, nil
 		}
@@ -513,6 +600,7 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 		var err error
 		if magpie {
 			request, err = setup.GatherModelAccountsRequest(home, plugins, ids)
+			request.Files = inputs.credentials.magpieFiles(request.Files)
 			magpieStores = len(request.Files)
 			request.NativeFiles = nativeRequest.Files
 			request.NativeProblems = nativeRequest.NativeProblems
@@ -535,6 +623,27 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 	recordCredentialImport(importStarted, err, nativeRequest, magpieStores, accounts)
 	if err != nil {
 		return failStep("sync_accounts", runtime.ID, err.Error(), connection, err)
+	}
+	// Provider sync consent: the cloud keeps only allowed providers in use.
+	// A cloud computer that cannot prune yet keeps what it has; the next
+	// preparation asks again. Never a reason to fail preparation.
+	if ready, pruneErr := pruneCloudCredentials(ctx, home, inputs.credentials.user, ids, resident != nil && resident.Supports("cloud_credential_prune_scoped"), func(ctx context.Context, operation cloudops.Operation) (json.RawMessage, error) {
+		return resident.Operate(ctx, operation)
+	}); pruneErr != nil {
+		log.Printf("session preparation: credential removal pending: %v", pruneErr)
+	} else {
+		for id, ok := range ready {
+			if !ok {
+				if accounts.NativeReady == nil {
+					accounts.NativeReady = map[string]bool{}
+				}
+				accounts.NativeReady[id] = false
+			}
+		}
+	}
+	blocked := map[string]bool{}
+	for _, id := range inputs.credentials.blocked {
+		blocked[id] = true
 	}
 	emit("configuring_routes", runtime.ID, "")
 	// A credential changed on both computers that neither side could confirm
@@ -566,6 +675,9 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 			st := "credentials_required"
 			if nativeRequest.NativeProblems[route.Agent] != "" {
 				st = nativeRequest.NativeProblems[route.Agent]
+			}
+			if blocked[route.Agent] {
+				st = "consent_required"
 			}
 			if accounts.NativeReady[route.Agent] {
 				st = "configured"
@@ -602,20 +714,31 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 			raw, err := resident.Operate(catalogCtx, cloudops.Operation{Kind: "model_catalog"})
 			cancel()
 			var models []string
-			if err == nil && json.Unmarshal(raw, &models) == nil {
-				data, _ := json.Marshal(models)
-				catCtx, catCancel := context.WithTimeout(ctx, 2*time.Second)
-				catalog, _ := setup.LocalGatewayCatalog(catCtx, home)
-				catCancel()
-				catJSON, _ := json.Marshal(catalog)
-				catalogResult <- map[string]string{"type": "model_catalog", "models": string(data), "catalog": string(catJSON)}
+			if err == nil {
+				err = json.Unmarshal(raw, &models)
 			}
+			if err != nil {
+				// Without this the Menubar waits on an empty model picker
+				// forever (FEN-1182): say why, so it can offer a retry.
+				catalogResult <- map[string]string{"type": "model_catalog", "runtime_id": runtime.ID, "error": err.Error()}
+				return
+			}
+			data, _ := json.Marshal(models)
+			catCtx, catCancel := context.WithTimeout(ctx, 2*time.Second)
+			catalog, _ := setup.LocalGatewayCatalog(catCtx, home)
+			catCancel()
+			catJSON, _ := json.Marshal(catalog)
+			catalogResult <- map[string]string{"type": "model_catalog", "models": string(data), "catalog": string(catJSON)}
 		}()
 	}
 	if !installationReady {
 		nodeDone := launchprofile.Begin("prepare.install.node")
 		timingStep("install_node")
-		err = setup.Exec(ctx, connection, setup.NodeSetupScript)
+		if preinstall != nil {
+			err = preinstall.waitNode(ctx)
+		} else {
+			err = setup.Exec(ctx, connection, setup.NodeSetupScript)
+		}
 		nodeDone()
 		if err != nil {
 			return failStep("install_node", runtime.ID, "Node setup failed", connection, err)
@@ -625,18 +748,36 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 		}
 	}
 	timingStep("install_agents")
+	// Resolve local prerequisites before the download queue. Re-read the
+	// preferences and grants because Confirm may have happened during setup.
+	routes, err = setup.ApplyModelPreferences(credentialConsentDir(home), inputs.credentials.user, routes)
+	if err != nil {
+		return failStep("route_prerequisites", runtime.ID, "Cannot read model preferences", connection, err)
+	}
+	currentConsent := credentialScope{consent: setup.LoadCloudCredentialConsent(credentialConsentDir(home), inputs.credentials.user)}
+	for i := range routes {
+		if prefs.magpieFor(routes[i].Agent) && currentConsent.routeBlocked(routes[i].Model) {
+			routes[i].Problem = "consent_required"
+		}
+	}
 	err = prepareAgentsIndependently(ctx, versions, routes,
-		func(ctx context.Context, a setup.Agent) error {
+		func(ctx context.Context, a setup.Agent) (err error) {
+			started := time.Now()
+			defer func() {
+				log.Printf("session preparation agent=%s step=install elapsed_ms=%d error=%v", a.ID, time.Since(started).Milliseconds(), err)
+			}()
 			if accounts.AvailableAgents[a.ID] {
 				launchprofile.Record("prepare.binary_reused."+a.ID, time.Now(), 0)
 				return nil
 			}
-			defer launchprofile.Begin("prepare.binary_ensure." + a.ID)()
-			script, err := setup.EnsureAgentScript(a)
-			if err != nil {
-				return err
+			if handled, waitErr := preinstall.waitAgent(ctx, a.ID); handled {
+				if waitErr == nil {
+					launchprofile.Record("prepare.binary_reused."+a.ID, time.Now(), 0)
+				}
+				return waitErr
 			}
-			return setup.Exec(ctx, connection, script)
+			defer launchprofile.Begin("prepare.binary_ensure." + a.ID)()
+			return installAgentBounded(ctx, connection, a)
 		},
 		func(ctx context.Context, route setup.AgentRoute) ([]setup.RouteResult, error) {
 			defer launchprofile.Begin("prepare.route." + route.Agent)()
@@ -644,6 +785,9 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 				status := "credentials_required"
 				if nativeRequest.NativeProblems[route.Agent] != "" {
 					status = nativeRequest.NativeProblems[route.Agent]
+				}
+				if blocked[route.Agent] {
+					status = "consent_required"
 				}
 				if accounts.NativeReady[route.Agent] {
 					status = "configured"
@@ -694,6 +838,34 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 		timingStep("refresh_model_catalog")
 		select {
 		case event := <-deferredCatalog:
+			// The early read can precede native sign-in/CLI installation. Do
+			// not publish that empty snapshot after minutes of preparation.
+			models := refreshPreparedCatalog(event, func() (json.RawMessage, error) {
+				refreshCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+				defer cancel()
+				return resident.Operate(refreshCtx, cloudops.Operation{Kind: "model_catalog"})
+			})
+			available := map[string]bool{}
+			for _, model := range models {
+				available[model] = true
+			}
+			for _, result := range results {
+				if result.Status != "model_unavailable" || !available[result.Model] {
+					continue
+				}
+				for _, route := range routes {
+					if route.Agent != result.Agent || inputs.credentials.routeBlocked(route.Model) {
+						continue
+					}
+					if updated, err := configureRoute(ctx, route); err == nil {
+						results = updatePreparedRoutes(results, updated)
+					}
+				}
+			}
+			if len(models) > 0 {
+				encoded, _ := json.Marshal(results)
+				json.NewEncoder(output).Encode(map[string]string{"type": "route_results", "runtime_id": runtime.ID, "results": string(encoded)})
+			}
 			if event != nil {
 				json.NewEncoder(output).Encode(event)
 			}
@@ -711,10 +883,16 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 	if cacheable {
 		checkpoint := preparationCheckpoint{Fingerprint: fingerprint, ConfigurationFingerprint: inputs.configurationFingerprint, GatewayFingerprint: gatewayFingerprint}
 		decoder := json.NewDecoder(bytes.NewReader(recorded.Bytes()))
+		catalogFailed := false
 		for {
 			var event map[string]string
 			if decoder.Decode(&event) != nil {
 				break
+			}
+			if event["type"] == "model_catalog" && event["error"] != "" {
+				// A cached failure would bring the empty model picker back.
+				catalogFailed = true
+				continue
 			}
 			if event["type"] == "model_catalog" || event["type"] == "shared_services_ready" || event["stage"] == "agents_installed" {
 				checkpoint.Events = append(checkpoint.Events, event)
@@ -723,7 +901,9 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 		encoded, _ := json.Marshal(results)
 		checkpoint.Events = append(checkpoint.Events, map[string]string{"type": "route_results", "runtime_id": runtime.ID, "results": string(encoded)}, map[string]string{"type": "runtime_progress", "stage": "agents_installed", "runtime_id": runtime.ID, "status": status})
 		// Publish only after complete preparation; a missing marker forces repair.
-		_ = publishCheckpoint(checkpoint)
+		if !catalogFailed {
+			_ = publishCheckpoint(checkpoint)
+		}
 	}
 	emit("agents_installed", runtime.ID, status)
 	timingStep("finalize_preparation")
@@ -740,6 +920,73 @@ func stablePreparedRoute(status string) bool {
 		return true
 	}
 	return false
+}
+
+const shellCheckScript = "test -d / && command -v sh >/dev/null"
+
+// shellCheckRetryBackoffs defines the short local retry delays for transient
+// SSH network failures during shell_check so a brief drop reconnects in-step
+// instead of restarting the whole preparation pass (FEN-1216).
+var shellCheckRetryBackoffs = []time.Duration{
+	500 * time.Millisecond,
+	1500 * time.Millisecond,
+}
+
+func isRetryableShellCheckError(err error) bool {
+	if err == nil {
+		return false
+	}
+	switch telemetry.ErrorKind(err) {
+	case "network", "timeout":
+		return true
+	default:
+		return false
+	}
+}
+
+func runShellCheckWithRetry(
+	ctx context.Context,
+	conn *ssh.Client,
+	exec func(context.Context, *ssh.Client) error,
+	reconnect func(context.Context) (*ssh.Client, error),
+	onReconnect func(*ssh.Client),
+	backoffs []time.Duration,
+) error {
+	err := exec(ctx, conn)
+	if err == nil || !isRetryableShellCheckError(err) || ctx.Err() != nil {
+		return err
+	}
+	for i, delay := range backoffs {
+		log.Printf("session preparation shell_check retry=%d/%d backoff_ms=%d err=%s", i+1, len(backoffs), delay.Milliseconds(), setup.SanitizeFailureText(err.Error(), 256))
+		if delay > 0 {
+			timer := time.NewTimer(delay)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return ctx.Err()
+			case <-timer.C:
+			}
+		} else if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		next, reconnectErr := reconnect(ctx)
+		if reconnectErr != nil {
+			err = reconnectErr
+			if !isRetryableShellCheckError(err) || ctx.Err() != nil {
+				return err
+			}
+			continue
+		}
+		conn = next
+		if onReconnect != nil {
+			onReconnect(next)
+		}
+		err = exec(ctx, conn)
+		if err == nil || !isRetryableShellCheckError(err) || ctx.Err() != nil {
+			return err
+		}
+	}
+	return err
 }
 
 // artifactsDir is where the Linux terminal service binaries the cloud

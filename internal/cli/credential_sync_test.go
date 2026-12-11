@@ -578,3 +578,24 @@ func TestCredentialSyncEndToEndPropagation(t *testing.T) {
 	}
 	_ = errors.New
 }
+
+// FEN-1264: Remove provider deleted the agent's sign-in on the cloud while
+// the Mac's copy stayed the same, so the live sync skipped it as unchanged
+// and an import left Codex signed out there. resend pushes it again.
+func TestCredentialSyncResendPushesAnUnchangedSignIn(t *testing.T) {
+	grant := claudeGrant("a1", "r1", 1)
+	state := setup.NativeCredentialSyncState{Mac: map[string]string{claudeName: setup.NativeCredentialDigest(grant)}, Cloud: map[string]string{claudeName: setup.NativeCredentialDigest(grant)}}
+	h := startSyncHarness(t, map[string][]byte{claudeName: grant}, state, true)
+	h.changes <- []string{claudeName}
+	time.Sleep(80 * time.Millisecond)
+	if n := len(h.cloud.pushed()); n != 0 {
+		t.Fatalf("pushed an unchanged sign-in %d times", n)
+	}
+	h.sync.resend("codex") // another agent's files are not this one's
+	time.Sleep(80 * time.Millisecond)
+	if n := len(h.cloud.pushed()); n != 0 {
+		t.Fatalf("resend of another agent pushed %d", n)
+	}
+	h.sync.resend("claude")
+	eventually(t, "resend push", func() bool { return len(h.cloud.pushed()) == 1 && h.cloud.pushed()[0].Name == claudeName })
+}

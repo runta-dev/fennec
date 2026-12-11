@@ -65,8 +65,8 @@ final class MessageEnterMotionTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: fileURL) }
 
         let board = try XCTUnwrap(PerfFixtureBoard.load(fromFile: fileURL.path))
-        XCTAssertEqual(board.primaryProject, "fennec-test")
-        XCTAssertEqual(board.projectCount, 2)
+        XCTAssertEqual(board.primaryWorkspace, "fennec-test")
+        XCTAssertEqual(board.workspaceCount, 2)
         XCTAssertEqual(board.threadCount, 2)
         XCTAssertEqual(board.largestThreadNumber, 20)
         XCTAssertEqual(board.channelMessageCount, 2)

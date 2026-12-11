@@ -19,7 +19,7 @@ enum DemoTerminal {
         func plain(_ text: String) -> String { lines(text.replacingOccurrences(of: "**", with: "").replacingOccurrences(of: "`", with: "")) }
 
         var chunks: [String] = []
-        let place = session.project.isEmpty ? "~" : "~/repos/\(session.project)"
+        let place = session.workspace.isEmpty ? "~" : "~/repos/\(session.workspace)"
         let model = session.model.isEmpty ? "" : " · \(session.model)"
         chunks.append("\u{1B}[2J\u{1B}[H\(orange)✻\(reset) \(bold)\(session.agent.displayName)\(reset)\(model)\r\n\(dim)  \(place)\(reset)\r\n\r\n")
         // A long history replays its end, as a terminal scrolled to the bottom shows.
@@ -214,7 +214,7 @@ enum DemoPreviews {
 
     /// A finished session whose reply shares both files as cards.
     static func session(updatedAt: Date) -> Session {
-        Session(id: "s10", title: "SSH latency report", agent: .claudeCode, model: "Opus 5.5", project: "ops",
+        Session(id: "s10", title: "SSH latency report", agent: .claudeCode, model: "Opus 5.5", workspace: "ops",
                 location: .cloud, state: .idle, updatedAt: updatedAt,
                 messages: [
                     .init(kind: .user("Turn this week's SSH latency numbers into a one-page report with a chart.")),

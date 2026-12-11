@@ -27,6 +27,7 @@ type Frame struct {
 	Build             *BuildInfo                  `json:"build,omitempty"`
 	Type              string                      `json:"type"`
 	Term              string                      `json:"term,omitempty"`
+	TermEnv           map[string]string           `json:"term_env,omitempty"`
 	ID                string                      `json:"id,omitempty"`
 	Launch            *cloudruntime.LocalLaunch   `json:"launch,omitempty"`
 	Terminal          *cloudruntime.LocalTerminal `json:"terminal,omitempty"`

@@ -376,11 +376,46 @@ func TestCapacityBudgetCeilingIsIndependentOfProbeThroughput(t *testing.T) {
 
 func TestDefaultCapacitySupportsFourMegabitProfile(t *testing.T) {
 	cfg := DefaultCapacityConfig()
-	if cfg.MaxBudget != 450000 || cfg.MaxBudget <= DefaultConfig().BytesPerSecond {
-		t.Fatalf("4 Mbps profile budget: %d", cfg.MaxBudget)
+	if cfg.MaxProbeBudget != 450000 || cfg.MaxBudget != 900000 {
+		t.Fatalf("probe/sustained ceilings: %d/%d", cfg.MaxProbeBudget, cfg.MaxBudget)
 	}
 	if cfg.ProbeSamples != 3 {
 		t.Fatalf("sample count: %d", cfg.ProbeSamples)
+	}
+}
+
+func TestFasterSustainedEgressDoesNotRaiseSlowLinksOrProbeCeiling(t *testing.T) {
+	for _, capacity := range []int{100000, 500000, 1000000, 2000000} {
+		cfg := DefaultCapacityConfig()
+		m := NewCapacityMonitor()
+		var applied Config
+		m.SetTarget(func(c Config) error { applied = c; return nil })
+		m.observe(capacity, cfg)
+		want := min(capacity-capacity/10, cfg.MaxBudget)
+		if applied.BytesPerSecond != want || applied.BulkBytesPerSecond >= want {
+			t.Fatalf("capacity %d: %+v, want %d with input reserve", capacity, applied, want)
+		}
+	}
+	m, cfg := probeServer(t, acknowledgeUpload)
+	var applied Config
+	m.SetTarget(func(c Config) error { applied = c; return nil })
+	if _, err := m.Detect(context.Background(), cfg); err != nil {
+		t.Fatal(err)
+	}
+	if applied.BytesPerSecond > cfg.MaxProbeBudget {
+		t.Fatalf("short upload raised budget past conservative ceiling: %+v", applied)
+	}
+}
+
+func TestCappedFastProbeDoesNotSuppressSustainedCapacity(t *testing.T) {
+	cfg := DefaultCapacityConfig()
+	m := NewCapacityMonitor()
+	m.bps, m.budget = 10000000, cfg.MaxProbeBudget
+	var applied Config
+	m.SetTarget(func(c Config) error { applied = c; return nil })
+	m.observe(1000000, cfg)
+	if applied.BytesPerSecond != cfg.MaxBudget {
+		t.Fatalf("raw probe suppressed sustained capacity: %+v", applied)
 	}
 }
 
@@ -406,6 +441,7 @@ func TestCapacityPublishesOneCompletedBatch(t *testing.T) {
 
 func TestSustainedEgressRaisesAContendedProbeBudget(t *testing.T) {
 	cfg := DefaultCapacityConfig()
+	cfg.MaxBudget = 450000
 	m := NewCapacityMonitor()
 	var applied []Config
 	m.SetTarget(func(c Config) error { applied = append(applied, c); return nil })

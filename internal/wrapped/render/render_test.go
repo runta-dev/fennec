@@ -396,7 +396,7 @@ func TestModelsCardRender(t *testing.T) {
 // The story page has a pause control; a card PNG never does.
 func TestModelsCardTimeRender(t *testing.T) {
 	r := wrapped.Report{Year: 2026, Cards: []wrapped.Card{{ID: "models", TemplateID: "models_v1",
-		Lines:    []string{"Your most-used model", "GPT 5.3", "You tried three models this year."},
+		Lines:    []string{"Your most-used model", "GPT 5.3", "You tried 3 models this year."},
 		Footnote: "Split by tokens where the logs count them per model, else by turns, replies or sessions. " + wrapped.ClaudeCleanupNote,
 		Vars: map[string]any{
 			"time_grain":    wrapped.TimeGrainMonth,

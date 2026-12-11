@@ -246,3 +246,18 @@ func TestOnlineButSilentWorkerIsBusy(t *testing.T) {
 		t.Fatalf("thread not given to the online worker: %+v", w)
 	}
 }
+
+func TestPendingDevInstallBlocksNormalAndReservedBuilds(t *testing.T) {
+	worker := Worker{Alias: "mac", Metrics: mac(0, 0, 0), Online: true}
+	worker.Metrics.DevInstallPending = true
+	if HasRoom(worker) || ReservedRoom(worker) {
+		t.Fatal("pending installation must block both admission lanes")
+	}
+	if got := Rank([]Worker{worker}, "")[0].State; got != "busy" {
+		t.Fatalf("pending worker state = %q, want busy", got)
+	}
+	worker.Metrics.DevInstallPending = false
+	if !HasRoom(worker) || !ReservedRoom(worker) {
+		t.Fatal("admission did not recover after installation")
+	}
+}

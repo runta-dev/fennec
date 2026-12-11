@@ -29,7 +29,7 @@ func TestPairDeviceReturnsQRAndApprovalLinks(t *testing.T) {
 		}
 		var body map[string]string
 		json.NewDecoder(r.Body).Decode(&body)
-		if body["client_id"] != "runta_crew" || body["device_name"] != "Fennec on iPhone" {
+		if body["client_id"] != "fennec" || body["device_name"] != "Fennec on iPhone" {
 			t.Errorf("authorization body = %v", body)
 		}
 		json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{
@@ -116,6 +116,46 @@ func TestRedeemPollsUntilApproved(t *testing.T) {
 	if token, _ := m.Token(); token != "phone-token" || stored != "phone-token" {
 		t.Fatalf("token %q stored %q status %s", token, stored, m.Snapshot().Status)
 	}
+}
+
+// FEN-1282: the iPhone's waiting screen must be able to say that Runta is not
+// answering, instead of spinning until the code expires.
+func TestRedeemReportsUnansweredPollsUntilOneIsAnswered(t *testing.T) {
+	old := minPollInterval
+	minPollInterval = 50 * time.Millisecond
+	defer func() { minPollInterval = old }()
+	var polls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if polls.Add(1) < 3 {
+			w.WriteHeader(503)
+			return
+		}
+		w.WriteHeader(400)
+		json.NewEncoder(w).Encode(map[string]any{"error": "authorization_pending"})
+	}))
+	defer server.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	m := New(ctx, &memoryCredentials{}, server.URL)
+	m.Redeem("device-secret")
+	wait := func(want string) {
+		t.Helper()
+		deadline := time.Now().Add(20 * time.Second)
+		for m.Snapshot().PollError != want && time.Now().Before(deadline) {
+			time.Sleep(10 * time.Millisecond)
+		}
+		if state := m.Snapshot(); state.PollError != want || state.Status != "authorizing" {
+			t.Fatalf("poll error %q status %s, want %q while authorizing", state.PollError, state.Status, want)
+		}
+	}
+	wait("server")
+	for polls.Load() < 3 {
+		time.Sleep(10 * time.Millisecond)
+	}
+	wait("")
+	server.CloseClientConnections()
+	server.Close()
+	wait("network")
 }
 
 func TestParsePairingURLRejectsOtherLinks(t *testing.T) {

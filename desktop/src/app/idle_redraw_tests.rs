@@ -491,9 +491,16 @@ fn cloud_view_state_follows_visibility_not_focus(cx: &mut TestAppContext) {
         assert!(window.is_visible(), "window starts visible");
         app.update(cx, |app, cx| {
             app.open_thread("alpha".into(), 1, window, cx);
+            // FEN-1175: every open lands on Overview; the terminal is on Session.
+            app.pick_modal_tab(super::session_modal::ModalTab::Session, window, cx);
         });
     });
     cx.run_until_parked();
+    app.read_with(cx, |app, _| {
+        let m = app.session_modal.as_ref().expect("thread open");
+        assert_eq!(m.tab, super::session_modal::ModalTab::Session);
+        assert_eq!(m.address.as_deref(), Some("cloud:t1"));
+    });
 
     // Unfocused + visible + Session tab open -> must NOT be held hidden.
     let hidden_when_visible = cx.update(|window, cx| {

@@ -56,9 +56,11 @@ func TestMacRelayCommandIsNotQueuedBehindBusySession(t *testing.T) {
 			return nil, err
 		}
 		stalling := &stallConn{Conn: conn}
-		mu.Lock()
-		conns = append(conns, stalling)
-		mu.Unlock()
+		if relayDialRoleFromContext(ctx) == relayDialData {
+			mu.Lock()
+			conns = append(conns, stalling)
+			mu.Unlock()
+		}
 		return stalling, nil
 	}
 	client := h.client(t, options)
@@ -82,7 +84,7 @@ func TestMacRelayCommandIsNotQueuedBehindBusySession(t *testing.T) {
 	if _, err = stdin.Write([]byte("bulk")); err != nil {
 		t.Fatal(err)
 	}
-	// Its Mac connection (the first dial; the second is its health stream) stops.
+	// Its Mac data connection stops.
 	mu.Lock()
 	data := conns[0]
 	mu.Unlock()

@@ -33,6 +33,46 @@ jobs:
           cache: false
       - if: inputs.run_tests
         run: fennec-terminal build-exec --platform linux --wait 30m -- go test -race ./internal/cloudimage ./cmd/fennec-cloud ./internal/byoc/...
+      # A job that dies (the runner ran out of disk) never runs the buildx
+      # post step, so its builder and BuildKit state volume (GBs) stay and
+      # make the next run run out of disk too (FEN-1251). This host has one
+      # runner, which runs one job at a time: any setup-buildx builder left
+      # now belongs to a job that is gone.
+      - name: Remove builders left by crashed jobs
+        run: |
+          for c in $(docker ps -a --format '{{.Names}}' | grep -E '^buildx_buildkit_builder-[0-9a-f-]{36}0$' || true); do
+            docker rm -f "$c" >/dev/null
+            docker volume rm -f "${c}_state" >/dev/null 2>&1 || true
+            echo "removed $c"
+          done
+      # The image build and e2e peak at about 10 GB on the runner's own disk;
+      # running out kills the runner mid-job (FEN-1251). Below 12 GB, ask root
+      # for a forced cloud-disk-guard sweep (cloud-disk-sweep-request.path)
+      # and stop here if that is not enough.
+      - name: Make sure there is room
+        run: |
+          need_gb=12
+          avail_gb() { df --output=avail -BG / | tail -1 | tr -dc 0-9; }
+          echo "free: $(avail_gb) GB"
+          if [ "$(avail_gb)" -lt "$need_gb" ]; then
+            dir=/var/lib/fennec-ci/disk-sweep
+            if [ -d "$dir" ]; then
+              before=$(stat -c %Y "$dir/done" 2>/dev/null || echo 0)
+              date +%s > "$dir/request"
+              for _ in $(seq 1 60); do
+                sleep 5
+                after=$(stat -c %Y "$dir/done" 2>/dev/null || echo 0)
+                [ "$after" -gt "$before" ] && break
+              done
+              echo "free after the guard: $(avail_gb) GB"
+            else
+              echo "::warning::$dir is missing; install deploy/cloud-disk-guard to let jobs request a sweep"
+            fi
+          fi
+          if [ "$(avail_gb)" -lt "$need_gb" ]; then
+            echo "::error::only $(avail_gb) GB free on the runner, $need_gb GB needed for the BYOC build and e2e"
+            exit 1
+          fi
       - id: buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
@@ -114,6 +154,18 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      # A job that dies (the runner ran out of disk) never runs the buildx
+      # post step, so its builder and BuildKit state volume (GBs) stay and
+      # make the next run run out of disk too (FEN-1251). This host has one
+      # runner, which runs one job at a time: any setup-buildx builder left
+      # now belongs to a job that is gone.
+      - name: Remove builders left by crashed jobs
+        run: |
+          for c in $(docker ps -a --format '{{.Names}}' | grep -E '^buildx_buildkit_builder-[0-9a-f-]{36}0$' || true); do
+            docker rm -f "$c" >/dev/null
+            docker volume rm -f "${c}_state" >/dev/null 2>&1 || true
+            echo "removed $c"
+          done
       - id: buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:

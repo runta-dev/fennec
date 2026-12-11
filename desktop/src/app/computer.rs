@@ -131,6 +131,20 @@ pub(super) fn active_ids(messages: &[&board::MainMessage]) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// FEN-1198: every live (`active`) agent non-system computer screen in the
+/// channel. Used by `retain_live` so an already-expanded fullscreen screen the
+/// user is operating is never dropped just because another active screen
+/// arrived in the same channel.
+pub(super) fn all_active_ids(messages: &[&board::MainMessage]) -> Vec<String> {
+    messages
+        .iter()
+        .filter(|message| message.agent && !message.system)
+        .filter_map(|message| message.computer.as_ref())
+        .filter(|computer| status(&computer.state) == Status::Live)
+        .map(|computer| computer.id.clone())
+        .collect()
+}
+
 /// Pure geometry for an inline native computer surface clipped to the channel
 /// scroll viewport (`mask`).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -187,10 +201,14 @@ pub(super) fn occlude_menu(bounds: Option<Bounds<Pixels>>, window: &Window) {
 }
 
 pub(super) fn retain(ids: &[String]) {
+    retain_live(ids, ids);
+}
+
+pub(super) fn retain_live(inline_ids: &[String], live_ids: &[String]) {
     #[cfg(target_os = "macos")]
-    native::retain(ids);
+    native::retain_live(inline_ids, live_ids);
     #[cfg(not(target_os = "macos"))]
-    let _ = ids;
+    let _ = (inline_ids, live_ids);
 }
 
 /// FEN-676: hides inline browser surfaces while a modal covers the channel
@@ -420,19 +438,58 @@ mod native {
         }
     }
 
+    /// FEN-1199: the cloud browser runs on Linux, where copy is Ctrl+C. noVNC
+    /// forwards ⌘ as Super, so ⌘C/⌘X/⌘A never reached Chromium as a copy,
+    /// cut or select-all. While the screen is open for input these become
+    /// the remote Ctrl shortcut; the copied text comes back as a `clipboard`
+    /// script message.
+    fn shortcut(web: &AnyObject, event: &AnyObject) -> bool {
+        let (flags, code): (usize, u16) = unsafe { (msg_send![event, modifierFlags], msg_send![event, keyCode]) };
+        if flags & (1 << 20) == 0 || flags & ((1 << 17) | (1 << 18) | (1 << 19)) != 0 { return false; }
+        let key = match code { 8 => "c", 7 => "x", 0 => "a", _ => return false };
+        let Some(id) = surface_id(web) else { return false; };
+        let interactive = SURFACES.with(|surfaces| surfaces.borrow().get(&id).is_some_and(|surface| surface.expanded.is_some() && !surface.closing));
+        if !interactive { return false; }
+        unsafe {
+            let script = NSString::from_str(&format!("window.fennecComputerShortcut?.('{key}')"));
+            let _: () = msg_send![web, evaluateJavaScript: &*script, completionHandler: std::ptr::null::<AnyObject>()];
+        }
+        true
+    }
+
+    /// FEN-1199: text the remote browser copied, written to the Mac
+    /// pasteboard as plain text only. The text is never logged.
+    fn copy_to_pasteboard(body: &AnyObject) {
+        unsafe {
+            let is_dictionary: Bool = msg_send![body, isKindOfClass: class!(NSDictionary)];
+            if !is_dictionary.as_bool() { return; }
+            let key = NSString::from_str("clipboard");
+            let text: Option<Retained<AnyObject>> = msg_send![body, objectForKey: &*key];
+            let Some(text) = text else { return; };
+            let is_string: Bool = msg_send![&*text, isKindOfClass: class!(NSString)];
+            let length: usize = if is_string.as_bool() { msg_send![&*text, length] } else { 0 };
+            if length == 0 { return; }
+            let board: Retained<AnyObject> = msg_send![class!(NSPasteboard), generalPasteboard];
+            let _: isize = msg_send![&*board, clearContents];
+            let kind = NSString::from_str("public.utf8-plain-text");
+            let _: Bool = msg_send![&*board, setString: &*text, forType: &*kind];
+        }
+    }
+
     unsafe extern "C-unwind" fn key_equivalent(web: &AnyObject, _: Sel, event: &AnyObject) -> Bool {
         if escape(web, event) { return Bool::YES; }
         if paste(web, event) { return Bool::YES; }
+        if shortcut(web, event) { return Bool::YES; }
         unsafe { msg_send![super(web, class!(WKWebView)), performKeyEquivalent: event] }
     }
 
     unsafe extern "C-unwind" fn local_key_equivalent(web: &AnyObject, _: Sel, event: &AnyObject) -> Bool {
-        Bool::new(escape(web, event) || paste(web, event))
+        Bool::new(escape(web, event) || paste(web, event) || shortcut(web, event))
     }
 
     unsafe extern "C-unwind" fn key_down(web: &AnyObject, _: Sel, event: &AnyObject) {
         if escape(web, event) { return; }
-        if !paste(web, event) {
+        if !paste(web, event) && !shortcut(web, event) {
             unsafe { let _: () = msg_send![super(web, class!(WKWebView)), keyDown: event]; }
         }
     }
@@ -510,16 +567,21 @@ mod native {
         });
     }
 
-    /// FEN-706: drops inactive surfaces and hides every non-expanded surface
-    /// before paint. Only `place` unhides an inline surface once the message's
-    /// canvas is actually painted with a non-empty viewport-clipped frame, so
-    /// an unpainted or scrolled-away surface can never float at a stale frame
-    /// over message text or the composer.
-    pub(super) fn retain(ids: &[String]) {
-        WAITING.with(|waiting| waiting.borrow_mut().retain(|id, _| ids.contains(id)));
+    /// FEN-706 / FEN-1198: drops inactive surfaces and hides every non-expanded
+    /// surface before paint. An expanded fullscreen surface stays alive as long
+    /// as its screen is still `active` on the board (`live_ids`), even if a
+    /// newer active screen arrived in the channel.
+    pub(super) fn retain_live(inline_ids: &[String], live_ids: &[String]) {
+        WAITING.with(|waiting| waiting.borrow_mut().retain(|id, _| inline_ids.contains(id)));
         SURFACES.with(|surfaces| {
             let mut surfaces = surfaces.borrow_mut();
-            surfaces.retain(|id, _| ids.contains(id));
+            surfaces.retain(|id, surface| {
+                if surface.expanded.is_some() {
+                    live_ids.contains(id)
+                } else {
+                    inline_ids.contains(id)
+                }
+            });
             for surface in surfaces.values_mut() {
                 surface.placed = false;
                 if surface.expanded.is_none() {
@@ -700,6 +762,8 @@ mod native {
             let web: Option<Retained<AnyObject>> = msg_send![message, webView];
             let Some(web) = web else { return; };
             let body: Retained<AnyObject> = msg_send![message, body];
+            let is_dictionary: Bool = msg_send![&*body, isKindOfClass: class!(NSDictionary)];
+            if is_dictionary.as_bool() { copy_to_pasteboard(&body); return; }
             let body: Retained<NSString> = msg_send![&*body, description];
             match body.to_string().as_str() {
                 "ready" => {
@@ -728,7 +792,10 @@ mod native {
     fn escape(web: &AnyObject, event: &AnyObject) -> bool {
         let code: u16 = unsafe { msg_send![event, keyCode] };
         if code != 53 { return false; }
-        if let Some(id) = surface_id(web) { collapse(&id); return true; }
+        if let Some(id) = surface_id(web) {
+            let expanded = SURFACES.with(|surfaces| surfaces.borrow().get(&id).is_some_and(|surface| surface.expanded.is_some()));
+            if expanded { collapse(&id); return true; }
+        }
         false
     }
 
@@ -748,8 +815,11 @@ mod native {
 
     unsafe extern "C-unwind" fn preview_click(view: &AnyObject, _: Sel, _: &AnyObject) {
         if let Some(id) = surface_id(view) {
+            // FEN-1198: clicking the 12px margin around an expanded fullscreen
+            // screen must not collapse it; only the explicit Minimize button
+            // (or Escape) minimizes an expanded screen.
             let expanded = SURFACES.with(|surfaces| surfaces.borrow().get(&id).is_some_and(|surface| surface.expanded.is_some()));
-            if expanded { collapse(&id); } else { expand(&id); }
+            if !expanded { expand(&id); }
         }
     }
 
@@ -844,7 +914,7 @@ mod native {
 
 #[cfg(test)]
 mod tests {
-    use super::{active_ids, ended_label, ended_label_for, inline_geometry, live_message_id, status, waiting_page, Status};
+    use super::{active_ids, all_active_ids, ended_label, ended_label_for, inline_geometry, live_message_id, status, waiting_page, Status};
     use crate::app::request_attachments::main_draft;
     use crate::app::{FennecWindow, Route};
     use crate::board::{ComputerMessage, MainChannel, MainMessage, MessageForm, Project};
@@ -923,6 +993,7 @@ mod tests {
         let refs: Vec<&MainMessage> = list.iter().collect();
         assert_eq!(live_message_id(&refs), Some(5));
         assert_eq!(active_ids(&refs), vec!["latest-live".to_owned()]);
+        assert_eq!(all_active_ids(&refs), vec!["older-live".to_owned(), "latest-live".to_owned()]);
         assert_eq!(ended_label_for("active", true), None);
         assert_eq!(ended_label_for("active", false), Some(crate::i18n::t("computer_ended")));
     }

@@ -153,11 +153,10 @@ func serveControl(arguments []string) error {
 		}
 		startTrashWatcher(ctx, cancel, home, os.Args[0])
 		go services.chatgpt.run(ctx)
+		go services.runDailySnapshots(ctx)
 		go func() {
 			defer launchprofile.Begin("account.restore")()
-			restore, cancel := context.WithTimeout(ctx, 120*time.Second)
-			defer cancel()
-			restorePrincipal(restore, home, manager)
+			restorePrincipalWithRetry(ctx, home, manager)
 		}()
 	})
 }
@@ -251,11 +250,12 @@ func newControlApplication(ctx context.Context, home, executable string) (*accou
 
 func registerControlApplication(ctx context.Context, services *daemonServices, executable string, settings *desktopSettings, auditStore *audit.Store) *controlplane.Controller {
 	home, manager, network := services.home, services.account, services.network
+	services.settings = settings
 	services.sandboxPolicy = func() sandbox.Policy {
 		prefs := settings.snapshot().(desktopPreferences)
 		return effectiveSandboxPolicy(home, prefs)
 	}
-	controller := &controlplane.Controller{Account: manager, Connectivity: network, Prepare: services.prepare, Session: services.session, Services: services.snapshot, CloudConnection: services.cloudConnection, RunningTerminal: services.runningTerminal, RelayActiveCommands: services.activeRelayCommands}
+	controller := &controlplane.Controller{Account: manager, Connectivity: network, Prepare: services.prepare, Session: services.session, Services: services.snapshot, CloudConnection: services.cloudConnection, UnreachableCause: services.cloudUnreachableCause, RunningTerminal: services.runningTerminal, RelayActiveCommands: services.activeRelayCommands}
 	controller.Additional = services.handlers(controller)
 	for method, handler := range services.tailnetHandlers() {
 		controller.Additional[method] = handler
@@ -290,6 +290,8 @@ func registerControlApplication(ctx context.Context, services *daemonServices, e
 	installBrowserTerminal(ctx, services, controller)
 	installMagpiePanel(ctx, services, controller, settings)
 	installFenbase(ctx, services, controller)
+	installCloudCredentials(services, controller)
+	installProviderLocalImports(services, controller)
 	installPreviewCache(ctx, services, controller)
 	installBoard(ctx, services, controller)
 	installSessionsWait(services, controller)
@@ -321,6 +323,9 @@ func registerControlApplication(ctx context.Context, services *daemonServices, e
 			env := runta.ActiveEnvironment(home)
 			if manager.Endpoint() != env.API {
 				services.close()
+				if services.chatgpt != nil {
+					_ = services.chatgpt.reset()
+				}
 				if err := sshcarrier.Revoke(home); err != nil {
 					return err
 				}
@@ -354,18 +359,7 @@ func registerControlApplication(ctx context.Context, services *daemonServices, e
 		controller.Additional["login-item."+operation] = func(ctx context.Context, _ json.RawMessage) (any, error) { return platformLoginItem(ctx, operation) }
 	}
 	controller.Additional["login-item.initialize"] = func(ctx context.Context, _ json.RawMessage) (any, error) {
-		value, err := platformLoginItem(ctx, "status")
-		if err != nil {
-			return nil, err
-		}
-		state, _ := value.(map[string]any)
-		if state["supported"] == true && state["initialized"] != true {
-			if state["enabled"] == true {
-				return platformLoginItem(ctx, "mark-initialized")
-			}
-			return platformLoginItem(ctx, "on")
-		}
-		return value, nil
+		return initializeDefaultLoginItem(ctx)
 	}
 	installUninstallControl(home, executable, manager, services, controller)
 	registerUpdateControl(nil, controller)

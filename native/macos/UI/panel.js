@@ -5,11 +5,25 @@ document.addEventListener('keydown', event => {
 document.addEventListener('pointerdown', () => { delete document.documentElement.dataset.keyboard; }, true);
 const chevron = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 4 4 4-4 4"/></svg>';
 let expandedAgent = null;
+let onboardingCloudAgent = null;
 let authorized = false;
 // A paired self-hosted (BYOC) cloud computer is the principal: no Runta account,
 // profile or billing, and the account menu unpairs instead of signing out.
 let selfHosted = false;
 let takeoverAgents = new Set();
+let disabledAgents = new Set();
+let cloudEnableConfirmedAgents = new Set();
+const PRIMARY_AGENT_IDS = new Set(['codex-desktop', 'codex', 'claude', 'agy', 'pi']);
+const TELEMETRY_AGENTS = new Set(['claude', 'codex', 'agy', 'pi', 'kimi', 'cursor', 'opencode', 'grok', 'zcode']);
+window.telemetryAgentId = id => {
+  const mapped = id === 'codex-desktop' ? 'codex' : id;
+  return TELEMETRY_AGENTS.has(mapped) ? mapped : 'other';
+};
+window.emitTelemetryEvent = (event, fields) => {
+  if (!event) return;
+  send('telemetry-event:' + JSON.stringify(fields ? {event, fields} : {event}));
+};
+let showMoreAgents = false;
 let takeoverChanging = false;
 let takeoverSelectionKnown = false;
 let activeTakeoverAgents = new Set();
@@ -17,12 +31,68 @@ let entryCoverage = new Map();
 let detectedAgents = [];
 let routeResults = new Map();
 let gatewayModels = [];
+// At most once a minute: renderAgents runs on every state poll.
+let modelListRefreshedAt = 0;
+function refreshModelListOnExpand() {
+  if (typeof window.preloadProviderManagement !== 'function' || Date.now() - modelListRefreshedAt < 60000) return;
+  modelListRefreshedAt = Date.now();
+  window.preloadProviderManagement();
+}
 let gatewayCatalogByID = new Map();
+// 'pending' until the cloud computer reports its models, then 'ready', or
+// 'error' when it could not list them (FEN-1182).
+let gatewayCatalogState = 'pending';
+let gatewayCatalogError = '';
+// Agents the cloud computer can sign in by itself (setup.NativeLogin).
+const cloudLoginAgents = new Set(['codex','claude','pi','kimi','zcode','cursor','grok']);
+window.cloudAgentCanSignIn = agent => cloudLoginAgents.has(agent);
+// The cloud computer has no model to offer: picking one is impossible until an
+// agent is signed in or a provider added. Undecided while the list is loading.
+window.cloudModelsMissing = () => gatewayModels.length === 0 && (gatewayCatalogState !== 'pending' || ['failed','offline'].includes(window.fennecPreparationStage));
+function cloudModelNotice(configAgent, name, agent) {
+  const failed = gatewayCatalogState === 'error' || (gatewayCatalogState === 'pending' && ['failed','offline'].includes(window.fennecPreparationStage));
+  const canSignIn = cloudLoginAgents.has(configAgent) && typeof window.startAgentLogin === 'function';
+  // Run in cloud is on but this cloud computer has none of the Mac's sign-in:
+  // the consent belongs to one cloud computer, so a replacement computer
+  // (or an import that failed) needs the same Confirm again (FEN-1264).
+  const canImport = !failed && !!agent && takeoverAgents.has(agent.id);
+  const box = document.createElement('div'); box.className = 'agent-model-empty'; box.setAttribute('role', 'status');
+  const text = document.createElement('p'); text.className = 'agent-model-empty-text';
+  const message = failed ? "[[i18n:ui.cloud_models_failed]]" : canImport ? "[[i18n:ui.cloud_models_empty_import]]" : canSignIn ? "[[i18n:ui.cloud_models_empty_sign_in]]" : "[[i18n:ui.cloud_models_empty]]";
+  text.textContent = (typeof translate === 'function' ? translate(message) : message).replace('{agent}', name);
+  if (failed && gatewayCatalogError) text.title = gatewayCatalogError;
+  const actions = document.createElement('div'); actions.className = 'agent-model-empty-actions';
+  const button = (label, onclick, primary) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'agent-model-empty-action' + (primary ? ' is-primary' : ''); b.textContent = label; b.onclick = event => { event.stopPropagation(); onclick(b); }; actions.append(b); return b; };
+  if (failed) {
+    button("[[i18n:ui.retry]]", b => { b.disabled = true; send('retry-runtime'); }, true);
+  } else {
+    if (canImport) button("[[i18n:ui.import_from_this_mac]]", () => window.toggleAgentRunInCloud(agent, {confirm: true}), true);
+    if (canSignIn) {
+      const signIn = button("[[i18n:ui.sign_in_on_cloud]]", () => window.startAgentLogin(configAgent), !canImport);
+      signIn.classList.add('native-account-login'); signIn.dataset.agent = configAgent;
+      window.configureAgentLoginControl?.(signIn, true);
+    }
+    button("[[i18n:ui.provider_add]]", () => window.openProviderAdd?.(), !canSignIn && !canImport);
+  }
+  box.append(text, actions);
+  return box;
+}
 let localGatewayModels = new Map();
 let localGatewayPending = new Set();
 
 const OPENAI_KNOT_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.2a4.4 4.4 0 0 1 4.1 2.8 4.4 4.4 0 0 1 3.7 6.5 4.4 4.4 0 0 1-1.9 6.1 4.4 4.4 0 0 1-5.9 2.2 4.4 4.4 0 0 1-4.1-2.8 4.4 4.4 0 0 1-3.7-6.5 4.4 4.4 0 0 1 1.9-6.1A4.4 4.4 0 0 1 12 3.2Z"/><circle cx="12" cy="12" r="2.3"/></svg>';
 const GENERIC_PROVIDER_SVG = '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m10 2.5 6.5 3.7v7.6L10 17.5l-6.5-3.7V6.2Z"/><path d="M10 10v7.5M10 10 3.5 6.2M10 10l6.5-3.8"/></svg>';
+
+function createAgentIcon(resource, { className = '', alt = '', title = '' } = {}) {
+  const icon = document.createElement('img');
+  icon.className = className ? 'agent-icon ' + className : 'agent-icon';
+  icon.src = resource.startsWith('icons/') ? resource : 'icons/' + resource;
+  icon.alt = alt;
+  if (title) icon.title = title;
+  icon.draggable = false;
+  return icon;
+}
+window.createAgentIcon = createAgentIcon;
 
 function gatewayProviderIconSpec(provider) {
   const p = String(provider || '').toLowerCase();
@@ -50,7 +120,7 @@ function gatewayProviderIconSpec(provider) {
     xai: { src: 'icons/xai.svg', mono: true },
     grok: { src: 'icons/xai.svg', mono: true },
     agy: { src: 'icons/antigravity-color.svg', mono: false },
-    devin: { src: 'icons/devin.svg', mono: false },
+    devin: { src: 'icons/devin.svg', mono: true },
     copilot: { src: 'icons/copilot-color.svg', mono: false },
     'github-copilot': { src: 'icons/copilot-color.svg', mono: false },
     opencode: { src: 'icons/opencode.svg', mono: true },
@@ -130,6 +200,8 @@ document.addEventListener('keydown',event=>{
 let nativeModelRequests = new Map();
 function loadNativeModel(agent){nativeModelRequests.set(agent,'pending');send('get-model:'+JSON.stringify({agent}));}
 let modelSaving = false;
+// The agent whose last model or effort choice was refused, '' once another choice starts.
+let modelSaveFailed='';
 let sessionDetailOpen = false;
 let activeSession = null;
 let sessionSending = false;
@@ -159,6 +231,7 @@ function tab(name) {
   if (name === "providers") { send("load-providers"); loadProviderManagement(); }
   document.querySelector('.header-login').setAttribute('aria-pressed', String(name === 'account'));
   if (name === "computers") send("load-metrics");
+  if (name === "agents") window.onAgentsTabOpened?.();
   if (name === "notifications") window.onNotificationsShown?.();
   document.querySelector('#settings').classList.toggle('active', name === 'preferences');
   document.querySelector('#settings').setAttribute('aria-pressed', String(name === 'preferences'));
@@ -175,12 +248,51 @@ function tab(name) {
 let providerUsage = null;
 let providerUsageError = false;
 const expandedProviders = new Set();
+function renderProvidersSkeleton(list) {
+  const specs = [
+    [76, 44, 148],
+    [94, 58, 126],
+    [68, 40, 138],
+  ];
+  const wrap = document.createElement('div');
+  wrap.className = 'provider-skeleton-list';
+  wrap.setAttribute('aria-hidden', 'true');
+  for (const [nameW, tagW, subW] of specs) {
+    const row = document.createElement('div');
+    row.className = 'provider-row provider-skeleton-row';
+    const icon = document.createElement('span');
+    icon.className = 'setting-skeleton provider-skeleton-icon';
+    const text = document.createElement('div');
+    text.className = 'provider-skeleton-text';
+    const top = document.createElement('div');
+    top.className = 'provider-skeleton-top';
+    const name = document.createElement('span');
+    name.className = 'setting-skeleton provider-skeleton-name';
+    name.style.width = nameW + 'px';
+    const tag = document.createElement('span');
+    tag.className = 'setting-skeleton provider-skeleton-tag';
+    tag.style.width = tagW + 'px';
+    top.append(name, tag);
+    const sub = document.createElement('span');
+    sub.className = 'setting-skeleton provider-skeleton-sub';
+    sub.style.width = subW + 'px';
+    text.append(top, sub);
+    const arrow = document.createElement('span');
+    arrow.className = 'setting-skeleton provider-skeleton-arrow';
+    row.append(icon, text, arrow);
+    wrap.append(row);
+  }
+  list.replaceChildren(wrap);
+}
 window.renderProvidersLoading = () => {
-  if (!providerUsage && !providerUsageError && !providerManagementError) {
+  const hasCached = (providerManagement?.providers?.length || 0) > 0 || (providerUsage?.providers?.length || 0) > 0;
+  if (!hasCached && !providerUsageError && !providerManagementError) {
     const status = document.querySelector('#providers-status');
-    status.hidden = false;
-    status.className = 'runtime-note';
-    status.textContent = translate('[[i18n:ui.loading]]');
+    const list = document.querySelector('#provider-list');
+    status.hidden = true;
+    status.replaceChildren();
+    list.setAttribute('aria-busy', 'true');
+    if (!list.querySelector('.provider-skeleton-list')) renderProvidersSkeleton(list);
   }
 };
 window.renderProviders = value => {
@@ -211,21 +323,35 @@ window.renderProviders = value => {
   groups.clear();
   for (const [key, accounts] of ordered) groups.set(key, accounts);
   document.querySelector('#provider-count').textContent = groups.size;
+  let isProvidersLoading = false;
   if (providerUsageError || providerManagementError) {
+    list.setAttribute('aria-busy', 'false');
     status.hidden = false;
     status.className = 'runtime-note';
     status.textContent = translate('[[i18n:ui.providers_unavailable]]');
     if (providerManagementError) status.append(' ', providerButton('retry', () => loadProviderManagement()));
   } else if (groups.size === 0 && (!providerManagement || !providerUsage || providerManagementLoading)) {
-    status.hidden = false;
+    isProvidersLoading = true;
+    status.hidden = true;
     status.className = 'runtime-note';
-    status.textContent = translate('[[i18n:ui.loading]]');
+    status.replaceChildren();
+    list.setAttribute('aria-busy', 'true');
+    renderProvidersSkeleton(list);
   } else if (groups.size === 0 && !providerAddOpen) {
-    status.hidden = false;
-    status.className = 'providers-empty';
-    const label = document.createElement('span');
-    label.dataset.i18n = 'ui.providers_empty';
-    label.textContent = translate('[[i18n:ui.providers_empty]]');
+    list.setAttribute('aria-busy', 'false');
+    status.hidden = true;
+    status.className = 'runtime-note';
+    status.replaceChildren();
+    const empty = document.createElement('div');
+    empty.className = 'providers-empty';
+    const title = document.createElement('div');
+    title.className = 'providers-empty-title';
+    title.dataset.i18n = 'ui.providers_empty_title';
+    title.textContent = translate('[[i18n:ui.providers_empty_title]]');
+    const desc = document.createElement('p');
+    desc.className = 'providers-empty-desc';
+    desc.dataset.i18n = 'ui.providers_empty';
+    desc.textContent = translate('[[i18n:ui.providers_empty]]');
     const action = document.createElement('button');
     action.type = 'button';
     action.className = 'providers-empty-action';
@@ -233,11 +359,14 @@ window.renderProviders = value => {
     action.textContent = translate('[[i18n:ui.provider_add]]');
     action.onclick = () => {
       providerAddOpen = true;
+      window.loadLocalProviderImports?.(true);
       window.renderProviders();
       document.querySelector('.provider-add-sheet input.provider-find')?.focus({preventScroll:true});
     };
-    status.replaceChildren(label, action);
+    empty.append(title, desc, action);
+    list.append(empty);
   } else {
+    list.setAttribute('aria-busy', 'false');
     status.hidden = true;
     status.className = 'runtime-note';
     status.replaceChildren();
@@ -248,10 +377,14 @@ window.renderProviders = value => {
     const head = document.createElement('button');head.type = 'button';head.className = 'agent-head provider-head';head.dataset.provider = provider;
     head.setAttribute('aria-expanded', String(expandedProviders.has(provider)));
     const spec = providerIconSpec(provider);
-    const icon = document.createElement(spec.src ? 'img' : 'span');
-    icon.className = spec.src ? 'agent-icon' : 'provider-placeholder';
-    if (spec.src) { icon.src = spec.src;icon.alt = '';icon.draggable = false; }
-    else icon.innerHTML = GENERIC_PROVIDER_SVG;
+    let icon;
+    if (spec.src) {
+      icon = createAgentIcon(spec.src);
+    } else {
+      icon = document.createElement('span');
+      icon.className = 'provider-placeholder';
+      icon.innerHTML = GENERIC_PROVIDER_SVG;
+    }
     const managed = (providerManagement?.providers || []).filter(item => providerUsageKey(item) === provider);
     const identity = providerRowIdentity(managed[0], accounts[0].name || provider);
     const arrow = document.createElement('span');arrow.className = 'chevron';arrow.innerHTML = chevron;
@@ -314,7 +447,7 @@ tabResizeObserver.observe(tabNavigation);
 document.querySelectorAll('[data-tab]').forEach(button=>tabResizeObserver.observe(button));
 document.querySelectorAll('[data-tab]').forEach(button => button.onclick = () => tab(button.dataset.tab));
 document.querySelector('#settings').onclick = () => tab('preferences');
-// The bell opens the notification center (Activity); pressing it again goes back.
+// The header log button (#bell) opens the audit log; pressing it again goes back.
 document.querySelector('#bell').onclick = () => tab(document.querySelector('#bell').classList.contains('active') ? 'agents' : 'notifications');
 window.renderRefreshing = () => {};
 document.querySelector('#refresh')?.remove();
@@ -354,7 +487,6 @@ document.addEventListener('click', event => {
 
 let agentFoldTimer = null;
 let agentLocationTimer = null;
-const renderedLocations = new Map();
 // Where each row's label last said the agent runs, to show a move to the
 // cloud computer as it happens (the row may be folded, unlike the toggle).
 const labelLocations = new Map();
@@ -365,8 +497,14 @@ window.addEventListener('pointerup',finishEffortEditing);window.addEventListener
 // Get started (FEN-596) and Desktop (FEN-609) send the user here when an agent
 // still needs a model: switch to Agents, open its row (where the model picker
 // is), and bring it into view.
-window.openAgentDetail = id => {
+window.openAgentDetail = (id, location) => {
+  onboardingCloudAgent = location === 'cloud' ? id : null;
+  window.renderAgents(detectedAgents);
   if (typeof tab === 'function') tab('agents');
+  if (id && !PRIMARY_AGENT_IDS.has(id) && !showMoreAgents) {
+    showMoreAgents = true;
+    window.renderAgents(detectedAgents);
+  }
   const head = document.querySelector(`#agent-list .agent-head[aria-controls="detail-${id}"]`);
   if (!head) return;
   if (expandedAgent !== id) head.click();
@@ -383,19 +521,68 @@ window.renderAgents = agents => {
   if (agentFoldTimer !== null || agentLocationTimer !== null || agentEffortEditing || modelSaving) { pendingAgentRender = true; return; }
   const list = document.querySelector('#agent-list');
   list.replaceChildren();
-  document.querySelector('#count').textContent = agents.length;
-  for (const agent of agents) {
+  if (authorized) {
+    window.loadLocalProviderImports?.();
+  }
+  // Agents that are not on this Mac stay out of the list unless they run on
+  // the cloud computer: hiding those would hide a switch that is on.
+  const shown = agents.filter(agent => takeoverAgents.has(agent.id) || agent.installed);
+  const activeShown = shown.filter(agent => !disabledAgents.has(agent.id) || takeoverAgents.has(agent.id));
+  const disabledShown = shown.filter(agent => disabledAgents.has(agent.id) && !takeoverAgents.has(agent.id));
+  const signedInLocal = typeof window.getLocalSignedInAgentIds === 'function' ? window.getLocalSignedInAgentIds() : new Set();
+  const isEnabled = agent => takeoverAgents.has(agent.id);
+  const isLocalSignedIn = agent => agent.installed && signedInLocal.has(agent.id);
+  const isPrimary = agent => PRIMARY_AGENT_IDS.has(agent.id);
+  const topRank = agent => isEnabled(agent) ? 0 : isLocalSignedIn(agent) ? 1 : 2;
+  const top = activeShown
+    .filter(agent => isEnabled(agent) || isLocalSignedIn(agent) || isPrimary(agent))
+    .map((agent, index) => [agent, topRank(agent), index])
+    .sort((a, b) => a[1] - b[1] || a[2] - b[2])
+    .map(([agent]) => agent);
+  const topIds = new Set(top.map(agent => agent.id));
+  const extra = activeShown.filter(agent => !topIds.has(agent.id));
+  if (extra.some(agent => agent.id === expandedAgent)) showMoreAgents = true;
+  const visible = top.length && extra.length && !showMoreAgents ? top : [...top, ...extra];
+  document.querySelector('#count').textContent = shown.filter(isEnabled).length;
+  // An empty list before discovery reports is still loading, not empty.
+  if (!agents.length) {
+    const widths = [110, 82, 96, 118, 48];
+    const wrap = document.createElement('div');
+    wrap.className = 'agent-skeleton-list';
+    wrap.setAttribute('aria-hidden', 'true');
+    for (const width of widths) {
+      const row = document.createElement('div');
+      row.className = 'agent agent-skeleton-row';
+      const icon = document.createElement('span');
+      icon.className = 'setting-skeleton agent-skeleton-icon';
+      const name = document.createElement('span');
+      name.className = 'setting-skeleton agent-skeleton-name';
+      name.style.width = width + 'px';
+      const loc = document.createElement('span');
+      loc.className = 'setting-skeleton agent-skeleton-loc';
+      row.append(icon, name, loc);
+      wrap.append(row);
+    }
+    list.setAttribute('aria-busy', 'true');
+    list.append(wrap);
+    return;
+  }
+  list.setAttribute('aria-busy', 'false');
+  if (agents.length && !shown.length) {
+    const empty = document.createElement('div');
+    empty.className = 'runtime-empty';
+    empty.textContent = "[[i18n:ui.no_agents_on_mac]]";
+    list.append(empty);
+  }
+  const appendAgentRow = (agent, isDisabled) => {
     const article = document.createElement('article');
-    article.className = 'agent';
+    article.className = 'agent' + (isDisabled ? ' is-disabled' : '');
     const head = document.createElement('button');
+    head.type = 'button';
     head.className = 'agent-head';
     head.setAttribute('aria-expanded', String(expandedAgent === agent.id));
     head.setAttribute('aria-controls', `detail-${agent.id}`);
-    const icon = document.createElement('img');
-    icon.className = 'agent-icon';
-    icon.draggable = false;
-    icon.alt = '';
-    icon.src = 'icons/' + agent.icon;
+    const icon = createAgentIcon(agent.icon);
     const name = document.createElement('span');
     name.className = 'agent-name';
     // "ChatGPT / Codex Desktop" shows as the name ChatGPT followed by a muted
@@ -434,13 +621,13 @@ window.renderAgents = agents => {
     const clip = document.createElement('div');
     clip.className = 'agent-fold-clip';
     detail.innerHTML = `
-      <div class="takeover"><span class="takeover-name">[[i18n:ui.run_location]]</span><div class="location-segments" role="radiogroup" aria-label="[[i18n:ui.run_location]]"><button type="button" role="radio" data-location="local" aria-checked="true" disabled>[[i18n:ui.this_mac]]</button><button type="button" role="radio" data-location="cloud" aria-checked="false" disabled>[[i18n:ui.cloud_computer]]</button></div></div>
+      <div class="takeover"><span class="takeover-name" id="run-in-cloud-${agent.id}">[[i18n:ui.run_in_cloud]]</span><button type="button" class="switch" role="switch" aria-checked="false" aria-labelledby="run-in-cloud-${agent.id}" disabled></button></div>
       <div class="takeover-status">[[i18n:ui.sign_in_for_cloud_takeover]]</div>
 `;
     if (!agent.installed) state.textContent = "[[i18n:ui.not_installed]]";
     head.onclick = () => {
       expandedAgent = expandedAgent === agent.id ? null : agent.id;
-      if(expandedAgent && agentMagpie && !takeoverAgents.has(agent.id))loadLocalGatewayModel(configAgent);
+      if(expandedAgent && agentMagpie)refreshModelListOnExpand();
       if(expandedAgent && !agentMagpie){loadNativeAccount(configAgent,takeoverAgents.has(agent.id)?'cloud':'local');if(takeoverAgents.has(agent.id)&&nativeModelPicker)loadNativeModel(configAgent);}
       list.querySelectorAll('.agent-head').forEach(button => {
         const body = document.getElementById(button.getAttribute('aria-controls'));
@@ -460,36 +647,16 @@ window.renderAgents = agents => {
     };
     if (authorized) {
       const route = routeResults.get(configAgent);
-      const toggle=detail.querySelector('.location-segments');
-      const enabled=takeoverAgents.has(agent.id);
-      if(takeoverSelectionKnown){
-       const previous=renderedLocations.get(agent.id);
-       if(previous!==undefined&&previous!==enabled && expandedAgent===agent.id){
-        toggle.classList.add(enabled?'slide-to-cloud':'slide-to-local');
-        if(!matchMedia('(prefers-reduced-motion: reduce)').matches){
-         clearTimeout(agentLocationTimer);
-         agentLocationTimer=setTimeout(()=>{
-          agentLocationTimer=null;
-          if(pendingAgentRender){pendingAgentRender=false;window.renderAgents(detectedAgents);}
-         },280);
-        }
-       }
-       renderedLocations.set(agent.id,enabled);
-      }
-      const choices=[...toggle.querySelectorAll('button')];
-      choices.forEach((button,index)=>{
-       const cloud=button.dataset.location==='cloud';
-       const selected=cloud===enabled;
-       button.setAttribute('aria-checked',String(selected));button.tabIndex=selected?0:-1;
-       button.disabled=takeoverChanging || (!takeoverSelectionKnown && !enabled) || (cloud&&!agent.cloudSupported) || (agent.id==='codex-desktop'&&cloud&&!enabled&&!agent.installed);
-       button.onclick=()=>{if(cloud===enabled)return;if(desktop){confirmCodexDesktopRestart(cloud,()=>send('toggle-takeover:'+agent.id));return;}send('toggle-takeover:'+agent.id);};
-       button.onkeydown=event=>{if(!['ArrowLeft','ArrowRight'].includes(event.key))return;event.preventDefault();const other=choices[1-index];if(!other.disabled){other.click();other.focus();}};
-      });
+      const toggle = detail.querySelector('.switch');
+      const enabled = takeoverAgents.has(agent.id);
+      toggle.setAttribute('aria-checked', String(enabled));
+      toggle.disabled = takeoverChanging || (!takeoverSelectionKnown && !enabled) || !agent.cloudSupported || (agent.id === 'codex-desktop' && !enabled && !agent.installed);
+      toggle.onclick = () => window.toggleAgentRunInCloud(agent);
       if (enabled) {
         state.textContent = "[[i18n:ui.cloud_computer]]";
       }
       const labels = {verification_failed:"[[i18n:ui.cloud_configuration_unconfirmed]]", configuration_failed:"[[i18n:ui.cloud_configuration_unconfirmed]]", model_unavailable:"[[i18n:ui.selected_model_unavailable]]", local_gateway_not_found:"[[i18n:ui.local_model_gateway_not_found]]"};
-      detail.querySelector('.takeover-status').textContent = activeTakeoverAgents.has(agent.id) ? '' : route && route.status !== 'configured' ? (labels[route.status] || '') : enabled ? "[[i18n:ui.connecting]]" : '';
+      detail.querySelector('.takeover-status').textContent = !enabled || activeTakeoverAgents.has(agent.id) ? '' : route && route.status !== 'configured' ? (labels[route.status] || '') : enabled ? "[[i18n:ui.configuring_agent_models]]" : '';
 
       const statusNode = detail.querySelector('.takeover-status');
       if (!activeTakeoverAgents.has(agent.id)) {
@@ -508,11 +675,7 @@ window.renderAgents = agents => {
        const was=labelLocations.get(agent.id);
        labelLocations.set(agent.id,enabled);
        if(was===false&&enabled&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
-        // This Mac slides out and Cloud computer in, and the row flashes, so a
-        // pick made elsewhere (Get started) is seen where the agent lives.
-        const from=document.createElement('span');from.className='location-from';from.textContent="[[i18n:ui.this_mac]]";
-        const to=document.createElement('span');to.className='location-to';to.textContent=state.textContent;
-        state.replaceChildren(from,to);state.classList.add('location-move');
+        // Keep one status label throughout the transition.
         article.classList.add('moved-to-cloud');
         if(typeof requestAnimationFrame==='function')requestAnimationFrame(()=>article.scrollIntoView?.({behavior:'smooth',block:'nearest'}));
         clearTimeout(agentLocationTimer);
@@ -523,6 +686,28 @@ window.renderAgents = agents => {
        }
       }
       if (agentMagpie && route?.status === 'model_selection_required') {statusNode.textContent='';statusNode.hidden=true;}
+      const failed = agentToggles.get(agent.id);
+      // A failure shown here is cleared once the state shows the switch
+      // got where it was asked to go (FEN-1264: "offers no model" stayed
+      // after the models arrived and the agent ran in the cloud).
+      if (failed?.error && (failed.failed === 'disable' ? !enabled : enabled && (activeTakeoverAgents.has(agent.id) || route?.status === 'configured'))) agentToggles.delete(agent.id);
+      const toggling = agentToggles.get(agent.id);
+      if (toggling) {
+        const note = document.createElement('span');
+        note.className = 'takeover-busy' + (toggling.error ? ' is-error' : '');
+        note.setAttribute('role', toggling.error ? 'alert' : 'status');
+        if (toggling.action) {
+          toggle.disabled = true;
+          toggle.setAttribute('aria-busy', 'true');
+          toggle.classList.add('is-busy');
+          note.innerHTML = '<span class="takeover-spinner" aria-hidden="true"></span>';
+          note.append(toggling.action === 'enable' ? "[[i18n:ui.agent_turning_on]]" : "[[i18n:ui.agent_turning_off]]");
+        } else {
+          note.textContent = toggling.error;
+          note.title = toggling.error;
+        }
+        toggle.before(note);
+      }
       if(!agentMagpie){
         const location=enabled?'cloud':'local';const key=configAgent+':'+location;const account=nativeAccountStates.get(key);
         if(expandedAgent===agent.id&&!account&&!nativeAccountPending.has(key))loadNativeAccount(configAgent,location);
@@ -562,10 +747,7 @@ window.renderAgents = agents => {
                 closeNativeAccountMenus();
                 const identity=localAccount?.accounts?.[0];
                 if(localSignedIn&&identity&&configAgent!=='zcode'){
-                  let label=identity.email||identity.provider||configAgent;
-                  if(identity.subscription)label+=' ('+identity.subscription+')';
-                  const body="[[i18n:ui.use_mac_account_on_cloud]]".replace('{account}',label);
-                  confirmChatGPT({title:"[[i18n:ui.sign_in_on_cloud]]",body,action:"[[i18n:ui.sign_in_on_cloud]]"},()=>{
+                  confirmChatGPT({title:"[[i18n:ui.sign_in_on_cloud]]",body:"[[i18n:ui.use_mac_account_on_cloud]]",action:"[[i18n:ui.sign_in_on_cloud]]"},()=>{
                     nativeAccountPending.add(key);
                     send('agent-account-cloud-sign-in:'+JSON.stringify({agent:configAgent}));
                   });
@@ -603,18 +785,19 @@ window.renderAgents = agents => {
       }
       if (agentMagpie || (enabled && ['codex','claude','pi','kimi','zcode'].includes(configAgent))) {
         const native=nativeModelStates.get(configAgent);
-        const local=agentMagpie&&!enabled;const localModel=localGatewayModels.get(configAgent);
-        if(local && expandedAgent===agent.id && !localModel && !localGatewayPending.has(configAgent))loadLocalGatewayModel(configAgent);
         if(!agentMagpie && !native && expandedAgent===agent.id && !nativeModelRequests.has(configAgent))loadNativeModel(configAgent);
-        const localCatalogLookup=Array.isArray(localModel?.catalog)?new Map(localModel.catalog.map(m=>[m.id,m])):gatewayCatalogByID;
-        const models=agentMagpie ? (localModel?.models?.length&&local?localModel.models:gatewayModels).map(id=>describeGatewayModel(id,local?localCatalogLookup:(gatewayCatalogByID.size?gatewayCatalogByID:localCatalogLookup))) : native?.models || [{id:'',name:"[[i18n:ui.default]]"}];
-        const current=agentMagpie ? (local?localModel?.model:route?.model) || '' : native?.model || '';
+        // Agents rows always show the cloud computer's model list so it matches
+        // the Providers tab instead of leaking local ~/.config/magpie models (FEN-1286).
+        const models=agentMagpie ? gatewayModels.map(id=>describeGatewayModel(id,gatewayCatalogByID)) : native?.models || [{id:'',name:"[[i18n:ui.default]]"}];
+        const current=agentMagpie ? route?.model || '' : native?.model || '';
         const row=document.createElement('div');row.className='agent-model-row';
+        const cloudPending=agentMagpie&&models.length===0&&!window.cloudModelsMissing();
         const select=document.createElement('select');select.hidden=true;select.setAttribute('aria-label',"[[i18n:ui.model]]");
         for(const model of models){
           const option=document.createElement('option');
           option.value=model.id;
           option.textContent=model.name;
+          if(model.description)option.dataset.description=model.description;
           if(agentMagpie){
             if(model.group)option.dataset.group=model.group;
             if(model.account)option.dataset.account=model.account;
@@ -626,12 +809,12 @@ window.renderAgents = agents => {
         }
         select.value=current;
         const trigger=document.createElement('button');trigger.type='button';trigger.className='choice-trigger agent-model-trigger';trigger.setAttribute('aria-haspopup','listbox');trigger.setAttribute('aria-expanded','false');
-        trigger.disabled=modelSaving || (local && !localModel) || (!agentMagpie && !native && nativeModelRequests.get(configAgent)!=='failed') || models.length===0;
+        trigger.disabled=modelSaving || (!agentMagpie && !native && nativeModelRequests.get(configAgent)!=='failed') || models.length===0;
         const label=document.createElement('span');label.className='field-label';label.textContent="[[i18n:ui.model]]";
         const currentEntry=models.find(m=>m.id===current);
         const value=document.createElement('span');value.className='field-value';value.textContent= !agentMagpie && !native ? (nativeModelRequests.get(configAgent)==='failed'?"[[i18n:ui.retry]]":'') : currentEntry?.name || current || (agentMagpie?"[[i18n:ui.choose_a_model]]":"[[i18n:ui.default]]");
-        if(local&&localModel?.error)value.textContent="[[i18n:ui.retry]]";
         if(!agentMagpie && !native && nativeModelRequests.get(configAgent)==='pending')value.classList.add('setting-skeleton');
+        if(cloudPending){value.textContent='';value.classList.add('setting-skeleton');value.setAttribute('aria-label',"[[i18n:ui.loading_settings]]");}
         let modelIconNode;
         const provider=agentMagpie ? (currentEntry?.provider || current.split('/')[0]) : currentEntry?.provider;
         const spec=gatewayProviderIconSpec(provider);
@@ -642,17 +825,25 @@ window.renderAgents = agents => {
           modelIconNode.innerHTML=spec.svg;
         }else{
           const modelIcon=icon.cloneNode(true);
-          modelIcon.className='model-provider-icon'+(spec.src&&spec.mono?' is-mono':'');
+          const isMono=spec.src?spec.mono:!String(agent.icon||'').includes('-color');
+          modelIcon.className='model-provider-icon'+(isMono?' is-mono':'');
           modelIcon.alt='';
           if(spec.src)modelIcon.src=spec.src;
           modelIconNode=modelIcon;
         }
         const chevron=document.createElementNS('http://www.w3.org/2000/svg','svg');chevron.setAttribute('viewBox','0 0 16 16');chevron.innerHTML='<path d="m5 6 3 3 3-3"/>';
         trigger.append(label,value,modelIconNode,chevron);
-        trigger.onclick=()=>{if(local&&localModel?.error){loadLocalGatewayModel(configAgent);trigger.disabled=true;}else if(!agentMagpie && !native){loadNativeModel(configAgent);window.renderAgents(detectedAgents);}else openChoiceMenu(select,trigger,{optimistic:false});};
+        trigger.onclick=()=>{if(!agentMagpie && !native){loadNativeModel(configAgent);window.renderAgents(detectedAgents);}else openChoiceMenu(select,trigger,{optimistic:false});};
         trigger.onkeydown=event=>{if(['ArrowDown','ArrowUp'].includes(event.key)){event.preventDefault();trigger.click();}};
-        select.onchange=()=>{window.renderModelSaving(true);send('select-model:'+JSON.stringify({agent:configAgent,model:select.value,location:local?'local':'cloud'}));};
-        row.append(select,trigger);if(agentMagpie)detail.append(row);
+        select.onchange=()=>{window.renderModelSaving(true);send('select-model:'+JSON.stringify({agent:configAgent,model:select.value,location:'cloud'}));};
+        row.append(select,trigger);
+        // An empty cloud catalog is not a choice: say why and offer the way out (FEN-1182).
+        // Opening an agent asks for the model list again, so the picker is not left on the list from the last account change.
+        if(agentMagpie&&expandedAgent===agent.id)refreshModelListOnExpand();
+        let modelControlShown=false;
+        if(agentMagpie&&window.cloudModelsMissing())detail.append(cloudModelNotice(configAgent,agent.name.split(' / ')[0],agent));
+        // Without Magpie the picker lists the agent's own models; ZCode has only its default.
+        else if(agentMagpie||configAgent!=='zcode'){detail.append(row);modelControlShown=true;}
         const selected=models.find(m=>m.id===current);
         if(!agentMagpie && selected?.efforts?.length){
           const levels=['',...selected.efforts];
@@ -666,8 +857,12 @@ window.renderAgents = agents => {
           const track=document.createElement('div');track.className='effort-track';
           const ticks=document.createElement('div');ticks.className='effort-ticks';ticks.setAttribute('aria-hidden','true');
           levels.forEach((_,index)=>{const tick=document.createElement('span');tick.style.left=(index/(levels.length-1)*100)+'%';ticks.append(tick);});
-          track.append(ticks,slider);effort.append(caption,track);detail.append(effort);
+          track.append(ticks,slider);effort.append(caption,track);detail.append(effort);modelControlShown=true;
         }
+        // The choice is the agent's default for sessions started from now on; Fennec does not change sessions already running.
+        if(modelControlShown){const note=document.createElement('p');note.className='agent-model-note';note.textContent="[[i18n:ui.model_applies_to_new_sessions]]";detail.append(note);}
+        // A refused choice says so here; the picker alone would look as if nothing had been chosen.
+        if(modelControlShown&&modelSaveFailed===configAgent){const failed=document.createElement('p');failed.className='agent-model-note is-error';failed.setAttribute('role','status');failed.textContent="[[i18n:ui.cloud_configuration_unconfirmed]]";detail.append(failed);}
       }
 
     }
@@ -675,6 +870,36 @@ window.renderAgents = agents => {
     fold.append(clip);
     article.append(head, fold);
     list.append(article);
+  };
+  for (const agent of visible) appendAgentRow(agent, false);
+  if (top.length && extra.length) {
+    const more = document.createElement('button');
+    more.type = 'button';
+    more.className = 'agents-more-toggle';
+    more.setAttribute('aria-expanded', String(showMoreAgents));
+    const label = document.createElement('span');
+    const tr = text => (typeof translate === 'function' ? translate(text) : text);
+    label.textContent = showMoreAgents
+      ? tr("[[i18n:ui.show_less_agents]]")
+      : tr("[[i18n:ui.show_more_agents]]").replace('{count}', String(extra.length));
+    const arrow = document.createElement('span');
+    arrow.className = 'agents-more-chevron';
+    arrow.setAttribute('aria-hidden', 'true');
+    arrow.innerHTML = '<svg viewBox="0 0 16 16"><path d="m4.5 6.25 3.5 3.5 3.5-3.5"/></svg>';
+    more.append(label, arrow);
+    more.onclick = () => {
+      showMoreAgents = !showMoreAgents;
+      if (!showMoreAgents && extra.some(agent => agent.id === expandedAgent)) expandedAgent = null;
+      window.renderAgents(detectedAgents);
+    };
+    list.append(more);
+  }
+  if (disabledShown.length) {
+    const heading = document.createElement('div');
+    heading.className = 'agents-disabled-heading';
+    heading.textContent = "[[i18n:ui.disabled_agents]]";
+    list.append(heading);
+    for (const agent of disabledShown) appendAgentRow(agent, true);
   }
 };
 window.renderLogin = (message, busy) => {
@@ -851,7 +1076,7 @@ window.renderRuntimes = (rows, message) => {
     info.append(name);
     const agentIcons={claude:"claudecode-color.svg",codex:"codex-color.svg",pi:"pi.svg",opencode:"opencode.svg",zcode:"zcode-color.svg",kimi:"kimi-color.svg",grok:"xai.svg",cursor:"cursor.svg",agy:"antigravity-color.svg"};
     const identity=document.createElement('span');identity.className='session-agent-identity';
-    if(agentIcons[row.agent]){const icon=document.createElement("img");icon.className="agent-icon session-agent-icon";icon.src="icons/"+agentIcons[row.agent];icon.alt=row.agent;icon.title=row.agent;icon.draggable=false;identity.append(icon);}
+    if(agentIcons[row.agent]){identity.append(createAgentIcon(agentIcons[row.agent],{className:'session-agent-icon',alt:row.agent,title:row.agent}));}
     else{identity.innerHTML='<svg class="session-agent-fallback" viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="3" width="16" height="14" rx="3"/><path d="m5 7 3 3-3 3m6 0h4"/></svg>';}
     identity.append(status);item.append(identity);
     item.append(info);
@@ -917,6 +1142,9 @@ window.renderProfile = (name, fallback = false) => {
 window.renderSignedOut = () => {
   window.resetSessionList?.();
   resetProviderManagement();
+  window.resetLocalProviderImports?.();
+  disabledAgents.clear();
+  cloudEnableConfirmedAgents.clear();
   expandedProviders.clear();
   currentProfileName = '';
   window.renderProviders?.({providers: []});
@@ -932,7 +1160,7 @@ window.renderSignedOut = () => {
   visibleSessionCount = 0;
   routeResults.clear();
   takeoverAgents.clear();activeTakeoverAgents.clear();takeoverChanging=false;takeoverSelectionKnown=false;
-  gatewayModels = [];if(typeof gatewayCatalogByID!=='undefined')gatewayCatalogByID.clear();localGatewayModels.clear();localGatewayPending.clear();
+  gatewayModels = [];gatewayCatalogState='pending';gatewayCatalogError='';if(typeof gatewayCatalogByID!=='undefined')gatewayCatalogByID.clear();localGatewayModels.clear();localGatewayPending.clear();
   nativeModelStates.clear();nativeModelRequests.clear();nativeAccountStates.clear();nativeAccountPending.clear();
   modelSaving = false;
   window.renderBilling({error:"[[i18n:ui.sign_in_first]]"});
@@ -992,7 +1220,10 @@ window.exportLocalPreferences = () => {
 };
 window.renderMagpiePreference = enabled => {
  if(magpieEnabled!==enabled){nativeModelStates.clear();nativeModelRequests.clear();nativeAccountStates.clear();nativeAccountPending.clear();localGatewayModels.clear();localGatewayPending.clear();}
- magpieEnabled=true;
+ // Magpie has no switch (FEN-843), but it is on only where it is installed
+ // (FEN-828). The panel follows the service: with Magpie off the service
+ // takes an agent's own model names and refuses Magpie's.
+ magpieEnabled=enabled===true;
 
 
 };
@@ -1011,6 +1242,8 @@ window.renderPreferences = value => {
 
  window.renderMagpiePreference(value.magpie === true);
  window.renderMagpieAgents(value.magpie_off_agents);
+ disabledAgents = new Set(Array.isArray(value.disabled_agents) ? value.disabled_agents : []);
+ cloudEnableConfirmedAgents = new Set(Array.isArray(value.cloud_enable_confirmed_agents) ? value.cloud_enable_confirmed_agents : []);
  window.renderUpdatePreferences?.(value);
  window.renderTelemetryPreference(value);
  window.renderDeveloperPreferences?.(value);
@@ -1122,6 +1355,13 @@ if (loginItemSwitch) loginItemSwitch.onclick = () => {
 };
 if (loginItemApproval) loginItemApproval.onclick = () => send('login-item:settings');
 window.addEventListener('focus', () => send('login-item:status'));
+// Accounts and keys also change outside this panel, in Magpie's own page or on
+// the cloud computer, so read them again each time the panel comes back.
+window.addEventListener('focus', () => {
+  if (!authorized || document.querySelector('#providers').hidden) return;
+  send('load-providers');
+  loadProviderManagement();
+});
 
 document.querySelectorAll(".license-link").forEach(button => { button.onclick = () => send("open-license:" + button.dataset.license); });
 
@@ -1142,6 +1382,7 @@ window.renderApprovals = requests => {
 
 window.renderPreparation = state => {
   window.lastPreparationPayload = state;
+  window.renderPlanRecovery?.(state);
   const previousStage = window.fennecPreparationStage || '';
   window.fennecPreparationStage = state.stage || '';
   if (lastBillingPayload) window.renderCreditNotice?.(lastBillingPayload);
@@ -1188,7 +1429,7 @@ window.renderPreparation = state => {
     window.renderAgents(detectedAgents);
   }
   if (panel.hidden) return;
-  const titles = {checking_resources:"[[i18n:ui.verifying_cloud_computer_resources]]", installing_session_service:"[[i18n:ui.preparing_session_service]]", restoring_model_accounts:"[[i18n:ui.restoring_model_accounts]]", configuring_routes:"[[i18n:ui.configuring_agent_models]]", installing_model_plugins:"[[i18n:ui.configuring_model_plugins]]", migrating_credentials:"[[i18n:ui.migrating_model_credentials]]", discovering_providers:"[[i18n:ui.loading_model_configuration]]", waiting_credentials:"[[i18n:ui.reading_sign_in_credentials]]", credentials_required:"[[i18n:ui.sign_in_again_to_continue_setup]]", installing_pi:"[[i18n:ui.installing_pi]]",installing_kimi:"[[i18n:ui.installing_kimi]]", installing_opencode:"[[i18n:ui.installing_opencode]]", starting_magpie:"[[i18n:ui.starting_model_gateway]]", installing_node:"[[i18n:ui.installing_runtime_tools]]", installing_magpie:"[[i18n:ui.installing_model_gateway]]", detecting_versions:"[[i18n:ui.discovering_available_agents]]", syncing_versions:"[[i18n:ui.checking_cloud_agents]]", installing_claude:"[[i18n:ui.installing_claude_code]]", installing_codex:"[[i18n:ui.installing_codex]]", agents_installed:"[[i18n:ui.waiting_for_model_gateway_configuration]]", allocating:"[[i18n:ui.allocating_cloud_computer]]", starting:"[[i18n:ui.starting_cloud_computer]]", connecting:"[[i18n:ui.connecting_to_cloud_computer]]", runtime_ready:"[[i18n:ui.environment_started_agent_installation_pending]]", offline:"[[i18n:ui.offline_waiting_for_network]]", failed:"[[i18n:ui.environment_preparation_failed]]"};
+  const titles = {checking_resources:"[[i18n:ui.verifying_cloud_computer_resources]]", installing_session_service:"[[i18n:ui.preparing_session_service]]", restoring_model_accounts:"[[i18n:ui.restoring_model_accounts]]", configuring_routes:"[[i18n:ui.finishing_cloud_computer_setup]]", installing_model_plugins:"[[i18n:ui.configuring_model_plugins]]", migrating_credentials:"[[i18n:ui.migrating_model_credentials]]", discovering_providers:"[[i18n:ui.loading_model_configuration]]", waiting_credentials:"[[i18n:ui.reading_sign_in_credentials]]", credentials_required:"[[i18n:ui.sign_in_again_to_continue_setup]]", installing_pi:"[[i18n:ui.installing_pi]]",installing_kimi:"[[i18n:ui.installing_kimi]]", installing_opencode:"[[i18n:ui.installing_opencode]]", starting_magpie:"[[i18n:ui.starting_model_gateway]]", installing_node:"[[i18n:ui.installing_runtime_tools]]", installing_magpie:"[[i18n:ui.installing_model_gateway]]", detecting_versions:"[[i18n:ui.discovering_available_agents]]", syncing_versions:"[[i18n:ui.checking_cloud_agents]]", installing_claude:"[[i18n:ui.installing_claude_code]]", installing_codex:"[[i18n:ui.installing_codex]]", agents_installed:"[[i18n:ui.waiting_for_model_gateway_configuration]]", allocating:"[[i18n:ui.allocating_cloud_computer]]", starting:"[[i18n:ui.starting_cloud_computer]]", connecting:"[[i18n:ui.connecting_to_cloud_computer]]", runtime_ready:"[[i18n:ui.environment_started_agent_installation_pending]]", offline:"[[i18n:ui.offline_waiting_for_network]]", failed:"[[i18n:ui.environment_preparation_failed]]"};
   const row = document.createElement('div'); row.className = 'preparation-row';
   const title = document.createElement('span'); title.className = 'preparation-title';
   const updateRequired = state.status === 'fennec_update_required';
@@ -1196,10 +1437,11 @@ window.renderPreparation = state => {
   title.textContent = state.stage === 'setup_retrying' ? "[[i18n:ui.retrying_setup]]" : state.stage === 'session_unavailable' ? "[[i18n:ui.sessions_connection_unavailable]]" : reasons[state.status] || titles[state.stage] || "[[i18n:ui.preparing_2]]";
   if (updateRequired) title.textContent = "[[i18n:ui.cloud_requires_fennec_update]]";
   const indicator = document.createElement('span'); indicator.className = 'preparation-indicator';
+  const billing = (state.stage === 'failed' || state.stage === 'unreachable') && state.status === 'billing_restricted';
   // Unreachable reads like offline: nothing to do but wait, and no progress.
-  const isUnreachable = state.stage === 'unreachable' || state.stage === 'session_unavailable';
+  const isUnreachable = (state.stage === 'unreachable' && !billing) || state.stage === 'session_unavailable';
   const isOffline = state.stage === 'offline' || isUnreachable;
-  const needsAction = ['failed', 'credentials_required', 'agents_installed'].includes(state.stage);
+  const needsAction = ['failed', 'credentials_required', 'agents_installed'].includes(state.stage) || billing;
   panel.setAttribute('aria-busy', String(!needsAction && !isOffline));
   if (isOffline) {
     indicator.innerHTML = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3l14 14M16.7 13.5A4 4 0 0 0 15 6.1h-.7A5.5 5.5 0 0 0 4.6 4.7M3.5 8.1A4.5 4.5 0 0 0 5.5 16h8"/></svg>';
@@ -1239,13 +1481,15 @@ window.renderPreparation = state => {
     else fill.setAttribute?.('style', 'width:' + pct + '%');
     bar.append(fill);
     panel.append(bar);
+    const note = document.createElement('p');
+    note.textContent = "[[i18n:ui.cloud_setup_no_sign_ins_copied]]";
+    panel.append(note);
   }
   if (isOffline) {
     const detail = document.createElement('p');
     detail.textContent = isUnreachable ? "[[i18n:ui.reconnects_automatically]]" : "[[i18n:ui.reconnects_automatically_when_back_online]]";
     panel.append(detail);
   }
-  const billing = state.stage === 'failed' && state.status === 'billing_restricted';
   if (state.stage === 'failed' && !billing && !updateRequired) {
     const failureStepMessages = {
       resolve: "[[i18n:ui.setup_failed_connecting]]",
@@ -1271,7 +1515,7 @@ window.renderPreparation = state => {
     const topUp = document.createElement('button');
     // Someone who has a plan and used up its hours needs credits, not a plan.
     topUp.textContent = lastBillingPayload && lastBillingPayload.plan ? "[[i18n:ui.add_credits]]" : "[[i18n:ui.choose_a_plan]]";
-    topUp.onclick = () => lastBillingPayload?.plan ? send('open-billing') : window.openPlans();
+    topUp.onclick = () => send(lastBillingPayload?.plan ? 'open-billing' : 'open-plans');
     panel.append(topUp);
   }
   if (updateRequired) {
@@ -1347,7 +1591,9 @@ function renderBillingRows(payload,loading){
   if(money)content.append(row);else resources.append(row);
  }
  content.append(resources);
- if(!loading)renderPlanRows(content,payload);
+ let planSection=document.querySelector('#account-plan');
+ if(!planSection){planSection=document.createElement('div');planSection.id='account-plan';document.querySelector('#account .billing-card').after(planSection);}
+ if(!loading){planSection.replaceChildren();renderPlanRows(planSection,payload);}
  const reauthRequired=payload.reauth_required===true;
  const webOnly=payload.web_only===true;
  const offline=payload.offline===true;
@@ -1378,8 +1624,8 @@ function planName(plan){return plan==='starter'?"[[i18n:ui.plan_starter]]":plan=
 // (payload.plan is absent).
 function renderPlanRows(content,payload){
  if(typeof payload.plan!=='string')return;
- const plan=document.createElement('div');plan.className='billing-plan-detail';
- const title=document.createElement('div');title.className='billing-field-label billing-plan-heading';title.textContent="[[i18n:ui.saving_plan_title]]";plan.append(title);
+ const plan=document.createElement('div');plan.className='card plan-account-card';
+ const title=document.createElement('div');title.className='billing-field-label plan-account-heading';title.textContent=payload.plan?planName(payload.plan):"[[i18n:ui.saving_plan_title]]";content.append(title);
  const formatDate=value=>{const date=new Date(value);return Number.isNaN(date.getTime())?'':new Intl.DateTimeFormat(document.documentElement.lang,{month:'short',day:'numeric'}).format(date);};
  if(!payload.plan)window.renderPlanOverview?.(plan);
  if(payload.plan){
@@ -1390,11 +1636,9 @@ function renderPlanRows(content,payload){
   status.textContent=payload.plan_next?tr("[[i18n:ui.plan_changes_on]]").replace('{plan}',tr(planName(payload.plan_next))).replace('{date}',date)
    :payload.plan_cancel_at_period_end?tr("[[i18n:ui.plan_ends_on]]").replace('{date}',date)
    :tr("[[i18n:ui.plan_renews_on]]").replace('{date}',date);
-  if(date)plan.append(status);
+  if(date)title.append(document.createTextNode(' · '+status.textContent));
   const allowances=Array.isArray(payload.plan_allowances)?payload.plan_allowances:[];
   if(allowances.length){
-   const heading=document.createElement('div');heading.className='billing-field-label billing-plan-heading';heading.textContent="[[i18n:ui.plan_included_this_month]]";
-   plan.append(heading);
    const number=value=>{const parsed=Number(value);return Number.isFinite(parsed)?new Intl.NumberFormat(document.documentElement.lang,{maximumFractionDigits:0}).format(parsed):String(value);};
    const labels={cpu:'CPU',memory:"[[i18n:ui.memory]]",storage:"[[i18n:ui.disk]]"};
    for(const allowance of allowances){
@@ -1407,13 +1651,11 @@ function renderPlanRows(content,payload){
    }
   }
  }
- const action=document.createElement('button');action.type='button';action.className='billing-plan-action';
- action.textContent=payload.plan?"[[i18n:ui.manage_plan]]":"[[i18n:ui.choose_a_plan]]";
- action.onclick=()=>window.openPlans();
- plan.append(action);
  if(payload.plan){
-  const updateCard=document.createElement('button');updateCard.type='button';updateCard.className='billing-plan-action';
-  updateCard.textContent='[[i18n:ui.plans_update_card]]';updateCard.onclick=()=>window.updatePaymentCard();plan.append(updateCard);
+  const action=document.createElement('button');action.type='button';action.className='billing-plan-action';
+  action.textContent="[[i18n:ui.plan_change_cancel]]";
+  action.onclick=()=>send('open-billing');
+  plan.append(action);
  }
  content.append(plan);
 }
@@ -1861,6 +2103,7 @@ window.renderRouteResults = results => {
   const previous=routeResults;
   routeResults = new Map(results.map(result => [result.agent, result]));
   for(const result of results){const key=result.agent+':cloud';if(nativeAccountStates.get(key)?.status==='unavailable'||previous.get(result.agent)?.status!==result.status){nativeAccountStates.delete(key);if(nativeModelRequests.get(result.agent)==='failed')nativeModelRequests.delete(result.agent);}}
+  // Preparation records which providers the cloud agents use: ask again.
   window.renderAgents(detectedAgents);
 };
 
@@ -1870,14 +2113,29 @@ window.renderLocalModel = state => {if(!state?.agent)return;localGatewayPending.
 window.renderNativeModelFailure = agent => {nativeModelRequests.set(agent,'failed');window.renderAgents(detectedAgents);};
 window.renderNativeModels = state => { if(!state || (magpieEnabled && !magpieOffAgents.has(state.agent) && state.agent!=='cursor') || !Array.isArray(state.models))return;nativeModelStates.set(state.agent,state);window.renderAgents(detectedAgents); };
 window.renderModelCatalog = (models, catalog) => {
+  if (JSON.stringify(gatewayModels) !== JSON.stringify(models) && currentMenu?.trigger?.classList.contains('agent-model-trigger')) closeMenu();
+  const arrived = Array.isArray(models) && models.some(m => !gatewayModels.includes(m));
   gatewayModels = Array.isArray(models) ? models : [];
+  // "The cloud computer offers no model from this sign-in yet" is stale as
+  // soon as new models arrive (FEN-1264).
+  if (arrived) for (const [id, toggle] of agentToggles) if (toggle.error && toggle.code === 'model_unavailable') agentToggles.delete(id);
+  gatewayCatalogState = 'ready'; gatewayCatalogError = '';
   if (Array.isArray(catalog)) {
-    gatewayCatalogByID = new Map(catalog.filter(m => m?.id).map(m => [m.id, m]));
+    gatewayCatalogByID = new Map(catalog.filter(m => m?.id && gatewayModels.includes(m.id)).map(m => [m.id, m]));
   }
   window.renderAgents(detectedAgents);
 };
 
+// The cloud computer could not list its models. A list already shown stays.
+window.renderModelCatalogError = error => {
+  if (gatewayModels.length) return;
+  gatewayCatalogState = 'error'; gatewayCatalogError = typeof error === 'string' ? error : '';
+  window.renderAgents(detectedAgents);
+};
+
+window.renderModelSaveFailed = agent => { modelSaveFailed=typeof agent==='string'?agent:''; };
 window.renderModelSaving = busy => {
+  if(busy)modelSaveFailed='';
   modelSaving=busy;
   document.querySelectorAll('.agent-model-trigger,.agent-effort input').forEach(control=>{control.disabled=busy;});
   if(!busy)window.renderAgents(detectedAgents);
@@ -1943,10 +2201,14 @@ window.renderHerdrSessions = terminals => {
   let title=value.trim();
   // Codex includes an animated terminal spinner before its OSC title.
   if(agent==='codex')title=title.replace(/^[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏](?:\s+|$)/u,'').trim();
+  // Pi puts "π - " before its title; the row's icon already says it is Pi.
+  if(agent==='pi')title=title.replace(/^π(?:\s*[-–—:·|]\s*|\s+|$)/u,'').trim();
   if(typeof sessionID==='string' && sessionID){
    const esc=sessionID.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
    title=title.replace(new RegExp('\\s*[|·]\\s*'+esc+'\\s*$','i'),'').trim();
-   if(title.toLowerCase()===sessionID.toLowerCase())return '';
+   // Before its first message a Pi session has only its name ("petal-attic"),
+   // which still tells sessions apart better than "Untitled".
+   if(title.toLowerCase()===sessionID.toLowerCase())return agent==='pi'?sessionID:'';
   }
   title=title.replace(/\s*[|·]\s*(?:[a-f0-9]{24,64}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}|[a-f0-9][a-f0-9-]{7,63}(?:\.{3}|…))\s*$/i,'').trim();
   return /^(?:[a-f0-9]{24,64}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}|[a-f0-9][a-f0-9-]{7,63}(?:\.{3}|…))$/i.test(title)?'':title;
@@ -2068,6 +2330,95 @@ let chatgptDialogPointer = false;
 document.addEventListener('pointerdown', () => { chatgptDialogPointer = true; }, true);
 document.addEventListener('keydown', () => { chatgptDialogPointer = false; }, true);
 
+function agentCommandLabel(id) {
+  if (id === 'cursor') return 'cursor-agent';
+  if (id === 'codex-desktop') return 'ChatGPT';
+  return id;
+}
+
+// FEN-1264: turning an agent on or off waits for the cloud (import, model
+// setup, stopping sessions, removing credentials). The row shows it is busy
+// from Confirm until the real result arrives and ignores clicks meanwhile;
+// state polls never clear it. A failure leaves the reason and the switch
+// usable again for a retry.
+const agentToggles = new Map();
+function startAgentToggle(agent, action) {
+  agentToggles.set(agent.id, {action});
+  if (typeof window.renderAgents === 'function') window.renderAgents(detectedAgents);
+}
+window.renderAgentToggleResult = result => {
+  const id = result?.agent;
+  if (!id) return;
+  const key = id;
+  const action = agentToggles.get(key)?.action || result.action;
+  if (result.ok) agentToggles.delete(key);
+  else {
+    const reasons = {credentials_required: "[[i18n:ui.agent_toggle_sign_in_first]]", provider_import_unsupported: "[[i18n:ui.agent_toggle_import_unsupported]]", not_ready: "[[i18n:ui.agent_toggle_not_ready]]", provider_remove_failed: "[[i18n:ui.agent_toggle_remove_failed]]", model_unavailable: "[[i18n:ui.agent_toggle_models_pending]]"};
+    agentToggles.set(key, {error: reasons[result.code] || result.error || "[[i18n:ui.agent_toggle_failed]]", failed: action, code: result.code});
+  }
+  pendingAgentRender = false;
+  if (typeof window.renderAgents === 'function') window.renderAgents(detectedAgents);
+};
+
+window.toggleAgentRunInCloud = (agent, options = {}) => {
+  if (!agent) return;
+  if (agentToggles.get(agent.id)?.action) return;
+  closeMenu();
+  const enabled = takeoverAgents.has(agent.id);
+  const telemetryAgent = window.telemetryAgentId(agent.id);
+  if (!enabled || options.confirm || routeResults.get(agent.id)?.status === 'consent_required') {
+    confirmEnableAgent(agent, () => {
+      window.emitTelemetryEvent('agent_cloud_toggle', {agent: telemetryAgent, action: 'enable', result: 'confirm'});
+      startAgentToggle(agent, 'enable');
+      send('enable-agent:' + agent.id);
+    }, () => {
+      window.emitTelemetryEvent('agent_cloud_toggle', {agent: telemetryAgent, action: 'enable', result: 'cancel'});
+    });
+    return;
+  }
+  confirmDisableAgent(
+    agent,
+    () => {
+      window.emitTelemetryEvent('agent_cloud_toggle', {agent: telemetryAgent, action: 'disable', result: 'confirm'});
+      startAgentToggle(agent, 'disable');
+      send('disable-agent:' + agent.id);
+    },
+    () => {
+      window.emitTelemetryEvent('agent_cloud_toggle', {agent: telemetryAgent, action: 'disable', result: 'cancel'});
+    }
+  );
+};
+
+function confirmEnableAgent(agent, proceed, onCancel) {
+  const tr = text => (typeof translate === 'function' ? translate(text) : text);
+  const name = agent.name.split(' / ')[0];
+  const cmd = agentCommandLabel(agent.id);
+  confirmChatGPT({
+    title: tr("[[i18n:ui.enable_agent_title]]").replace('{agent}', name),
+    body: '',
+    items: [
+      tr("[[i18n:ui.enable_agent_effect_sync]]").replace('{agent}', name),
+      tr("[[i18n:ui.enable_agent_effect_sessions]]").replace('{command}', cmd).replace('{agent}', name),
+    ],
+    action: tr("[[i18n:ui.enable_agent_confirm]]"),
+    danger: false,
+    onCancel,
+  }, proceed);
+}
+
+function confirmDisableAgent(agent, proceed, onCancel) {
+  const tr = text => (typeof translate === 'function' ? translate(text) : text);
+  const name = agent.name.split(' / ')[0];
+  // Disabling always removes the agent's provider credentials from the cloud computer.
+  confirmChatGPT({
+    title: tr("[[i18n:ui.disable_agent_title]]").replace('{agent}', name),
+    body: tr("[[i18n:ui.disable_agent_body]]").replace('{agent}', name),
+    action: tr("[[i18n:ui.disable_agent_confirm]]"),
+    danger: true,
+    onCancel,
+  }, proceed);
+}
+
 function confirmChatGPT(copy, proceed) {
   let dialog = document.querySelector('#codex-desktop-dialog');
   const opener = document.activeElement;
@@ -2080,16 +2431,35 @@ function confirmChatGPT(copy, proceed) {
     dialog.setAttribute('aria-describedby', 'codex-desktop-dialog-description');
     dialog.tabIndex = -1;
     dialog.setAttribute('autofocus', '');
-    dialog.innerHTML = '<div class="confirmation-dialog-head"><strong id="codex-desktop-dialog-title"></strong></div><p id="codex-desktop-dialog-description" class="confirmation-dialog-hint"></p><div class="confirmation-dialog-actions"><button type="button" class="confirmation-dialog-cancel">[[i18n:ui.cloud_cancel]]</button><button type="button" class="confirmation-dialog-confirm"></button></div>';
+    dialog.innerHTML = '<div class="confirmation-dialog-head"><strong id="codex-desktop-dialog-title"></strong></div><p id="codex-desktop-dialog-description" class="confirmation-dialog-hint"></p><ol class="confirmation-dialog-list" hidden></ol><div class="confirmation-dialog-actions"><button type="button" class="confirmation-dialog-cancel">[[i18n:ui.cloud_cancel]]</button><button type="button" class="confirmation-dialog-confirm"></button></div>';
     document.body.append(dialog);
-    dialog.querySelector('.confirmation-dialog-cancel').onclick = () => dialog.close();
   }
-  dialog.onclose = () => { if (pointer && opener && opener !== document.body) requestAnimationFrame(() => { if (document.activeElement === opener) opener.blur(); }); };
+  let confirmed = false;
+  dialog.querySelector('.confirmation-dialog-cancel').onclick = () => dialog.close();
+  dialog.onclose = () => {
+    if (!confirmed && typeof copy.onCancel === 'function') copy.onCancel();
+    if (pointer && opener && opener !== document.body) requestAnimationFrame(() => { if (document.activeElement === opener) opener.blur(); });
+  };
   dialog.querySelector('#codex-desktop-dialog-title').textContent = copy.title;
-  dialog.querySelector('.confirmation-dialog-hint').textContent = copy.body;
+  const hint = dialog.querySelector('.confirmation-dialog-hint');
+  hint.textContent = copy.body || '';
+  hint.hidden = !copy.body;
+  const list = dialog.querySelector('.confirmation-dialog-list');
+  list.replaceChildren();
+  if (Array.isArray(copy.items) && copy.items.length) {
+    for (const item of copy.items) {
+      const li = document.createElement('li');
+      li.textContent = item;
+      list.append(li);
+    }
+    list.hidden = false;
+  } else {
+    list.hidden = true;
+  }
   const confirm = dialog.querySelector('.confirmation-dialog-confirm');
   confirm.textContent = copy.action;
-  confirm.onclick = () => { dialog.close(); proceed(); };
+  confirm.classList.toggle('is-danger', !!copy.danger);
+  confirm.onclick = () => { confirmed = true; dialog.close(); proceed(); };
   if (!dialog.open) dialog.showModal();
   dialog.focus();
 }
@@ -2164,3 +2534,5 @@ window.renderLogExportResult=outcome=>{
  button.disabled=false;button.setAttribute('aria-busy','false');
  document.querySelector('#export-logs-status').textContent=outcome==='saved'?"[[i18n:ui.export_logs_saved]]":outcome==='failed'?"[[i18n:ui.export_logs_retry]]":'';
 };
+const reportIssueURL='https://discord.com/channels/1511895462859509860/1576052196133310464';
+document.querySelector('#report-issue').onclick=()=>send('update-open-url:'+JSON.stringify({url:reportIssueURL}));

@@ -1,9 +1,12 @@
-.PHONY: dev build test check check-vet check-gofmt check-english check-gomobile-api check-agent-rules
+.PHONY: dev hooks build test check check-vet check-gofmt check-english check-gomobile-api check-agent-rules
 .PHONY: preview-ui
 preview-ui:
 	go run ./cmd/ui-preview
 
-dev:
+hooks:
+	git config core.hooksPath .githooks
+
+dev: hooks
 	go run . serve
 build:
 	go build -trimpath -o bin/fennec .
@@ -53,7 +56,8 @@ check: check-vet check-gofmt check-english check-gomobile-api check-agent-rules
 
 .PHONY: macos macos-run
 macos:
-	./scripts/build-macos.sh
+	go build -trimpath -o "$(or $(FENNEC_BUILD_DIR),build)/fennec-daemon" .
+	FENNEC_DAEMON_BINARY="$(or $(FENNEC_BUILD_DIR),build)/fennec-daemon" ./scripts/build-macos.sh
 macos-run: macos
 	open build/Fennec.app
 

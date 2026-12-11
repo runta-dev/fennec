@@ -26,7 +26,7 @@ func TestCloudFollowUpReusesActiveTerminalAndFencesDelivery(t *testing.T) {
 	backend.Query = func(_ context.Context, method string, args any) (json.RawMessage, error) {
 		switch method {
 		case "terminal.list":
-			return json.RawMessage(`{"terminals":[{"address":"t1","state":"live","labels":{"fennec.session":"calm-fox","fennec.agent":"claude"}}]}`), nil
+			return json.RawMessage(`{"terminals":[{"address":"t1","state":"live","labels":{"fennec.session":"calm-fox","fennec.agent":"claude","fennec.workspace":"` + p.ID + `","fennec.project":"` + p.ID + `","fennec.request":"1"}}]}`), nil
 		case "terminal.label":
 			return json.RawMessage(`{}`), nil
 		case "terminal.send":

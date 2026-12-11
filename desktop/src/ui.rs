@@ -492,6 +492,54 @@ pub fn activity_spinner(id: impl Into<ElementId>) -> AnyElement {
     .into_any_element()
 }
 
+/// FEN-1175: one shimmer cycle: the glint crosses the text in the first
+/// `SHIMMER_SWEEP` of it, then the text rests.
+const SHIMMER_MS: u64 = 2400;
+const SHIMMER_SWEEP: f32 = 0.7;
+/// Characters on each side of the glint's centre that it lights.
+const SHIMMER_HALF: f32 = 6.0;
+/// How far toward `glint` the brightest character goes: soft, not a flash.
+const SHIMMER_PEAK: f32 = 0.75;
+
+/// FEN-1175: a status line ("Claude Code is working") whose own text carries
+/// a soft highlight sweeping left to right, from `base` toward `glint`.
+/// Still text under Reduce Motion.
+pub fn shimmer_text(id: impl Into<ElementId>, text: SharedString, base: Hsla, glint: Hsla) -> AnyElement {
+    if reduce_motion() {
+        return div().text_color(base).child(text).into_any_element();
+    }
+    div()
+        .text_color(base)
+        .with_animation(
+            id,
+            Animation::new(std::time::Duration::from_millis(SHIMMER_MS)).repeat(),
+            move |d, t| d.child(StyledText::new(text.clone()).with_highlights(shimmer_runs(&text, t, base, glint))),
+        )
+        .into_any_element()
+}
+
+/// Each character's color at cycle progress `t` (0..1): a cosine bump
+/// `SHIMMER_HALF` characters wide on each side, gone between sweeps.
+pub(crate) fn shimmer_runs(text: &str, t: f32, base: Hsla, glint: Hsla) -> Vec<(std::ops::Range<usize>, HighlightStyle)> {
+    let n = text.chars().count() as f32;
+    let center = -SHIMMER_HALF + (n + 2.0 * SHIMMER_HALF) * (t / SHIMMER_SWEEP);
+    let mix = |a: f32, b: f32, k: f32| a + (b - a) * k;
+    text.char_indices()
+        .enumerate()
+        .map(|(k, (i, ch))| {
+            let d = ((k as f32 - center).abs() / SHIMMER_HALF).min(1.0);
+            let w = SHIMMER_PEAK * 0.5 * (1.0 + (std::f32::consts::PI * d).cos());
+            let color = Hsla {
+                h: if base.s < 0.01 { glint.h } else { base.h },
+                s: mix(base.s, glint.s, w),
+                l: mix(base.l, glint.l, w),
+                a: mix(base.a, glint.a, w),
+            };
+            (i..i + ch.len_utf8(), HighlightStyle { color: Some(color), ..Default::default() })
+        })
+        .collect()
+}
+
 /// Where every activity spinner is in its 900 ms turn, from one shared clock.
 pub(crate) fn spinner_phase() -> f32 {
     static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
@@ -1006,4 +1054,33 @@ pub fn meter(fraction: f32, fill: Hsla) -> Div {
         .overflow_hidden()
         .bg(fill.opacity(METER_TRACK_ALPHA))
         .child(div().h_full().w(relative(fraction.clamp(0.0, 1.0))).rounded(px(2.0)).bg(fill))
+}
+
+#[cfg(test)]
+mod shimmer_tests {
+    use super::{shimmer_runs, SHIMMER_PEAK};
+    use gpui::hsla;
+
+    fn lit(text: &str, t: f32) -> Vec<f32> {
+        let base = hsla(0.0, 0.0, 0.5, 1.0);
+        let glint = hsla(0.0, 0.0, 0.9, 1.0);
+        shimmer_runs(text, t, base, glint).into_iter().map(|(_, s)| s.color.unwrap().l).collect()
+    }
+
+    // FEN-1175: the glint moves left to right and rests between sweeps.
+    #[test]
+    fn the_glint_sweeps_left_to_right_then_rests() {
+        let text = "Claude Code is working";
+        let brightest = |t: f32| {
+            let l = lit(text, t);
+            l.iter().enumerate().max_by(|a, b| a.1.total_cmp(b.1)).unwrap().0
+        };
+        assert!(brightest(0.2) < brightest(0.4) && brightest(0.4) < brightest(0.6));
+        assert!(lit(text, 0.9).iter().all(|l| (*l - 0.5).abs() < 1e-4), "rests after the sweep");
+        assert!(lit(text, 0.35).iter().all(|l| *l <= 0.5 + 0.4 * SHIMMER_PEAK + 1e-4), "soft peak");
+        // Multi-byte text keeps char boundaries.
+        let runs = shimmer_runs("Claude Code \u{6b63}\u{5728}\u{5904}\u{7406}", 0.5, hsla(0.,0.,0.5,1.), hsla(0.,0.,0.9,1.));
+        assert_eq!(runs.len(), "Claude Code \u{6b63}\u{5728}\u{5904}\u{7406}".chars().count());
+        assert_eq!(runs.last().unwrap().0.end, "Claude Code \u{6b63}\u{5728}\u{5904}\u{7406}".len());
+    }
 }

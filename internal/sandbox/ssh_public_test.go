@@ -59,3 +59,46 @@ func TestApprovedEscalationReadsOnlyPublicSSHFiles(t *testing.T) {
 		t.Fatal("approved escalation modified ~/.ssh/config")
 	}
 }
+
+// Approved escalation may read ~/.config/gh so `gh` commands work after
+// approval, while writes stay denied and unescalated commands cannot read it.
+func TestApprovedEscalationReadsGHConfigReadOnly(t *testing.T) {
+	if !Available() {
+		t.Skip("Seatbelt unavailable")
+	}
+	home, workspace := t.TempDir(), t.TempDir()
+	home, _ = filepath.EvalSymlinks(home)
+	ghDir := filepath.Join(home, ".config", "gh")
+	if err := os.MkdirAll(ghDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range map[string]string{"config.yml": "version: 1\n", "hosts.yml": "github.com:\n  user: test\n"} {
+		if err := os.WriteFile(filepath.Join(ghDir, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run := func(policy Policy, script string) int {
+		cmd, _ := Command(context.Background(), policy, home, workspace, script)
+		cmd.Env = append(os.Environ(), "HOME="+home)
+		if err := cmd.Run(); err != nil {
+			if exit, ok := err.(interface{ ExitCode() int }); ok {
+				return exit.ExitCode()
+			}
+			return -1
+		}
+		return 0
+	}
+	workspacePolicy := PolicyForPreset(PresetAsk, []string{workspace})
+	escalated := ForApprovedEscalation(workspacePolicy)
+	for _, name := range []string{"config.yml", "hosts.yml"} {
+		if code := run(escalated, "cat "+filepath.Join(ghDir, name)+" >/dev/null"); code != 0 {
+			t.Fatalf("approved escalation should read ~/.config/gh/%s (exit %d)", name, code)
+		}
+		if code := run(workspacePolicy, "cat "+filepath.Join(ghDir, name)+" >/dev/null"); code == 0 {
+			t.Fatalf("unescalated command read ~/.config/gh/%s", name)
+		}
+	}
+	if code := run(escalated, "touch "+filepath.Join(ghDir, "new")); code == 0 {
+		t.Fatal("approved escalation wrote into ~/.config/gh")
+	}
+}

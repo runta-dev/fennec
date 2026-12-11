@@ -4,6 +4,8 @@ import type { CSSProperties } from 'react';
 import { AppWindow, Bell, Download, FolderDown, Lock, Settings, Share } from 'lucide-react';
 import { SiteHeader, SiteFooter } from '../../components/SiteChrome';
 import YearPersonas from '../../components/YearPersonas';
+import TextGenerate from '../../components/TextGenerate';
+import HeroGlow from '../../components/HeroGlow';
 import { YEAR_LIVE } from '../../components/yearLive';
 import './year.css';
 
@@ -35,7 +37,8 @@ const recapCards = [
   { id: 'words', src: '/year/words.webp', alt: 'Sample words card: Kimi says 91,825 words to me, more than The Great Gatsby' },
   { id: 'crew', src: '/year/crew.webp', alt: 'Sample crew card: Cursor says you run a whole crew, listing Cursor, Codex, Claude, and Kimi' },
   { id: 'rhythm', src: '/year/rhythm.webp', alt: 'Sample rhythm card: Codex says busiest hour Tuesday 10 AM' },
-  { id: 'models_by_agent', src: '/year/models-by-agent.webp', alt: 'Sample by-agent models card: The Matchmaker, 3 agents and 4 models' },
+  { id: 'models', src: '/year/models.webp', alt: 'Sample models card: most-used model GPT 5.6 Sol, 8 models tried, mostly GPT 5.6 Sol in January to March and GPT 6 Astra by October to December' },
+  { id: 'models_by_agent', src: '/year/models-by-agent.webp', alt: 'Sample by-agent models card: The Matchmaker, 3 agents and 8 models' },
   { id: 'persona', src: '/year/persona.webp', alt: "Sample title card: Alex, you're the Conductor. Highlights: 2B tokens, 4 agents, and the tokens of work behind every word typed" },
   { id: 'notes', src: '/year/notes.webp', alt: 'Sample notes card: Your agents signed your card, with notes from Codex, Claude, and Cursor' },
   { id: 'advice', src: '/year/playbook.webp', alt: 'Sample playbook card: tips for next year, each picked from the numbers of the year itself' },
@@ -56,7 +59,7 @@ const personas = [
   { id: 'dungeon_master', name: 'Game Master', line: 'You build the world, set the quest, and your crew plays it out.', set: 'conductor', rest: 'conductor' },
   { id: 'conductor', name: 'Conductor', line: 'A few words from you and the whole crew moves in time.', set: 'conductor', rest: 'conductor' },
   { id: 'dj', name: 'Afterhours DJ', line: 'You drop commands. Your agents drop results.', set: 'dj', rest: 'conductor' },
-  { id: 'vampire_ceo', name: 'Vampire CEO', line: 'You run the whole company before the sun comes up.', set: 'dj', rest: 'conductor' },
+  { id: 'vampire_lord', name: 'Vampire Lord', line: 'You run the whole company before the sun comes up.', set: 'dj', rest: 'conductor' },
   { id: 'night_philosopher', name: 'Night Philosopher', line: 'Big questions, late hours, and answers worth staying up for.', set: 'midnight_tinker', rest: 'midnight_tinker' },
   { id: 'midnight_tinker', name: 'Midnight Tinker', line: 'While the world sleeps, you quietly fix everything.', set: 'midnight_tinker', rest: 'midnight_tinker' },
 ];
@@ -72,7 +75,8 @@ export default function Page() {
   if (YEAR_LIVE) return <YearWithAgents/>;
   return <>
     <SiteHeader/>
-    <main>
+    <main className="year-page">
+      <HeroGlow/>
       <section className="hero year-hero year-closed">
         <h1>Nothing here yet.</h1>
         <p><a href="/">Back to Fennec</a></p>
@@ -85,9 +89,10 @@ export default function Page() {
 function YearWithAgents() {
   return <>
     <SiteHeader cta={null}/>
-    <main>
+    <main className="year-page">
+      <HeroGlow/>
       <section className="hero year-hero">
-        <h1>Your Year with Agents.</h1>
+        <h1><TextGenerate text="Your Year with Agents." step={90}/></h1>
         <p>{description}</p>
       </section>
 

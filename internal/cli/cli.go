@@ -58,6 +58,8 @@ func Run(arguments []string, output io.Writer) error {
 		return transferSSH(arguments[1:], os.Stdin, output, os.Stderr)
 	case "hc":
 		return hcCommand(arguments[1:], os.Stdin, output, os.Stderr)
+	case "update-relaunch-worker":
+		return updateRelaunchWorker(arguments[1:])
 	case "app-restart", "app-restart-worker":
 		return appRestartCommand(arguments[1:], arguments[0] == "app-restart-worker")
 	case "transport-worker":
@@ -76,6 +78,8 @@ func Run(arguments []string, output io.Writer) error {
 			return fmt.Errorf("private uninstall work file required")
 		}
 		return runUninstallWorker(arguments[1])
+	case localssh.GitCredentialRelayCommand:
+		return localssh.RunGitCredentialRelay(arguments[1:], os.Stdin, output)
 	case "describe-control":
 		return describeControl(output)
 	case "daemon":
@@ -128,6 +132,9 @@ func Run(arguments []string, output io.Writer) error {
 		if len(arguments) < 3 || !launcher.Supported[arguments[1]] || !filepath.IsAbs(arguments[2]) {
 			return errors.New("invalid entry dispatch")
 		}
+		if launcher.ShouldPassthrough(arguments[1], arguments[3:]) {
+			return syscall.Exec(arguments[2], append([]string{arguments[2]}, arguments[3:]...), os.Environ())
+		}
 		home, err := os.UserHomeDir()
 		if err != nil {
 			return err
@@ -146,6 +153,7 @@ func Run(arguments []string, output io.Writer) error {
 		if err != nil {
 			return err
 		}
+		recordLocalSession(arguments[1], arguments[3:])
 		return syscall.Exec(arguments[2], append([]string{arguments[2]}, arguments[3:]...), env)
 	case "shell-init":
 		if len(arguments) != 2 {
@@ -185,6 +193,10 @@ func Run(arguments []string, output io.Writer) error {
 		home, err := os.UserHomeDir()
 		if err != nil {
 			return err
+		}
+		shims := filepath.Join(home, ".local/share/fennec/shims")
+		if launcher.ShouldPassthrough(arguments[1], arguments[2:]) {
+			return launcher.ExecPassthrough(arguments[1], arguments[2:], shims)
 		}
 		if runningAsStable(home) {
 			return dispatchStable(home, arguments[1], "", arguments[2:])

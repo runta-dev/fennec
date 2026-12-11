@@ -3,7 +3,6 @@ package threadrunner
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -42,10 +41,6 @@ func sentText(t *testing.T, store board.Store, p board.Project, request board.Re
 		case "terminal.send":
 			text = args.(map[string]any)["text"].(string)
 			return json.RawMessage(`{}`), nil
-		case "terminal.put":
-			// No prompt file (FEN-1162): the full prompt is typed, which
-			// these tests read.
-			return nil, errors.New("no terminal.put in this fake")
 		}
 		t.Fatal(method)
 		return nil, nil

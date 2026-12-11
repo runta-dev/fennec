@@ -20,6 +20,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"fennec/internal/account"
@@ -249,6 +250,7 @@ type Sessions struct {
 	token          string
 	log            *chatlog.Reader // reads chats when the cloud's fennec-terminal is older
 	oldTerminal    bool            // its fennec-terminal has no transcript command
+	legacyBoard    atomic.Bool     // its fennec-terminal has no /v1/workspaces routes
 	metrics        cloudruntime.RemoteSampler
 	residentMu     sync.Mutex
 	residentClient *ssh.Client
@@ -726,10 +728,10 @@ func (s *Sessions) List() (out0 string, err error) {
 		Activity  string `json:"activity,omitempty"`
 		StatusMS  int64  `json:"status_ms,omitempty"`
 		CreatedMS int64  `json:"created_ms,omitempty"`
-		// The project and request a request's session works on; empty for a
-		// session started on its own (fen launch, the Mac's terminals).
-		Project string `json:"project,omitempty"`
-		Request int    `json:"request,omitempty"`
+		// The workspace and request a request's session works on; empty for
+		// a session started on its own (fen launch, the Mac's terminals).
+		Workspace string `json:"workspace,omitempty"`
+		Request   int    `json:"request,omitempty"`
 	}
 	rows := make([]row, 0, len(sessions))
 	for _, session := range sessions {
@@ -743,8 +745,13 @@ func (s *Sessions) List() (out0 string, err error) {
 			}
 			json.Unmarshal(t.Status, &status)
 			r.Activity, r.StatusMS, r.CreatedMS = strings.TrimSpace(status.Msg), t.StatusMS, t.CreatedMS
-			if number, err := strconv.Atoi(t.Labels["fennec.request"]); err == nil && number > 0 && t.Labels["fennec.project"] != "" {
-				r.Project, r.Request = t.Labels["fennec.project"], number
+			// Sessions started before FEN-1133 carry only fennec.project.
+			workspace := t.Labels["fennec.workspace"]
+			if workspace == "" {
+				workspace = t.Labels["fennec.project"]
+			}
+			if number, err := strconv.Atoi(t.Labels["fennec.request"]); err == nil && number > 0 && workspace != "" {
+				r.Workspace, r.Request = workspace, number
 			}
 		}
 		rows = append(rows, r)

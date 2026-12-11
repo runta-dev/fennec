@@ -421,3 +421,66 @@ func protectedDeletionTarget(target, home string) bool {
 	}
 	return false
 }
+
+// InvokedPrograms returns the base names of the programs a POSIX shell script
+// runs, seen through env assignments, sudo/env/command/exec wrappers, `sh -c`
+// scripts and command substitutions. Nesting deeper than 8 is not inspected.
+func InvokedPrograms(script string) []string {
+	seen := map[string]bool{}
+	var out []string
+	var walk func(script string, depth int)
+	walk = func(script string, depth int) {
+		if depth > 8 {
+			return
+		}
+		for _, words := range shellSegments(script) {
+		segment:
+			for len(words) > 0 {
+				head := filepath.Base(words[0])
+				switch {
+				case strings.Contains(words[0], "=") && !strings.HasPrefix(words[0], "="):
+					words = words[1:]
+					continue
+				case head == "sudo" || head == "doas":
+					words = words[1:]
+					for len(words) > 0 && strings.HasPrefix(words[0], "-") {
+						flag := words[0]
+						words = words[1:]
+						if (flag == "-u" || flag == "-g" || flag == "-C" || flag == "-h" || flag == "-p") && len(words) > 0 {
+							words = words[1:]
+						}
+					}
+					continue
+				case head == "env":
+					words = words[1:]
+					for len(words) > 0 && (strings.HasPrefix(words[0], "-") || strings.Contains(words[0], "=")) {
+						words = words[1:]
+					}
+					continue
+				case head == "command" || head == "exec" || head == "nohup" || head == "time":
+					words = words[1:]
+					continue
+				case head == "bash" || head == "sh" || head == "zsh" || head == "dash" || head == "ksh":
+					for i := 1; i < len(words); i++ {
+						if strings.HasPrefix(words[i], "-") && !strings.HasPrefix(words[i], "--") && strings.Contains(words[i], "c") {
+							if i+1 < len(words) {
+								walk(words[i+1], depth+1)
+							}
+							break segment
+						}
+					}
+				}
+				if !seen[head] {
+					seen[head] = true
+					out = append(out, head)
+				}
+				break
+			}
+		}
+		for _, body := range substitutionBodies(script) {
+			walk(body, depth+1)
+		}
+	}
+	walk(script, 0)
+	return out
+}

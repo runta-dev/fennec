@@ -62,6 +62,12 @@ func resolveCommand(name, path, shimDir, self string) (string, error) {
 		if selfInfo != nil && os.SameFile(selfInfo, info) {
 			continue
 		}
+		if name == "claude" {
+			resolvedCandidate, evalErr := filepath.EvalSymlinks(candidate)
+			if agents.IsClaudeDesktopPath(candidate) || (evalErr == nil && agents.IsClaudeDesktopPath(resolvedCandidate)) {
+				continue
+			}
+		}
 		original, err := OriginalEntry(candidate)
 		if errors.Is(err, errManagedLauncher) {
 			continue
@@ -71,6 +77,9 @@ func resolveCommand(name, path, shimDir, self string) (string, error) {
 	return "", originalNotFound{name}
 }
 
+// BeforeLocalExec observes interactive local dispatch; arguments stay on-device.
+var BeforeLocalExec func(string, []string)
+
 func ExecLocal(agent string, args []string, shimDir string) error {
 	self, err := os.Executable()
 	if err != nil {
@@ -79,6 +88,9 @@ func ExecLocal(agent string, args []string, shimDir string) error {
 	original, env, err := PrepareLocal(agent, userHome(), shimDir, self)
 	if err != nil {
 		return err
+	}
+	if BeforeLocalExec != nil {
+		BeforeLocalExec(agent, args)
 	}
 	// exec replaces the launcher: terminal, signal behavior, cwd and exit code
 	// remain the original CLI's rather than being reimplemented in a wrapper.

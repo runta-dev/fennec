@@ -14,7 +14,7 @@
     "user_id": "Your Fennec account ID (a UUID), only while you are signed in. Never your email or name. Added in schema 2.",
     "project_id": "Random telemetry-only UUID, never the board project slug.",
     "message_id": "Random telemetry-only UUID for the accepted channel message.",
-    "run_id": "Random UUID for one owner execution; a retry makes a new run ID. For message_kind=session only, a UUID-formatted terminal identity digest instead (docs/telemetry.md).",
+    "run_id": "Random UUID for one owner execution; a retry makes a new run ID. For message_kind=session, a UUID-formatted terminal identity digest. For relay_disconnected, relay_reconnect_step, and relay_reconnected, a random outage ID linking one outage's drop, reconnect rounds, and recovery (docs/telemetry.md). For onboarding_action with step first_cloud_session and for cloud_session_started, agent_session_created and cloud_session_exited, the random attempt ID of one Open in Terminal click in Get started (FEN-1316); it is not the session ID.",
     "occurred_at_ms": "Client occurrence time in Unix milliseconds. Analytics Engine timestamp is collector receipt time.",
     "instrumentation": "1 identifies senders with owner lifecycle support; absent on older schema-2 builds."
   },
@@ -28,7 +28,7 @@
     "test": "fennec_telemetry_test"
   },
   "columns": {
-    "$comment": "Where each field is stored in Workers Analytics Engine. A field an event does not have is stored as an empty string or -1. Columns are only ever appended, never reused. index1 is a random value made by the receiver for each event, not a field: Analytics Engine thins out writes that share an index, and a random one keeps every event. Queries still weight rows by _sample_interval.",
+    "$comment": "Where each field is stored in Workers Analytics Engine. A field an event does not have is stored as an empty string or -1. Column positions never change. Event-specific columns aliases reuse existing slots without changing historical meanings. index1 is a random value made by the receiver for each event, not a field: Analytics Engine thins out writes that share an index, and a random one keeps every event. Queries still weight rows by _sample_interval.",
     "index1": "random",
     "blobs": ["event", "client", "version", "channel", "os", "arch", "install_id", "session_id", "op", "outcome", "error", "step", "route", "surface", "method", "user_id", "project_id", "message_id", "run_id", "message_kind"],
     "doubles": ["schema", "duration_ms", "status", "exit_code", "attempts", "first", "retrying", "occurred_at_ms", "calls_started", "calls_completed", "calls_with_usage", "missing_usage", "usage_written", "retry_delay_ms", "in_flight", "last_completion_ms", "instrumentation", "accounts", "magpie", "runtime_state"]
@@ -41,14 +41,42 @@
     "arch": ["arm64", "amd64"],
     "op": ["login", "preparation", "project_create", "project_switch", "channel_open", "channel_open_fresh", "project_switch_fresh", "message_send", "projects_load", "threads_load", "messages_load", "reconnect", "request", "update_check", "update_download", "update_install", "agent_location"],
     "outcome": ["ok", "failed", "timeout", "canceled"],
-    "error": ["timeout", "network", "canceled", "auth", "billing", "rate_limited", "http_4xx", "http_5xx", "remote_command", "disk", "not_found", "conflict", "unknown", "quota", "provider", "no_model", "decode", "unavailable", "invalid"],
+    "error": ["timeout", "network", "canceled", "auth", "billing", "rate_limited", "http_4xx", "http_5xx", "remote_command", "disk", "not_found", "conflict", "unknown", "quota", "provider", "no_model", "decode", "unavailable", "invalid", "refused", "model"],
     "message_kind": ["channel", "request", "followup", "session"],
-    "step": ["resolve", "resolve_discover", "resolve_start", "resolve_wait_ready", "resolve_ssh", "shell_check", "start_resident", "install_magpie", "start_magpie", "sync_accounts", "install_node", "install_agents", "recover_routes", "allocating", "migrating_credentials", "installing_session_service", "installing_magpie", "starting_magpie", "configuring_routes", "agents_installed", "unknown", "starting", "stopped", "health", "ready", "read", "busy", "retry_wait", "settling", "exhausted", "live", "history", "imported", "no_credentials", "no_model", "disabled", "offline", "checking", "latest", "found", "download", "retry", "verify", "unpack", "signature", "prepare", "waiting_for_install", "install", "not-bundle", "read-only", "uninstalled-location", "development-build", "not-writable", "capacity", "herdr", "terminal_binary", "cache_hit", "cache_miss", "daemon_restart", "unclean_restart", "rotation", "sleep_wake", "network_change", "channel_closed", "eof", "timeout", "reset", "probe_failed", "refresh_model_catalog", "save_preparation_checkpoint", "finalize_preparation", "check_connectivity", "code_expired", "poll_network", "other", "cloud", "local", "interactive", "background", "thread"],
+    "step": ["resolve", "resolve_discover", "resolve_start", "resolve_wait_ready", "resolve_ssh", "shell_check", "start_resident", "install_magpie", "start_magpie", "sync_accounts", "install_node", "install_agents", "route_prerequisites", "recover_routes", "allocating", "migrating_credentials", "installing_session_service", "installing_magpie", "starting_magpie", "configuring_routes", "agents_installed", "unknown", "starting", "stopped", "health", "ready", "read", "busy", "retry_wait", "settling", "exhausted", "live", "history", "imported", "no_credentials", "no_model", "disabled", "offline", "checking", "latest", "found", "download", "retry", "verify", "unpack", "signature", "prepare", "waiting_for_install", "install", "not-bundle", "read-only", "uninstalled-location", "development-build", "not-writable", "capacity", "herdr", "terminal_binary", "cache_hit", "cache_miss", "daemon_restart", "unclean_restart", "rotation", "sleep_wake", "network_change", "channel_closed", "eof", "timeout", "reset", "probe_failed", "refresh_model_catalog", "save_preparation_checkpoint", "finalize_preparation", "check_connectivity", "code_expired", "poll_network", "other", "app", "denied", "uninstall", "cloud", "local", "interactive", "background", "thread", "relay_ssh", "relay_master", "relay_tunnel", "relay_probe", "relay_probe_rebuild"],
     "route": ["sign_in", "account", "runtime", "projects", "threads", "messages", "send", "computer"],
-    "method": ["apple", "google", "github", "email", "browser"],
-    "surface": ["panel", "channel", "thread", "terminal", "settings", "onboarding", "other"]
+    "method": ["apple", "google", "github", "email", "browser", "qr"],
+    "surface": ["panel", "channel", "thread", "terminal", "settings", "onboarding", "other"],
+    "session_agent": ["claude", "codex", "agy", "grok", "kimi", "cursor", "opencode", "pi", "zcode", "other"],
+    "session_exit": ["exited", "killed", "signaled", "holder_lost", "stopped_by_restart", "host_shutdown", "server_stop", "other"],
+    "session_kind": ["interactive", "thread"],
+    "service_trigger": ["unit_installed", "unit_changed", "binary_changed", "inactive_start", "process_start", "external", "systemd_stop", "system_shutdown", "signal", "unknown", "none"],
+    "service_caller": ["board_connect", "install_command"],
+    "service_end": ["none", "reboot", "stopped", "unclean", "sigterm", "sigint", "returned"],
+    "service_scope": ["system", "user", "process"],
+    "onboarding_detail": ["sign_in", "checklist", "cloud_request", "cloud_ready", "agents_page", "agent_list", "agent_detail", "agent_consent", "agent_enable", "credential_import", "agent_enabled", "session_create", "session_request", "session_harness", "session_launch", "first_cloud_session", "resolve", "resolve_discover", "resolve_start", "resolve_wait_ready", "resolve_ssh", "shell_check", "start_resident", "install_magpie", "start_magpie", "sync_accounts", "install_node", "install_agents", "route_prerequisites", "recover_routes", "allocating", "migrating_credentials", "installing_session_service", "installing_magpie", "starting_magpie", "configuring_routes", "agents_installed", "unknown", "starting", "stopped", "health", "ready", "read", "busy", "retry_wait", "settling", "exhausted", "live", "history", "imported", "no_credentials", "no_model", "disabled", "offline", "checking", "latest", "found", "download", "retry", "verify", "unpack", "signature", "prepare", "waiting_for_install", "install", "not-bundle", "read-only", "uninstalled-location", "development-build", "not-writable", "capacity", "herdr", "terminal_binary", "cache_hit", "cache_miss", "daemon_restart", "unclean_restart", "rotation", "sleep_wake", "network_change", "channel_closed", "eof", "timeout", "reset", "probe_failed", "refresh_model_catalog", "save_preparation_checkpoint", "finalize_preparation", "check_connectivity", "code_expired", "poll_network", "other", "app", "denied", "uninstall", "cloud", "local", "interactive", "background", "thread", "relay_ssh", "relay_master", "relay_tunnel", "relay_probe", "relay_probe_rebuild"],
+    "onboarding_action": ["shown", "click", "submit", "start", "success", "failed", "skip", "close", "cancel"],
+    "onboarding_step": ["signed_in", "cloud_ready", "agent_enabled", "first_cloud_session"],
+    "toggle_action": ["enable", "disable"],
+    "toggle_result": ["confirm", "cancel"],
+    "session_location": ["local", "cloud"],
+    "created_kind": ["interactive", "background", "thread"],
+    "rpc_code": ["credentials_required", "provider_import_unsupported", "provider_remove_failed", "model_unavailable", "model_selection_required", "consent_required", "configuration_failed", "verification_failed", "local_gateway_not_found", "unsupported_agent", "local_provider_unavailable", "local_credential_command", "unsupported_operation", "not_ready", "login_required", "not_signed_in", "not_installed", "account_changed", "invalid_params", "runtime_unavailable", "unavailable", "billing_restricted", "cloud_disabled", "busy", "internal", "not_found", "conflict", "operation_outcome_unknown", "operation_failed", "operation_not_confirmed", "other"],
+    "credential_state": ["signed_in", "not_signed_in", "unknown"]
   },
   "events": {
+    "onboarding_action": {"required": ["user_id", "step", "action"], "description": "Account-attributed onboarding interaction or operation. retry_delay_ms is time since previous onboarding action in this sender/account; duration_ms is operation or visible dwell time. For step first_cloud_session, run_id is the random attempt ID of one Open in Terminal click (FEN-1316): on its submit, on success when it carries run_id (the system terminal opened the command; the milestone's own success has no run_id) and on failed. On a failed action, rpc_code is the fixed code of the control fault or cloud operation failure when the error carried one (other for a code outside the list), and credential_state on a failed credential_import is what this device recognised of the agent's own sign-in (FEN-1319). No free text.","fields": {"step": "enum:onboarding_detail","action": "enum:onboarding_action","agent": "enum:session_agent","error": "enum:error","duration_ms": "number","retry_delay_ms": "number","attempts": "number","rpc_code": "enum:rpc_code","credential_state": "enum:credential_state"},"columns": {"method": "agent","outcome": "action","surface": "rpc_code","route": "credential_state"}},
+    "onboarding_step": {"description": "Onboarding milestone observed by FEN-1258. Agent is present for agent_enabled and first_cloud_session.", "fields": {"step": "enum:onboarding_step", "agent": "enum:session_agent"}, "columns": {"method": "agent"}},
+    "agent_cloud_toggle": {"description": "Agent cloud toggle consent decision, not evidence of successful enablement.", "fields": {"agent": "enum:session_agent", "action": "enum:toggle_action", "result": "enum:toggle_result"}, "columns": {"method": "agent", "op": "action", "outcome": "result"}},
+    "agent_session_created": {"description": "Confirmed cloud terminal creation, or local interactive dispatch accepted before exec. No shell, management command, prompt, path or session identity. run_id is set only for a cloud session opened by Get started's Open in Terminal: that click's random attempt ID (FEN-1316).", "fields": {"agent": "enum:session_agent", "location": "enum:session_location", "step": "enum:created_kind"}, "columns": {"method": "agent", "surface": "location"}},
+    "signed_in_snapshot": {
+      "description": "Daily signed-in state, including restored sessions, distinct from an interactive login. Stable Mac/CLI only, once per installation per Singapore calendar day, with account ID.",
+      "fields": {}
+    },
+    "agent_location_snapshot": {
+      "description": "Daily configured agent location: cloud if any supported agent or Codex Desktop selects cloud, otherwise local. Distinct from an explicit switch; stable signed-in Mac/CLI only, once per installation per Singapore calendar day.",
+      "fields": { "step": "enum:step" }
+    },
     "update_state": {
       "description": "Updater stage or reason automatic checking or installation cannot proceed. waiting_for_install means a verified update needs a user click. No paths, URLs or error messages.",
       "fields": { "step": "enum:step" }
@@ -58,8 +86,9 @@
       "fields": {}
     },
     "operation_finished": {
-      "description": "A user-facing operation finished: how long it took and whether it worked. Only the kind of error is sent, never its message.",
-      "fields": { "op": "enum:op", "outcome": "enum:outcome", "duration_ms": "number", "error": "enum:error", "status": "number", "route": "enum:route", "first": "bool", "attempts": "number", "method": "enum:method", "message_kind": "enum:message_kind", "step": "enum:step" }
+      "description": "A user-facing operation finished: how long it took and whether it worked. Only the kind of error is sent, never its message. rpc_code is the fixed code of the control fault or cloud operation failure when the error carried one (FEN-1319).",
+      "fields": { "op": "enum:op", "outcome": "enum:outcome", "duration_ms": "number", "error": "enum:error", "status": "number", "route": "enum:route", "first": "bool", "attempts": "number", "method": "enum:method", "message_kind": "enum:message_kind", "step": "enum:step", "rpc_code": "enum:rpc_code" },
+      "columns": { "surface": "rpc_code" }
     },
     "queue_service": { "description": "Thread service start, minute heartbeat and graceful stop (event name kept from before FEN-879).", "fields": {"step":"enum:step","duration_ms":"number","outcome":"enum:outcome","error":"enum:error"} },
     "owner_consumer": { "description": "Owner consumer readiness heartbeat, read failure or exit. Missing last completion is not zero calls.", "fields": {"step":"enum:step","duration_ms":"number","outcome":"enum:outcome","error":"enum:error","in_flight":"number","last_completion_ms":"timestamp"} },
@@ -80,8 +109,9 @@
     "client_reply_received": { "description": "A client decoded a correlated reply; live is a message sent in this client session, history is a first observation of another message. Empty and repeated reads emit nothing.", "fields": {"step":"enum:step","duration_ms":"number","outcome":"enum:outcome","error":"enum:error"} },
     "client_reply_displayed": { "description": "A reply entered the visible client view; live/history distinguishes this session's sends from other observations. Duration starts at server message acceptance.", "fields": {"step":"enum:step","duration_ms":"number","outcome":"enum:outcome","error":"enum:error"} },
     "preparation_failed": {
-      "description": "A cloud computer preparation pass failed at a step. The detailed reason stays in the logs on your device and your cloud computer. A resolve failure names its phase (resolve_discover, resolve_start, resolve_wait_ready, resolve_ssh) with duration_ms, how long that phase ran, and runtime_state, the last runtime state seen (docs/telemetry.md; -1 none). Never a runtime ID.",
-      "fields": { "step": "enum:step", "error": "enum:error", "exit_code": "number", "retrying": "bool", "attempts": "number", "duration_ms": "number", "runtime_state": "number" }
+      "description": "A cloud computer preparation pass failed at a step. The detailed reason stays in the logs on your device and your cloud computer. A resolve failure names its phase (resolve_discover, resolve_start, resolve_wait_ready, resolve_ssh) with duration_ms, how long that phase ran, and runtime_state, the last runtime state seen (docs/telemetry.md; -1 none). rpc_code is the fixed code of the control fault or cloud operation failure when the error carried one (FEN-1319). Never a runtime ID.",
+      "fields": { "step": "enum:step", "error": "enum:error", "exit_code": "number", "retrying": "bool", "attempts": "number", "duration_ms": "number", "runtime_state": "number", "rpc_code": "enum:rpc_code" },
+      "columns": { "surface": "rpc_code" }
     },
     "preparation_slow": {
       "description": "Preparation has not finished after 3 minutes. Sent once per preparation, with the stage it is on.",
@@ -98,28 +128,45 @@
       "fields": { "duration_ms": "number" }
     },
     "credential_import": {
-      "description": "Preparation gave the cloud computer's agents and its Magpie this device's agent sign-ins. step imported or no_credentials; accounts is how many agents are signed in there now; magpie whether a local Magpie's accounts were included. Never an account name or a credential.",
-      "fields": { "step": "enum:step", "duration_ms": "number", "outcome": "enum:outcome", "error": "enum:error", "accounts": "number", "magpie": "bool" }
+      "description": "Preparation gave the cloud computer's agents and its Magpie this device's agent sign-ins. step imported or no_credentials; accounts is how many agents are signed in there now; magpie whether a local Magpie's accounts were included. On failure, rpc_code is the fixed code of the control fault or cloud operation failure when the error carried one, and credential_state says whether this device had any sign-in to give (FEN-1319). Never an account name or a credential.",
+      "fields": { "step": "enum:step", "duration_ms": "number", "outcome": "enum:outcome", "error": "enum:error", "accounts": "number", "magpie": "bool", "rpc_code": "enum:rpc_code", "credential_state": "enum:credential_state" },
+      "columns": { "surface": "rpc_code", "route": "credential_state" }
     },
     "cloud_session_started": {
-      "description": "An agent session was launched on the cloud computer (FEN-1115), whichever device or app started it; sent by the cloud computer's resident. step is interactive (a person's agent session), background (an agent a program started without a terminal, such as Codex Desktop's) or thread (a board thread's run). Login shells are not counted. Never the agent, folder, prompt, title or session ID.",
+      "description": "An agent session was launched on the cloud computer (FEN-1115), whichever device or app started it; sent by the cloud computer's resident. step is interactive (a person's agent session), background (an agent a program started without a terminal, such as Codex Desktop's) or thread (a board thread's run). Login shells are not counted. Never the agent, folder, prompt, title or session ID. run_id is set only for a session opened by Get started's Open in Terminal: that click's random attempt ID (FEN-1316).",
       "fields": { "step": "enum:step" }
     },
     "cloud_sessions_active": {
       "description": "Once an hour while any run, how many agent sessions are running on the cloud computer (FEN-1115): in_flight sessions of kind step (interactive or thread). Not sent when none run.",
       "fields": { "step": "enum:step", "in_flight": "number" }
     },
+    "cloud_session_exited": {
+      "description": "An agent session on the cloud computer ended (FEN-1254), from the facts Herdr keeps for a finished terminal. step is the kind (interactive: a person's session; thread: a board thread's run), method the agent (session_agent), op Herdr's reason (session_exit: exited, killed by a stop request, signaled, holder_lost, stopped_by_restart, host_shutdown, server_stop), exit_code the exit code, status the signal number, duration_ms how long it ran; these are on every exit, so a session that ends within a minute is read from duration_ms with its reason beside it. run_id is set only for a session opened by Get started's Open in Terminal: that click's random attempt ID (FEN-1316). Never the title, folder, command line, output or session ID.",
+      "fields": { "step": "enum:session_kind", "method": "enum:session_agent", "op": "enum:session_exit", "exit_code": "number", "status": "number", "duration_ms": "number" }
+    },
+    "thread_service_started": {
+      "description": "The cloud computer's thread service started (FEN-1254). step is the trigger (service_trigger): Fennec's own install/repair code restarted it because the unit was first installed, its binary moved or other content changed, started it because it was inactive or (without systemd) not running, or external (nothing in Fennec asked: boot, systemd's own restart, the user manager starting). method is that Fennec caller (board_connect, install_command). op is how the previous run ended (service_end: stopped in order, unclean = killed or crashed without stopping, reboot, none = no earlier record). surface is how it is supervised (system unit, user unit, process). run_id is the binary's SHA-256 as a UUID (first 32 hex digits with UUID v4 version/variant bits). duration_ms is the time since the previous start on the same boot; attempts and in_flight are the kernel's (/proc/vmstat) and the computer's cgroup (memory.events) OOM kills since then.",
+      "fields": { "step": "enum:service_trigger", "method": "enum:service_caller", "op": "enum:service_end", "surface": "enum:service_scope", "duration_ms": "number", "attempts": "number", "in_flight": "number" }
+    },
+    "thread_service_stopped": {
+      "description": "The cloud computer's thread service stopped in order (FEN-1254). op is the signal that ended it (sigterm, sigint) or returned. step is who: a Fennec restart (its service_trigger reason, with method the caller), systemd_stop (systemd stopped the unit: systemctl stop/restart by someone else or the user manager exiting), system_shutdown, signal (a signal from outside systemd) or none. surface and run_id as thread_service_started; duration_ms is this run's uptime, attempts and in_flight the OOM kills during it.",
+      "fields": { "step": "enum:service_trigger", "method": "enum:service_caller", "op": "enum:service_end", "surface": "enum:service_scope", "duration_ms": "number", "attempts": "number", "in_flight": "number" }
+    },
     "ui_hang": {
       "description": "The app's interface did not respond for at least 1 second.",
       "fields": { "surface": "enum:surface", "duration_ms": "number" }
     },
     "relay_disconnected": {
-      "description": "The Mac's Relay link to the cloud computer dropped (FEN-1111). step is why: daemon_restart (the Fennec service stopped and started again, such as for an update), unclean_restart (it exited without stopping), rotation (it replaced its own link) or a real drop: sleep_wake, network_change, channel_closed, eof, timeout, reset, probe_failed, unknown. attempts is how many drops the event stands for (more than 1 when a burst was folded together); duration_ms is their total time connected before dropping. No addresses, device IDs or error text.",
+      "description": "The Mac's Relay link to the cloud computer dropped (FEN-1111). step is why: daemon_restart (the Fennec service stopped and started again, such as for an update), unclean_restart (it exited without stopping), rotation (it replaced its own link) or a real drop: sleep_wake, network_change, channel_closed, eof, timeout, reset, probe_failed, unknown. attempts is how many drops the event stands for (more than 1 when a burst was folded together); duration_ms is their total time connected before dropping. When attempts is 1, run_id carries a random outage ID joining this drop with its relay_reconnect_step rounds and relay_reconnected (FEN-1221). No addresses, device IDs or error text.",
       "fields": { "step": "enum:step", "duration_ms": "number", "attempts": "number" }
     },
+    "relay_reconnect_step": {
+      "description": "One setup stage of a Mac Relay reconnect round during an outage (FEN-1221). Sent by the Mac daemon for the first 5 rounds of each outage (budgeted per hour) so weak networks do not flood telemetry. run_id carries the outage ID linking relay_disconnected, its rounds, and relay_reconnected. step is the stage (relay_ssh, relay_master, relay_tunnel, relay_probe, relay_probe_rebuild), attempts is the 1-based round number in this outage, duration_ms is the stage duration, outcome is ok/failed/timeout/canceled, and error classifies failures (timeout, refused, auth, canceled, network, unavailable, remote_command, invalid, unknown) without hostnames, IPs, or raw stderr. An outage that goes past those 5 rounds, or loses a stage event to the budget, also reports every round as runs (FEN-1291): an event with calls_started stands for that many consecutive rounds that ended at the same stage (step) with the same outcome and error; attempts is the last of those rounds and duration_ms their total time. Stage events never carry calls_started.",
+      "fields": { "step": "enum:step", "outcome": "enum:outcome", "error": "enum:error", "duration_ms": "number", "attempts": "number", "calls_started": "number" }
+    },
     "relay_reconnected": {
-      "description": "The Mac's Relay link was verified again after a drop (FEN-1111). step is the drop's reason (as relay_disconnected), attempts how many recoveries the event stands for, duration_ms their total time offline.",
-      "fields": { "step": "enum:step", "duration_ms": "number", "attempts": "number" }
+      "description": "The Mac's Relay link was verified again after a drop (FEN-1111). step is the drop's reason (as relay_disconnected), attempts how many recoveries the event stands for, duration_ms their total time offline. When attempts is 1, run_id carries the outage ID and calls_started is the cumulative reconnect rounds attempted during this outage (FEN-1221).",
+      "fields": { "step": "enum:step", "duration_ms": "number", "attempts": "number", "calls_started": "number" }
     }
   }
 }

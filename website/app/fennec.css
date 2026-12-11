@@ -40,7 +40,30 @@
 @media(max-width:1180px){.cu-bench{margin:0 32px}}
 @media(max-width:760px){.cu-bench{margin:0 24px;padding-bottom:60px}.cu-bench h2{font-size:30px;letter-spacing:-1px}.cu-table-card{padding:18px 14px;overflow-x:auto}.cu-table-head{flex-direction:column;gap:4px}.cu-score{min-width:180px}.cu-bar{max-width:90px}}
 /* Sub-brand lockup (Fennec Computer Use) and its hero. */
-.wordmark{white-space:nowrap}.wordmark-sub{margin-left:.32em;color:#858585;font-weight:inherit}
+.wordmark{white-space:nowrap}.brand-lockup{display:flex;align-items:center;gap:10px;min-width:0}.brand-by{font-size:13px;color:color-mix(in srgb,var(--text) 80%,transparent);white-space:nowrap;padding-top:3px}.brand-by:hover{color:var(--text);opacity:1}.cta-short{display:none}@media(max-width:480px){.cta-long{display:none}.cta-short{display:inline}}
+/* Hero background (components/HeroGlow.tsx): a soft orange glow filling the
+   first screen, from the very top of the page (behind the see-through header)
+   down, fading out at its foot and scrolling away with the page. Three
+   blurred radial gradients: fox orange at the top centre, amber to the left,
+   warm red to the right. The main it sits in is isolated so the glow paints
+   above the page background but below everything else. */
+.fennec-landing,.pricing-page{position:relative;isolation:isolate}
+.hero-bg{position:absolute;top:-120px;left:50%;width:100vw;height:calc(100svh + 120px);transform:translateX(-50%);z-index:-1;pointer-events:none;overflow:hidden;-webkit-mask-image:linear-gradient(to bottom,#000 55%,transparent);mask-image:linear-gradient(to bottom,#000 55%,transparent)}
+.hero-glow::before{content:"";position:absolute;inset:-80px;background:radial-gradient(ellipse 55% 45% at 50% 8%,rgba(242,134,41,.34),transparent 70%),radial-gradient(ellipse 38% 34% at 18% 18%,rgba(245,180,74,.16),transparent 70%),radial-gradient(ellipse 38% 34% at 82% 22%,rgba(217,72,47,.15),transparent 70%);filter:blur(40px)}
+/* Fennec's header is transparent at the very top of the page, so the aurora
+   shows through it, and fades to dark glass once the page scrolls
+   (data-at-top comes from the script in app/layout.tsx; without it the header
+   stays dark). */
+:root[data-theme] .site-header.fennec-header{background:color-mix(in srgb,var(--bg) 88%,transparent);-webkit-backdrop-filter:blur(18px) saturate(150%);backdrop-filter:blur(18px) saturate(150%);transition:background-color .35s ease,border-color .35s ease,-webkit-backdrop-filter .35s ease,backdrop-filter .35s ease}
+:root[data-theme][data-at-top] .site-header.fennec-header{background:transparent;border-color:transparent;-webkit-backdrop-filter:none;backdrop-filter:none}
+
+/* Text Generate Effect (components/TextGenerate.tsx): each word fades in and
+   un-blurs at its own --tg-delay. */
+.tg-word{display:inline-block;animation:tg-in .7s cubic-bezier(.22,1,.36,1) both;animation-delay:var(--tg-delay,0ms)}
+@keyframes tg-in{from{opacity:0;filter:blur(10px);transform:translateY(4px)}}
+@media(prefers-reduced-motion:reduce){.tg-word{animation:none}}
+/* A Download for Mac button with the Apple Silicon requirement under it. */
+.download-stack{display:inline-flex;flex-direction:column;align-items:center;gap:8px}.download-hint{font-size:12px;color:var(--muted);white-space:nowrap}.wordmark-sub{margin-left:.32em;color:#858585;font-weight:inherit}
 .cu-mark{display:block;margin:0 auto 26px;border-radius:20px}
 .cu-hero h1{margin-bottom:14px}
 .cu-hero .cu-tagline{font-size:28px;letter-spacing:-.8px;color:var(--text);line-height:1.25;margin:0 auto 14px}
@@ -118,6 +141,11 @@ body { overflow-x:clip; }
 .fennec-landing .faq-section { padding-block:80px; }
 .fennec-landing .faq-plus { display:inline-block; transition:transform 0.26s cubic-bezier(0.22, 1, 0.36, 1), color 0.2s ease; }
 .fennec-landing .faq-section details[open] .faq-plus { transform:rotate(45deg); color:var(--primary, #f07818); }
+/* FAQ rows answer the pointer: a faint lift of the row and an orange +. */
+:root .fennec-landing .faq-section details { transition:background-color .18s ease, border-color .18s ease; }
+:root .fennec-landing .faq-section details summary { cursor:pointer; }
+:root .fennec-landing .faq-section details:hover { background:color-mix(in srgb, var(--text) 4%, var(--surface)); border-color:var(--border-strong); }
+.fennec-landing .faq-section details:hover .faq-plus { color:#f28629; }
 .fennec-landing .faq-section details[open] > p { animation:faq-open 0.28s cubic-bezier(0.16, 1, 0.3, 1); }
 @keyframes faq-open { from { opacity:0; transform:translateY(-5px); } to { opacity:1; transform:translateY(0); } }
 @media(max-width:760px) { .fennec-landing .faq-section { margin-inline:24px; padding-block:50px; } }

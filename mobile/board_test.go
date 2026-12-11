@@ -14,6 +14,8 @@ import (
 
 func TestMobileProjectionKeepsDedicatedListChannel(t *testing.T) {
 	for _, path := range []string{
+		"/v1/workspaces/fennec/requests",
+		"/v1/workspaces/fennec/requests?view=mobile&paged=1&done_limit=20",
 		"/v1/projects/fennec/requests",
 		"/v1/projects/fennec/requests?view=mobile",
 		"/v1/projects/fennec/requests?view=mobile&paged=1&done_limit=20",
@@ -23,7 +25,7 @@ func TestMobileProjectionKeepsDedicatedListChannel(t *testing.T) {
 			t.Fatalf("bulk list lost its dedicated channel: %s", path)
 		}
 	}
-	if requestList.MatchString("/v1/projects/fennec/requests/1?view=mobile") {
+	if requestList.MatchString("/v1/projects/fennec/requests/1?view=mobile") || requestList.MatchString("/v1/workspaces/fennec/requests/1?view=mobile") {
 		t.Fatal("detail should reuse the resident channel")
 	}
 }
@@ -96,5 +98,29 @@ func TestBoardErrorKeepsTheBoardsMessage(t *testing.T) {
 	}
 	if got := boardError(errors.New("ssh: handshake failed")).Error(); got != "ssh: handshake failed" {
 		t.Fatalf("got %q", got)
+	}
+}
+
+func TestBoardFallsBackToProjectRoutesOnlyWhenTheRouteIsMissing(t *testing.T) {
+	for path, want := range map[string]string{
+		"/v1/workspaces":                              "/v1/projects",
+		"/v1/workspaces/p/requests?view=mobile":       "/v1/projects/p/requests?view=mobile",
+		"/v1/workspaces/workspaces/main/bare/last/80": "/v1/projects/workspaces/main/bare/last/80",
+		"/v1/time_zone":                               "/v1/time_zone",
+		"/v1/workspacesx":                             "/v1/workspacesx",
+	} {
+		if got := legacyBoardPath(path); got != want {
+			t.Errorf("legacyBoardPath(%q) = %q, want %q", path, got, want)
+		}
+	}
+	// board.Call prints "board-call: <code> <message>"; a path the mux has no
+	// route for has no message, a missing workspace says "not found".
+	if !routeMissing(errors.New("board-call: 404 ")) || !routeMissing(errors.New("fennec-terminal: board-call: 404")) {
+		t.Error("a 404 without a message is a missing route")
+	}
+	for _, text := range []string{"board-call: 404 not found", "board-call: 409 conflict", "ssh: handshake failed", "board-call: 4040"} {
+		if routeMissing(errors.New(text)) {
+			t.Errorf("%q is not a missing route", text)
+		}
 	}
 }

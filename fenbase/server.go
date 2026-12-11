@@ -93,6 +93,12 @@ type Server struct {
 	// resolveCloud fills a ready cloud machine's SSH address, user, host key
 	// and signer; nil uses Runta (tests substitute a local SSH server).
 	resolveCloud func(context.Context, *agentMachine) error
+
+	// notifyMu guards notifyClosed and notifyWG.Add so Close can wait for
+	// every push notification goroutine before the store is closed.
+	notifyMu     sync.Mutex
+	notifyClosed bool
+	notifyWG     sync.WaitGroup
 }
 
 func NewServer(store *Store, config Config) *Server {
@@ -137,6 +143,10 @@ func (server *Server) Close() {
 	server.peerWG.Wait()
 	server.hostWG.Wait()
 	server.backgroundWG.Wait()
+	server.notifyMu.Lock()
+	server.notifyClosed = true
+	server.notifyMu.Unlock()
+	server.notifyWG.Wait()
 }
 
 func (server *Server) releaseControl(connection *peer, session string) {
@@ -574,8 +584,16 @@ func (server *Server) dispatch(connection *peer, message Message) (any, error) {
 		if !knownHarness(input.Harness) {
 			return nil, errors.New("unknown harness")
 		}
-		session := Session{ID: uuid.NewString(), Workspace: workspace.ID, Harness: input.Harness, Owner: current.ID, State: "created", Created: time.Now().UTC()}
-		err := server.Store.Update(func(next *State) error { next.Sessions[session.ID] = session; return nil })
+		session := Session{Workspace: workspace.ID, Harness: input.Harness, Owner: current.ID, State: "created", Created: time.Now().UTC()}
+		err := server.Store.Update(func(next *State) error {
+			id, err := newSessionID(next)
+			if err != nil {
+				return err
+			}
+			session.ID = id
+			next.Sessions[session.ID] = session
+			return nil
+		})
 		return session, err
 	case "worker.attach":
 		return server.addWorker(connection, workspace, input.Name, input.Capabilities...)

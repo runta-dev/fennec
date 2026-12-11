@@ -9,11 +9,11 @@
 在一台始终在线的云电脑上运行 Codex、Claude Code、Antigravity 等编程 Agent。合上笔记本，Agent 照常干活；你已有的闲置 Mac 和 Linux 机器可以分担繁重的构建；用 iPhone 随时查看进度。
 
 <p align="center">
-  <a href="https://github.com/runta-dev/fennec"><img src="https://img.shields.io/github/stars/runta-dev/fennec?style=flat&amp;label=%E2%98%85&amp;color=F38D25" alt="GitHub stars" /></a>
-  <a href="https://github.com/runta-dev/fennec/releases/latest"><img src="https://img.shields.io/github/v/release/runta-dev/fennec?style=flat&amp;color=181818&amp;label=release" alt="最新正式版" /></a>
-  <img src="https://img.shields.io/badge/macOS-Apple%20Silicon-181818?style=flat&amp;logo=apple&amp;logoColor=white" alt="macOS Apple Silicon" />
-  <a href="https://testflight.apple.com/join/D7rsJRPs"><img src="https://img.shields.io/badge/iOS-TestFlight-0D96F6?style=flat&amp;logo=apple&amp;logoColor=white" alt="iOS TestFlight" /></a>
-  <a href="https://runta.com/"><img src="https://img.shields.io/badge/Powered%20by-Runta-F38D25?style=flat" alt="由 Runta 提供支持" /></a>
+  <a href="https://github.com/runta-dev/fennec"><img src="images/badges/github-stars.svg" alt="GitHub stars" /></a>
+  <a href="https://github.com/runta-dev/fennec/releases/latest"><img src="images/badges/latest-release.svg" alt="最新正式版" /></a>
+  <img src="images/badges/macos-apple-silicon.svg" alt="macOS Apple Silicon" />
+  <a href="https://apps.apple.com/app/fennec-by-runta/id6836194568"><img src="images/badges/ios-app-store.svg" alt="iOS App Store" /></a>
+  <a href="https://runta.com/"><img src="images/badges/powered-by-runta.svg" alt="由 Runta 提供支持" /></a>
 </p>
 
 <p align="center">
@@ -99,7 +99,7 @@ fen stop <name>        # 停止指定会话
 
 在 iPhone 上查看所有会话，跟进回复和命令，直接回答 Agent 的提问，长任务不会因为等你而卡住。
 
-[加入 TestFlight 测试版](https://testflight.apple.com/join/D7rsJRPs)
+[在 App Store 下载](https://apps.apple.com/app/fennec-by-runta/id6836194568)
 
 </td>
 <td width="54%" align="center">
@@ -182,7 +182,7 @@ Fennec 支持以下 Agent：
 
 ### iPhone
 
-[加入 TestFlight 测试版](https://testflight.apple.com/join/D7rsJRPs)，在 iPhone 上随时查看和指挥云端会话。
+[在 App Store 下载 Fennec](https://apps.apple.com/app/fennec-by-runta/id6836194568)，在 iPhone 上随时查看和指挥云端会话。
 
 ### `fen` 命令行（Linux 与 macOS）
 
@@ -228,5 +228,10 @@ fen cloud byoc deploy you@your-server
 ## 反馈
 
 [报告问题或提建议](https://github.com/runta-dev/fennec/issues)。
+
+## 许可证
+
+Fennec 源代码采用 [Apache License 2.0](../LICENSE)。
+第三方组件继续适用各自的许可证，详见[第三方声明](../THIRD_PARTY_NOTICES.md)。
 
 <sub>开发者：<a href="../DEVELOP.md">DEVELOP.md</a> &nbsp;·&nbsp; <a href="README.md">文档</a> &nbsp;·&nbsp; <a href="../THIRD_PARTY_NOTICES.md">第三方声明</a></sub>

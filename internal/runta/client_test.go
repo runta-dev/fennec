@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fennec/internal/telemetry"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -69,7 +70,7 @@ func TestCreateStableIdempotency(t *testing.T) {
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			t.Error(err)
 		}
-		if body.Resources.Requests.VCPUs != 2 || body.Resources.Limits.VCPUs != 8 || body.Resources.Requests.Memory != 4096 || body.Resources.Limits.Memory != 16384 || body.Resources.Requests.DiskGiB != 100 {
+		if body.Resources.Requests.VCPUs != 2 || body.Resources.Limits.VCPUs != 8 || body.Resources.Requests.Memory != 4096 || body.Resources.Limits.Memory != 16384 || body.Resources.Requests.DiskGiB != SharedRuntimeDiskGiB {
 			t.Errorf("wrong default resources: %+v", body.Resources)
 		}
 		keys = append(keys, r.Header.Get("Idempotency-Key"))
@@ -138,10 +139,10 @@ func TestCreateFallsBackWithoutDynamicVCPU(t *testing.T) {
 			fmt.Fprint(w, `{"error":{"code":"invalid_request","message":"unknown field vcpus"}}`)
 			return
 		}
-		if body.Resources.Requests["vcpus"] != float64(4) || body.Resources.Requests["disk_gib"] != float64(100) || body.Resources.Limits["memory_mib"] != float64(16384) {
+		if body.Resources.Requests["vcpus"] != float64(4) || body.Resources.Requests["disk_gib"] != float64(50) || body.Resources.Limits["memory_mib"] != float64(16384) {
 			t.Errorf("unexpected fallback resources: %+v", body.Resources)
 		}
-		fmt.Fprint(w, `{"data":{"id":"shared","owner_user_id":"mine","environment_variables":{"FENNEC_PURPOSE":"shared-v1"},"resources":{"current":{"vcpus":4,"memory_mib":4096,"observed_disk_gib":1},"requests":{"vcpus":4,"memory_mib":4096,"disk_gib":100},"limits":{"memory_mib":16384}}}}`)
+		fmt.Fprint(w, `{"data":{"id":"shared","owner_user_id":"mine","environment_variables":{"FENNEC_PURPOSE":"shared-v1"},"resources":{"current":{"vcpus":4,"memory_mib":4096,"observed_disk_gib":1},"requests":{"vcpus":4,"memory_mib":4096,"disk_gib":50},"limits":{"memory_mib":16384}}}}`)
 	}))
 	defer server.Close()
 	c := Client{Endpoint: server.URL}
@@ -230,6 +231,113 @@ func TestReadyRequiresSSHAndHealthyRuntime(t *testing.T) {
 	c := Client{Endpoint: server.URL, PollInterval: time.Millisecond}
 	if err := c.WaitReady(context.Background(), "r", nil); err != nil || calls != 2 {
 		t.Fatalf("%d %v", calls, err)
+	}
+}
+
+// readyServer answers each runtime read with the next status, repeating the
+// last one, and counts reads and writes.
+func readyServer(t *testing.T, states ...string) (c Client, reads, writes *int) {
+	t.Helper()
+	reads, writes = new(int), new(int)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "GET" {
+			*writes++
+			fmt.Fprint(w, `{"data":{}}`)
+			return
+		}
+		state := states[min(*reads, len(states)-1)]
+		*reads++
+		fmt.Fprintf(w, `{"data":{"id":"r","revision":3,"ssh_enabled":true,%s}}`, state)
+	}))
+	t.Cleanup(server.Close)
+	return Client{Endpoint: server.URL, PollInterval: time.Millisecond}, reads, writes
+}
+
+// FEN-1313: Runta accepts a start before the status moves, so the reads right
+// after it can still say stopped. The wait goes on to ready without a second
+// start.
+func TestWaitReadyAfterStartToleratesStaleStopped(t *testing.T) {
+	for _, stale := range []string{"stopped", "shutdown", "paused", "suspended"} {
+		// Read 1 is Start's own; reads 2 and 3 are the stale status.
+		c, reads, writes := readyServer(t, `"status":"`+stale+`"`, `"status":"`+stale+`"`, `"status":"`+stale+`"`, `"status":"starting"`, `"status":"running"`)
+		if err := c.Start(context.Background(), "r"); err != nil {
+			t.Fatal(stale, err)
+		}
+		var seen []string
+		if err := c.WaitReadyAfterStart(context.Background(), "r", func(r Runtime) { seen = append(seen, r.Status) }); err != nil {
+			t.Fatal(stale, err)
+		}
+		if want := []string{stale, stale, "starting", "running"}; fmt.Sprint(seen) != fmt.Sprint(want) {
+			t.Fatalf("%s: saw %v", stale, seen)
+		}
+		if *reads != 5 || *writes != 1 {
+			t.Fatalf("%s: %d reads, %d writes; the start must be sent once", stale, *reads, *writes)
+		}
+	}
+}
+
+// Real ends still fail at once, with or without a pending start: failed and
+// deleted states, a billing hold, and a stop after the start took effect.
+func TestWaitReadyFailsFastOnTerminalState(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		afterStart   bool
+		states       []string
+		reads        int
+		status, kind string
+		reason       string
+		billing      bool
+	}{
+		{"stopped without start", false, []string{`"status":"stopped"`}, 1, "stopped", "unavailable", RuntimeReasonStopped, false},
+		{"paused without resume", false, []string{`"status":"suspended"`}, 1, "suspended", "unavailable", RuntimeReasonPaused, false},
+		{"failed", true, []string{`"status":"failed"`}, 1, "failed", "unavailable", RuntimeReasonFailed, false},
+		{"crashed with code", true, []string{`"status":"crashed","error_code":"vmm_exit"`}, 1, "crashed", "unavailable", RuntimeReasonFailed, false},
+		{"unavailable", false, []string{`"status":"unavailable"`}, 1, "unavailable", "unavailable", RuntimeReasonFailed, false},
+		{"deleting", true, []string{`"status":"deleting"`}, 1, "deleting", "unavailable", RuntimeReasonDeleted, false},
+		{"billing failed", true, []string{`"status":"failed","error_code":"balance_exhausted"`}, 1, "failed", "billing", RuntimeReasonBilling, true},
+		{"billing stopped after start", true, []string{`"status":"stopped","error_code":"billing_restricted"`}, 1, "stopped", "billing", RuntimeReasonBilling, true},
+		{"stale stopped then failed", true, []string{`"status":"stopped"`, `"status":"error"`}, 2, "error", "unavailable", RuntimeReasonFailed, false},
+		{"stopped again after starting", true, []string{`"status":"stopped"`, `"status":"starting"`, `"status":"stopped"`}, 3, "stopped", "unavailable", RuntimeReasonStopped, false},
+	} {
+		c, reads, writes := readyServer(t, tc.states...)
+		wait := c.WaitReady
+		if tc.afterStart {
+			wait = c.WaitReadyAfterStart
+		}
+		err := wait(context.Background(), "r", nil)
+		var stateErr *RuntimeStateError
+		var waitErr *ReadyWaitError
+		if !errors.As(err, &stateErr) || !errors.As(err, &waitErr) {
+			t.Fatalf("%s: error %v is not a runtime state error", tc.name, err)
+		}
+		if stateErr.Status != tc.status || stateErr.Reason != tc.reason || waitErr.Last == nil || waitErr.Last.Status != tc.status {
+			t.Fatalf("%s: %+v, last %+v", tc.name, stateErr, waitErr.Last)
+		}
+		if got := telemetry.ErrorKind(&ResolveError{Phase: ResolveWaitReady, Err: err}); got != tc.kind {
+			t.Fatalf("%s: telemetry kind %q, want %q", tc.name, got, tc.kind)
+		}
+		if BillingRestricted(err) != tc.billing {
+			t.Fatalf("%s: billing restricted = %v", tc.name, !tc.billing)
+		}
+		if *reads != tc.reads || *writes != 0 {
+			t.Fatalf("%s: %d reads, %d writes", tc.name, *reads, *writes)
+		}
+	}
+}
+
+// A start that never takes effect ends with the wait's own deadline, as a
+// timeout that still names the stopped state.
+func TestWaitReadyAfterStartKeepsDeadline(t *testing.T) {
+	c, _, writes := readyServer(t, `"status":"stopped"`)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+	defer cancel()
+	err := c.WaitReadyAfterStart(ctx, "r", nil)
+	var waitErr *ReadyWaitError
+	if !errors.Is(err, context.DeadlineExceeded) || !errors.As(err, &waitErr) || waitErr.Last == nil || waitErr.Last.Status != "stopped" {
+		t.Fatalf("got %v", err)
+	}
+	if got := telemetry.ErrorKind(err); got != "timeout" || *writes != 0 {
+		t.Fatalf("kind %q, %d writes", got, *writes)
 	}
 }
 

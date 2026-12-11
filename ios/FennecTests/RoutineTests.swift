@@ -243,7 +243,7 @@ final class RoutineTests: XCTestCase {
         """
         let channel = try JSONDecoder().decode(RoutineChannel.self, from: Data(json.utf8))
         let message = try XCTUnwrap(channel.messages?.first)
-        let layout = try XCTUnwrap(message.reopenSummaryLayout(projectKey: "BLO"))
+        let layout = try XCTUnwrap(message.reopenSummaryLayout(workspaceKey: "BLO"))
         XCTAssertEqual(layout.lead, intro)
         XCTAssertEqual(layout.tail, tail)
         XCTAssertEqual(layout.rows, [

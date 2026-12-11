@@ -658,7 +658,7 @@ func (host *Host) Stop() {
 	if host.server != nil {
 		host.server.cancelExecutions(host.session.ID, "")
 	}
-	if host.command.Process != nil {
+	if host.command != nil && host.command.Process != nil {
 		syscall.Kill(-host.command.Process.Pid, syscall.SIGKILL)
 	}
 }

@@ -61,10 +61,13 @@ func (c CloudExecutor) Start(ctx context.Context, p board.Project, request board
 	if err := verifyDelivery(ctx, c.Store, c.Runtime.Query, p.ID, request, terminal.Address); err != nil {
 		return err
 	}
+	orig := request
 	if continued {
 		request = board.ResumeRequestInput(request)
 	}
-	return SendRequest(ctx, c.Store, c.Runtime.Query, terminal.Address, request, prompt.For(continued))
+	return sendRequest(ctx, c.Store, c.Runtime.Query, terminal.Address, request, prompt.For(continued), func(checkCtx context.Context) error {
+		return verifyDelivery(checkCtx, c.Store, c.Runtime.Query, p.ID, orig, terminal.Address)
+	})
 }
 
 // Query calls the cloud computer's herdr-core (types answers, THI-176).

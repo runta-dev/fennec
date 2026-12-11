@@ -13,14 +13,10 @@ enum L10n {
         return catalog.messages
     }()
     static func text(_ key: String, language: String) -> String {
-        let locale: String
-        if language.hasPrefix("zh-Hant") || language == "zh-TW" || language == "zh-HK" { locale = "zh-TW" }
-        else if language.hasPrefix("zh") { locale = "zh-CN" }
-        else if language.hasPrefix("ja") { locale = "ja" }
-        else if language.hasPrefix("ko") { locale = "ko" }
-        else { locale = "en-US" }
+        let resolved = panelLanguage(language)
+        let locale = resolved == "en-GB" ? "en-US" : resolved
         let row = messages[key]
-        let value = row?[locale] ?? (locale == "zh-TW" ? row?["zh-CN"] : nil) ?? FennecEnglish.messages[key] ?? key
+        let value = row?[locale] ?? FennecEnglish.messages[key] ?? key
         return displayText(value, locale: locale)
     }
     /// A system language tag as one of the panel's languages (FEN-29: a new
@@ -32,11 +28,12 @@ enum L10n {
     }
     static func panelLanguage(_ tag: String) -> String {
         let tag = tag.lowercased().replacingOccurrences(of: "_", with: "-")
-        if ["zh-hant", "zh-tw", "zh-hk", "zh-mo"].contains(where: { tag.hasPrefix($0) }) { return "zh-TW" }
-        if tag.hasPrefix("zh") { return "zh-CN" }
-        if tag.hasPrefix("ja") { return "ja" }
-        if tag.hasPrefix("ko") { return "ko" }
-        if tag.hasPrefix("en-gb") { return "en-GB" }
+        guard tag.range(of: "^[a-z]{2,3}(?:-[a-z0-9]{1,8})*$", options: .regularExpression) != nil else { return "en-US" }
+        if ["zh-hant", "zh-tw", "zh-hk", "zh-mo"].contains(where: { tag == $0 || tag.hasPrefix($0 + "-") }) { return "zh-TW" }
+        if tag == "zh" || tag.hasPrefix("zh-") { return "zh-CN" }
+        if tag == "ja" || tag.hasPrefix("ja-") { return "ja" }
+        if tag == "ko" || tag.hasPrefix("ko-") { return "ko" }
+        if tag == "en-gb" || tag.hasPrefix("en-gb-") { return "en-GB" }
         return "en-US"
     }
     static func displayText(_ text: String, locale: String) -> String {

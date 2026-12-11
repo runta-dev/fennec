@@ -8,7 +8,10 @@ import (
 	"encoding/json"
 	"fennec/internal/cloudtarget"
 	"fennec/internal/launchprofile"
+	cloudruntime "fennec/internal/runtime"
+	"fennec/internal/terminalstate"
 	"fmt"
+	"golang.org/x/term"
 	"io"
 	"os"
 	"os/exec"
@@ -89,7 +92,7 @@ func ExecutePlan(plan LaunchPlan, intent LaunchIntent, home string, ready func()
 	scope := sha256.Sum256([]byte(plan.RuntimeID + "\x00" + plan.Device))
 	journal := LaunchJournal{Directory: filepath.Join(home, ".config/fennec/launch-journal", hex.EncodeToString(scope[:16]))}
 	receiptDone := launchprofile.Begin("ssh.receipt")
-	titles := &SessionTitleWriter{Writer: os.Stdout, SessionID: plan.SessionID}
+	titles := &SessionTitleWriter{Writer: viewerStdout(), SessionID: plan.SessionID}
 	defer titles.Flush()
 	output := &receiptOutput{plan: plan, writer: titles, ready: clear, accept: func(receipt LaunchReceipt) error {
 		receiptDone()
@@ -103,7 +106,11 @@ func ExecutePlan(plan LaunchPlan, intent LaunchIntent, home string, ready func()
 	}}
 	remote := "sh -c \"$(printf '%s' '" + base64.StdEncoding.EncodeToString([]byte(plan.Script)) + "' | base64 -d)\""
 	if plan.Launch != nil {
-		payload, err := json.Marshal(plan.Launch)
+		launch := *plan.Launch
+		if term.IsTerminal(int(os.Stdin.Fd())) && len(launch.TerminalEnv) == 0 {
+			launch.TerminalEnv = cloudruntime.CaptureLocalTerminalEnv()
+		}
+		payload, err := json.Marshal(&launch)
 		if err != nil {
 			return err
 		}
@@ -140,6 +147,9 @@ func ExecutePlan(plan LaunchPlan, intent LaunchIntent, home string, ready func()
 	defer diagnostics.Flush()
 	command.Stderr = diagnostics
 	err = command.Run()
+	if term.IsTerminal(int(os.Stdout.Fd())) {
+		_, _ = io.WriteString(os.Stdout, terminalstate.Reset)
+	}
 	diagnostics.Finish(err)
 	if !output.confirmed {
 		return unconfirmed(intent, false, fmt.Sprintf("no receipt from ssh launch: %v", err))

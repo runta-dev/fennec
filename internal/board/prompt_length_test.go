@@ -81,7 +81,7 @@ func TestThreadHelpThreadsCarriesTheCommands(t *testing.T) {
 	if err := AgentCommand(t.TempDir(), []string{"help", "threads"}, strings.NewReader(""), &out); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"FENNEC_THREAD_RUN", "thread link <project> <number> <agent> <run> <KEY-n> [related|duplicate|none]", "Mentioning KEY-n in your reply also links them", "thread merge <project> <number> <agent> <run> <KEY-n>", "instead of working on it twice", "thread new <project> <number> <agent> <run>", "work they ask you to file, or a follow-up you both agreed on", "title is the first line on stdin, its body the rest", "It is theirs, starts at once, and links to this request"} {
+	for _, want := range []string{"FENNEC_THREAD_RUN", "thread link <workspace> <number> <agent> <run> <KEY-n> [related|duplicate|none]", "Mentioning KEY-n in your reply also links them", "thread merge <workspace> <number> <agent> <run> <KEY-n>", "instead of working on it twice", "thread new <workspace> <number> <agent> <run>", "work they ask you to file, or a follow-up you both agreed on", "title is the first line on stdin, its body the rest", "It is theirs, starts at once, and links to this request"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("help threads lacks %q:\n%s", want, out.String())
 		}

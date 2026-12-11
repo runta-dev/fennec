@@ -237,13 +237,13 @@
 @keyframes hlr-chip-notify { 0%, 40% { opacity:0; } 41.5%, 47.5% { opacity:1; } 49.5%, 100% { opacity:0; } }
 
 /* Tall layout for phones (HeroLoop.tsx, layouts.tall): screens above the
-   center, workers below, so the 380-wide scene renders near its design size. */
+   center, workers below. Hidden for now: phones show no diagram, so the
+   download buttons sit right under the headline. */
 .hero-loop.is-tall { display:none; max-width:400px; }
 
 @media (max-width:760px) { .hero-loop { margin:-6px auto 22px; } }
 @media (max-width:560px) {
   .hero-loop.is-wide { display:none; }
-  .hero-loop.is-tall { display:block; }
 }
 @media (prefers-reduced-motion: reduce) {
   .hero-loop *, .hero-loop { animation:none !important; }

@@ -1,6 +1,8 @@
 package localssh
 
 import (
+	"context"
+	"io"
 	"math/rand"
 	"testing"
 	"time"
@@ -41,4 +43,42 @@ func TestPropertyConnectorShutdownWaitsForRunningHandlers(t *testing.T) {
 			t.Fatal("shutdown kept waiting after every handler left")
 		}
 	})
+}
+
+type cancelOnWrite struct{ fn func() }
+
+func (w cancelOnWrite) Write(p []byte) (int, error) {
+	w.fn()
+	return len(p), nil
+}
+
+func TestRunWithApprovalStopsWhenCanceledBeforeServe(t *testing.T) {
+	for _, preCanceled := range []bool{false, true} {
+		dir := t.TempDir()
+		ctx, cancel := context.WithCancel(context.Background())
+		inReader, inWriter := io.Pipe()
+		stop := context.AfterFunc(ctx, func() { inWriter.Close(); inReader.Close() })
+		if preCanceled {
+			cancel()
+		}
+		done := make(chan error, 1)
+		go func() {
+			done <- RunWithApproval(ctx, dir, inReader, cancelOnWrite{func() {
+				cancel()
+				time.Sleep(10 * time.Millisecond)
+			}}, false)
+		}()
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Fatalf("preCanceled=%v: RunWithApproval returned %v", preCanceled, err)
+			}
+		case <-time.After(5 * time.Second):
+			cancel()
+			t.Fatalf("preCanceled=%v: RunWithApproval hung after cancel before Serve", preCanceled)
+		}
+		stop()
+		inWriter.Close()
+		inReader.Close()
+	}
 }

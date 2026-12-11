@@ -138,8 +138,14 @@ test('schema columns cover every event field exactly once', () => {
   }
   for (const name of Object.keys(schema.events)) assert.match(name, /^[a-z]+(_[a-z]+)+$/, name);
   for (const [name, spec] of Object.entries(schema.events)) {
+    for (const [slot, field] of Object.entries(spec.columns ?? {})) {
+      assert.ok(schema.columns.blobs.includes(slot), `${name}.${slot}`);
+      assert.ok(spec.fields[field]?.startsWith('enum:'), `${name}.${field}`);
+      assert.ok(!Object.hasOwn(schema.common, slot), `${name}.${slot} overrides identity`);
+    }
+    const blobFields = schema.columns.blobs.map(slot => spec.columns?.[slot] ?? slot);
     for (const [field, kind] of Object.entries(spec.fields)) {
-      assert.ok(stored.has(field), `${name}.${field}`);
+      assert.equal([...blobFields, ...schema.columns.doubles].filter(value => value === field).length, 1, `${name}.${field}`);
       const column = schema.columns.doubles.includes(field) ? 'double' : 'blob';
       assert.equal(column, kind === 'number' || kind === 'bool' || kind === 'timestamp' ? 'double' : 'blob', `${name}.${field}`);
       if (kind.startsWith('enum:')) assert.ok(schema.enums[kind.slice(5)], kind);
@@ -330,4 +336,58 @@ test('drops pre-0.5.45 versions at ingestion while keeping 0.5.45+, post-0.5.45 
   assert.equal(res.status, 202);
   assert.deepEqual(await res.json(), { accepted: 3, dropped: 4 });
   assert.deepEqual(points.map(p => p.blobs[2]), ['0.5.45', '0.3.12060353-dev', '0.1.127']);
+});
+
+test('relay outage correlation and per-round setup steps keep only schema fields (FEN-1221)', () => {
+  const OUTAGE = 'a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d';
+  const disc = sanitizeEvent({ ...base, event: 'relay_disconnected', step: 'probe_failed', duration_ms: 600000, attempts: 1, run_id: OUTAGE, host: 'Mac.local' });
+  assert.equal(disc.run_id, OUTAGE);
+  assert.equal(disc.host, undefined);
+  const step = sanitizeEvent({ ...base, event: 'relay_reconnect_step', step: 'relay_probe', outcome: 'failed', error: 'refused', duration_ms: 4120, attempts: 2, run_id: OUTAGE, stderr: '192.0.2.1 refused' });
+  assert.equal(step.step, 'relay_probe');
+  assert.equal(step.outcome, 'failed');
+  assert.equal(step.error, 'refused');
+  assert.equal(step.attempts, 2);
+  assert.equal(step.run_id, OUTAGE);
+  assert.equal(step.stderr, undefined);
+  const rec = sanitizeEvent({ ...base, event: 'relay_reconnected', step: 'probe_failed', duration_ms: 556838, attempts: 1, calls_started: 8, run_id: OUTAGE });
+  assert.equal(rec.calls_started, 8);
+  assert.equal(rec.run_id, OUTAGE);
+  const p = dataPoint(rec);
+  assert.equal(p.blobs[schema.columns.blobs.indexOf('run_id')], OUTAGE);
+  assert.equal(p.doubles[schema.columns.doubles.indexOf('calls_started')], 8);
+});
+
+test('failure events keep the fixed RPC code and credential state in reused columns (FEN-1319)', () => {
+  const user = '0192f3a4-5b6c-7d8e-9f01-23456789abcd';
+  const blob = (point, slot) => point.blobs[schema.columns.blobs.indexOf(slot)];
+  const enable = sanitizeEvent({ ...base, user_id: user, event: 'onboarding_action', step: 'agent_enable', action: 'failed', agent: 'codex', error: 'model', rpc_code: 'model_unavailable', detail: 'Sign-in imported, but /Users/alice' });
+  assert.equal(enable.error, 'model');
+  assert.equal(enable.rpc_code, 'model_unavailable');
+  assert.equal(enable.detail, undefined);
+  assert.equal(blob(dataPoint(enable), 'surface'), 'model_unavailable');
+  assert.equal(blob(dataPoint(enable), 'route'), '');
+
+  const imported = sanitizeEvent({ ...base, user_id: user, event: 'onboarding_action', step: 'credential_import', action: 'failed', agent: 'pi', error: 'auth', rpc_code: 'credentials_required', credential_state: 'not_signed_in' });
+  assert.equal(blob(dataPoint(imported), 'surface'), 'credentials_required');
+  assert.equal(blob(dataPoint(imported), 'route'), 'not_signed_in');
+  assert.equal(blob(dataPoint(imported), 'method'), 'pi');
+
+  const location = sanitizeEvent({ ...base, event: 'operation_finished', op: 'agent_location', step: 'cloud', outcome: 'failed', error: 'auth', rpc_code: 'credentials_required' });
+  assert.equal(blob(dataPoint(location), 'surface'), 'credentials_required');
+
+  const prepared = sanitizeEvent({ ...base, event: 'preparation_failed', step: 'sync_accounts', error: 'unknown', rpc_code: 'operation_failed', retrying: true, attempts: 1 });
+  assert.equal(blob(dataPoint(prepared), 'surface'), 'operation_failed');
+
+  const sync = sanitizeEvent({ ...base, event: 'credential_import', outcome: 'failed', error: 'timeout', rpc_code: 'operation_outcome_unknown', credential_state: 'signed_in' });
+  assert.equal(blob(dataPoint(sync), 'surface'), 'operation_outcome_unknown');
+  assert.equal(blob(dataPoint(sync), 'route'), 'signed_in');
+
+  // Anything outside the lists is dropped, never stored as text.
+  const free = sanitizeEvent({ ...base, event: 'preparation_failed', step: 'sync_accounts', error: 'unknown', rpc_code: 'exit 1 at /Users/alice/.codex/auth.json', credential_state: 'alice@example.com' });
+  assert.equal(free.rpc_code, undefined);
+  assert.equal(free.credential_state, undefined);
+  assert.equal(blob(dataPoint(free), 'surface'), '');
+  // A route sent on an event that stores credential_state there is not kept.
+  assert.equal(blob(dataPoint(sanitizeEvent({ ...base, event: 'credential_import', outcome: 'ok', route: 'runtime', surface: 'panel' })), 'route'), '');
 });

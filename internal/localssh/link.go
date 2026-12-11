@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"fennec/internal/connectivity"
@@ -36,12 +37,18 @@ type LinkConfig struct {
 	Network      *connectivity.Monitor                   `json:"-"`
 	// Only the account-scoped daemon may supply a previously verified owner
 	// and borrow its connection. Neither can be supplied by serialized input.
-	VerifiedOwner string                                                            `json:"-"`
-	SharedSSH     func(context.Context) (*ssh.Client, error)                        `json:"-"`
-	Bootstrap     func(context.Context, LinkBootstrap) (LinkBootstrapResult, error) `json:"-"`
-	RelayDial     func(context.Context, string, int) (net.Conn, error)              `json:"-"`
-	RelayFailure  func(string, error)                                               `json:"-"`
-	Drain         *RelayDrain                                                       `json:"-"`
+	VerifiedOwner string                                     `json:"-"`
+	SharedSSH     func(context.Context) (*ssh.Client, error) `json:"-"`
+	// VerifyShared, when set, confirms with one round trip that the borrowed
+	// connection still answers, and retires it when it does not. Link calls it
+	// on reconnect rounds only: the link has just failed, and a connection that
+	// died without closing otherwise passes the borrow at once and then holds
+	// the relay bootstrap until its own heartbeat gives up (FEN-1291).
+	VerifyShared func(context.Context) error                                       `json:"-"`
+	Bootstrap    func(context.Context, LinkBootstrap) (LinkBootstrapResult, error) `json:"-"`
+	RelayDial    func(context.Context, string, int) (net.Conn, error)              `json:"-"`
+	RelayFailure func(string, error)                                               `json:"-"`
+	Drain        *RelayDrain                                                       `json:"-"`
 	// Metrics counts verified links and their drops for telemetry (FEN-1111).
 	Metrics *RelayLinkMetrics `json:"-"`
 }
@@ -121,7 +128,7 @@ func Link(ctx context.Context, api *runta.Client, config LinkConfig, emit func(s
 	for ctx.Err() == nil {
 		if config.Network != nil && !config.Network.Online() {
 			emit("offline", alias)
-			if config.Network.WaitOnline(ctx) != nil {
+			if waitOnlineWithHealthSamples(ctx, config, device) != nil {
 				return nil
 			}
 			delay = time.Second
@@ -151,7 +158,7 @@ func Link(ctx context.Context, api *runta.Client, config LinkConfig, emit func(s
 		}
 		if config.Network != nil && !config.Network.Refresh() {
 			emit("offline", alias)
-			if config.Network.WaitOnline(ctx) != nil {
+			if waitOnlineWithHealthSamples(ctx, config, device) != nil {
 				return nil
 			}
 			delay = time.Second
@@ -185,6 +192,8 @@ func Link(ctx context.Context, api *runta.Client, config LinkConfig, emit func(s
 	return nil
 }
 func linkOnce(ctx context.Context, api *runta.Client, config LinkConfig, device, alias, hostKey, user string, emit func(string, string)) error {
+	round := config.Metrics.StartRound()
+	defer round.End()
 	setupDone := launchprofile.Begin("connector.setup")
 	setupCtx, cancelSetup := context.WithTimeout(ctx, 90*time.Second)
 	defer cancelSetup()
@@ -199,6 +208,7 @@ func linkOnce(ctx context.Context, api *runta.Client, config LinkConfig, device,
 		}()
 	}
 	connectDone := launchprofile.Begin("connector.connect")
+	sshStart := time.Now()
 	var client *ssh.Client
 	var err error
 	if config.SharedSSH != nil {
@@ -208,51 +218,74 @@ func linkOnce(ctx context.Context, api *runta.Client, config LinkConfig, device,
 	}
 	connectDone()
 	if err != nil {
+		round.RecordStep(RelayStepSSH, time.Since(sshStart), err)
 		return err
 	}
 	if client == nil {
-		return fmt.Errorf("shared cloud connection unavailable")
+		err = fmt.Errorf("shared cloud connection unavailable")
+		round.RecordStep(RelayStepSSH, time.Since(sshStart), err)
+		return err
+	}
+	if round != nil && config.SharedSSH != nil && config.VerifyShared != nil {
+		if err = config.VerifyShared(setupCtx); err != nil {
+			round.RecordStep(RelayStepSSH, time.Since(sshStart), err)
+			return err
+		}
 	}
 	lease := newLinkSSHLease(ctx, setupCtx, client, config.SharedSSH == nil)
 	defer lease.close()
 	if err := setupCtx.Err(); err != nil {
+		round.RecordStep(RelayStepSSH, time.Since(sshStart), err)
 		return err
 	}
+	round.RecordStep(RelayStepSSH, time.Since(sshStart), nil)
 	var bridgePort, agentPort int
 	prepared := false
 	if config.Bootstrap != nil {
 		if config.repair && config.lastRepairAt != nil {
 			*config.lastRepairAt = time.Now()
 		}
+		masterStart := time.Now()
 		phase := launchprofile.Begin("connector.resident")
 		result, prepareErr := config.Bootstrap(setupCtx, LinkBootstrap{Device: device, Alias: alias, HostKey: hostKey, Repair: config.repair, RelayRevision: relayRevision})
 		phase()
 		if prepareErr != nil {
+			round.RecordStep(RelayStepMaster, time.Since(masterStart), prepareErr)
 			return prepareErr
 		}
 		if result.Ready == result.NeedsSetup {
-			return fmt.Errorf("connector outcome was not confirmed")
+			err := fmt.Errorf("connector outcome was not confirmed")
+			round.RecordStep(RelayStepMaster, time.Since(masterStart), err)
+			return err
 		}
 		if result.Ready {
 			if result.BridgePort < 1 || result.BridgePort > 65535 || result.AgentPort < 1 || result.AgentPort > 65535 {
-				return fmt.Errorf("invalid relay ports")
+				err := fmt.Errorf("invalid relay ports")
+				round.RecordStep(RelayStepMaster, time.Since(masterStart), err)
+				return err
 			}
 			key, _, options, rest, keyErr := ssh.ParseAuthorizedKey([]byte(result.PublicKey))
 			if keyErr != nil || len(options) != 0 || len(strings.TrimSpace(string(rest))) != 0 || key.Type() != ssh.KeyAlgoED25519 {
-				return fmt.Errorf("invalid pairing public key")
+				err := fmt.Errorf("invalid pairing public key")
+				round.RecordStep(RelayStepMaster, time.Since(masterStart), err)
+				return err
 			}
 			if err := addPairingKey(setupCtx, config.Directory, key, user); err != nil {
+				round.RecordStep(RelayStepMaster, time.Since(masterStart), err)
 				return err
 			}
 			bridgePort, agentPort, prepared = result.BridgePort, result.AgentPort, true
 		}
+		round.RecordStep(RelayStepMaster, time.Since(masterStart), nil)
 	}
+	tunnelStart := time.Now()
 	if !prepared {
 		emit("pairing", alias)
 		phase := launchprofile.Begin("connector.pair")
 		err = PairRuntime(setupCtx, client, config.Directory, device, user)
 		phase()
 		if err != nil {
+			round.RecordTunnelOnce(time.Since(tunnelStart), err)
 			return err
 		}
 		emit("opening_tunnel", alias)
@@ -260,6 +293,7 @@ func linkOnce(ctx context.Context, api *runta.Client, config LinkConfig, device,
 		bridgePort, agentPort, err = StartRelay(setupCtx, client, device)
 		phase()
 		if err != nil {
+			round.RecordTunnelOnce(time.Since(tunnelStart), err)
 			return err
 		}
 		emit("configuring_alias", alias)
@@ -267,14 +301,20 @@ func linkOnce(ctx context.Context, api *runta.Client, config LinkConfig, device,
 		err = InstallAlias(setupCtx, client, alias, fmt.Sprintf("127.0.0.1:%d", agentPort), device, hostKey, true)
 		phase()
 		if err != nil {
+			round.RecordTunnelOnce(time.Since(tunnelStart), err)
 			return err
 		}
 	}
 	if !lease.finishSetup() || setupCtx.Err() != nil {
-		return fmt.Errorf("connector setup deadline exceeded")
+		err := fmt.Errorf("connector setup deadline exceeded")
+		round.RecordTunnelOnce(time.Since(tunnelStart), err)
+		return err
 	}
 	cancelSetup()
 	setupDone()
+	if config.RelayDial == nil {
+		round.RecordTunnelOnce(time.Since(tunnelStart), nil)
+	}
 	if config.Health == nil {
 		emit("connected", alias)
 	}
@@ -342,24 +382,51 @@ func linkOnce(ctx context.Context, api *runta.Client, config LinkConfig, device,
 		}
 		go func() {
 			defer cancelMonitor()
-			healthResult <- monitorLink(monitorCtx, config, device, alias, emit)
+			healthResult <- monitorLinkWithRound(monitorCtx, config, device, alias, emit, round)
 			if config.Drain == nil || !config.Drain.Draining() {
 				cancel()
 			}
 		}()
 	}
+	var tunnelMu sync.Mutex
+	var lastDialErr error
 	if config.RelayDial != nil {
 		err = serveResidentRelayWithDrain(keepaliveCtx, func(ctx context.Context) (net.Conn, error) {
-			return config.RelayDial(ctx, device, bridgePort)
+			conn, dialErr := config.RelayDial(ctx, device, bridgePort)
+			if dialErr == nil {
+				round.RecordTunnelOnce(time.Since(tunnelStart), nil)
+			} else {
+				tunnelMu.Lock()
+				lastDialErr = dialErr
+				tunnelMu.Unlock()
+			}
+			return conn, dialErr
 		}, config.LocalAddress, config.Drain, config.RelayFailure)
 	} else {
 		err = serveRelay(keepaliveCtx, client, bridgePort, config.LocalAddress, config.SharedSSH == nil)
 	}
+	var healthErr error
 	if healthResult != nil {
 		cancel()
-		if healthErr := <-healthResult; healthErr != nil {
-			return healthErr
+		healthErr = <-healthResult
+	}
+	if config.RelayDial != nil {
+		tunnelMu.Lock()
+		tunnelErr := lastDialErr
+		tunnelMu.Unlock()
+		if tunnelErr == nil {
+			tunnelErr = healthErr
 		}
+		if tunnelErr == nil {
+			tunnelErr = err
+		}
+		if tunnelErr == nil {
+			tunnelErr = fmt.Errorf("reverse tunnel closed")
+		}
+		round.RecordTunnelOnce(time.Since(tunnelStart), tunnelErr)
+	}
+	if healthErr != nil {
+		return healthErr
 	}
 	if err == nil {
 		return fmt.Errorf("reverse tunnel closed")

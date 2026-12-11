@@ -117,3 +117,62 @@ func TestHerdrCompatibilityFailureNeedsUpdateWithoutRetry(t *testing.T) {
 		t.Fatalf("update instruction lost: %v", got)
 	}
 }
+
+func TestRepeatedStepNetworkAndTimeoutFailuresStopRetrying(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		err  error
+	}{
+		{"network_eof", &setup.StepError{Step: "install_agents", Err: io.EOF}},
+		{"timeout", &setup.StepError{Step: "install_agents", Err: context.DeadlineExceeded}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			mgr := account.New(ctx, &testCredentials{token: "tok"}, "")
+			if err := mgr.Restore(ctx); err != nil {
+				t.Fatal(err)
+			}
+			ctrl := &Controller{Account: mgr}
+			ctrl.Prepare = func(ctx context.Context, _ account.Principal, out io.Writer) error {
+				_ = json.NewEncoder(out).Encode(map[string]string{
+					"type":         "runtime_progress",
+					"stage":        "failed",
+					"runtime_id":   "rt-step",
+					"status":       tc.err.Error(),
+					"failure_step": "install_agents",
+				})
+				return tc.err
+			}
+			waitDone := func() RuntimeState {
+				deadline := time.Now().Add(3 * time.Second)
+				for time.Now().Before(deadline) {
+					st := ctrl.runtimeSnapshot()
+					if !st.Running && st.Stage == "failed" {
+						return st
+					}
+					time.Sleep(5 * time.Millisecond)
+				}
+				t.Fatal("timed out waiting for failed preparation")
+				return RuntimeState{}
+			}
+			var st RuntimeState
+			for i := 1; i <= maxRepeatedStepFailureRetries; i++ {
+				if _, err := ctrl.ensureRuntime(context.Background(), nil); err != nil {
+					t.Fatalf("attempt %d ensureRuntime: %v", i, err)
+				}
+				st = waitDone()
+				wantRetrying := i < maxRepeatedStepFailureRetries
+				if st.Retrying != wantRetrying {
+					t.Fatalf("attempt %d: Retrying=%v, want %v", i, st.Retrying, wantRetrying)
+				}
+				if st.Preparation["failure_step"] != "install_agents" {
+					t.Fatalf("attempt %d: failure_step=%q, want install_agents", i, st.Preparation["failure_step"])
+				}
+			}
+			if st.Preparation["stage"] != "failed" {
+				t.Fatalf("after cap: stage=%q, want failed", st.Preparation["stage"])
+			}
+		})
+	}
+}

@@ -19,7 +19,7 @@ const SAMPLE_PERSONA = "conductor";
 // read differently.
 const OWN_CARDS = ["persona", "words", "advice"];
 const SET_CARDS = ["tokens", "crew", "rhythm"];
-const CARD_NAMES: Record<string, string> = { tokens: "tokens", words: "words", crew: "crew", rhythm: "rhythm", models_by_agent: "by-agent models", persona: "title", notes: "notes", advice: "playbook" };
+const CARD_NAMES: Record<string, string> = { tokens: "tokens", words: "words", crew: "crew", rhythm: "rhythm", models: "models", models_by_agent: "by-agent models", persona: "title", notes: "notes", advice: "playbook" };
 
 // The picture of card for persona p: its own copy when have lists one, else null (the Conductor's).
 const ownSrc = (card: RecapCard, p: PersonaTile, have: string[]) => {
@@ -137,9 +137,11 @@ export default function YearPersonas({ personas, cards, have }: { personas: Pers
                 {secret && <span className="year-card-secret-stats" aria-hidden><b>?</b><b>?</b><b>?</b></span>}
               </div>
             ) : (
-              // Only the persona card remounts (and so animates); the others keep
-              // their element, so a new picture replaces the old one in place.
-              <img key={card.id === "persona" ? shown.id : undefined} className={card.id === "persona" ? "year-card-swap" : undefined} src={own(card)?.src ?? card.src} width="720" height="1280" alt={own(card)?.alt ?? card.alt}/>
+              // A card whose picture changes remounts and fades in over the li's
+              // white backing, so a swap never dips towards the dark page behind
+              // it; a card that reads the same for the next persona keeps its
+              // element and does not move.
+              <img key={own(card)?.src ?? card.src} className="year-card-swap" src={own(card)?.src ?? card.src} width="720" height="1280" alt={own(card)?.alt ?? card.alt}/>
             )}
           </li>
         ))}

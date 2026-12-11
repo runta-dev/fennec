@@ -167,17 +167,6 @@ func adoptSession(ctx context.Context, home string) (*Session, bool, error) {
 		removeSessionState(home)
 		return nil, true, nil
 	}
-	vncSock := filepath.Join(state.Root, "vnc.sock")
-	dialCtx, dialCancel := context.WithTimeout(ctx, 2*time.Second)
-	conn, dialErr := (&net.Dialer{}).DialContext(dialCtx, "unix", vncSock)
-	dialCancel()
-	if dialErr != nil {
-		cleanupStalePersistedSession(state)
-		removeSessionState(home)
-		return nil, true, nil
-	}
-	conn.Close()
-
 	session := &Session{
 		Display:    state.Display,
 		Root:       state.Root,
@@ -187,12 +176,37 @@ func adoptSession(ctx context.Context, home string) (*Session, bool, error) {
 		browserPID: state.BrowserPID,
 		adopted:    true,
 	}
-	if !session.cdpAlive(ctx) {
-		cleanupStalePersistedSession(state)
+	vncSock := filepath.Join(state.Root, "vnc.sock")
+	probeCtx, probeCancel := context.WithTimeout(ctx, 2*time.Second)
+	probeErr := probeRFB(probeCtx, vncSock)
+	probeCancel()
+	if probeErr != nil || !session.cdpAlive(ctx) {
+		_ = session.Close()
+		cleanStaleProfileLocks(state.Profile)
 		removeSessionState(home)
 		return nil, true, nil
 	}
+	disableSendPrimary(ctx, session)
 	return session, true, nil
+}
+
+// disableSendPrimary applies -SendPrimary=0 (FEN-1199) to an Xtigervnc that
+// was started before the flag existed, without restarting it, so a screen a
+// person is signing in on stays up. Best effort: an older server keeps
+// sending text selections, which only means a selection also copies.
+func disableSendPrimary(ctx context.Context, session *Session) {
+	if session.Display == "" || session.Root == "" {
+		return
+	}
+	path, err := exec.LookPath("vncconfig")
+	if err != nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	command := exec.CommandContext(ctx, path, "-display", session.Display, "-set", "SendPrimary=0")
+	command.Env = []string{"PATH=/usr/local/bin:/usr/bin:/bin", "XAUTHORITY=" + filepath.Join(session.Root, "Xauthority")}
+	_ = command.Run()
 }
 
 // CDPEndpoint describes the loopback DevTools endpoint of the shared browser.
@@ -373,7 +387,10 @@ func Start(ctx context.Context, address string) (_ *Session, resultErr error) {
 	defer reader.Close()
 	defer writer.Close()
 	server := newCommand("Xtigervnc", "-displayfd", "3", "-geometry", "1280x720", "-depth", "24", "-nolisten", "tcp", "-auth", authPath,
-		"-rfbport", "-1", "-rfbunixpath", filepath.Join(root, "vnc.sock"), "-rfbunixmode", "0600", "-SecurityTypes", "None", "-AlwaysShared", "-FrameRate", "20", "-desktop", "Browser")
+		"-rfbport", "-1", "-rfbunixpath", filepath.Join(root, "vnc.sock"), "-rfbunixmode", "0600", "-SecurityTypes", "None", "-UseBlacklist=0", "-AlwaysShared", "-FrameRate", "20", "-desktop", "Browser",
+		// FEN-1199: only an explicit copy (CLIPBOARD) reaches the Mac
+		// pasteboard; merely selecting text (PRIMARY) must not replace it.
+		"-SendPrimary=0")
 	server.ExtraFiles = []*os.File{writer}
 	if err = session.start(server); err != nil {
 		return nil, err

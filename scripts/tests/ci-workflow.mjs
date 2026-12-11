@@ -42,7 +42,9 @@ test("static checks run on main pushes without nightly in the name", () => {
   assert.doesNotMatch(staticChecks, /^  schedule:/m);
   assert.match(staticChecks, /^  push:\n    branches: \[main\]/m);
   assert.match(staticChecks, /^  workflow_dispatch:/m);
-  assert.match(staticChecks, /cancel-in-progress: false/);
+  assert.doesNotMatch(staticChecks, /^  group: static-checks-main$/m);
+  assert.match(staticChecks, /^    concurrency:\n      group: static-checks-main-go\n      cancel-in-progress: true$/m);
+  assert.match(staticChecks, /^    concurrency:\n      group: static-checks-main-desktop\n      cancel-in-progress: true$/m);
   assert.match(staticChecks, /make check-gofmt/);
   assert.match(staticChecks, /make check-english/);
   assert.match(staticChecks, /make check-agent-rules/);

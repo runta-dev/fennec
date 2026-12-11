@@ -58,7 +58,11 @@ func WebRead(ctx context.Context, opts WebReadOptions) (WebReadResult, error) {
 		return WebReadResult{}, err
 	}
 	defer unlock()
-	session, err := attachSharedBrowser(ctx, opts.Home, webHomeURL)
+	host, err := webHost(opts.Home)
+	if err != nil {
+		return WebReadResult{}, err
+	}
+	session, err := attachSharedBrowser(ctx, opts.Home, "https://"+host+"/channels/@me")
 	if err != nil {
 		return WebReadResult{}, err
 	}
@@ -129,7 +133,7 @@ func WebRead(ctx context.Context, opts WebReadOptions) (WebReadResult, error) {
 	var clicked bool
 	clickJS := fmt.Sprintf(`(() => { const a = document.querySelector('a[href="/channels/@me/%s"]'); if (!a) return false; a.click(); return true; })()`, selected.ID)
 	if err := session.evalJSON(ctx, clickJS, &clicked); err != nil || !clicked {
-		if err := session.navigate(ctx, webHomeURL+"/"+selected.ID); err != nil {
+		if err := session.navigate(ctx, "https://"+host+"/channels/@me/"+selected.ID); err != nil {
 			return WebReadResult{}, err
 		}
 	}

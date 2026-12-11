@@ -84,7 +84,7 @@
     '<div class="cloud-pod-agents">' +
     '<span class="pod-agent-tile is-active" data-agent-slot="0">' + codexMarkSVG + '</span>' +
     '<span class="pod-agent-tile" data-agent-slot="1"><img src="icons/claude-color.svg" alt=""/></span>' +
-    '<span class="pod-agent-tile" data-agent-slot="2"><img src="icons/pi.svg" class="pod-pi-icon" alt=""/></span>' +
+    '<span class="pod-agent-tile" data-agent-slot="2"><img src="icons/antigravity-color.svg" class="pod-antigravity-icon" alt=""/></span>' +
     '</div>' +
     '</div>' +
     '</div>' +
@@ -126,7 +126,7 @@
   // A failed setup must never trap the user: signing out is always offered.
   const exitBtn = stage.querySelector('#onboarding-exit-btn');
   if (exitBtn) exitBtn.onclick = () => send('logout');
-  const termCommands = ['codex', 'claude', 'pi'];
+  const termCommands = ['codex', 'claude', 'agy'];
 
   // Authentic vector ear-morph + blink keyframes matching Fennec's native mascot.
   const foxKeyframes = [
@@ -218,7 +218,7 @@
 
   function syncStorySlide() {
     const slot = storyIndex % termCommands.length;
-    storyTitle.textContent = t('[[i18n:ui.onboarding_signin_tagline]]');
+    storyTitle.textContent = t('[[i18n:ui.onboarding_setup_tagline]]');
     agentTiles.forEach((tile, idx) => tile.classList.toggle('is-active', idx === slot));
     if (termCmdEl) termCmdEl.textContent = termCommands[slot % termCommands.length];
     if (setupPane?.dataset) setupPane.dataset.beat = String(slot);
@@ -475,6 +475,17 @@
       return;
     }
 
+    const billingBlocked = prepState.stage !== 'offline' && !lastBillingPayload?.offline &&
+      ['manual', 'payment_failed', 'exhausted', 'plan_exhausted'].includes(lastBillingPayload?.billing_notice);
+    if (billingBlocked) {
+      setupDismissedForSession = true;
+      signedInTransition = false;
+      if (finishTimer) { clearTimeout(finishTimer); finishTimer = null; }
+      if (asyncHandoffTimer) { clearTimeout(asyncHandoffTimer); asyncHandoffTimer = null; }
+      if (delayedSetupTimer) { clearTimeout(delayedSetupTimer); delayedSetupTimer = null; }
+      resetProgressBar();
+      stage.classList.remove('is-finishing');
+    }
     if (setupDismissedForSession) {
       stopStoryCarousel();
       stopFoxLoop();
@@ -605,20 +616,18 @@
       syncProgressTarget(st, { paused: isOffline });
     }
     barFill?.classList.toggle('is-error', isFailed && !isBilling);
-    // Let UI explain itself during normal setup; only surface actionable error/offline note.
-    if (isFailed || isOffline) {
-      stageText.hidden = false;
-      stageText.textContent = stageLabel(st, prepState.status || '');
-    } else {
-      stageText.hidden = true;
-    }
+    stageText.hidden = false;
+    stageText.textContent = (isFailed || isOffline)
+      ? stageLabel(st, prepState.status || '')
+      : t('[[i18n:ui.cloud_setup_no_sign_ins_copied]]');
 
     if (isBilling) {
-      // No credits: offer a plan (the billing page also has top-ups), then let
-      // the user retry here.
+      // No credits: send the user to the Runta dashboard plans view (or
+      // billing when they already have a plan), then let them retry here.
       actionBtn.hidden = false;
-      actionBtn.textContent = t('[[i18n:ui.choose_a_plan]]');
-      actionBtn.onclick = () => send('open-billing');
+      const hasPlan = !!lastBillingPayload?.plan;
+      actionBtn.textContent = t(hasPlan ? '[[i18n:ui.add_credits]]' : '[[i18n:ui.choose_a_plan]]');
+      actionBtn.onclick = () => send(hasPlan ? 'open-billing' : 'open-plans');
       if (secondaryBtn) {
         secondaryBtn.hidden = false;
         secondaryBtn.textContent = t('[[i18n:ui.retry]]');

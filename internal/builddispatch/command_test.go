@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fennec/internal/localssh"
 	"fennec/internal/placement"
 	"fennec/internal/tailnet"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -520,5 +522,63 @@ func TestWorktreesShareWorkerCacheKey(t *testing.T) {
 	}
 	if mainSnap.key() != wtSnap.key() {
 		t.Fatalf("worktree key %q must match main repo key %q", wtSnap.key(), mainSnap.key())
+	}
+}
+
+// FEN-1193: MacBook's localssh relay runs commands with cmd.Dir set to a
+// workspace directory rather than $HOME. Pushing to a relative mirror path
+// fails with exit 128 ("does not appear to be a git repository"); runWorker
+// must resolve the worker's $HOME and push to the absolute mirror.git path.
+func TestRunWorkerPushesWhenSSHWorkdirDiffersFromHome(t *testing.T) {
+	s := newSimulation(t)
+	sshPath := filepath.Join(filepath.Dir(s.home), "ssh")
+	workdirSSH := `#!/bin/sh
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -o|-p|-l) shift 2 ;;
+    -*) shift ;;
+    *) break ;;
+  esac
+done
+alias=$1; shift
+root="$FAKE_WORKERS/$alias"
+workdir="$FAKE_WORKERS/$alias-workspace"
+mkdir -p "$root" "$workdir"
+echo "$alias" >> "$FAKE_WORKERS/connections"
+cd "$workdir" && HOME="$root" exec sh -c "$*"
+`
+	if err := os.WriteFile(sshPath, []byte(workdirSSH), 0700); err != nil {
+		t.Fatal(err)
+	}
+	s.set("", tight)
+	s.set("mini", mac(10, 2, 20))
+
+	code, err, out, record := s.run("--platform", "macos", "--worker", "mini")
+	if code != 0 || err != nil {
+		t.Fatalf("expected worker build to succeed when SSH workdir != $HOME: code=%d err=%v out=%q record=%+v", code, err, out, record)
+	}
+	if record.Destination != "mini" || !record.Started {
+		t.Fatalf("expected execution on mini: %+v", record)
+	}
+	if !strings.Contains(out, "edited\nnew\n") {
+		t.Fatalf("unexpected output: %q", out)
+	}
+}
+
+func TestRelayTimeoutWatchSplitWrites(t *testing.T) {
+	var out bytes.Buffer
+	watch := &relayTimeoutWatch{w: &out}
+	line := "build output\n" + localssh.RelayTimeoutMarker + " (10 min); its process group was killed.\n"
+	for i := 0; i < len(line); i += 7 {
+		end := min(i+7, len(line))
+		watch.Write([]byte(line[i:end]))
+	}
+	if !watch.seen() || out.String() != line {
+		t.Fatalf("seen=%v out=%q", watch.seen(), out.String())
+	}
+	quiet := &relayTimeoutWatch{w: io.Discard}
+	quiet.Write([]byte("exit 130\n"))
+	if quiet.seen() {
+		t.Fatal("ordinary output must not count as a relay timeout")
 	}
 }

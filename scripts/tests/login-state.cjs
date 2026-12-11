@@ -8,6 +8,8 @@ function element(key){if(!elements.has(key))elements.set(key,{hidden:false,disab
 const actions=[];
 const context=vm.createContext({window:{renderAgents(){},renderBilling(){}},authorized:false,selfHosted:false,sessionListConnecting:true,visibleSessionCount:0,detectedAgents:[],routeResults:new Map(),takeoverAgents:new Set(),activeTakeoverAgents:new Set(),takeoverChanging:false,gatewayModels:[],localGatewayModels:new Map(),localGatewayPending:new Set(),nativeModelStates:new Map(),nativeAccountStates:new Map(),nativeAccountPending:new Set(),nativeModelRequests:new Map(),modelSaving:false,userMenu:{hidden:false},tab:x=>actions.push('tab:'+x),send:x=>actions.push(x),document:{createElement:()=>({textContent:"",style:{},classList:{toggle(){}}}),querySelector:element,querySelectorAll:selector=>selector==='.login'?[element('.header-login')]:selector.split(',').map(part=>element(part.trim()))}});
 context.expandedProviders=new Set();
+context.disabledAgents=new Set(['claude']);
+context.cloudEnableConfirmedAgents=new Set(['codex']);
 context.clearTimeout=clearTimeout;
 context.translate=value=>value;
 let providerRenders=0;
@@ -40,6 +42,8 @@ assert.equal(element('.header-login').attributes['data-i18n'],undefined,'user id
 assert.equal(element('#session-signin').hidden,true);
 assert.equal(element('.header-login').disabled,false);
 context.window.renderSignedOut();
+assert.equal(context.disabledAgents.size,0,'sign-out forgets the disabled agents of the previous account');
+assert.equal(context.cloudEnableConfirmedAgents.size,0,'sign-out forgets the cloud confirmations of the previous account');
 assert.equal(vm.runInContext('providerManagement',context),null,'sign out clears the provider catalog');
 assert.equal(vm.runInContext('providerEditors.size',context),0,'sign out clears account editors');
 assert.equal(vm.runInContext('pendingFlow.stopped',context),true,'sign out stops provider sign-in polling');

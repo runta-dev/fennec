@@ -106,6 +106,10 @@ export function sanitizeEvent(raw) {
     for (const field of ['install_id', 'session_id', 'user_id', 'project_id', 'message_id', 'run_id']) delete event[field];
   }
   if (!event.client || (!spec.anonymous && !event.install_id)) return undefined;
+  if (event.event === 'signed_in_snapshot' || event.event === 'agent_location_snapshot') {
+    if (event.channel !== 'stable' || !event.user_id || !['menubar', 'cli'].includes(event.client)) return undefined;
+    if (event.event === 'agent_location_snapshot' && !['local', 'cloud'].includes(raw.step)) return undefined;
+  }
   for (const [field, kind] of Object.entries(spec.fields)) {
     let value;
     if (kind === 'number') value = number(raw[field]);
@@ -114,6 +118,7 @@ export function sanitizeEvent(raw) {
     else if (kind.startsWith('enum:')) value = member(kind.slice(5), raw[field]);
     if (value !== undefined) event[field] = value;
   }
+  if (spec.required?.some(field => event[field] === undefined)) return undefined;
   for (const key of Object.keys(event)) if (event[key] === undefined) delete event[key];
   return event;
 }
@@ -127,7 +132,7 @@ export function dataPoint(event) {
     // A fresh index per event: Analytics Engine samples writes that share an
     // index, which would drop some of one install's events.
     indexes: [crypto.randomUUID()],
-    blobs: columns.blobs.map(field => event[field] ?? ''),
+    blobs: columns.blobs.map(field => event[schema.events[event.event]?.columns?.[field] ?? field] ?? ''),
     doubles: columns.doubles.map(field => double(event[field])),
   };
 }

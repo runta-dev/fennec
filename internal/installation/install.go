@@ -187,15 +187,23 @@ type Operations struct {
 // Prepared owns a private, verified candidate on the destination volume. Its
 // in-memory seal is never restored from disk or trusted across daemon restarts.
 type Prepared struct {
-	mu                                    sync.Mutex
-	destination, work, incoming           string
-	prior, verified                       os.FileInfo
-	exists, noop, retain, applied, closed bool
-	ops                                   Operations
+	mu                                               sync.Mutex
+	destination, work, incoming                      string
+	prior, verified                                  os.FileInfo
+	exists, noop, retain, applied, closed, untracked bool
+	ops                                              Operations
 	// base is the seal of the first verification after Copy; every later
 	// seal is compared with it so a chain of adoptions cannot drift. seal is
 	// the latest verified and adopted one.
 	base, seal treeSeal
+}
+
+func (p *Prepared) releaseStagingLocked() {
+	if p.untracked || p.work == "" {
+		return
+	}
+	p.untracked = true
+	untrackPreparedStaging(p.work)
 }
 
 func (p *Prepared) Close() {
@@ -208,6 +216,7 @@ func (p *Prepared) Close() {
 	if !p.retain && p.work != "" {
 		_ = os.RemoveAll(p.work)
 	}
+	p.releaseStagingLocked()
 }
 
 func Install(ctx context.Context, source, destination string, replace bool, ops Operations) (Result, error) {
@@ -285,8 +294,10 @@ func Prepare(ctx context.Context, source, destination string, replace bool, ops 
 	if err != nil {
 		return nil, err
 	}
+	trackPreparedStaging(work)
 	defer func() {
 		if prepared == nil {
+			untrackPreparedStaging(work)
 			_ = os.RemoveAll(work)
 		}
 	}()
@@ -433,6 +444,7 @@ func (p *Prepared) Apply(ctx context.Context) (result Result, err error) {
 		p.retain = true
 		result.Backup = backup
 	} // Keep mapped binaries of existing CLI clients intact.
+	p.releaseStagingLocked()
 	return result, nil
 }
 func inside(parent, path string) bool {

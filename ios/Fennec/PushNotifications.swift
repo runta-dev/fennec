@@ -11,7 +11,7 @@ import UserNotifications
 /// asks the Worker to notify it, for example when a request is waiting for
 /// the person's Mac. The token itself goes only to Apple and the Worker.
 struct PushThread: Equatable {
-    let project: String
+    let workspace: String
     let number: Int
 }
 
@@ -20,7 +20,7 @@ struct PushThread: Equatable {
 final class PushNotifications {
     static let shared = PushNotifications()
 
-    /// The thread of a tapped notification, for the project list to open.
+    /// The thread of a tapped notification, for the workspace list to open.
     var openThread: PushThread?
     #if DEBUG
     /// `-PushSelfTest YES` (simulator acceptance, scripts/qa/ios-push.sh):
@@ -113,7 +113,7 @@ final class PushNotifications {
         }
         do {
             let handle = try await Self.handle(for: hex)
-            try await app.projectStore.registerPushDevice(device: Self.deviceID, handle: handle, name: UIDevice.current.name)
+            try await app.workspaceStore.registerPushDevice(device: Self.deviceID, handle: handle, name: UIDevice.current.name)
             defaults.set(stamp, forKey: "push.registered")
             defaults.set(Date(), forKey: "push.registeredAt")
         } catch {
@@ -148,15 +148,15 @@ final class PushNotifications {
         let registered = defaults.string(forKey: "push.registered") != nil
         forget()
         guard registered, let app, !app.preview else { return }
-        await Self.unregister(from: app.projectStore, deadline: deadline)
+        await Self.unregister(from: app.workspaceStore, deadline: deadline)
     }
 
     /// Asks the board to drop this phone, returning when it answered or the
     /// deadline passed, whichever comes first.
-    static func unregister(from projectStore: ProjectStore, deadline: Duration) async {
+    static func unregister(from workspaceStore: WorkspaceStore, deadline: Duration) async {
         let device = deviceID
         await Self.finish(within: deadline) {
-            do { try await projectStore.removePushDevice(device: device) }
+            do { try await workspaceStore.removePushDevice(device: device) }
             catch { NSLog("Fennec push unregister failed: %@", String(describing: error)) }
         }
     }
@@ -183,12 +183,14 @@ final class PushNotifications {
         token.map { String(format: "%02x", $0) }.joined()
     }
 
-    /// The thread a notification names, from its `fennec` payload.
+    /// The thread a notification names, from its `fennec` payload. The cloud
+    /// names the workspace "project" there (the APNs payload is a fixed
+    /// contract, FEN-1133); "workspace" is read first for one that names it so.
     nonisolated static func thread(from userInfo: [AnyHashable: Any]) -> PushThread? {
         guard let fennec = userInfo["fennec"] as? [String: Any],
-              let project = fennec["project"] as? String, !project.isEmpty,
+              let workspace = [fennec["workspace"], fennec["project"]].lazy.compactMap({ $0 as? String }).first(where: { !$0.isEmpty }),
               let number = (fennec["number"] as? NSNumber)?.intValue, number > 0 else { return nil }
-        return PushThread(project: project, number: number)
+        return PushThread(workspace: workspace, number: number)
     }
 
     private static func handle(for token: String) async throws -> String {

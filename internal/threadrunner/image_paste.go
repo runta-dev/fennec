@@ -35,7 +35,11 @@ func PasteRequestImages(ctx context.Context, store board.Store, query func(conte
 }
 
 // SendRequest journals both text and images, so reconnects cannot submit twice.
-func SendRequest(ctx context.Context, store board.Store, query func(context.Context, string, any) (json.RawMessage, error), terminal string, request board.Request, prompt string) (err error) {
+func SendRequest(ctx context.Context, store board.Store, query func(context.Context, string, any) (json.RawMessage, error), terminal string, request board.Request, prompt string) error {
+	return sendRequest(ctx, store, query, terminal, request, prompt, nil)
+}
+
+func sendRequest(ctx context.Context, store board.Store, query func(context.Context, string, any) (json.RawMessage, error), terminal string, request board.Request, prompt string, verify func(context.Context) error) (err error) {
 	defer func() {
 		if err != nil {
 			err = fmt.Errorf("%w: %w", ErrInputUnconfirmed, err)
@@ -101,10 +105,13 @@ func SendRequest(ctx context.Context, store board.Store, query func(context.Cont
 	if err != nil {
 		return err
 	}
-	// FEN-1162: a long prompt goes into a file beside the terminal; only a
-	// one-line reference to it is typed.
-	prompt = stagePrompt(ctx, query, terminal, promptFileName(request), prompt)
 	text := requestDeliveryText(images, paths, prompt)
+	if verify != nil {
+		if err = verify(ctx); err != nil {
+			os.Remove(marker)
+			return err
+		}
+	}
 	mark(ctx, "deliver_prepare")
 	raw, err := sendWhenSettled(ctx, query, terminal, text)
 	mark(ctx, "send")
@@ -177,12 +184,12 @@ func sendWhenSettled(ctx context.Context, query func(context.Context, string, an
 // Confirmation timing; tests shorten it.
 var (
 	settleWindow = 45 * time.Second
-	settlePoll   = 2 * time.Second
+	settlePoll   = 200 * time.Millisecond
 	// confirmWindow is how long a typed prompt may stay unconfirmed. A paste
 	// placeholder was seen in an input box for over 30 seconds, so it is
 	// longer than that; it stays under StartTimeout together with settleWindow.
 	confirmWindow = 60 * time.Second
-	confirmPoll   = time.Second
+	confirmPoll   = 150 * time.Millisecond
 	// maxResubmits bounds the Enters pressed for an agent that reports idle
 	// while its screen cannot say whether a draft is waiting.
 	maxResubmits = 3
@@ -194,7 +201,7 @@ var (
 	// input box before Enter is pressed for it again. It is also how long the
 	// screen must stay free of the placeholder before an agent that reports
 	// no status counts as having taken the prompt.
-	resubmitAfter = 2 * time.Second
+	resubmitAfter = 300 * time.Millisecond
 )
 
 // screenState is what the terminal's current screen says about a typed prompt.

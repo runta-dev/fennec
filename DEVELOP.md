@@ -70,7 +70,7 @@ Herdr owns the remote agent processes independently of terminal attachments.
 `internal/account` manages account state and credentials; `internal/runta`
 implements the runtime API; `internal/terminalstream` handles multiplexed terminal
 frames. `internal/setup` reconciles cloud binaries, credentials, plugins, and model
-routes. See [DESIGN.md](DESIGN.md) for the detailed contracts and remaining roadmap.
+routes.
 
 ## Layout
 
@@ -94,7 +94,7 @@ docs/                           Design references
 
 ## Design references
 
-[DESIGN.md](DESIGN.md) describes the architecture, trust boundaries, and remaining offline-task requirements. [docs/references.md](docs/references.md) records the Magpie layout reference and the Runta brand source. [docs/codex-desktop-cloud.md](docs/codex-desktop-cloud.md) records the Codex Desktop app-server research and the separate native-client acceptance boundary; it is not a claim that Desktop support has shipped.
+[docs/references.md](docs/references.md) records the Magpie layout reference and the Runta brand source. [docs/codex-desktop-cloud.md](docs/codex-desktop-cloud.md) records the Codex Desktop app-server research and the separate native-client acceptance boundary; it is not a claim that Desktop support has shipped.
 
 Fennec is an independent application. Selected Agent SVGs and compact layout metrics are reused under MIT; see THIRD_PARTY_NOTICES.md. Magpie's Go entry point, `internal/` packages, embedded web surface, and familiar-agent-first experience inform the layout.
 

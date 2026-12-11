@@ -36,9 +36,9 @@ func TestPropertyDiscoveryCountsCodexConfigOnlyWithoutDesktop(t *testing.T) {
 		if config {
 			write(filepath.Join(home, ".codex/config.toml"), proptest.Word(r, 20), 0600)
 		}
-		claudeConfig := r.Intn(2) == 0
-		if claudeConfig {
-			write(filepath.Join(home, ".claude/settings.json"), "{}", 0600)
+		piConfig := r.Intn(2) == 0
+		if piConfig {
+			write(filepath.Join(home, ".pi/agent/settings.json"), "{}", 0600)
 		}
 		app := proptest.Pick(r, "", "ChatGPT.app", "Codex.app")
 		desktop := app != "" && r.Intn(4) != 0
@@ -65,8 +65,8 @@ func TestPropertyDiscoveryCountsCodexConfigOnlyWithoutDesktop(t *testing.T) {
 		if found["codex"] != want {
 			t.Fatalf("binary %s, config %v, app %q with CLI resources %v: codex evidence %q, want %q", binary, config, app, desktop, found["codex"], want)
 		}
-		if claudeConfig != (found["claude"] == "configuration") {
-			t.Fatalf("claude config %v, discovered %q", claudeConfig, found["claude"])
+		if piConfig != (found["pi"] == "configuration") {
+			t.Fatalf("pi config %v, discovered %q", piConfig, found["pi"])
 		}
 	})
 }

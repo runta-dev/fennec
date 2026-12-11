@@ -36,7 +36,16 @@ systemctl restart systemd-journald 2>/dev/null || true
 # Install 15-minute systemd timer and service.
 cp "$REPO_ROOT/deploy/cloud-disk-guard/cloud-disk-sweep.service" /etc/systemd/system/cloud-disk-sweep.service
 cp "$REPO_ROOT/deploy/cloud-disk-guard/cloud-disk-sweep.timer" /etc/systemd/system/cloud-disk-sweep.timer
+# CI jobs ask for a sweep by writing /var/lib/fennec-ci/disk-sweep/request (FEN-1251).
+if id fennecci >/dev/null 2>&1; then
+  install -d -o fennecci -g fennecci -m 0755 /var/lib/fennec-ci/disk-sweep
+  cp "$REPO_ROOT/deploy/cloud-disk-guard/cloud-disk-sweep-request.service" /etc/systemd/system/cloud-disk-sweep-request.service
+  cp "$REPO_ROOT/deploy/cloud-disk-guard/cloud-disk-sweep-request.path" /etc/systemd/system/cloud-disk-sweep-request.path
+fi
 systemctl daemon-reload
 systemctl enable --now cloud-disk-sweep.timer
+if id fennecci >/dev/null 2>&1; then
+  systemctl enable --now cloud-disk-sweep-request.path
+fi
 
 echo "Installed cloud-disk-guard and 15-minute cloud-disk-sweep.timer."

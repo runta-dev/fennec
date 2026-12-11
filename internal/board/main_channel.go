@@ -70,7 +70,7 @@ type MainMessage struct {
 	// drop it if already cached.
 	Hidden bool       `json:"hidden,omitempty"`
 	Wake   *OwnerWake `json:"wake,omitempty"`
-	Body  string     `json:"body"`
+	Body   string     `json:"body"`
 	// Attachments are the images the person pasted with the message
 	// (FEN-294). Their files are on the cloud computer before the message
 	// is: the Mac's daemon uploads them first.

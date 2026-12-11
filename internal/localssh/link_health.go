@@ -15,8 +15,18 @@ var errMacUnreachable = errors.New("Mac reachability failed")
 // so it shares the link with user transfers: one slow probe during a large
 // scp/rsync is congestion, not an outage, and restarting the relay for it
 // dropped every in-flight session. Before the first verified probe a single
-// failure still triggers repair at once.
+// failure still triggers repair at once, unless it only ran out of time (see
+// linkFirstProbeAttempts).
 const linkUnhealthyAfter = 3
+
+// linkFirstProbeAttempts is how many times the first probe of a new link may
+// run out of time before the link is torn down. Tearing down closes the
+// bridges, so the cloud's half-built connection to the Mac is lost and the next
+// round starts again from the shared connection and the relay bootstrap; on a
+// slow link that turned one late probe into several failed rounds (FEN-1291).
+// Any other first failure (refused, closed, no relay) still ends the link at
+// once so it is repaired.
+const linkFirstProbeAttempts = 2
 
 // linkProbeInterval separates probes until the link is stable, and after a
 // failed probe. A variable for tests.
@@ -29,13 +39,18 @@ var linkProbeInterval = 2 * time.Second
 var linkSteadyInterval = 10 * time.Second
 
 // linkProbeTimeout bounds one probe: ProbeMac's multiplexed attempt, its fresh
-// fallback, stopping the old master and the final multiplexed attempt.
+// fallback, stopping the old master and the final multiplexed attempt. A first
+// probe (two cold attempts around stopping the master) fits within it.
 const linkProbeTimeout = macProbeTimeout + macFreshProbeTimeout + time.Second + macFreshProbeTimeout + time.Second
 
 // monitorLink runs independently of transport ping/pong. The first full probe
 // publishes reachability; broadcasting additionally requires a stable interval.
 // Failed probes cancel the link's streams so Link reconciles the relay again.
 func monitorLink(ctx context.Context, config LinkConfig, device, alias string, emit func(string, string)) error {
+	return monitorLinkWithRound(ctx, config, device, alias, emit, nil)
+}
+
+func monitorLinkWithRound(ctx context.Context, config LinkConfig, device, alias string, emit func(string, string), round *relayRound) error {
 	health := LinkHealth{Device: device}
 	first := true
 	stableSince := time.Time{}
@@ -48,6 +63,7 @@ func monitorLink(ctx context.Context, config LinkConfig, device, alias string, e
 	for {
 		// A fresh connection is tried every 30 s, as when rounds were 2 s.
 		health.Fresh = first || time.Since(lastFresh) >= 30*time.Second
+		health.First = first
 		if health.Fresh {
 			lastFresh = time.Now()
 		}
@@ -60,11 +76,22 @@ func monitorLink(ctx context.Context, config LinkConfig, device, alias string, e
 		}
 		if err != nil {
 			if ctx.Err() != nil {
+				if first {
+					round.RecordStep(RelayStepProbe, time.Since(probed), ctx.Err())
+				}
 				return ctx.Err()
 			}
 			failures++
 			log.Printf("device relay probe failed (%d of %d, fresh=%v, %s): %v", failures, linkUnhealthyAfter, health.Fresh, time.Since(probed).Round(time.Millisecond), err)
-			if first || failures >= linkUnhealthyAfter {
+			if first {
+				probeStep := RelayStepProbe
+				if isProbeRebuildError(err) {
+					probeStep = RelayStepProbeRebuild
+				}
+				round.RecordStep(probeStep, time.Since(probed), err)
+			}
+			retryFirst := first && failures < linkFirstProbeAttempts && classifyRelayStepError(err) == "timeout"
+			if (first && !retryFirst) || failures >= linkUnhealthyAfter {
 				return fmt.Errorf("%w: %v", errMacUnreachable, err)
 			}
 			select {
@@ -76,12 +103,17 @@ func monitorLink(ctx context.Context, config LinkConfig, device, alias string, e
 		}
 		failures = 0
 		if ctx.Err() != nil {
+			if first {
+				round.RecordStep(RelayStepProbe, time.Since(probed), ctx.Err())
+			}
 			return ctx.Err()
 		}
 		if !first {
 			config.Metrics.Alive()
 		}
 		if first {
+			round.RecordStep(RelayStepProbe, time.Since(probed), nil)
+			round.Finish()
 			config.Metrics.Connected()
 			if config.onlineBatch != nil {
 				eligible = config.onlineBatch.recovered(config.RuntimeID, time.Now())

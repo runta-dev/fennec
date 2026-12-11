@@ -89,17 +89,48 @@ func Operate(ctx context.Context, r *runtime.LocalRuntime, o Operation) (json.Ra
 	// One Mac credential applied with the same rules and baseline as a full
 	// sync, and the long-lived watch that reports cloud refreshes to the Mac.
 	case "native_credential_set":
-		return marshal(agentservice.Default(r.Home).ApplyCredential(ctx, *o.Credential))
+		result, err := agentservice.Default(r.Home).ApplyCredential(ctx, *o.Credential)
+		// The gateway offers this agent's account once it is signed in here.
+		setup.NoticeModelLists(r.Home)
+		return marshal(result, err)
 	case "native_credential_watch":
 		return marshal(agentservice.Default(r.Home).WatchCredentials(ctx, *o.CredentialWatch))
 	case "model_catalog":
+		// A list fetched since the last read reaches the gateway now, not
+		// up to a minute later (FEN-1285).
+		setup.NoticeModelLists(r.Home)
 		return marshal(setup.LocalGatewayModels(ctx))
 	case "model_accounts":
 		return marshal(setup.ApplyModelAccounts(ctx, r.Home, *o.Accounts))
+	case "cloud_credential_prune":
+		return marshal(setup.PruneCloudCredentials(ctx, r.Home, *o.CredentialScope))
+	case "cloud_provider_remove":
+		return marshal(setup.RemoveCloudProviderCredentials(ctx, r.Home, *o.ProviderRemoval))
 	case "magpie_credentials_sync":
-		return marshal(agentservice.Default(r.Home).SyncMagpie(ctx, o.MagpieCredentials))
+		report, err := agentservice.Default(r.Home).SyncMagpie(ctx, o.MagpieCredentials)
+		if err == nil && len(o.ShowProviders) > 0 {
+			err = setup.ShowMagpieProviders(r.Home, o.ShowProviders)
+		}
+		return marshal(report, err)
 	case "connector_prepare":
 		return marshal(localssh.BootstrapExistingLink(ctx, r.Home, *o.Connector))
+	case "enable_agent_sync":
+		started := time.Now()
+		report, err := agentservice.Default(r.Home).SyncMagpie(ctx, o.MagpieCredentials)
+		if err != nil {
+			return nil, err
+		}
+		if err := setup.ShowMagpieProviders(r.Home, o.ShowProviders); err != nil {
+			return nil, err
+		}
+		synced := time.Now()
+		results, err := setup.EnableCloudAgent(ctx, r.Home, o.Routes[0])
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(map[string]any{"migration": report, "results": results, "timings_ms": map[string]float64{"credential_sync": float64(synced.Sub(started).Microseconds()) / 1000, "configuration": float64(time.Since(synced).Microseconds()) / 1000}})
+	case "enable_agent":
+		return marshal(setup.EnableCloudAgent(ctx, r.Home, o.Routes[0]))
 	case "reconcile_routes":
 		if len(o.MagpieCredentials) > 0 {
 			if _, err := agentservice.Default(r.Home).SyncMagpie(ctx, o.MagpieCredentials); err != nil {

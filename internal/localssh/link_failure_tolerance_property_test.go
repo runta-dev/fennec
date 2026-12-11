@@ -12,8 +12,8 @@ import (
 )
 
 // A verified relay link is torn down only after linkUnhealthyAfter consecutive
-// failed probes, while a link that never verified is torn down at its first
-// failure.
+// failed probes, while a link that never verified is torn down once its first
+// probe has run out of time linkFirstProbeAttempts times.
 func TestPropertyVerifiedLinkSurvivesIsolatedSlowProbes(t *testing.T) {
 	previous := linkProbeInterval
 	linkProbeInterval = time.Millisecond
@@ -30,7 +30,7 @@ func TestPropertyVerifiedLinkSurvivesIsolatedSlowProbes(t *testing.T) {
 				continue
 			}
 			failures++
-			if !verified || failures >= linkUnhealthyAfter {
+			if (!verified && failures >= linkFirstProbeAttempts) || failures >= linkUnhealthyAfter {
 				want = i + 1
 				break
 			}

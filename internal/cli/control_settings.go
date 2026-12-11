@@ -31,11 +31,13 @@ type desktopSettings struct {
 	changed chan struct{}
 }
 type desktopPreferences struct {
-	Revision        uint64   `json:"revision"`
-	Magpie          bool     `json:"magpie"`
-	MagpieOffAgents []string `json:"magpie_off_agents,omitempty"`
-	NoAutoUpdate    bool     `json:"no_auto_update,omitempty"`
-	UpdateSkip      string   `json:"update_skip,omitempty"`
+	Revision                   uint64   `json:"revision"`
+	Magpie                     bool     `json:"magpie"`
+	MagpieOffAgents            []string `json:"magpie_off_agents,omitempty"`
+	DisabledAgents             []string `json:"disabled_agents,omitempty"`
+	CloudEnableConfirmedAgents []string `json:"cloud_enable_confirmed_agents,omitempty"`
+	NoAutoUpdate               bool     `json:"no_auto_update,omitempty"`
+	UpdateSkip                 string   `json:"update_skip,omitempty"`
 	// NoTelemetry turns off usage telemetry (internal/telemetry reads it
 	// straight from settings.json; docs/telemetry.md). On by default.
 	NoTelemetry    bool     `json:"no_telemetry,omitempty"`
@@ -61,6 +63,10 @@ type desktopPreferences struct {
 	// The Agents view's Get started card: hidden by the user, or finished.
 	GetStartedHidden bool `json:"get_started_hidden,omitempty"`
 	GetStartedDone   bool `json:"get_started_done,omitempty"`
+	// OnboardingRuntimes is the cloud computer, per Runta environment, that
+	// Get started and the per-agent cloud confirmations belong to. A different
+	// computer is a new installation: onboarding starts over (FEN-1264).
+	OnboardingRuntimes map[string]string `json:"onboarding_runtimes,omitempty"`
 	// FennecDesktop starts the Fennec Desktop window (Contents/MacOS/fennec-desktop)
 	// when the bundle carries it. Off by default for new installs (FEN-320);
 	// upgrades from pre-FEN-171 configs that explicitly set fennec_terminal=true
@@ -138,7 +144,7 @@ func newDesktopSettings(home string) *desktopSettings {
 	return newDesktopSettingsWithMagpie(home, func() bool { return installedMagpie(home, "/Applications", agent.ExecutableSearchPath(home)) })
 }
 func newDesktopSettingsWithMagpie(home string, installed func() bool) *desktopSettings {
-	settings := &desktopSettings{path: filepath.Join(home, ".config/fennec/settings.json"), value: desktopPreferences{Theme: "system", Language: "zh-CN"}, changed: make(chan struct{})}
+	settings := &desktopSettings{path: filepath.Join(home, ".config/fennec/settings.json"), value: desktopPreferences{Theme: "system", Language: "system"}, changed: make(chan struct{})}
 	if _, err := os.Lstat(settings.path); os.IsNotExist(err) {
 		// The menu bar follows the system and Desktop starts dark until an
 		// Appearance choice is saved; both follow the system language.
@@ -148,7 +154,7 @@ func newDesktopSettingsWithMagpie(home string, installed func() bool) *desktopSe
 		_ = initializeDesktopPreferences(settings.path, settings.value)
 	}
 	if raw, err := os.ReadFile(settings.path); err == nil {
-		var value desktopPreferences
+		value := desktopPreferences{Theme: "system", Language: "system"}
 		if json.Unmarshal(raw, &value) == nil && validDesktop(value) {
 			// Every settings file from before FEN-793 already contains the
 			// persisted theme; only newly initialized defaults leave it unset.
@@ -225,7 +231,7 @@ func initializeDesktopPreferences(path string, value desktopPreferences) error {
 	return err
 }
 func validDesktop(value desktopPreferences) bool {
-	if len(value.MagpieOffAgents) > 32 {
+	if len(value.MagpieOffAgents) > 32 || len(value.DisabledAgents) > 32 || len(value.CloudEnableConfirmedAgents) > 32 {
 		return false
 	}
 	if len(value.UpdateSkip) > 64 || strings.ContainsAny(value.UpdateSkip, "\x00\r\n ") {
@@ -333,6 +339,92 @@ func (s *desktopSettings) watch() <-chan struct{} {
 		s.changed = make(chan struct{})
 	}
 	return s.changed
+}
+func (s *desktopSettings) setAgentDisabled(id string, disabled bool) {
+	if s == nil || id == "" {
+		return
+	}
+	s.changes.Lock()
+	defer s.changes.Unlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	next := s.value
+	list := slices.DeleteFunc(slices.Clone(next.DisabledAgents), func(other string) bool { return other == id })
+	if disabled {
+		list = append(list, id)
+	}
+	if len(list) == 0 {
+		list = nil
+	}
+	if slices.Equal(next.DisabledAgents, list) {
+		return
+	}
+	next.DisabledAgents = list
+	next.Revision++
+	if writePrivateJSON(s.path, next) == nil {
+		s.value = next
+		close(s.changed)
+		s.changed = make(chan struct{})
+	}
+}
+func (s *desktopSettings) markAgentCloudConfirmed(id string) {
+	if s == nil || id == "" {
+		return
+	}
+	s.changes.Lock()
+	defer s.changes.Unlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	next := s.value
+	if slices.Contains(next.CloudEnableConfirmedAgents, id) {
+		return
+	}
+	next.CloudEnableConfirmedAgents = append(slices.Clone(next.CloudEnableConfirmedAgents), id)
+	next.Revision++
+	if writePrivateJSON(s.path, next) == nil {
+		s.value = next
+		close(s.changed)
+		s.changed = make(chan struct{})
+	}
+}
+
+// bindOnboardingRuntime records the cloud computer onboarding belongs to.
+// It reports true when it replaced another computer and reset onboarding:
+// Get started shows again and every agent needs its confirmation again. The
+// first computer an upgraded install records is not a replacement.
+func (s *desktopSettings) bindOnboardingRuntime(environment, runtimeID string) bool {
+	if s == nil || runtimeID == "" {
+		return false
+	}
+	s.changes.Lock()
+	defer s.changes.Unlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	next := s.value
+	previous := next.OnboardingRuntimes[environment]
+	if previous == runtimeID {
+		return false
+	}
+	runtimes := make(map[string]string, len(next.OnboardingRuntimes)+1)
+	for name, id := range next.OnboardingRuntimes {
+		runtimes[name] = id
+	}
+	runtimes[environment] = runtimeID
+	next.OnboardingRuntimes = runtimes
+	replaced := previous != ""
+	if replaced {
+		next.GetStartedDone = false
+		next.GetStartedHidden = false
+		next.CloudEnableConfirmedAgents = nil
+	}
+	next.Revision++
+	if writePrivateJSON(s.path, next) != nil {
+		return false
+	}
+	s.value = next
+	close(s.changed)
+	s.changed = make(chan struct{})
+	return replaced
 }
 func (s *desktopSettings) snapshot() any { s.mu.Lock(); defer s.mu.Unlock(); return s.value }
 
@@ -535,6 +627,30 @@ func (s *desktopSettings) set(importing bool) control.Handler {
 		return next, nil
 	}
 }
+
+var loginItemInitMu sync.Mutex
+
+// initializeDefaultLoginItem registers Fennec as a login item once, when the
+// user first switches an agent's run location to the cloud computer (FEN-1206).
+// Installs that already registered or explicitly opted out (initialized == true)
+// stay unchanged.
+func initializeDefaultLoginItem(ctx context.Context) (any, error) {
+	loginItemInitMu.Lock()
+	defer loginItemInitMu.Unlock()
+	value, err := platformLoginItem(ctx, "status")
+	if err != nil {
+		return nil, err
+	}
+	state, _ := value.(map[string]any)
+	if state["supported"] == true && state["initialized"] != true {
+		if state["enabled"] == true {
+			return platformLoginItem(ctx, "mark-initialized")
+		}
+		return platformLoginItem(ctx, "on")
+	}
+	return value, nil
+}
+
 func platformLoginItem(ctx context.Context, operation string) (any, error) {
 	binary, err := os.Executable()
 	if err != nil {

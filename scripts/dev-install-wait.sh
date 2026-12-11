@@ -3,7 +3,7 @@
 #
 #   scripts/dev-install-wait.sh <log> [timeout-seconds, default 1500]
 #
-# Prints the log's last line and exits 0 once it is INSTALL_OK, SKIP, FAILED or
+# Prints the log's last line and exits 0 once it is INSTALL_OK, SKIP, DEFERRED, FAILED or
 # BUILD_ONLY_OK; exits 3 with the last line on timeout. The check runs here, on
 # the Mac, so a cloud agent waits with one ssh call instead of polling `tail`
 # every 20-30 s: each ssh command goes through the Fennec daemon's relay, and
@@ -20,7 +20,7 @@ last() { tail -n 1 "$log" 2>/dev/null || true; }
 while :; do
   line=$(last)
   case "$line" in
-    INSTALL_OK*|SKIP*|FAILED*|BUILD_ONLY_OK*) printf '%s\n' "$line"; exit 0 ;;
+    INSTALL_OK*|SKIP*|DEFERRED*|FAILED*|BUILD_ONLY_OK*) printf '%s\n' "$line"; exit 0 ;;
   esac
   # Yield during pre-restart idle wait or planned daemon restart so the
   # installer and retiring daemon do not wait on the installer's own waiter

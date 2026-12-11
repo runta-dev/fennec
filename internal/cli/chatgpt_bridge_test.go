@@ -3,14 +3,19 @@ package cli
 import (
 	"bufio"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fennec/internal/account"
+	"fennec/internal/control"
+	"fennec/internal/controlplane"
 	"fennec/internal/terminalstream"
 	"io"
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -49,6 +54,9 @@ func TestChatGPTBridgeTogglesLaunchdEnvironment(t *testing.T) {
 		calls = append(calls, strings.Join(arguments, " "))
 		return nil
 	}
+	if err := bridge.bind("user-a", "rt-1"); err != nil {
+		t.Fatal(err)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go bridge.run(ctx)
@@ -68,7 +76,7 @@ func TestChatGPTBridgeTogglesLaunchdEnvironment(t *testing.T) {
 	if state["listening"] != true || !strings.HasPrefix(url, "ws://127.0.0.1:") || len(calls) != 1 || calls[0] != "setenv "+chatgptEnvironment+" "+url {
 		t.Fatal(state, calls)
 	}
-	info, err := os.Stat(filepath.Join(home, ".config/fennec/chatgpt.json"))
+	info, err := os.Stat(chatgptStatePath(home, "user-a"))
 	if err != nil || info.Mode().Perm() != 0600 {
 		t.Fatal(info, err)
 	}
@@ -156,6 +164,9 @@ func TestCodexDesktopTakeoverRestartsChatGPTWithSelectedLocation(t *testing.T) {
 	bridge.launchctl = func(context.Context, ...string) error { return nil }
 	restarts := make(chan string, 2)
 	bridge.restartApplication = func(_ context.Context, url string) (bool, error) { restarts <- url; return true, nil }
+	if err := bridge.bind("user-a", "rt-1"); err != nil {
+		t.Fatal(err)
+	}
 	go bridge.run(ctx)
 	for deadline := time.Now().Add(2 * time.Second); ; time.Sleep(10 * time.Millisecond) {
 		if _, enabled := bridge.location(); !enabled && func() bool { bridge.mu.Lock(); defer bridge.mu.Unlock(); return bridge.ctx != nil }() {
@@ -207,5 +218,238 @@ func TestChatGPTBridgeDropsConnectionsFromTheOtherAgentMode(t *testing.T) {
 	}
 	if closed := bridge.reconcileMode(true); closed != 0 {
 		t.Fatal("reconcile is not idempotent", closed)
+	}
+}
+
+func waitBridgeRunning(t *testing.T, bridge *chatgptBridge) {
+	t.Helper()
+	for deadline := time.Now().Add(2 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		bridge.mu.Lock()
+		ready := bridge.ctx != nil
+		bridge.mu.Unlock()
+		if ready {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("bridge did not start")
+		}
+	}
+}
+
+func TestChatGPTBridgeScopedPerAccountAndRuntime(t *testing.T) {
+	home := t.TempDir()
+	// Legacy global chatgpt.json must not carry into any account or runtime.
+	legacyPath := filepath.Join(home, ".config/fennec/chatgpt.json")
+	legacy := chatgptPreference{Enabled: true, Port: chatgptDefaultPort, Token: bridgeTestToken}
+	if err := writePrivateJSON(legacyPath, legacy); err != nil {
+		t.Fatal(err)
+	}
+
+	var unsetCount int
+	bridge := newChatGPTBridge(home, &daemonServices{})
+	bridge.launchctl = func(_ context.Context, args ...string) error {
+		if len(args) >= 2 && args[0] == "unsetenv" && args[1] == chatgptEnvironment {
+			unsetCount++
+		}
+		return nil
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go bridge.run(ctx)
+	waitBridgeRunning(t, bridge)
+
+	if unsetCount != 1 {
+		t.Fatalf("legacy cleanup unsetenv calls = %d, want 1", unsetCount)
+	}
+	if _, err := os.Stat(legacyPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("legacy file still present after cleanup: err=%v", err)
+	}
+	if enabled, listening := bridge.location(); enabled || listening {
+		t.Fatalf("unbound bridge location = (%v, %v), want (false, false)", enabled, listening)
+	}
+	_, err := bridge.handlers()["chatgpt.set"](ctx, json.RawMessage(`{"enabled":true}`))
+	var fault *control.Fault
+	if !errors.As(err, &fault) || fault.Code != "not_ready" {
+		t.Fatalf("unbound chatgpt.set err = %v, want not_ready fault", err)
+	}
+
+	if err := bridge.bind("user-a", "rt-1"); err != nil {
+		t.Fatal(err)
+	}
+	if unsetCount != 1 {
+		t.Fatalf("unsetenv calls after bind = %d, want 1", unsetCount)
+	}
+	if enabled, listening := bridge.location(); enabled || listening {
+		t.Fatalf("new account location = (%v, %v), want (false, false)", enabled, listening)
+	}
+	if _, err := bridge.handlers()["chatgpt.set"](ctx, json.RawMessage(`{"enabled":true}`)); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256([]byte("user-a"))
+	wantPath := filepath.Join(home, ".config/fennec/users", hex.EncodeToString(sum[:]), "chatgpt.json")
+	data, err := os.ReadFile(wantPath)
+	if err != nil {
+		t.Fatalf("per-user state missing: %v", err)
+	}
+	var saved struct {
+		RuntimeID string `json:"runtime_id"`
+		Enabled   bool   `json:"enabled"`
+	}
+	if err := json.Unmarshal(data, &saved); err != nil || saved.RuntimeID != "rt-1" || !saved.Enabled {
+		t.Fatalf("saved state = (runtime=%q, enabled=%v, err=%v), want (rt-1, true)", saved.RuntimeID, saved.Enabled, err)
+	}
+	cancel()
+	waitStoppedListening(t, bridge)
+
+	// Daemon restart on the same account and runtime restores enabled state.
+	ctx2, cancel2 := context.WithCancel(context.Background())
+	defer cancel2()
+	restarted := newChatGPTBridge(home, &daemonServices{})
+	restarted.launchctl = bridge.launchctl
+	go restarted.run(ctx2)
+	waitBridgeRunning(t, restarted)
+	if err := restarted.bind("user-a", "rt-1"); err != nil {
+		t.Fatal(err)
+	}
+	if unsetCount != 1 {
+		t.Fatalf("unsetenv calls after restart = %d, want 1", unsetCount)
+	}
+	if enabled, listening := restarted.location(); !enabled || !listening {
+		t.Fatalf("restarted same-runtime location = (%v, %v), want (true, true)", enabled, listening)
+	}
+
+	// Switching to a replacement runtime disables the old bridge and starts disabled.
+	if err := restarted.bind("user-a", "rt-2"); err != nil {
+		t.Fatal(err)
+	}
+	if enabled, listening := restarted.location(); enabled || listening {
+		t.Fatalf("new runtime location = (%v, %v), want (false, false)", enabled, listening)
+	}
+	if unsetCount != 2 {
+		t.Fatalf("unsetenv calls after runtime switch = %d, want 2", unsetCount)
+	}
+
+	t.Run("no legacy file", func(t *testing.T) {
+		freshHome := t.TempDir()
+		var freshUnsets int
+		freshBridge := newChatGPTBridge(freshHome, &daemonServices{})
+		freshBridge.launchctl = func(_ context.Context, args ...string) error {
+			if len(args) >= 2 && args[0] == "unsetenv" && args[1] == chatgptEnvironment {
+				freshUnsets++
+			}
+			return nil
+		}
+		freshCtx, freshCancel := context.WithCancel(context.Background())
+		defer freshCancel()
+		go freshBridge.run(freshCtx)
+		waitBridgeRunning(t, freshBridge)
+		if err := freshBridge.bind("user-a", "rt-1"); err != nil {
+			t.Fatal(err)
+		}
+		if freshUnsets != 0 {
+			t.Fatalf("unsetenv calls without legacy file = %d, want 0", freshUnsets)
+		}
+	})
+}
+
+func TestChatGPTBridgeDisablesOnLogoutAndAccountSwitch(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	home := t.TempDir()
+	manager := account.New(ctx, serviceCredentials{}, "")
+	if err := manager.Restore(ctx); err != nil {
+		t.Fatal(err)
+	}
+	lifecycle, _, epoch, _ := manager.Session()
+	services := newDaemonServices(home, manager)
+	t.Cleanup(services.close)
+	bridge := newChatGPTBridge(home, services)
+	services.chatgpt = bridge
+	var unsets int
+	var failUnset bool
+	bridge.launchctl = func(_ context.Context, args ...string) error {
+		if len(args) >= 2 && args[0] == "unsetenv" && args[1] == chatgptEnvironment {
+			unsets++
+			if failUnset {
+				return errors.New("launchctl unavailable")
+			}
+		}
+		return nil
+	}
+	bridge.restartApplication = func(context.Context, string) (bool, error) { return false, nil }
+	go bridge.run(ctx)
+	waitBridgeRunning(t, bridge)
+
+	// Account A enables Codex Desktop on rt-1.
+	services.mu.Lock()
+	services.ctx, services.epoch, services.user = lifecycle, epoch, "user-a"
+	services.config = brokerConfiguration{RuntimeID: "rt-1"}
+	services.mu.Unlock()
+	if err := bridge.bind("user-a", "rt-1"); err != nil {
+		t.Fatal(err)
+	}
+	state, handled, err := services.setCodexDesktop(json.RawMessage(`{"agent":"codex-desktop","enabled":true}`))
+	if !handled || err != nil {
+		t.Fatalf("enable for user-a: handled=%v err=%v", handled, err)
+	}
+	if selected, _ := state.(map[string]any)["selected"].([]string); !slices.Contains(selected, "codex-desktop") {
+		t.Fatalf("user-a selected = %v, want codex-desktop", selected)
+	}
+
+	// Account switch to Account B (new runtime rt-2) disables Account A's bridge
+	// and starts Account B disabled in both bridge and UI snapshot.
+	if err := services.initialize(lifecycle, runtaComputer{token: "fake"}, epoch+1, "user-b"); err != nil {
+		t.Fatal(err)
+	}
+	services.mu.Lock()
+	services.epoch = epoch
+	services.config.RuntimeID = "rt-2"
+	services.mu.Unlock()
+	if err := bridge.bind("user-b", "rt-2"); err != nil {
+		t.Fatal(err)
+	}
+	if unsets < 1 {
+		t.Fatal("account switch did not call launchctl unsetenv")
+	}
+	if enabled, listening := bridge.location(); enabled || listening {
+		t.Fatalf("user-b location after switch = (%v, %v), want (false, false)", enabled, listening)
+	}
+	snap := services.snapshot().(map[string]any)
+	if selected, _ := snap["selected"].([]string); slices.Contains(selected, "codex-desktop") {
+		t.Fatalf("user-b selected carried over codex-desktop: %v", selected)
+	}
+	got, err := bridge.handlers()["chatgpt.get"](ctx, nil)
+	if err != nil || got.(map[string]any)["enabled"] != false {
+		t.Fatalf("user-b chatgpt.get enabled = %v err = %v, want false", got.(map[string]any)["enabled"], err)
+	}
+
+	// Account B enables Codex Desktop, then logs out (even if launchctl unsetenv fails).
+	if _, handled, err := services.setCodexDesktop(json.RawMessage(`{"agent":"codex-desktop","enabled":true}`)); !handled || err != nil {
+		t.Fatalf("enable for user-b: handled=%v err=%v", handled, err)
+	}
+	if enabled, listening := bridge.location(); !enabled || !listening {
+		t.Fatalf("user-b enabled location = (%v, %v), want (true, true)", enabled, listening)
+	}
+	unsetsBeforeLogout := unsets
+	failUnset = true
+	controller := &controlplane.Controller{Account: manager, Additional: map[string]control.Handler{}}
+	if _, err := services.handlers(controller)["account.logout"](ctx, nil); err != nil {
+		t.Fatalf("account.logout failed: %v", err)
+	}
+	if unsets != unsetsBeforeLogout+1 {
+		t.Fatalf("logout unsetenv calls = %d, want 1", unsets-unsetsBeforeLogout)
+	}
+	if enabled, listening := bridge.location(); enabled || listening {
+		t.Fatalf("location after logout = (%v, %v), want (false, false)", enabled, listening)
+	}
+	data, err := os.ReadFile(chatgptStatePath(home, "user-b"))
+	if err != nil {
+		t.Fatalf("read user-b state after logout: %v", err)
+	}
+	var afterLogout struct {
+		Enabled bool `json:"enabled"`
+	}
+	if err := json.Unmarshal(data, &afterLogout); err != nil || afterLogout.Enabled {
+		t.Fatalf("user-b saved enabled after logout = %v (err=%v), want false", afterLogout.Enabled, err)
 	}
 }

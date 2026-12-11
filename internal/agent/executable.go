@@ -19,6 +19,9 @@ func originalExecutable(home, candidate string) bool {
 	if err != nil {
 		return false
 	}
+	if agentcmd.IsClaudeDesktopPath(candidate) || agentcmd.IsClaudeDesktopPath(resolved) {
+		return false
+	}
 	shim := filepath.Join(home, ".local/share/fennec/shims")
 	if dir, err := filepath.EvalSymlinks(shim); err == nil && filepath.Dir(resolved) == dir {
 		return false

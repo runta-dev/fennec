@@ -1,6 +1,7 @@
 package installation
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -61,5 +62,70 @@ func TestUpdateInProgressIgnoresAbandonedIncoming(t *testing.T) {
 	stagingDir(t, parent, ".fennec-update-3", "incoming.app", time.Minute)
 	if !UpdateInProgress(parent) {
 		t.Fatal("an update under way was not seen")
+	}
+}
+
+// A prepared update waiting for the user to click Restart must not be deleted
+// by the hourly PruneStaging sweep even after stagingActive has elapsed. Once
+// applied, its retained backup directory becomes eligible for pruning again.
+func TestPruneStagingPreservesActivePreparedUpdate(t *testing.T) {
+	parent := t.TempDir()
+	source := filepath.Join(t.TempDir(), "source.app")
+	dest := filepath.Join(parent, "Fennec.app")
+	bundle(t, source, "com.runta.fennec", "new")
+	bundle(t, dest, "com.runta.fennec", "old")
+	stale := stagingDir(t, parent, ".fennec-update-stale", "Fennec.app", 2*time.Hour)
+
+	old := RunningExecutables
+	RunningExecutables = func() []string { return nil }
+	defer func() { RunningExecutables = old }()
+
+	prepared, err := Prepare(context.Background(), source, dest, true, operations())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer prepared.Close()
+
+	// Age the active prepared work directory past stagingActive so PruneStaging
+	// would remove it if it were not tracked.
+	aged := time.Now().Add(-2 * time.Hour)
+	for _, p := range []string{prepared.incoming, prepared.work} {
+		if err := os.Chtimes(p, aged, aged); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	removed := PruneStaging(parent)
+	if len(removed) != 1 || removed[0] != stale {
+		t.Fatalf("removed %v, want only [%s]", removed, stale)
+	}
+	if _, err := os.Stat(prepared.incoming); err != nil {
+		t.Fatalf("active prepared incoming.app was pruned: %v", err)
+	}
+
+	result, err := prepared.Apply(context.Background())
+	if err != nil {
+		t.Fatalf("Apply after PruneStaging failed: %v", err)
+	}
+	if contents(t, dest) != "new" {
+		t.Fatalf("installed contents = %q, want new", contents(t, dest))
+	}
+
+	// After Apply, the backup directory is no longer an active prepared update
+	// and must be pruned once aged and unused.
+	// recentlyWritten looks two levels down (Fennec.app/Contents), so age the
+	// whole backup tree, not only the bundle and its directory.
+	backupDir := filepath.Dir(result.Backup)
+	if err := filepath.WalkDir(backupDir, func(p string, _ os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		return os.Chtimes(p, aged, aged)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	removed = PruneStaging(parent)
+	if len(removed) != 1 || removed[0] != backupDir {
+		t.Fatalf("post-apply removed %v, want [%s]", removed, backupDir)
 	}
 }

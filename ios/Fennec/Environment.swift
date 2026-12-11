@@ -65,14 +65,14 @@ final class AppModel {
     private(set) var auth: RuntaAuth
     private(set) var store: SessionStore {
         didSet {
-            if !suppressStoreProjectSync {
-                projectStore = ProjectStore.matching(store, environment: environment)
+            if !suppressStoreWorkspaceSync {
+                workspaceStore = WorkspaceStore.matching(store, environment: environment)
             }
         }
     }
-    @ObservationIgnored private var suppressStoreProjectSync = false
-    /// Projects (THI-124); read only while Show Projects is on.
-    private(set) var projectStore: ProjectStore
+    @ObservationIgnored private var suppressStoreWorkspaceSync = false
+    /// Workspaces (THI-124); read only while Show Workspaces is on.
+    private(set) var workspaceStore: WorkspaceStore
     /// Example sessions instead of the cloud computer: the App Review demo
     /// (ReviewDemo), or `-PreviewSignedIn YES` in Debug builds.
     private(set) var preview: Bool
@@ -100,15 +100,15 @@ final class AppModel {
         self.store = store
         #if DEBUG || PERF_BENCHMARK
         if perfEnabled && PerfLaunchConfig.cachedLaunch {
-            self.projectStore = ProjectStore.cachedPerformanceStore()
+            self.workspaceStore = WorkspaceStore.cachedPerformanceStore()
         } else if perfEnabled {
             let board = PerfLaunchConfig.makeBoard()
             self.perfBoard = board
             if PerfLaunchConfig.keyboardEnabled { PerfKeyboardFixture.install(board: board, store: store) }
-            let q = ProjectStore(core: nil)
+            let q = WorkspaceStore(core: nil)
             board.attach(to: q)
-            q.selectedID = board.primaryProject
-            self.projectStore = q
+            q.selectedID = board.primaryWorkspace
+            self.workspaceStore = q
             if !perfSignedOut && !PerfLaunchConfig.keyboardEnabled {
                 Task {
                     await q.refresh()
@@ -116,15 +116,15 @@ final class AppModel {
                 }
             }
         } else {
-            self.projectStore = ProjectStore.matching(store, environment: environment)
+            self.workspaceStore = WorkspaceStore.matching(store, environment: environment)
         }
         #else
-        self.projectStore = ProjectStore.matching(store, environment: environment)
+        self.workspaceStore = WorkspaceStore.matching(store, environment: environment)
         #endif
         if ReviewDemo.enabled { auth.showDemoProfile(true) }
         #if DEBUG
         if let bridge = Telemetry.ownerQABridge {
-            projectStore.boardCaller = { method, path, body in
+            workspaceStore.boardCaller = { method, path, body in
                 guard let url = URL(string: path, relativeTo: bridge) else { throw URLError(.badURL) }
                 var request = URLRequest(url: url)
                 request.httpMethod = method
@@ -145,13 +145,13 @@ final class AppModel {
         let board = perfBoard ?? PerfLaunchConfig.makeBoard()
         perfBoard = board
         if let oldCore = store.core { Task.detached { oldCore.close() } }
-        let q = ProjectStore(core: nil)
+        let q = WorkspaceStore(core: nil)
         board.attach(to: q)
-        q.selectedID = board.primaryProject
-        suppressStoreProjectSync = true
+        q.selectedID = board.primaryWorkspace
+        suppressStoreWorkspaceSync = true
         store = SessionStore.demo()
-        suppressStoreProjectSync = false
-        projectStore = q
+        suppressStoreWorkspaceSync = false
+        workspaceStore = q
         auth.showDemoProfile(true)
         preview = true
         Task { await q.refresh() }

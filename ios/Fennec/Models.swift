@@ -300,7 +300,7 @@ struct Session: Identifiable, Hashable {
     var title: String
     var agent: AgentKind
     var model: String
-    var project: String
+    var workspace: String
     var location: Location
     var state: SessionState
     var updatedAt: Date
@@ -325,9 +325,9 @@ struct Session: Identifiable, Hashable {
     var transcriptItems: [TranscriptItem] = []
     var transcriptLoaded = false
     var transcriptError: String?
-    /// The board project and request number this session works on, from its
+    /// The board workspace and request number this session works on, from its
     /// labels; nil for a session started on its own.
-    var boardProject: String?
+    var boardWorkspace: String?
     var boardRequest: Int?
 
     var preview: String {

@@ -16,6 +16,7 @@ import (
 	"fennec/internal/board"
 	"fennec/internal/clipboardbridge"
 	"fennec/internal/cpusched"
+	"fennec/internal/localssh"
 	"fennec/internal/placement"
 	"flag"
 	"fmt"
@@ -34,6 +35,11 @@ import (
 // ExitDeferred is build-exec's exit status when no computer had room
 // within --wait: nothing ran, try again later (EX_TEMPFAIL).
 const ExitDeferred = 75
+
+// ExitRelayTimeout is build-exec's exit status when the Mac relay stopped
+// the build at its time limit (the timeout(1) convention), instead of the
+// bare 130 the killed process group leaves (FEN-1225).
+const ExitRelayTimeout = 124
 
 // started is the line the worker writes to stderr right before the command
 // runs. Everything before it is preparation, safe to retry elsewhere.
@@ -377,25 +383,38 @@ func quote(value string) string {
 // of it ran on the worker and the caller may run it elsewhere.
 func (executor runner) runWorker(ctx context.Context, worker placement.Worker, s source, submodules bool, command []string, stdout, stderr io.Writer) (ran bool, exit int, err error) {
 	base := ".cache/fennec/build/" + s.key()
-	prepare := "set -e; mkdir -p \"$HOME\"/" + quote(base) + "; cd \"$HOME\"/" + quote(base) + "; test -d mirror.git || git init -q --bare mirror.git"
+	prepare := "set -e; mkdir -p \"$HOME\"/" + quote(base) + "; cd \"$HOME\"/" + quote(base) + "; test -d mirror.git || git init -q --bare mirror.git >/dev/null"
 	if s.origin != "" {
 		// Best effort, with the worker's own access and bandwidth: a
 		// private origin it cannot read just means a bigger push.
 		prepare += "; GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND='ssh -o BatchMode=yes -o ConnectTimeout=10' GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=20 git -C mirror.git fetch -q --no-tags " + quote(s.origin) + " '+refs/heads/*:refs/remotes/origin/*' >/dev/null 2>&1 || true"
 	}
-	if code, err := executor.local(ctx, append(append([]string{}, executor.ssh...), worker.Alias, "sh -c "+quote(prepare)), io.Discard, stderr); err != nil || code != 0 {
+	prepare += "; printf '%s\\n' \"$HOME\""
+	var prepareOut bytes.Buffer
+	if code, err := executor.local(ctx, append(append([]string{}, executor.ssh...), worker.Alias, "sh -c "+quote(prepare)), &prepareOut, stderr); err != nil || code != 0 {
 		return false, 0, nil
 	}
-	push := []string{"git", "-C", s.top, "-c", "core.sshCommand=" + strings.Join(quoteAll(executor.ssh), " "), "push", "-q", "--no-verify", "--force", worker.Alias + ":" + base + "/mirror.git", s.revision + ":refs/fennec/snap/" + s.revision}
+	mirror := base + "/mirror.git"
+	if remoteHome := lastNonEmptyLine(prepareOut.String()); remoteHome != "" {
+		mirror = strings.TrimRight(remoteHome, "/") + "/" + mirror
+	}
+	push := []string{"git", "-C", s.top, "-c", "core.sshCommand=" + strings.Join(quoteAll(executor.ssh), " "), "push", "-q", "--no-verify", "--force", worker.Alias + ":" + mirror, s.revision + ":refs/fennec/snap/" + s.revision}
 	if code, err := executor.local(ctx, push, io.Discard, stderr); err != nil || code != 0 {
 		return false, 0, nil
 	}
-	watch := &startWatch{w: stderr}
+	timeout := &relayTimeoutWatch{w: stderr}
+	watch := &startWatch{w: timeout}
 	script := remoteScript(base, s, placement.Slots(worker.Metrics), submodules, command)
-	code, err := executor.local(ctx, append(append([]string{}, executor.ssh...), worker.Alias, "sh -c "+quote(script)), stdout, watch)
+	// The prefix tells a Mac relay this is a build, which gets the relay's
+	// build time limit rather than its ordinary command limit (FEN-1225).
+	code, err := executor.local(ctx, append(append([]string{}, executor.ssh...), worker.Alias, localssh.BuildExecPrefix+"sh -c "+quote(script)), stdout, watch)
 	watch.flush()
 	if !watch.started() {
 		return false, 0, nil
+	}
+	if timeout.seen() && code != 0 {
+		fmt.Fprintf(stderr, "fennec: the build on %s was stopped by the Mac relay's time limit, not by the build itself; it was not run again\n", worker.Alias)
+		return true, ExitRelayTimeout, nil
 	}
 	if code == 255 && err == nil {
 		err = errors.New("ssh exited 255")
@@ -409,6 +428,16 @@ func quoteAll(values []string) []string {
 		out[i] = quote(v)
 	}
 	return out
+}
+
+func lastNonEmptyLine(s string) string {
+	var last string
+	for _, line := range strings.Split(s, "\n") {
+		if trimmed := strings.TrimSpace(line); trimmed != "" {
+			last = trimmed
+		}
+	}
+	return last
 }
 
 // remoteScript prepares a slot's checkout at the snapshot and runs the
@@ -426,6 +455,21 @@ func remoteScript(base string, s source, slots int, submodules bool, command []s
 	}
 	return `set -eu
 export PATH="$HOME/.cargo/bin:$HOME/go/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/go/bin:/usr/local/bin:$PATH"
+# The shared lease covers checkout preparation and the complete command.
+# Recheck pending after locking: a load sample can race an installer.
+if [ "$(uname -s)" = Darwin ]; then
+  mkdir -p "$HOME/.cache/fennec"
+  exec 6>>"$HOME/.cache/fennec/build-install.lock"
+  perl -MFcntl=:flock -e 'open(my $h, ">&=", 6) or die "$!"; flock($h, LOCK_SH|LOCK_NB) or exit 75' || exit 75
+  pending=$(cat "$HOME/.cache/fennec/build-install.pending" 2>/dev/null || true)
+  case "$pending" in
+    ''|*[!0-9]*) ;;
+    *) if kill -0 "$pending" 2>/dev/null; then
+         echo 'fennec: this worker has a development installation pending' >&2
+         exit 75
+       fi ;;
+  esac
+fi
 base="$HOME"/` + quote(base) + `
 cd "$base"
 slot=
@@ -462,6 +506,35 @@ set +e
 printf '\036fennec-build-started\n' >&2
 ` + strings.Join(quoteAll(command), " ") + `
 `
+}
+
+// relayTimeoutWatch passes stderr through and notes the Mac relay's
+// time-limit line, which may arrive split across writes.
+type relayTimeoutWatch struct {
+	mu    sync.Mutex
+	w     io.Writer
+	found bool
+	tail  []byte
+}
+
+func (r *relayTimeoutWatch) Write(p []byte) (int, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !r.found {
+		r.tail = append(r.tail, p...)
+		if bytes.Contains(r.tail, []byte(localssh.RelayTimeoutMarker)) {
+			r.found, r.tail = true, nil
+		} else if keep := len(localssh.RelayTimeoutMarker); len(r.tail) > keep {
+			r.tail = append(r.tail[:0], r.tail[len(r.tail)-keep:]...)
+		}
+	}
+	return r.w.Write(p)
+}
+
+func (r *relayTimeoutWatch) seen() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.found
 }
 
 // startWatch passes a worker's stderr through and notes the started line,

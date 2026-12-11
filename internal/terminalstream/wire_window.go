@@ -11,6 +11,11 @@ import (
 
 const CapabilityWireWindow = "wire_output_window_v1"
 
+// Both peers opt in before increasing a computer socket's receive allowance.
+// A 64 KiB window otherwise stalls a repaint at least once on a 250 ms link.
+const CapabilityScreenWindow = "computer_window_v1"
+const screenWindow = 256 << 10
+
 // A terminal stream's encoded output in flight is bounded by a window that
 // follows the stream's own round trip. Credit returns once per round trip, so
 // a window caps a stream at window/RTT: a fixed 4 KiB gave about 17 KB/s at
@@ -77,6 +82,7 @@ type wireWindow struct {
 	// socket sizing (socketWindow) instead of the terminal one.
 	adaptive bool
 	socket   bool
+	screen   bool
 	now      func() time.Time
 	rtt      rttFilter
 }
@@ -127,6 +133,9 @@ func (w *wireWindow) observe(rtt time.Duration) {
 	case !w.adaptive:
 	case w.socket:
 		w.limit = socketWindow(w.rtt.min(now))
+		if w.screen {
+			w.limit = max(socketWireWindowMin, min(screenWindow, int(wireWindowGain*socketRate*w.rtt.min(now).Seconds())))
+		}
 	default:
 		w.limit = adaptiveWindow(w.rtt.min(now))
 	}

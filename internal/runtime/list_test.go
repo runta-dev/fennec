@@ -13,8 +13,11 @@ import (
 )
 
 func TestSessionListUsesOneCompleteSnapshot(t *testing.T) {
+	// An isolated home keeps codex app-server discovery from listing agents
+	// that happen to run on this machine (FEN-1137 scans /proc).
+	t.Setenv("CODEX_HOME", "")
 	calls := 0
-	runtime := &LocalRuntime{Query: func(_ context.Context, method string, params any) (json.RawMessage, error) {
+	runtime := &LocalRuntime{Home: t.TempDir(), Query: func(_ context.Context, method string, params any) (json.RawMessage, error) {
 		calls++
 		if method != "terminal.list" {
 			t.Fatal(method)

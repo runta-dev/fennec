@@ -52,6 +52,50 @@ func TestAccountTabHasSignOut(t *testing.T) {
 	}
 }
 
+func TestPanelLanguageReadFailureDefaultsToEnglish(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "native/macos/UI/locale.js"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := string(data)
+	start, end := strings.Index(source, "const supportedLanguages"), strings.Index(source, "const textSources")
+	if start < 0 || end <= start {
+		t.Fatal("language setup unavailable")
+	}
+	script := `const assert=require('node:assert/strict');
+for(const system of [undefined,null,'',42,{},'fr-FR','zh???','zh--CN','zh_CN.UTF-8','zhong','zh-']){
+globalThis.FennecSystemLanguage=system;
+Object.defineProperty(globalThis,'navigator',{value:{language:'zh-CN',languages:['zh-CN']},configurable:true});
+globalThis.localStorage={getItem:()=>{throw new Error('storage unavailable')}};
+const languageSelect={value:''};
+` + source[start:end] + `
+assert.equal(language,'en-US',JSON.stringify(system));
+assert.equal(languageSetting,'system');
+}`
+	if output, err := exec.Command("node", "-e", script).CombinedOutput(); err != nil {
+		t.Fatalf("language fallback check: %v %s", err, output)
+	}
+}
+
+func TestPanelMissingTranslationFallsBackToEnglish(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "native/macos/UI/locale.js"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := string(data)
+	start, end := strings.Index(source, "function messageText("), strings.Index(source, "function uiCopy(")
+	if start < 0 || end <= start {
+		t.Fatal("message lookup unavailable")
+	}
+	script := `const assert=require('node:assert/strict');const messages={test:{'en-US':'English','zh-CN':'Chinese'}};` + source[start:end] + `
+assert.equal(messageText('test','zh-TW'),'English');
+assert.equal(messageText('test','unknown'),'English');
+assert.equal(messageText('test','zh-CN'),'Chinese');`
+	if output, err := exec.Command("node", "-e", script).CombinedOutput(); err != nil {
+		t.Fatalf("translation fallback check: %v %s", err, output)
+	}
+}
+
 // FEN-588: the panel's language setting can follow the system (the default),
 // and that is what it shows and what a new install imports.
 func TestPanelLanguageSettingFollowsSystem(t *testing.T) {
@@ -71,8 +115,9 @@ func TestPanelLanguageSettingFollowsSystem(t *testing.T) {
 	if start < 0 || end <= start {
 		t.Fatal("language setup unavailable")
 	}
-	script := `const out=[];for(const [saved,system] of [[null,'ja-JP'],['system','zh-Hans-CN'],['ko','en-US'],['fr','en-GB']]){
-Object.defineProperty(globalThis,'navigator',{value:{language:system},configurable:true});
+	script := `const out=[];for(const [saved,system] of [[null,'ja-JP'],['system','zh-Hans-CN'],['ko','en-US'],['fr','en-GB'],[null,'en-US'],[null,'zh-Hans-CN'],[null,'fr-FR'],['zh-CN','en-US']]){
+globalThis.FennecSystemLanguage=system;
+Object.defineProperty(globalThis,'navigator',{value:{language:'zh-CN',languages:['zh-CN']},configurable:true});
 globalThis.localStorage={getItem:()=>saved};
 const languageSelect={value:''};
 ` + source[start:end] + `
@@ -86,7 +131,7 @@ process.stdout.write(JSON.stringify(out));`
 	if json.Unmarshal(output, &got) != nil {
 		t.Fatalf("invalid result %s", output)
 	}
-	want := [][]string{{"system", "ja", "system"}, {"system", "zh-CN", "system"}, {"ko", "ko", "ko"}, {"system", "en-GB", "system"}}
+	want := [][]string{{"system", "ja", "system"}, {"system", "zh-CN", "system"}, {"ko", "ko", "ko"}, {"system", "en-GB", "system"}, {"system", "en-US", "system"}, {"system", "zh-CN", "system"}, {"system", "en-US", "system"}, {"zh-CN", "zh-CN", "zh-CN"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v, want %v", got, want)
 	}

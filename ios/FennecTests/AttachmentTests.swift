@@ -17,7 +17,7 @@ final class AttachmentTests: XCTestCase {
             let size = try Data(contentsOf: url).count
             return BoardAttachment(id: name, name: name + ".wav", media_type: "audio/wav", size: Int64(size))
         }
-        let store = ProjectStore(core: nil)
+        let store = WorkspaceStore(core: nil)
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
         window.frame = CGRect(x: 0, y: 0, width: 393, height: 852)

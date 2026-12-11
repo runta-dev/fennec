@@ -12,6 +12,7 @@ import (
 	"fennec/internal/gateway"
 	"fennec/internal/hookbridge"
 	"fennec/internal/setup"
+	"fennec/internal/telemetry"
 	"fennec/internal/toolpath"
 	"fmt"
 	"maps"
@@ -54,6 +55,10 @@ type LocalLaunch struct {
 	// agent command with no terminal attached, such as Codex's app-server
 	// updater). Clients leave it out of the sessions they list (FEN-773).
 	Background bool `json:"background,omitempty"`
+	// TerminalEnv carries allowlisted local terminal identity variables
+	// (TERM_PROGRAM, TERM_PROGRAM_VERSION, COLORTERM, etc.) to herdr-core's
+	// terminal.run so cloud agents see the real outer terminal (FEN-1211).
+	TerminalEnv map[string]string `json:"terminal_env,omitempty"`
 }
 
 // ShellAgent: a login shell on the cloud computer, as a session (FEN-749).
@@ -73,7 +78,22 @@ func shellCommand(home string) ([]string, string) {
 
 // LaunchLabels are the labels a launch may set besides fennec.session and
 // fennec.agent.
-var LaunchLabels = map[string]bool{"fennec.workspace": true, "fennec.project": true, "fennec.request": true, "fennec.mac_device": true, "fennec.mac_wait": true}
+var LaunchLabels = map[string]bool{"fennec.workspace": true, "fennec.project": true, "fennec.request": true, "fennec.mac_device": true, "fennec.mac_wait": true, AttemptLabel: true}
+
+// AttemptLabel carries the random ID of the click that started a session
+// (FEN-1316: Get started's Open in Terminal), so the cloud computer's
+// cloud_session_started and cloud_session_exited can be joined with that
+// click's telemetry. It is not the session ID and names nothing.
+const AttemptLabel = "fennec.attempt"
+
+// AttemptEnv is how the click's ID reaches the agent command it opens.
+const AttemptEnv = "FENNEC_LAUNCH_ATTEMPT"
+
+var attemptPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
+
+// ValidAttempt reports whether id is a lower-case random (version 4) UUID,
+// the only form an attempt ID is accepted, relayed or reported in.
+func ValidAttempt(id string) bool { return attemptPattern.MatchString(id) }
 
 var workspaceIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
 
@@ -94,7 +114,7 @@ const BackgroundLabel = "fennec.background"
 func launchLabels(request LocalLaunch) map[string]string {
 	labels := map[string]string{"fennec.session": request.ID, "fennec.agent": request.Agent}
 	for key, value := range request.Labels {
-		if LaunchLabels[key] && value != "" && len(value) <= 128 && !strings.ContainsAny(value, "\x00\r\n=") {
+		if LaunchLabels[key] && value != "" && len(value) <= 128 && !strings.ContainsAny(value, "\x00\r\n=") && (key != AttemptLabel || ValidAttempt(value)) {
 			labels[key] = value
 		}
 	}
@@ -185,6 +205,9 @@ func (request LocalLaunch) Validate() error {
 	if request.Prompt != "" && (!PromptAgents[request.Agent] || request.NativeLogin || len(request.Prompt) > MaxLaunchPrompt || strings.ContainsRune(request.Prompt, 0)) {
 		return fmt.Errorf("invalid launch prompt")
 	}
+	if err := ValidateTerminalEnv(request.TerminalEnv); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -199,7 +222,11 @@ func NewLocalRuntime(home string) *LocalRuntime {
 	}}
 }
 
-func (runtime *LocalRuntime) Launch(ctx context.Context, request LocalLaunch) (LocalTerminal, error) {
+func (runtime *LocalRuntime) Launch(ctx context.Context, request LocalLaunch) (_ LocalTerminal, resultErr error) {
+	if request.Agent != "shell" && request.Agent != "" {
+		done := telemetry.BeginOnboarding("session_launch", request.Agent)
+		defer func() { done(resultErr) }()
+	}
 	phase := time.Now()
 	timings := map[string]float64{}
 	mark := func(stage string) {
@@ -453,12 +480,21 @@ func (runtime *LocalRuntime) Launch(ctx context.Context, request LocalLaunch) (L
 	}
 	arguments = append(arguments, "--")
 	argv := cpusched.CommandFor(runtime.Home, request.ID, command)
-	if display := LastDisplay(runtime.Home); display != nil && runtime.Query != nil {
-		// Nobody is attached yet: the CLI can't pass colors, so the agent's
-		// OSC 10/11 queries at startup would get Ghostty's dark defaults and
-		// Codex would keep a dark composer under a light theme (FEN-33).
-		// Same terminal as `hc run --bg --no-parent --outlive-parent`.
-		raw, err = runtime.Query(ctx, "terminal.run", map[string]any{"argv": argv, "cwd": cwd, "labels": labels, "no_parent": true, "outlive_parent": true, "display": display})
+	display := LastDisplay(runtime.Home)
+	termEnv := resolveCloudTerminalEnv(request.TerminalEnv, terminfoExists)
+	if (display != nil || len(termEnv) > 0) && runtime.Query != nil {
+		// Pass viewer colors and/or terminal identity via terminal.run so the
+		// agent sees the real outer terminal (e.g. Apple_Terminal instead of
+		// herdr-core's default ghostty + truecolor) and accurate theme colors
+		// from its first output (FEN-33, FEN-1211).
+		params := map[string]any{"argv": argv, "cwd": cwd, "labels": labels, "no_parent": true, "outlive_parent": true}
+		if display != nil {
+			params["display"] = display
+		}
+		if len(termEnv) > 0 {
+			params["env"] = termEnv
+		}
+		raw, err = runtime.Query(ctx, "terminal.run", params)
 	} else {
 		raw, err = runtime.Run(ctx, append(arguments, argv...)...)
 	}

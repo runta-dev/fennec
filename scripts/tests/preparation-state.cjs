@@ -7,7 +7,7 @@ function node(tag){const el=element(tag);el.classList.owner=el;return el;}
 const panel=node('panel'),messages=[];
 const runtimePanel=node('runtime-panel');
 const runtimeMessage=node('runtime-message');
-const context=vm.createContext({window:{},authorized:true,visibleSessionCount:0,sessionListConnecting:true,routeResults:new Map(),document:{querySelector:selector=>selector==='#runtime-panel'?runtimePanel:selector==='#runtime-message'?runtimeMessage:panel,createElement:node},send:x=>messages.push(x)});
+const context=vm.createContext({window:{},authorized:true,visibleSessionCount:0,sessionListConnecting:true,routeResults:new Map(),document:{querySelector:selector=>selector==='#runtime-panel'?runtimePanel:selector==='#runtime-message'?runtimeMessage:panel,createElement:node},send:x=>messages.push(x),lastBillingPayload:{}});
 vm.runInContext(source.slice(start,end),context);
 for(const stage of ['installing_codex','connecting','configuring_routes']){
  context.window.renderPreparation({stage});
@@ -103,3 +103,71 @@ for (const stage of ['installing_session_service', 'installing_magpie', 'configu
 context.window.renderPreparation({stage:'connecting',session_service_ready:'false'});
 assert.equal(panel.hidden,false,'a lost connection must restore preparation');
 assert.equal(context.sessionListConnecting,true);
+
+let plansOpened=0;
+context.window.openPlans=()=>{plansOpened++;};
+context.lastBillingPayload={};
+context.window.renderPreparation({stage:'unreachable',status:'billing_restricted'});
+assert.equal(panel.hidden,false);
+assert.equal(panel.children[0].children[0].textContent,'[[i18n:ui.choose_plan_or_add_credits_to_create_cloud_computer]]');
+assert.equal(panel.children.filter(x=>x.tag==='p').length,0,'billing-restricted unreachable does not say reconnects automatically');
+const billingButtons=panel.children.filter(x=>x.tag==='button');
+assert.equal(billingButtons.length,2,'billing-restricted unreachable exposes plan action and retry');
+assert.equal(billingButtons[0].textContent,'[[i18n:ui.choose_a_plan]]');
+billingButtons[0].onclick();
+assert.equal(plansOpened,0,'Choose a plan opens the Runta dashboard instead of the in-app plan view');
+assert.equal(messages.pop(),'open-plans','Choose a plan opens <dashboard>/usage?view=plans via native handler');
+billingButtons[1].onclick();
+assert.equal(messages.pop(),'retry-runtime','Retry stays wired to retry-runtime');
+context.lastBillingPayload={plan:'starter'};
+context.window.renderPreparation({stage:'unreachable',status:'billing_restricted'});
+const topUpButtons=panel.children.filter(x=>x.tag==='button');
+assert.equal(topUpButtons[0].textContent,'[[i18n:ui.add_credits]]');
+topUpButtons[0].onclick();
+assert.equal(plansOpened,0,'Add credits does not open in-app plan view');
+assert.equal(messages.pop(),'open-billing','active-plan user opens <dashboard>/billing for credit top-up');
+const swift=fs.readFileSync('native/macos/Fennec.swift','utf8');
+assert.ok(swift.includes('case "open-plans":')&&swift.includes('appendingPathComponent("usage")')&&swift.includes('URLQueryItem(name: "view", value: "plans")'),'Fennec.swift open-plans opens <dashboard>/usage?view=plans');
+console.log('PASS billing-restricted unreachable opens Runta dashboard plans/billing in browser');
+
+// Ask 1, 2, 3: calm cloud setup stage labels, reassurance line, and complete translations.
+{
+ const catalog=JSON.parse(fs.readFileSync('native/macos/UI/translations.json','utf8')).messages;
+ const locales=[...new Set(Object.values(catalog).flatMap(row=>Object.keys(row)))].sort();
+ const alarming=/\b(migrat\w*|credentials?|sync\w*|restor\w*|accounts?|gateway)\b/i;
+ const fullStops=['.',String.fromCharCode(0x3002),String.fromCharCode(0xff0e)];
+ const validateEntry=entry=>{
+  for(const locale of locales){
+   const text=(entry?.[locale]||'').trim();
+   if(!text)return `missing ${locale}`;
+   if(fullStops.some(s=>text.endsWith(s)))return `trailing period in ${locale}`;
+  }
+  return null;
+ };
+ const stages=['allocating','checking_resources','installing_session_service','installing_magpie','starting_magpie','migrating_credentials','restoring_model_accounts','configuring_routes','installing_model_plugins','discovering_providers','detecting_versions','syncing_versions','runtime_ready'];
+ const checkedKeys=new Set(['ui.reading_sign_in_credentials','ui.waiting_for_model_gateway_configuration','ui.cloud_setup_no_sign_ins_copied']);
+ for(const stage of stages){
+  context.window.renderPreparation({stage});
+  const token=panel.children[0].children[0].textContent;
+  const key=token.match(/^\[\[i18n:(.+)\]\]$/)?.[1];
+  assert.ok(key,`stage ${stage} uses an i18n token`);
+  checkedKeys.add(key);
+  const en=catalog[key]?.['en-US']||'';
+  assert.ok(en&&!alarming.test(en),`stage ${stage} label must be calm, got ${JSON.stringify(en)}`);
+  const notes=panel.children.filter(x=>x.tag==='p');
+  assert.equal(notes.length,1,`active stage ${stage} shows one reassurance line`);
+  assert.equal(notes[0].textContent,'[[i18n:ui.cloud_setup_no_sign_ins_copied]]');
+ }
+ // Ask 1 key failure: alarming copy is rejected and configuring_routes stays separate from per-agent config.
+ assert.equal(alarming.test('Migrating model credentials'),true);
+ context.window.renderPreparation({stage:'configuring_routes'});
+ assert.equal(panel.children[0].children[0].textContent,'[[i18n:ui.finishing_cloud_computer_setup]]');
+ // Ask 2 key failure: failed/offline preparation does not render the active-setup reassurance line.
+ context.window.renderPreparation({stage:'failed'});
+ assert.ok(!panel.children.some(x=>x.tag==='p'&&x.textContent==='[[i18n:ui.cloud_setup_no_sign_ins_copied]]'));
+ // Ask 3 happy path + key failure: every touched key covers all locales without trailing periods.
+ for(const key of checkedKeys)assert.equal(validateEntry(catalog[key]),null,key);
+ assert.match(validateEntry({'en-US':'No agent sign-ins are copied until you choose'}),/^missing /);
+ assert.match(validateEntry({...catalog['ui.cloud_setup_no_sign_ins_copied'],'en-US':'No agent sign-ins are copied until you choose.'}),/trailing period/);
+ console.log('PASS calm cloud setup copy, reassurance line, and translations');
+}

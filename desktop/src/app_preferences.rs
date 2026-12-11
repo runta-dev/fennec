@@ -16,6 +16,10 @@ pub(crate) const RAIL_DEFAULT: u16 = 320;
 #[serde(default)]
 pub struct Preferences {
     pub notification_sounds: bool,
+    /// FEN-1152: the custom sound's copy in ~/.config/fennec/sounds/ ("" plays
+    /// the bundled fennec-task-done) and the picked file's name, for display.
+    pub notification_sound_file: String,
+    pub notification_sound_name: String,
     pub revision: u64,
     pub theme: String,
     pub language: String,
@@ -36,6 +40,8 @@ impl Default for Preferences {
     fn default() -> Self {
         Self {
             notification_sounds: true,
+            notification_sound_file: String::new(),
+            notification_sound_name: String::new(),
             revision: 0,
             theme: "dark".into(),
             language: "system".into(),
@@ -453,7 +459,7 @@ impl FennecWindow {
                 ("Pro", "$50", "plans_pro_spec", "plans_pro_hours"),
             ] {
                 comparison = comparison.child(v_flex().flex_1().gap(px(8.0))
-                    .child(div().font_weight(FontWeight::SEMIBOLD).text_color(if name == "Pro" { c("orange") } else { c("f_text") }).child(format!("{name} · {price} {}", t("plans_month"))))
+                    .child(div().font_weight(FontWeight::SEMIBOLD).text_color(if name == "Starter" { c("orange") } else { c("f_text") }).child(format!("{name} · {price} {}", t("plans_month"))))
                     .child(muted(t(spec))).child(muted(t(hours))));
             }
             rows.push(comparison);
@@ -502,6 +508,69 @@ impl FennecWindow {
                 )
                 .into_any_element(),
         )
+    }
+
+    /// FEN-1152: Settings › Custom sound › Choose…: the daemon copies the
+    /// picked file into ~/.config/fennec/sounds/ and both Desktop and the
+    /// menu bar play it.
+    fn choose_notification_sound(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.app_preferences.saving || crate::preview::active() {
+            return;
+        }
+        let selected = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some(t("custom_sound_prompt").into()),
+        });
+        self._tasks.push(cx.spawn_in(window, async move |this, cx| {
+            let Ok(Ok(Some(paths))) = selected.await else {
+                return;
+            };
+            let Some(path) = paths.into_iter().next() else {
+                return;
+            };
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.set_notification_sound(path.to_string_lossy().into_owned(), window, cx)
+            });
+        }));
+    }
+
+    /// Saves a picked sound file, or "" to restore fennec-task-done. Unlike
+    /// other settings, a refused file says so instead of quietly reloading.
+    fn set_notification_sound(&mut self, source: String, window: &mut Window, cx: &mut Context<Self>) {
+        if self.app_preferences.saving || crate::preview::active() {
+            return;
+        }
+        self.app_preferences.saving = true;
+        cx.notify();
+        let reset = source.is_empty();
+        self._tasks.push(cx.spawn_in(window, async move |this, cx| {
+            let result = cx
+                .background_spawn(async move {
+                    crate::control::call("desktop.settings.set", json!({ "notification_sound_source": source }))
+                        .and_then(|v| Ok(serde_json::from_value::<Preferences>(v)?))
+                })
+                .await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.app_preferences.saving = false;
+                match result {
+                    Ok(mut value) => {
+                        if this.column_resize_busy() {
+                            value.list_width = this.app_preferences.value.list_width;
+                        }
+                        if this.rail_resize_busy() {
+                            value.rail_width = this.app_preferences.value.rail_width;
+                        }
+                        this.app_preferences.value = value;
+                        this.apply_desktop_preferences(window, cx);
+                    }
+                    Err(_) if reset => this.say(t("try_again"), cx),
+                    Err(_) => this.say(t("custom_sound_invalid"), cx),
+                }
+                cx.notify();
+            });
+        }));
     }
 
     fn export_logs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -735,6 +804,44 @@ impl FennecWindow {
                                             ))
                                             .into_any_element(),
                                     ),
+                                    // FEN-1152: Custom sound, beside the switch.
+                                    row(
+                                        t("custom_sound"),
+                                        h_flex()
+                                            .gap(px(8.0))
+                                            .child(
+                                                div()
+                                                    .id("custom-sound-name")
+                                                    .max_w(px(200.0))
+                                                    .truncate()
+                                                    .text_size(px(12.0))
+                                                    .text_color(c("f_muted"))
+                                                    .child(if p.notification_sound_file.is_empty() {
+                                                        t("custom_sound_default")
+                                                    } else {
+                                                        p.notification_sound_name.clone()
+                                                    }),
+                                            )
+                                            .child(
+                                                plain_button("custom-sound-preview", t("custom_sound_preview"), false)
+                                                    .on_click(|_, _, _| crate::sound::preview()),
+                                            )
+                                            .child(
+                                                plain_button("custom-sound-choose", t("custom_sound_choose"), busy)
+                                                    .on_click(cx.listener(|this, _, window, cx| {
+                                                        this.choose_notification_sound(window, cx)
+                                                    })),
+                                            )
+                                            .when(!p.notification_sound_file.is_empty(), |d| {
+                                                d.child(
+                                                    plain_button("custom-sound-reset", t("custom_sound_reset"), busy)
+                                                        .on_click(cx.listener(|this, _, window, cx| {
+                                                            this.set_notification_sound(String::new(), window, cx)
+                                                        })),
+                                                )
+                                            })
+                                            .into_any_element(),
+                                    ),
                                     row(
                                         t("app_appearance"),
                                         h_flex()
@@ -928,6 +1035,24 @@ impl FennecWindow {
                     ),
             )
     }
+}
+
+/// A bordered text button, styled like Settings › Export… (FEN-1152).
+fn plain_button(id: &'static str, label: String, busy: bool) -> Stateful<Div> {
+    div()
+        .id(id)
+        .h(px(28.0))
+        .px(px(12.0))
+        .rounded(px(7.0))
+        .border_1()
+        .border_color(c("f_field"))
+        .flex()
+        .flex_none()
+        .items_center()
+        .text_size(px(12.5))
+        .opacity(if busy { 0.55 } else { 1.0 })
+        .when(!busy, |d| d.hover(|s| s.bg(c("f_line"))).active(|s| s.bg(ui::press_bg())))
+        .child(label)
 }
 
 /// A Settings › Cloud computer row that opens the export or import dialog.

@@ -13,7 +13,7 @@ export const metadata = {
 // ios/Fennec/PrivacyInfo.xcprivacy. It supplements the Runta Privacy Notice
 // (runtaNotice): keep the operator, contact, named providers, retention,
 // changes and transfers wording in step with it. Change the date when the text changes.
-const updated = 'December 4, 2026';
+const updated = 'December 9, 2026';
 const contact = 'support@runta.com';
 const runtaNotice = 'https://runta.com/privacy-policy/';
 
@@ -63,7 +63,6 @@ export default function Privacy() {
           <li><b>Notifications.</b> Optional. If you allow them, Fennec uses them to tell you when a session needs your approval, has a question or has finished. Your notification choices are kept on the iPhone.</li>
           <li><b>Stored on the device.</b> Your sign-in token and the device&apos;s random ID are kept in the iPhone Keychain. Settings such as appearance, language, notification choices and unsent drafts are kept in the app&apos;s own storage. Signing out removes the token.</li>
         </ul>
-        <p>The App Review demo (appreview@runta.com) runs entirely on the iPhone with sample sessions and sends no session content to us.</p>
       </Section>
 
       <Section id="mac" title="On your Mac">

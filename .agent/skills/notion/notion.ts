@@ -88,6 +88,9 @@ async function pollNotion(cfg:any, call:(name:string,params:any)=>Promise<any>) 
   const link=(id:string)=>"https://www.notion.so/"+id.replace(/-/g,"");
   return monitor("notion-state.json",async(state,emit)=>{
     if(!state.initialized||!state.seen_comments||!state.seen_db_entries||!state.seen_databases)throw Error("Import initialized notion-state.json; refusing to replay history");
+    const pollStartedAt=Date.now();
+    state.page_comment_progress??={};
+    if(typeof state.page_comment_progress!=="object"||Array.isArray(state.page_comment_progress))throw Error("Invalid Notion page comment progress; checkpoint retained");
     const identity=await tool("notion-get-self",{}),self=identity.user?.id||identity.id||cfg.user_id;
     const pages=new Map<string,any>(),databases=new Map<string,any>();
     for(const raw of cfg.pages||[]){const id=normalize(raw);if(id)pages.set(id,{id,url:link(id)});}
@@ -109,12 +112,16 @@ async function pollNotion(cfg:any, call:(name:string,params:any)=>Promise<any>) 
       for(const row of result.results){entriesRead++;const entry=normalize(row.id||row.url);if(!entry)throw Error("Notion row missing ID");const url=row.url||link(entry),title=row.Name||row.Title||row.Task||row.title||"Untitled";
         if(!pages.has(entry)&&pages.size<(cfg.max_pages||20)*2)pages.set(entry,{id:entry,url,title});
         if(state.seen_db_entries[entry])continue;state.seen_db_entries[entry]=true;if(baseline)continue;
-        emit({fire:"Notion new entry: "+String(title).slice(0,100),key:"notion-entry-"+entry,link:url,detail:external(row),data:{source:"notion",kind:"database_entry",page_id:entry,database_id:id,page_title:title,link:url}});
+        emit({fire:"Notion new entry: "+String(title).slice(0,100),key:"notion-entry-"+entry,link:url,detail:"Notify the project owner in Fennec only; do not reply on Notion.\n"+external(row),data:{source:"notion",kind:"database_entry",page_id:entry,database_id:id,page_title:title,link:url}});
       }
     }
     const unescape=(value:string)=>value.replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&quot;/g,'"').replace(/&apos;/g,"'").replace(/&amp;/g,"&");
     const attrs=(value:string)=>Object.fromEntries([...value.matchAll(/([\w-]+)="([^"]*)"/g)].map(match=>[match[1],unescape(match[2])]));
     for(const [id,page] of [...pages].sort()){
+      const baseline=!Object.hasOwn(state.page_comment_progress,id);
+      const progress=baseline?pollStartedAt:Date.parse(state.page_comment_progress[id]);
+      if(!Number.isFinite(progress))throw Error("Invalid Notion page comment timestamp; checkpoint retained");
+      let nextProgress=progress;
       let cursor="";const visited=new Set();
       do {const result=await tool("notion-get-comments",{page_id:id,...(cursor?{cursor}:{})});let comments=result.results;
         if(!comments&&typeof result.text==="string"&&result.text.includes("<discussions")){
@@ -126,13 +133,19 @@ async function pollNotion(cfg:any, call:(name:string,params:any)=>Promise<any>) 
         }
         if(!comments&&Object.keys(result).every(key=>key==="suggested_edits_status")&&result.suggested_edits_status==="included")comments=[];
         if(!Array.isArray(comments))throw Error("Unrecognized Notion comments response (fields="+Object.keys(result).join(",")+", text_length="+(result.text?.length||0)+"); refusing silent loss");
-        for(const comment of comments){commentsRead++;if(!comment.id)throw Error("Notion comment missing ID");if(state.seen_comments[comment.id]||state.own_comment_ids?.[comment.id])continue;state.seen_comments[comment.id]=true;
+        for(const comment of comments){commentsRead++;if(!comment.id)throw Error("Notion comment missing ID");
+          const createdAt=Date.parse(comment.created_time);
+          if(!Number.isFinite(createdAt))throw Error("Notion comment missing valid creation time; checkpoint retained");
+          nextProgress=Math.max(nextProgress,createdAt);
+          if(state.seen_comments[comment.id]||state.own_comment_ids?.[comment.id])continue;state.seen_comments[comment.id]=true;
+          if(baseline||createdAt<=progress)continue;
           if(comment.by_you||self&&comment.created_by?.id===self)continue;
           const body=comment.text||comment.rich_text?.map((part:any)=>part.plain_text||part.text?.content||"").join("")||"";const url=comment.url||page.url;
-          emit({fire:"Notion comment: "+String(page.title||id).slice(0,80),key:"notion-comment-"+comment.id,link:url,detail:external({page:page.title,body}),data:{source:"notion",kind:"page_comment",page_id:id,discussion_id:comment.discussion_id,comment_id:comment.id,author_id:comment.created_by?.id,link:url},messages:[{source:"notion",kind:"page_comment",conversation_id:id,conversation:page.title||id,id:comment.id,author:comment.created_by?.name||"Notion user",author_id:comment.created_by?.id,text:body,link:url,at:comment.created_time}]});
+          emit({fire:"Notion comment: "+String(page.title||id).slice(0,80),key:"notion-comment-"+comment.id,link:url,detail:"Notify the project owner in Fennec only; do not reply on Notion.\n"+external({page:page.title,body}),data:{source:"notion",kind:"page_comment",page_id:id,discussion_id:comment.discussion_id,comment_id:comment.id,author_id:comment.created_by?.id,link:url},messages:[{source:"notion",kind:"page_comment",conversation_id:id,conversation:page.title||id,id:comment.id,author:comment.created_by?.name||"Notion user",author_id:comment.created_by?.id,text:body,link:url,at:comment.created_time}]});
         }
         cursor=result.next_cursor||result.nextCursor||"";if(result.has_more&&!cursor)throw Error("Missing Notion comment cursor");if(cursor&&visited.has(cursor))throw Error("Notion pagination loop");visited.add(cursor);
       }while(cursor);
+      state.page_comment_progress[id]=new Date(nextProgress).toISOString();
     }
     state.updated_at=new Date().toISOString();state.last_auth_alert_day="";
     return {pages:pages.size,databases:databases.size,entries:entriesRead,comments:commentsRead};

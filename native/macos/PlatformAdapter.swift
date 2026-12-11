@@ -1,5 +1,5 @@
 import AppKit
-
+import Darwin
 import Foundation
 import ServiceManagement
 
@@ -165,6 +165,13 @@ func prepareApplicationInstallation(_ completion: @escaping (String?) -> Void) {
     }
 }
 
+private func isApplicationStopped(_ app: NSRunningApplication) -> Bool {
+    if app.isTerminated { return true }
+    let pid = app.processIdentifier
+    guard pid > 0 else { return true }
+    return kill(pid, 0) != 0 && errno == ESRCH
+}
+
 // Exact-bundle OS adapter for Go's transactional installer. It never stops the
 // independent daemon, an app from another path, or any remote agent process.
 func runStopUIAdapter(_ path: String) -> Bool {
@@ -175,12 +182,31 @@ func runStopUIAdapter(_ path: String) -> Bool {
         $0.executableURL?.lastPathComponent == "Fennec"
     }
     for app in apps { _ = app.terminate() }
-    let deadline=Date().addingTimeInterval(8)
-    while apps.contains(where:{!$0.isTerminated}) && Date()<deadline {
+    let gracefulDeadline=Date().addingTimeInterval(5)
+    while apps.contains(where:{!isApplicationStopped($0)}) && Date()<gracefulDeadline {
         RunLoop.current.run(until:Date().addingTimeInterval(0.025))
     }
-    let success=apps.allSatisfy {$0.isTerminated}
-    let reply:[String:Any] = ["success":success,"stopped":success && !apps.isEmpty]
+    if apps.contains(where:{!isApplicationStopped($0)}) {
+        for app in apps where !isApplicationStopped(app) { _ = app.forceTerminate() }
+        let forceDeadline=Date().addingTimeInterval(3)
+        while apps.contains(where:{!isApplicationStopped($0)}) && Date()<forceDeadline {
+            RunLoop.current.run(until:Date().addingTimeInterval(0.025))
+        }
+    }
+    let success=apps.allSatisfy {isApplicationStopped($0)}
+    let stopped = !apps.isEmpty && (success || apps.contains(where:{isApplicationStopped($0)}))
+    let reply:[String:Any] = ["success":success,"stopped":stopped]
     if let data=try? JSONSerialization.data(withJSONObject:reply){FileHandle.standardOutput.write(data)}
     return success
+}
+
+// Read-only launch acknowledgement for the independent update worker.
+func isInstalledUIRunning(_ path: String, finished: Bool = true) -> Bool {
+    let target = URL(fileURLWithPath: path).standardizedFileURL.resolvingSymlinksInPath()
+    return NSRunningApplication.runningApplications(withBundleIdentifier: "com.runta.fennec").contains {
+        $0.processIdentifier != ProcessInfo.processInfo.processIdentifier &&
+        !$0.isTerminated && (!finished || $0.isFinishedLaunching) &&
+        $0.bundleURL?.standardizedFileURL.resolvingSymlinksInPath() == target &&
+        $0.executableURL?.lastPathComponent == "Fennec"
+    }
 }

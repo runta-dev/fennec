@@ -75,10 +75,12 @@ test('property: any content block a quarter of the frame in size clears the brow
   });
 });
 
-const KEYS = [['v', 'KeyV'], ['c', 'KeyC'], ['a', 'KeyA'], ['Meta', 'MetaLeft'], ['Meta', 'MetaRight'], ['Control', 'ControlLeft'], ['Shift', 'ShiftLeft'], ['Enter', 'Enter']];
+const KEYS = [['v', 'KeyV'], ['c', 'KeyC'], ['x', 'KeyX'], ['a', 'KeyA'], ['Meta', 'MetaLeft'], ['Meta', 'MetaRight'], ['Control', 'ControlLeft'], ['Shift', 'ShiftLeft'], ['Enter', 'Enter']];
+const SHORTCUT_CODES = ['KeyC', 'KeyX', 'KeyA'];
 
 // Command-V never reaches the remote as a keystroke; an interactive paste
-// releases any held Command key before it sends Control-V.
+// releases any held Command key before it sends Control-V. An interactive
+// Command-C/X/A is withheld and sent as Control-C/X/A with no key left held.
 test('property: a Mac paste reaches the browser as Control-V with no key left held', async () => {
   const blank = { width: 1, height: 1, getContext: () => ({ getImageData: () => ({ data: [0, 0, 0, 255] }) }) };
   await propertyAsync(150, async r => {
@@ -93,8 +95,29 @@ test('property: a Mac paste reaches the browser as Control-V with no key left he
     const where = `interactive ${interactive} steps ${JSON.stringify(steps)}`;
     for (const step of steps) {
       if (!('paste' in step)) {
+        const before = rfb.keys.length;
         const event = dispatch('keydown', step);
-        assert.equal(event.stopped, step.metaKey && step.code === 'KeyV', `keydown ${JSON.stringify(step)} ${event.stopped ? 'withheld from' : 'sent to'} the remote: ${where}`);
+        // FEN-1199: an interactive Command-C/X/A becomes the remote's Ctrl shortcut.
+        const shortcut = interactive && step.metaKey && !step.ctrlKey && SHORTCUT_CODES.includes(step.code);
+        assert.equal(event.stopped, step.metaKey && (step.code === 'KeyV' || shortcut), `keydown ${JSON.stringify(step)} ${event.stopped ? 'withheld from' : 'sent to'} the remote: ${where}`);
+        const sent = rfb.keys.slice(before);
+        if (!shortcut) {
+          assert.deepEqual(sent, [], `keydown ${JSON.stringify(step)} sent keys directly: ${where}`);
+          continue;
+        }
+        const held = new Set(['MetaLeft', 'MetaRight']);
+        let tapped = false;
+        for (const [, code, down] of sent) {
+          if (down === false) held.delete(code);
+          else if (down === true) held.add(code);
+          else {
+            assert.equal(code, step.code, `shortcut ${step.code} tapped ${code}: ${where}`);
+            assert.deepEqual([...held], ['ControlLeft'], `${code} tapped with held keys ${[...held]}: ${where}`);
+            tapped = true;
+          }
+        }
+        assert.ok(tapped, `Command-${step.key} never sent its Ctrl shortcut: ${where}`);
+        assert.deepEqual([...held], [], `keys left held after shortcut: ${[...held]}: ${where}`);
         continue;
       }
       const before = rfb.keys.length, pastes = rfb.pastes.length;

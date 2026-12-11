@@ -28,11 +28,14 @@ func recoveryFixture(t *testing.T) (*Store, *Server, Session, *peer) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	session := Session{ID: "session", Owner: user.ID, Workspace: workspace.ID, Harness: "codex", State: "created"}
+	session := Session{ID: "quiet-river", Owner: user.ID, Workspace: workspace.ID, Harness: "codex", State: "created"}
 	if err := store.Update(func(state *State) error { state.Sessions[session.ID] = session; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	server := NewServer(store, Config{})
+	// Cleanups run last-in first-out: the server finishes its notification
+	// goroutines before the store closes and the data directory is removed.
+	t.Cleanup(server.Close)
 	connection := &peer{user: user, epoch: user.Epoch, workspace: workspace.ID, attached: map[string]uint64{}}
 	return store, server, session, connection
 }

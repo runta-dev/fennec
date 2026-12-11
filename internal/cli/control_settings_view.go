@@ -22,7 +22,9 @@ func desktopSettingsResponse(home string, prefs desktopPreferences, summary audi
 		roots = []string{}
 	}
 	return map[string]any{
-		"revision": prefs.Revision, "magpie": prefs.Magpie, "magpie_off_agents": magpieOffAgents(prefs), "no_auto_update": prefs.NoAutoUpdate, "update_skip": prefs.UpdateSkip,
+		"revision": prefs.Revision, "magpie": prefs.Magpie, "magpie_off_agents": magpieOffAgents(prefs), "disabled_agents": disabledAgents(prefs),
+		"cloud_enable_confirmed_agents": nonNilStrings(prefs.CloudEnableConfirmedAgents),
+		"no_auto_update":                prefs.NoAutoUpdate, "update_skip": prefs.UpdateSkip,
 		"telemetry": !prefs.NoTelemetry && telemetry.SettingEnabled(home), "telemetry_forced_off": !telemetry.SettingEnabled(""),
 		"telemetry_install_id": telemetry.InstallID(home),
 		"environment":          env.Name, "api_endpoint": env.API, "dashboard_url": env.Dashboard, "ssh_host": env.SSHHost,
@@ -31,13 +33,28 @@ func desktopSettingsResponse(home string, prefs desktopPreferences, summary audi
 		"sandbox_roots": roots, "effective_sandbox_roots": policy.WritableRoots, "audit_summary": summary,
 		"theme": prefs.Theme, "theme_set": prefs.ThemeSet, "language": prefs.Language, "initialized": prefs.Initialized,
 		"get_started_done": prefs.GetStartedDone, "get_started_hidden": prefs.GetStartedHidden,
-		"fennec_desktop": prefs.FennecDesktop, "agents_wrapped": wrappedGOOS == "darwin" && !prefs.NoAgentsWrapped, "wrapped_read_consent": prefs.WrappedReadConsent,
+		"onboarding_runtime_id": prefs.OnboardingRuntimes[env.Name],
+		"fennec_desktop":        prefs.FennecDesktop, "agents_wrapped": wrappedGOOS == "darwin" && !prefs.NoAgentsWrapped, "wrapped_read_consent": prefs.WrappedReadConsent,
 		"wrapped_seen": prefs.WrappedSeen || prefs.WrappedReadConsent,
 		// askable_agents is live: hide the optional ask item when no CLI is here.
 		// wrapped_ready is the last generated page, only while its file exists.
 		"wrapped_ready":  wrappedReadyView(prefs.WrappedLastOutput, prefs.WrappedGeneratedAt),
 		"askable_agents": anyAskableCLI(newWrappedPathResolver(home, os.Getenv).available),
 	}
+}
+
+func nonNilStrings(list []string) []string {
+	if list == nil {
+		return []string{}
+	}
+	return list
+}
+
+func disabledAgents(prefs desktopPreferences) []string {
+	if prefs.DisabledAgents == nil {
+		return []string{}
+	}
+	return prefs.DisabledAgents
 }
 
 func magpieOffAgents(prefs desktopPreferences) []string {

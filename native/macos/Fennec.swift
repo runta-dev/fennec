@@ -1,10 +1,19 @@
 import AppKit
+import Darwin
 import CoreImage
 import Foundation
 import WebKit
 import ServiceManagement
 import UniformTypeIdentifiers
 import UserNotifications
+
+/// Public addresses the app links to, kept in one place for reuse.
+enum FennecLinks {
+    /// Fennec for iPhone on the App Store. No country segment: Apple redirects
+    /// to the user's storefront. The website keeps the same address in
+    /// website/components/SiteChrome.tsx.
+    static let iOSAppStore = URL(string: "https://apps.apple.com/app/fennec-by-runta/id6836194568")!
+}
 
 final class PopupPanel: NSPanel {
     override var canBecomeKey: Bool { true }
@@ -44,6 +53,27 @@ final class PermissionScroller: NSScroller {
     }
 }
 
+// Local benchmark timestamps never leave this Mac. Opt in before UI launch by
+// creating ~/.config/fennec/benchmark-onboarding; no credentials are logged.
+private enum OnboardingBenchmark {
+    static let root = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".config/fennec")
+    static let enabled = FileManager.default.fileExists(atPath: root.appendingPathComponent("benchmark-onboarding").path)
+    static let queue = DispatchQueue(label: "com.runta.fennec.onboarding-benchmark")
+    static func record(_ phase: String, attempt: String, at: Double = Date().timeIntervalSince1970 * 1000) {
+        guard enabled else { return }
+        let received = Date().timeIntervalSince1970 * 1000
+        queue.async {
+            let path = root.appendingPathComponent("logs/onboarding-benchmark.jsonl")
+            try? FileManager.default.createDirectory(at: path.deletingLastPathComponent(), withIntermediateDirectories: true)
+            if !FileManager.default.fileExists(atPath: path.path) { FileManager.default.createFile(atPath: path.path, contents: nil) }
+            guard let handle = try? FileHandle(forWritingTo: path) else { return }
+            defer { try? handle.close() }
+            guard var data = try? JSONSerialization.data(withJSONObject: ["phase":phase,"attempt":attempt,"at_ms":at,"received_ms":received]) else { return }
+            data.append(10); try? handle.seekToEnd(); try? handle.write(contentsOf: data)
+        }
+    }
+}
+
 final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavigationDelegate, UNUserNotificationCenterDelegate {
     private let control = ControlClient()
     private var hangWatch: HangWatch?
@@ -51,6 +81,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     // FEN-275: while the popup is hidden the timer polls state every 2 s, not
     // every 0.5 s; explicit refreshes still poll at once.
     private var lastTimerStatePoll = Date.distantPast
+    private var onboardingAttempt = ""
     private var stateLoading = false
     private var restartPending = false
 	private var controlReady = false
@@ -127,7 +158,8 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     private var lastSessionsPoll = Date.distantPast
     private var loadingBilling = false
     private var lastBillingPoll = Date.distantPast
-    private let planPayment = PlanPaymentWindow()
+    private var planCheckoutURL: URL?
+    private var planRequestID = ""
     private var planTimer: Timer?
     private var planStarted: Date?
     private var planDeadline: Date?
@@ -135,6 +167,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     private var planPolling = false
     private var planSavedCard = false
     private var updatingPaymentCard = false
+    private var planRecoveryEpoch = -1
     private var loadingProviders = false
     private var lastProvidersPoll = Date.distantPast
     private var loadingMetrics = false
@@ -236,10 +269,50 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
 	        self.controlStarting=false
 	        self.controlReady=success
 	        guard success else{return}
-            self.configureDefaultLoginItem()
+            self.renderLoginItem()
 	        self.importPreferences()
             self.refreshAgents()
             self.pollState()
+        }
+    }
+
+    private func openGetStartedTerminal(agent: String, command: String, attempt: String = "") {
+        // Launch Services honors the user's .command terminal association.
+        // Opening a document never types into an existing terminal window.
+        let script = FileManager.default.temporaryDirectory.appendingPathComponent("Fennec-" + UUID().uuidString + ".command")
+        let quote: (String) -> String = { "'" + $0.replacingOccurrences(of: "'", with: "'\"'\"'") + "'" }
+        let shell = getpwuid(getuid()).map { String(cString: $0.pointee.pw_shell) } ?? "/bin/zsh"
+        // The terminal's own shell prints "Last login" and echoes this file's
+        // temporary path (twice with a prompt) before the script runs, and puts
+        // the path in the window title. Clear the screen and scrollback and set
+        // a plain title first, so the window starts with the agent (FEN-1269).
+        let clear = "[ -t 1 ] && printf '\\033[H\\033[2J\\033[3J\\033]0;%s\\007' Fennec\n"
+        // FEN-1316: the click's attempt ID (a validated random UUID) reaches the
+        // agent command through its environment, never the visible command line.
+        let mark = attempt.isEmpty ? "" : "export FENNEC_LAUNCH_ATTEMPT=" + quote(attempt) + "\n"
+        let contents = "#!/bin/sh\nrm -f -- \"$0\"\n" + clear + "cd \"$HOME\" || exit 1\n" + mark + "exec " + quote(shell) + " -lic " + quote(command) + "\n"
+        let finish: (String) -> Void = { [weak self] status in
+            DispatchQueue.main.async { self?.render("renderGetStartedTerminal", [["agent": agent, "status": status, "attempt": attempt]]) }
+        }
+        do {
+            try Data(contents.utf8).write(to: script, options: .atomic)
+            try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: script.path)
+            guard let app = NSWorkspace.shared.urlForApplication(toOpen: script) ?? NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Terminal") else {
+                try? FileManager.default.removeItem(at: script)
+                finish("failed")
+                return
+            }
+            let configuration = NSWorkspace.OpenConfiguration()
+            configuration.activates = true
+            NSWorkspace.shared.open([script], withApplicationAt: app, configuration: configuration) { _, error in
+                if let error = error as NSError? {
+                    try? FileManager.default.removeItem(at: script)
+                    finish(error.code == -1743 || (error.domain == NSCocoaErrorDomain && error.code == NSFileReadNoPermissionError) ? "denied" : "failed")
+                } else { finish("opened") }
+            }
+        } catch {
+            try? FileManager.default.removeItem(at: script)
+            finish("failed")
         }
     }
 
@@ -287,8 +360,32 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         return false
     }
 
+    func applicationDidBecomeActive(_ notification: Notification) {
+        if authorized { loadPlan(); resumePlanPolling() }
+    }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls {
+            guard url.scheme == "fennec", url.host == "billing", url.user == nil,
+                  ["/checkout/success", "/checkout/cancel"].contains(url.path),
+                  let requestID = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "request_id" })?.value,
+                  !planRequestID.isEmpty, requestID == planRequestID, planStarted != nil else { continue }
+            if url.path == "/checkout/cancel" {
+                showPopupInForeground()
+                render("renderPlanPurchase", [["state": "cancelled", "plan": purchasingPlan]])
+                resetPlanPurchase()
+                loadPlan()
+            } else {
+                planSavedCard = true
+                render("renderPlanPurchase", [["state": "waiting", "plan": purchasingPlan, "pending": true]])
+                resumePlanPolling()
+            }
+        }
+    }
+
     @objc private func toggle() {
         if popup.isVisible || popupPresentationID != nil { popupPresentationID = nil; popup.orderOut(nil); return }
+        if authorized { loadPlan(); resumePlanPolling() }
         refreshAgents()
         if authorized, isOnline { loadRuntimes(); loadMetrics() }
         let request = UUID()
@@ -436,8 +533,15 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         RunLoop.main.add(timer, forMode: .common)
     }
 
+    private func installReadyUpdate() {
+        mutate("update.install") { [weak self] success, value in
+            if success, let value { self?.render("renderUpdateState", [value]) }
+            else { self?.render("renderUpdateInstallFailed") }
+        }
+    }
+
     @objc private func installReadyUpdateFromMenu() {
-        mutate("update.install")
+        installReadyUpdate()
     }
 
     @objc private func restartApp() {
@@ -474,7 +578,11 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     private func renderLoginItem(_ error: Bool = false) {
 	    guard controlReady else{return}
         control.call("login-item.status") { [weak self] result in
-            if case .success(let value) = result { self?.render("renderLoginItem",[value]) }
+            if case .success(let value) = result {
+                var payload = value as? [String:Any] ?? [:]
+                if error { payload["error"] = true }
+                self?.render("renderLoginItem",[payload])
+            }
         }
     }
     private func setLoginItem(_ enabled: Bool) {
@@ -545,6 +653,8 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         let configuration = WKWebViewConfiguration()
         configuration.preferences.tabFocusesLinks = true
         configuration.userContentController.add(self, name: "fennec")
+        let preferredLanguage = L10n.shownLanguage("system")
+        configuration.userContentController.addUserScript(WKUserScript(source: "window.FennecSystemLanguage = '\(preferredLanguage)';", injectionTime: .atDocumentStart, forMainFrameOnly: true))
         web = PanelWebView(frame: NSRect(x: 0, y: 0, width: Self.defaultPopupWidth, height: Self.defaultPopupHeight), configuration: configuration)
         web.autoresizingMask = [.width, .height]
         web.navigationDelegate = self
@@ -1017,10 +1127,12 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             loadTailnet(probe: popup.isVisible && visibleRefreshTab == "computers")
         }
         stateLoading = true
+        if !onboardingAttempt.isEmpty { OnboardingBenchmark.record("poll_start", attempt: onboardingAttempt) }
 	    let revision = viewRevision
         control.call("state.get") { [weak self] result in
             guard let self else { return }
             self.stateLoading = false
+            if !self.onboardingAttempt.isEmpty { OnboardingBenchmark.record("poll_reply", attempt: self.onboardingAttempt) }
 	        guard revision == self.viewRevision else {self.pollState();return}
             if case .failure = result { self.controlReady = false; return }
             guard case .success(let value) = result, let state = value as? [String:Any],
@@ -1028,9 +1140,11 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             guard data != self.lastState else { return }
             self.lastState = data
             self.applyState(state)
+            if !self.onboardingAttempt.isEmpty { OnboardingBenchmark.record("state_dispatched", attempt: self.onboardingAttempt) }
         }
     }
     private func applyState(_ state: [String:Any]) {
+        if OnboardingBenchmark.enabled { render("enableOnboardingBenchmark", [true]) }
 	    if let preferences=state["settings"] as? [String:Any] {
 	        if let dash=preferences["dashboard_url"] as? String, !dash.isEmpty { activeDashboardURL = dash }
 	        if preferences["initialized"] as? Bool != true {
@@ -1149,7 +1263,9 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         }
         if online, preparationState["stage"] == "unreachable" || runtime["stage"] as? String == "unreachable" {
             preparationState["stage"] = "unreachable"
-            preparationState["status"] = selfHosted ? "server_unreachable" : "cloud_unreachable"
+            if preparationState["status"] != "billing_restricted" {
+                preparationState["status"] = selfHosted ? "server_unreachable" : "cloud_unreachable"
+            }
         }
 	    if runtime["stage"] as? String == "disabled" { preparationState=["stage":"disabled"] }
         if let text = events["model_catalog"]?["models"], let data = text.data(using: .utf8), let models = try? JSONSerialization.jsonObject(with: data) {
@@ -1158,6 +1274,8 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             } else {
                 render("renderModelCatalog", [models])
             }
+        } else if let error = events["model_catalog"]?["error"], !error.isEmpty {
+            render("renderModelCatalogError", [error])
         }
         for (kind,field,function) in [("route_results","results","renderRouteResults"),("provider_catalog","candidates","renderProviderCatalog")] {
             if let text = events[kind]?[field], let data = text.data(using: .utf8), let value = try? JSONSerialization.jsonObject(with: data) { render(function,[value]) }
@@ -1212,9 +1330,16 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     @objc private func refreshAgents() {
         guard controlReady,!discoveringAgents else { return }
         discoveringAgents = true; renderRefreshActivity()
+        render("renderAgentDiscovery", ["loading"])
         control.call("agents.list") { [weak self] result in
             guard let self else { return }; self.discoveringAgents = false; self.renderRefreshActivity()
-            if case .success(let agents) = result { self.render("renderAgents", [agents]) }
+            switch result {
+            case .success(let agents):
+                self.render("renderAgents", [agents])
+                self.render("renderAgentDiscovery", ["loaded"])
+            case .failure:
+                self.render("renderAgentDiscovery", ["failed"])
+            }
         }
     }
     private func loadRuntimes() {
@@ -1287,7 +1412,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         planTimer?.invalidate(); planTimer = nil; planStarted = nil; planDeadline = nil
         purchasingPlan = ""; planPolling = false; planSavedCard = false
         updatingPaymentCard = false
-        planPayment.finish()
+        planCheckoutURL = nil; planRequestID = ""
     }
     private func planNotification(_ body: String, id: String, remember: Bool = false) {
         let center = UNUserNotificationCenter.current()
@@ -1296,7 +1421,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             center.getNotificationSettings { settings in
                 guard settings.alertSetting == .enabled else { return }
                 let content = UNMutableNotificationContent()
-                content.title = "Fennec"; content.body = body; content.sound = .default
+                content.title = "Fennec"; content.body = body; content.sound = FennecNotificationSound.notificationSound()
                 content.userInfo = ["fennec_action": "billing-plans"]
                 center.add(UNNotificationRequest(identifier: id, content: content, trigger: nil)) { error in
                     if remember && error == nil { UserDefaults.standard.set(true, forKey: id) }
@@ -1332,31 +1457,51 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         let epoch = accountEpoch
         control.call("account.plan") { [weak self] result in
             guard let self, self.accountEpoch == epoch else { return }
-            if case .success(let value) = result { self.render("renderPlan", [value]) }
+            if case .success(let value) = result {
+                self.render("renderPlan", [value])
+                if self.planStarted == nil, self.planRecoveryEpoch != epoch,
+                   self.preparationState["status"] == "billing_restricted",
+                   let response = value as? [String:Any], let billing = response["billing"] as? [String:Any],
+                   let plan = billing["plan"] as? String, ["starter", "pro"].contains(plan),
+                   !["exhausted", "manual", "payment_failed", "plan_exhausted"].contains(billing["billing_notice"] as? String ?? "") {
+                    self.planRecoveryEpoch = epoch
+                    self.render("renderPlanPurchase", [["state": "success", "plan": plan, "billing": billing]])
+                    self.recoverCloudComputer()
+                }
+            }
             else { self.render("renderPlan", [["error": true]]) }
         }
     }
+    private func openPlanPayment() {
+        guard let url = planCheckoutURL else { return }
+        popupPresentationID = nil
+        popup.orderOut(nil)
+        NSWorkspace.shared.open(url)
+        resumePlanPolling()
+    }
     private func purchasePlan(_ request: [String:Any]) {
         let updatingCard = request["update_card"] as? Bool == true
-        guard authorized, !selfHosted, planStarted == nil,
+        guard authorized, !selfHosted,
               let plan = request["plan"] as? String, (updatingCard && plan.isEmpty) || ["starter", "pro"].contains(plan) else { return }
+        if planStarted != nil {
+            if let url = planCheckoutURL, !planSavedCard {
+                if purchasingPlan == plan && updatingPaymentCard == updatingCard {
+                    render("renderPlanPurchase", [["state": "waiting", "plan": plan, "pending": true, "checkout_url": url.absoluteString]])
+                    openPlanPayment()
+                    return
+                }
+                resetPlanPurchase()
+            } else {
+                render("renderPlanPurchase", [["state": "waiting", "plan": purchasingPlan, "pending": true]])
+                return
+            }
+        }
         purchasingPlan = plan; planStarted = Date(); planSavedCard = false
         updatingPaymentCard = updatingCard
         let epoch = accountEpoch
-        var parameters = request; parameters["request_id"] = UUID().uuidString
-        planPayment.returnOrigin = activeDashboardURL
-        planPayment.onClose = { [weak self] in
-            if self?.planDeadline == nil { self?.planDeadline = Date().addingTimeInterval(600) }
-            self?.render("renderPlanPurchase", [["state": "unknown", "plan": plan, "pending": true]])
-        }
-        planPayment.onReturn = { [weak self] cancelled in
-            guard let self else { return }
-            self.planSavedCard = !cancelled
-            self.planDeadline = Date().addingTimeInterval(600)
-            self.render("renderPlanPurchase", [["state": cancelled ? "cancelled" : "waiting", "plan": plan, "pending": !cancelled]])
-            if cancelled { self.resetPlanPurchase(); return }
-            self.pollPlanPurchase()
-        }
+        planRequestID = UUID().uuidString
+        var parameters = request; parameters["request_id"] = planRequestID
+        planDeadline = Date().addingTimeInterval(600)
         control.call("account.plan.purchase", parameters, timeout: 30) { [weak self] result in
             guard let self, self.accountEpoch == epoch else { return }
             guard case .success(let value) = result, let response = value as? [String:Any] else {
@@ -1368,11 +1513,20 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
                 self.resetPlanPurchase(); self.render("renderPlan", [response]); return
             }
             var presentation = response
-            presentation["pending"] = !["declined", "failed", "verification"].contains(response["state"] as? String ?? "")
+            let responseState = response["state"] as? String ?? ""
+            let terminal = ["declined", "failed", "verification", "quote_expired"].contains(responseState)
+            presentation["pending"] = !terminal
             self.render("renderPlanPurchase", [presentation])
-            if request["checkout"] as? Bool != true || response["state"] as? String == "unknown" { self.planDeadline = Date().addingTimeInterval(600) }
-            if ["declined", "failed", "verification"].contains(response["state"] as? String ?? "") { self.resetPlanPurchase(); return }
-            if let address = response["checkout_url"] as? String, let url = URL(string: address) { self.planPayment.open(url) }
+            if terminal {
+                self.resetPlanPurchase()
+                if responseState == "quote_expired" { self.loadPlan() }
+                return
+            }
+            if let address = response["checkout_url"] as? String, let url = URL(string: address),
+               url.scheme == "https", url.host == "checkout.stripe.com", url.user == nil {
+                self.planCheckoutURL = url
+                self.openPlanPayment()
+            }
             self.startPlanPolling()
         }
     }
@@ -1381,12 +1535,19 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         planTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.pollPlanPurchase() }
         pollPlanPurchase()
     }
+    private func resumePlanPolling() {
+        guard planStarted != nil else { return }
+        if planTimer == nil {
+            planDeadline = Date().addingTimeInterval(600)
+            startPlanPolling()
+        } else { pollPlanPurchase() }
+    }
     private func pollPlanPurchase() {
         guard let started = planStarted, !planPolling else { return }
         if let deadline = planDeadline, Date() >= deadline {
-            render("renderPlanPurchase", [["state": "unknown", "plan": purchasingPlan]])
-            if !popup.isVisible { planNotification(L10n.text("ui.plans_unknown", language: nativeLanguage), id: "plan-result") }
-            resetPlanPurchase(); return
+            planTimer?.invalidate(); planTimer = nil
+            render("renderPlanPurchase", [["state": "unconfirmed", "plan": purchasingPlan]])
+            return
         }
         planPolling = true
         let epoch = accountEpoch
@@ -1406,8 +1567,9 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             if let attempt = billing["plan_last_change"] as? [String:Any], attempt["plan"] as? String == self.purchasingPlan,
                let stamp = attempt["updated_at"] as? String, let updated = self.planTimestamp(stamp), updated >= started.addingTimeInterval(-1),
                attempt["status"] as? String == "failed" {
-                self.render("renderPlanPurchase", [["state": "failed", "plan": self.purchasingPlan, "billing": billing, "card": response["default_card"] ?? [:]]])
-                if !self.popup.isVisible { self.planNotification(L10n.text("ui.plans_failed", language: self.nativeLanguage).replacingOccurrences(of: "{plan}", with: self.purchasingPlan.capitalized), id: "plan-result") }
+                let needsCard = attempt["reason"] as? String == "payment_method_required"
+                self.render("renderPlanPurchase", [["state": needsCard ? "payment_method_required" : "failed", "plan": self.purchasingPlan, "billing": billing, "card": response["default_card"] ?? [:]]])
+                if !self.popup.isVisible { self.planNotification(L10n.text(needsCard ? "ui.plans_card_required" : "ui.plans_failed", language: self.nativeLanguage).replacingOccurrences(of: "{plan}", with: self.purchasingPlan.capitalized), id: "plan-result") }
                 self.resetPlanPurchase(); return
             }
             if billing["plan"] as? String == self.purchasingPlan,
@@ -1420,7 +1582,9 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
                 if !self.popup.isVisible {
                     self.planNotification(L10n.text("ui.plans_success", language: self.nativeLanguage).replacingOccurrences(of: "{plan}", with: plan.capitalized), id: "plan-active")
                 }
-                self.control.call("runtime.retry") { [weak self] _ in self?.pollState() }; return
+                self.showPopupInForeground()
+                self.planRecoveryEpoch = epoch
+                self.recoverCloudComputer(); return
             }
             if billing["plan_next"] as? String == self.purchasingPlan {
                 self.render("renderPlanPurchase", [["state": "scheduled", "plan": self.purchasingPlan, "billing": billing]])
@@ -1436,6 +1600,16 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         return formatter.date(from: value) ?? ISO8601DateFormatter().date(from: value)
+    }
+    private func recoverCloudComputer() {
+        let epoch = accountEpoch
+        control.call("cloud.status") { [weak self] result in
+            guard let self, self.accountEpoch == epoch else { return }
+            if case .success(let value) = result, let status = value as? [String:Any], status["can_create"] as? Bool == true,
+               let runtime = status["runtime_id"] as? String, let request = status["request_id"] as? String, !runtime.isEmpty, !request.isEmpty {
+                self.mutate("cloud.create", ["confirm_runtime": runtime, "request_id": request])
+            } else { self.mutate("runtime.retry") }
+        }
     }
     private func loadSelfHosted() {
         let epoch = accountEpoch
@@ -1765,6 +1939,21 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             }
             return
         }
+        if action.hasPrefix("local-provider-imports:"), let data = String(action.dropFirst(23)).data(using: .utf8), let params = (try? JSONSerialization.jsonObject(with: data)) as? [String:Any] {
+            let epoch = accountEpoch
+            guard authorized else { render("localProviderImportsResponse", [["error": true]]); return }
+            control.call("providers.local_imports", params, timeout: 60) { [weak self] result in
+                guard let self, self.accountEpoch == epoch else { return }
+                switch result {
+                case .success(let value): self.render("localProviderImportsResponse", [value])
+                case .failure(let error):
+                    let message = error.localizedDescription.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let payload: [String: Any] = message.isEmpty ? ["error": true] : ["error": message]
+                    self.render("localProviderImportsResponse", [payload])
+                }
+            }
+            return
+        }
         if action.hasPrefix("provider-open:"), let url = URL(string: String(action.dropFirst(14))), url.scheme == "https", url.host != nil {
             NSWorkspace.shared.open(url)
             return
@@ -1817,6 +2006,16 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             }
             return
         }
+        if action.hasPrefix("get-started-terminal:") {
+            // FEN-1316: "<agent>" or "<agent>:<attempt>", the click's random ID.
+            let parts = action.dropFirst("get-started-terminal:".count).split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
+            let agent = parts.first ?? ""
+            let attempt = parts.count > 1 && parts[1].range(of: "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$", options: .regularExpression) != nil ? parts[1] : ""
+            let commands = ["codex":"codex", "claude":"claude", "agy":"agy", "pi":"pi", "kimi":"kimi", "cursor":"cursor-agent", "opencode":"opencode", "grok":"grok", "zcode":"zcode"]
+            guard let command = commands[agent] else { return }
+            openGetStartedTerminal(agent: agent, command: command, attempt: attempt)
+            return
+        }
         if action.hasPrefix("copy-text:") {
             let text = String(action.dropFirst(10))
             guard !text.isEmpty, text.utf8.count <= 2048, !text.contains("\u{0}") else { return }
@@ -1836,7 +2035,8 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
                     }
                     self.pairingApprovalURL = approve
                     self.render("renderPairing",[["qr":qr,"expires_at":pairing["expires_at"] as? String ?? ""]])
-                    // The dashboard, normally already signed in, approves the iPhone in one click.
+                    // The dashboard, normally already signed in, approves the iPhone: the
+                    // person confirms the code there and clicks Authorize.
                     NSWorkspace.shared.open(approve)
                 case .failure(let error):
                     let code = (error as NSError).userInfo["FennecCode"] as? String ?? ""
@@ -1867,6 +2067,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             }
             return
         }
+        if action == "open-ios-app-store" { NSWorkspace.shared.open(FennecLinks.iOSAppStore); return }
         if action == "open-pairing-approval" {
             if let url = pairingApprovalURL { NSWorkspace.shared.open(url) }
             return
@@ -1884,14 +2085,104 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             }
             return
         }
-        if action.hasPrefix("update-open-url:"),let data=String(action.dropFirst(16)).data(using:.utf8),let params=(try? JSONSerialization.jsonObject(with:data)) as? [String:Any],let text=params["url"] as? String,let url=URL(string:text),url.scheme=="https",(url.host=="github.com" || url.host=="runfennec.com" || url.host=="runta.com" || url.host?.hasSuffix(".runta.com")==true || url.host=="runta.xyz" || url.host?.hasSuffix(".runta.xyz")==true) {NSWorkspace.shared.open(url);return}
+        if action.hasPrefix("update-open-url:"),let data=String(action.dropFirst(16)).data(using:.utf8),let params=(try? JSONSerialization.jsonObject(with:data)) as? [String:Any],let text=params["url"] as? String,let url=URL(string:text),url.scheme=="https",(url.host=="github.com" || url.host=="runfennec.com" || url.host=="runta.com" || url.host?.hasSuffix(".runta.com")==true || url.host=="runta.xyz" || url.host?.hasSuffix(".runta.xyz")==true || url.host=="discord.com") {NSWorkspace.shared.open(url);return}
         if action.hasPrefix("panel-height:"), let raw = Double(action.dropFirst(13)), raw.isFinite {
             setPopupHeight(CGFloat(raw))
             return
         }
         if action.hasPrefix("visible-tab:") { visibleRefreshTab = String(action.dropFirst(12)); if visibleRefreshTab == "notifications" { loadAuditLog() }; if visibleRefreshTab == "sessions" { loadRuntimes() }; if visibleRefreshTab == "computers" { loadMetrics(); loadHostMetrics(); loadTailnet(probe: true) }; pollState(); renderRefreshActivity(); return }
         if action.hasPrefix("refresh:") { visibleRefreshTab = String(action.dropFirst(8)); if visibleRefreshTab == "sessions" { loadRuntimes() } else if visibleRefreshTab == "account" { loadBilling() } else if visibleRefreshTab == "computers" { loadMetrics(); loadHostMetrics(); loadTailnet(probe: true) } else if visibleRefreshTab == "notifications" { loadAuditLog() } else { refreshAgents() }; return }
-        if action.hasPrefix("toggle-takeover:") { let agent = String(action.dropFirst(16)); mutate("takeover.set",["agent":agent,"enabled":!takeoverAgents.contains(agent)]); return }
+        if action.hasPrefix("onboarding-benchmark:") {
+            guard OnboardingBenchmark.enabled,
+                  let data = String(action.dropFirst(21)).data(using: .utf8),
+                  let value = (try? JSONSerialization.jsonObject(with: data)) as? [String:Any],
+                  let phase = value["phase"] as? String,
+                  let at = value["at_ms"] as? Double, at.isFinite,
+                  let attempt = value["attempt"] as? String, attempt.count <= 20,
+                  attempt.allSatisfy({ $0.isNumber }) else { return }
+            let phases = ["confirm", "configuring_end_dom", "configuring_end_paint_upper"] +
+                ["hidden", "step1", "choice", "configuring", "step3"].flatMap { state in ["dom", "frame", "paint_upper"].map { state + "_" + $0 } }
+            guard phases.contains(phase) else { return }
+            if phase == "confirm" { onboardingAttempt = attempt }
+            OnboardingBenchmark.record(phase, attempt: attempt, at: at)
+            if phase == "step3_paint_upper" { onboardingAttempt = "" }
+            return
+        }
+        if action.hasPrefix("telemetry-event:"), let data = String(action.dropFirst(16)).data(using: .utf8), let params = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], let event = params["event"] as? String, !event.isEmpty {
+            var payload: [String: Any] = ["client": "menubar", "event": event]
+            if let fields = params["fields"] as? [String: Any] { payload["fields"] = fields }
+            control.call("telemetry.record", payload, timeout: 5) { _ in }
+            return
+        }
+        if action.hasPrefix("toggle-takeover:") {
+            let agent = String(action.dropFirst(16))
+            let enabling = !takeoverAgents.contains(agent)
+            mutate("takeover.set",["agent":agent,"enabled":enabling]) { [weak self] success, _ in
+                if success && enabling { self?.configureDefaultLoginItem() }
+            }
+            return
+        }
+        if action.hasPrefix("enable-agent:") {
+            let agent = String(action.dropFirst(13))
+            let epoch = accountEpoch
+            OnboardingBenchmark.record("bridge_receive", attempt: onboardingAttempt)
+            viewRevision += 1
+            render("renderAgentEnableResult", [["agent":agent,"status":"pending"]])
+            control.call("takeover.set",["agent":agent,"enabled":true,"import_provider":true,"confirm_enable":true], timeout: 60) { [weak self] result in
+                guard let self, self.accountEpoch == epoch else { return }
+                OnboardingBenchmark.record("enable_reply", attempt: self.onboardingAttempt)
+                switch result {
+                case .success(let value):
+                    // The mutation reply already carries verified active agents.
+                    // Apply it now instead of waiting for the next state poll.
+                    self.viewRevision += 1
+                    if let services = value as? [String:Any], let selected = services["selected"] as? [String], let active = services["active"] as? [String] {
+                        self.takeoverAgents = Set(selected)
+                        self.render("renderTakeover", [["agents":selected,"activeAgents":services["broker_ready"] as? Bool == true ? active : [],"changing":false,"selectionKnown":true]])
+                    }
+                    self.configureDefaultLoginItem()
+                    self.render("resetNativeAccountViews")
+                    self.render("renderAgentEnableResult", [["agent":agent,"status":"configured"]])
+                    self.render("renderAgentToggleResult", [["agent":agent,"action":"enable","ok":true]])
+                case .failure(let error):
+                    let code = (error as NSError).userInfo["FennecCode"] as? String ?? "configuration_failed"
+                    NSLog("Fennec enable agent %@ failed: %@", agent, error.localizedDescription)
+                    self.render("renderAgentEnableResult", [["agent":agent,"status":code]])
+                    self.render("renderAgentToggleResult", [["agent":agent,"action":"enable","ok":false,"code":code,"error":error.localizedDescription]])
+                }
+                self.lastState = nil
+                self.pollState()
+            }
+            return
+        }
+        if action.hasPrefix("disable-agent:") {
+            let agent = String(action.dropFirst(14))
+            // FEN-1264: the row stays busy until this returns, so the result
+            // is reported either way, with the reason on failure.
+            let epoch = accountEpoch
+            viewRevision += 1
+            guard controlReady else {
+                render("renderAgentToggleResult", [["agent":agent,"action":"disable","ok":false,"code":"not_ready"]])
+                return
+            }
+            control.call("takeover.set",["agent":agent,"enabled":false,"cleanup":true], timeout: 60) { [weak self] result in
+                guard let self, self.accountEpoch == epoch else { return }
+                switch result {
+                case .success:
+                    self.loadRuntimes()
+                    self.render("resetNativeAccountViews")
+                    self.render("loadProvidersAfterChange")
+                    self.render("renderAgentToggleResult", [["agent":agent,"action":"disable","ok":true]])
+                case .failure(let error):
+                    let code = (error as NSError).userInfo["FennecCode"] as? String ?? "configuration_failed"
+                    NSLog("Fennec disable agent %@ failed: %@", agent, error.localizedDescription)
+                    self.render("renderAgentToggleResult", [["agent":agent,"action":"disable","ok":false,"code":code,"error":error.localizedDescription]])
+                }
+                self.lastState = nil
+                self.pollState()
+            }
+            return
+        }
         if action.hasPrefix("approve:") || action.hasPrefix("deny:") { let id = String(action.split(separator:":",maxSplits:1).last ?? ""); mutate("approvals.decide",["id":id,"allow":action.hasPrefix("approve:")]); return }
         for prefix in ["send-session:","read-session:","stop-session:","copy-attach:","browser-attach:","launch-agent:","select-model:","get-model:","get-agent-account:","agent-account-logout:","agent-account-cloud-sign-in:","get-local-model:","start-agent-login:","finish-agent-login:","cancel-agent-login:"] where action.hasPrefix(prefix) {
             guard let data = String(action.dropFirst(prefix.count)).data(using:.utf8),let params = (try? JSONSerialization.jsonObject(with:data)) as? [String:Any] else { return }
@@ -2003,6 +2294,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
                             self?.render(params["location"] as? String == "local" ? "renderLocalModel" : "renderNativeModels",[value])
                         }
                     }
+                    if !success { self?.render("renderModelSaveFailed",[params["agent"] as? String ?? ""]) }
                     self?.render("renderModelSaving",[false])
                 }
             case "launch-agent:":
@@ -2046,7 +2338,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             }
         case "load-billing": loadBilling(); loadMetrics()
         case "load-plan": loadPlan()
-        case "plan-payment-open": planPayment.show()
+        case "plan-payment-open": openPlanPayment()
         case "load-providers": loadProviders()
         case "provider-complete": if authorized { showPopupInForeground() }
         case "load-metrics": loadMetrics(); loadHostMetrics()
@@ -2057,22 +2349,20 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         case "open-remote-login": if let url = URL(string: "x-apple.systempreferences:com.apple.Sharing-Settings.extension") { NSWorkspace.shared.open(url) }
         case "export-logs": exportLogs()
         case "open-dashboard": if let url = URL(string: activeDashboardURL), url.scheme == "https" { NSWorkspace.shared.open(url) }
-        // Fennec plans and top-ups live on the Runta dashboard billing page.
+        // Fennec plans and top-ups live on the Runta dashboard.
         case "open-billing":
             if let base = URL(string: activeDashboardURL), base.scheme == "https" { NSWorkspace.shared.open(base.appendingPathComponent("billing")) }
+        case "open-plans":
+            if let base = URL(string: activeDashboardURL), base.scheme == "https",
+               var components = URLComponents(url: base.appendingPathComponent("usage"), resolvingAgainstBaseURL: false) {
+                components.queryItems = [URLQueryItem(name: "view", value: "plans")]
+                if let url = components.url { NSWorkspace.shared.open(url) }
+            }
         case "update-check": mutate("update.check") { [weak self] success,value in if success,let value { self?.render("renderUpdateState",[value]) } else { self?.lastState = nil; self?.pollState() } }
         case "update-download": mutate("update.download") { [weak self] success,value in if success,let value { self?.render("renderUpdateState",[value]) } else { self?.lastState = nil; self?.pollState() } }
-        case "update-install": mutate("update.install") { [weak self] success,value in if success,let value { self?.render("renderUpdateState",[value]) } else { self?.render("renderUpdateInstallFailed") } }
+        case "update-install": installReadyUpdate()
         case "retry-runtime":
-            control.call("cloud.status") { [weak self] res in
-                guard let self else { return }
-                if case .success(let val) = res, let st = val as? [String:Any], st["can_create"] as? Bool == true,
-                   let rt = st["runtime_id"] as? String, let req = st["request_id"] as? String, !rt.isEmpty, !req.isEmpty {
-                    self.mutate("cloud.create", ["confirm_runtime": rt, "request_id": req])
-                } else {
-                    self.mutate("runtime.retry")
-                }
-            }
+            recoverCloudComputer()
         case "cancel-session-read": sessionReadRevision += 1
         case "quit": quitApp()
         case "login-item:on": setLoginItem(true)
@@ -2116,11 +2406,18 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
 @main
 struct FennecMain {
     static func main() {
+        if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--platform-ui-running" {
+            exit(isInstalledUIRunning(CommandLine.arguments[2]) ? 0 : 1)
+        }
 	    if CommandLine.arguments.count==3,CommandLine.arguments[1]=="--platform-stop-ui" {
 	        exit(runStopUIAdapter(CommandLine.arguments[2]) ? 0 : 1)
 	    }
         if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--platform-login-item" {
             exit(runLoginItemAdapter(CommandLine.arguments[2]) ? 0 : 1)
+        }
+        if CommandLine.arguments.contains("--update-relaunch-fallback"),
+           isInstalledUIRunning(Bundle.main.bundleURL.path, finished: false) {
+            exit(0)
         }
         #if FENNEC_QA
         if let benchOut = ProcessInfo.processInfo.environment["FENNEC_MENUBAR_BENCH"], !benchOut.isEmpty {

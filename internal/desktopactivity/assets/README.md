@@ -16,3 +16,10 @@ audio is a uniform -4 dB gain, which brings the loudness in line with Sand Step:
 macOS notification sounds cannot play MP3, so Desktop bundles the WAV as
 `fennec-task-done.wav` and also embeds it for direct `AVAudioPlayer` fallback.
 The message notification sound setting (on by default) controls it.
+
+Every Fennec sound on macOS uses this file, including Menubar notifications,
+unless the person picks a file in Desktop Settings › Custom sound file (see
+`docs/desktop-app.md`). FEN-1152 found Macs still playing Herdr's sound because
+an old `desktop-sounds.json` named `custom-sounds/herdr-soft-pair.mp3` as
+`done`; those paths are ignored, and only the new setting chooses a file.
+Herdr's `done.mp3` was removed from this directory at the same time.

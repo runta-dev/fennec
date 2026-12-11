@@ -49,7 +49,8 @@ stereo dependency or sharp high-frequency noise is used.
 
 ## Existing playback inventory
 
-Inspected source base: `c75924b7` (2026-12-03).
+Inspected source base: `c75924b7` (2026-12-03). Historical: since FEN-1152,
+`done.mp3` is deleted and `desktop-sounds.json` custom paths are ignored.
 
 - Shared default: `internal/desktopactivity/assets/done.mp3`.
 - Desktop: `desktop/src/sound.rs` embeds that file in `DEFAULT_SOUND`.
@@ -60,9 +61,9 @@ Inspected source base: `c75924b7` (2026-12-03).
   Settings are read from `desktop-sounds.json`; `message` / `done` paths can
   override the asset. `desktop/src/app/main_channel.rs` gates incoming sounds.
 - iOS: `ios/project.yml` includes the same shared `done.mp3` as a bundle
-  resource. `ios/Fennec/Projects/NotificationSound.swift` prewarms and plays it
+  resource. `ios/Fennec/Workspaces/NotificationSound.swift` prewarms and plays it
   through `AVAudioPlayer` with an ambient, mix-with-others audio session.
-  `ios/Fennec/Projects/RoutinesView.swift` calls `playIfNeeded`.
+  `ios/Fennec/Workspaces/RoutinesView.swift` calls `playIfNeeded`.
 - Both direct players skip approximately 38 ms of leading silence in the old
   MP3. Do not carry that skip over to these WAVs, which begin immediately.
 - FEN-550 established `notify=true` gating; later delivery behavior includes

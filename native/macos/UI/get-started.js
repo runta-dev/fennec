@@ -29,7 +29,17 @@
   const lastTrue = {};
   let holdTimer = null;
   let lastActive = [];
-  let preparedBefore = false;
+  let sessionServiceReady = false;
+  let discovery = 'loading';
+  let waitingFor = '';
+  let waitTimer = null;
+  let waitExpired = false;
+  let waitStarted = 0;
+  let waitStage = '';
+  let enableResult = null;
+  window.renderAgentEnableResult = value => { enableResult = value; trackWait(''); render(); };
+  // The agent step 2 is configuring.
+  let pendingShown = null;
   let coverage = null; // last renderTerminalCoverage reply
   let coverageAsked = 0;
   let coverageKey = '';
@@ -39,6 +49,17 @@
   // What the card last showed. The panel re-renders every few seconds (the
   // session list), and rebuilding unchanged content made the card flash.
   let shown = '';
+  const reportedSteps = new Set();
+  let autoExpandedStep2 = false;
+  let lastStep2Ready = false;
+  let lastStep2Running = false;
+  const reportOnboardingStep = (stepName, agentId) => {
+    if (reportedSteps.has(stepName)) return;
+    reportedSteps.add(stepName);
+    const fields = { step: stepName };
+    if (agentId) fields.agent = typeof window.telemetryAgentId === 'function' ? window.telemetryAgentId(agentId) : agentId;
+    window.emitTelemetryEvent?.('onboarding_step', fields);
+  };
 
   const el = (tag, cls, text) => { const node = document.createElement(tag); if (cls) node.className = cls; if (text !== undefined) node.textContent = text; return node; };
   const code = text => el('code', 'gs-code', text);
@@ -58,16 +79,33 @@
     return true;
   };
 
-  // Installed agents the cloud computer can run, Codex and Claude Code first.
+  // Installed agents the cloud computer can run, Codex CLI -> Claude Code -> Antigravity CLI first.
   const candidates = () => {
-    const order = ['codex', 'claude'];
+    const order = ['codex', 'claude', 'agy'];
     return (typeof detectedAgents === 'undefined' ? [] : detectedAgents)
       .filter(a => a.installed && a.cloudSupported && a.id !== 'codex-desktop')
       .sort((a, b) => ((order.indexOf(a.id) + 1) || 9) - ((order.indexOf(b.id) + 1) || 9));
   };
+  // Keep the checklist focused on the preferred CLIs without hiding other
+  // enabled agents from completion evidence or changing the Agents tab.
+  const agentChoices = () => {
+    const installed = candidates();
+    const preferred = installed.filter(a => ['codex', 'claude', 'agy'].includes(a.id));
+    return preferred.length ? preferred : installed;
+  };
+  const preferredAgent = () => agentChoices()[0] || null;
+  const openPreferredAgent = () => {
+    const target = preferredAgent();
+    if (target && typeof window.openAgentDetail === 'function') window.openAgentDetail(target.id, 'cloud');
+    else if (typeof window.openAgentsTab === 'function') window.openAgentsTab();
+  };
   const activeAgents = () => candidates().filter(a => activeTakeoverAgents.has(a.id));
-  const hasSession = ids => (typeof lastSessionTerminals === 'undefined' ? [] : lastSessionTerminals)
-    .some(t => t.state === 'live' && ids.includes(t.labels?.['fennec.agent'] || t.agent));
+  const liveSessionAgent = ids => {
+    const found = (typeof lastSessionTerminals === 'undefined' ? [] : lastSessionTerminals)
+      .find(t => t.state === 'live' && ids.includes(t.labels?.['fennec.agent'] || t.agent));
+    return found ? (found.labels?.['fennec.agent'] || found.agent || '') : '';
+  };
+  const hasSession = ids => !!liveSessionAgent(ids);
 
   function requestCoverage(force, active = activeAgents()) {
     const key = active.map(a => a.id).sort().join(',');
@@ -77,7 +115,7 @@
     send(force ? 'terminal-coverage-force' : 'terminal-coverage');
   }
 
-  function step(n, title, done, current, body) {
+  function step(n, title, done, current, body, showBody = current) {
     const row = el('li', 'gs-step' + (done ? ' done' : '') + (current ? ' current' : ''));
     const mark = el('span', 'gs-mark', done ? '' : String(n));
     mark.setAttribute('aria-hidden', 'true');
@@ -85,14 +123,110 @@
     const main = el('div', 'gs-main');
     const head = el('div', 'gs-title', title);
     main.append(head);
-    if (current && body) main.append(body);
+    if (showBody && body) main.append(body);
     row.append(mark, main);
     return row;
   }
 
-  function stepAgents(ready) {
+  function trackWait(reason) {
+    const stage = reason === 'cloud' ? window.fennecPreparationStage || '' : '';
+    if (reason === waitingFor && stage === waitStage) return;
+    if (waitTimer) clearTimeout(waitTimer);
+    if (reason !== waitingFor) waitStarted = Date.now();
+    waitingFor = reason;
+    waitStage = stage;
+    waitExpired = false;
+    // Cold allocation and first installation took 26–32s on Jarvis. A
+    // progressing startup is not a failure at 30s: bound stalls and total time.
+    const delay = reason === 'cloud' ? Math.max(0, Math.min(60_000, 180_000 - (Date.now() - waitStarted))) : 30_000;
+    waitTimer = reason ? setTimeout(() => { waitTimer = null; waitExpired = true; render(); }, delay) : null;
+  }
+
+  function agentProblem(status) {
+    return ({
+      login_required: '[[i18n:ui.sign_in_again_to_continue_setup]]',
+      credentials_required: '[[i18n:ui.sign_in_to_the_agents_you_want_to_use_on_your_mac_then_retry]]',
+      provider_import_unsupported: '[[i18n:ui.agent_toggle_import_unsupported]]',
+      credentials_unavailable: '[[i18n:ui.sign_in_to_the_agents_you_want_to_use_on_your_mac_then_retry]]',
+      model_selection_required: '[[i18n:ui.choose_a_model]]',
+      model_unavailable: '[[i18n:ui.choose_a_model]]',
+      model_authentication_required: '[[i18n:ui.model_credentials_expired_sign_in_again]]',
+      model_access_denied: '[[i18n:ui.model_access_denied_check_your_provider_s_limits]]',
+      not_ready: '[[i18n:ui.cloud_computer_is_not_ready]]',
+    })[status] || '[[i18n:ui.model_configuration_failed]]';
+  }
+
+  function preparationNote() {
+    const messages = {
+      starting: '[[i18n:ui.starting_cloud_computer]]',
+      connecting: '[[i18n:ui.connecting_to_cloud_computer]]',
+      installing_session_service: '[[i18n:ui.preparing_session_service]]',
+      migrating_credentials: '[[i18n:ui.migrating_model_credentials]]',
+      starting_magpie: '[[i18n:ui.starting_model_gateway]]',
+      configuring_routes: '[[i18n:ui.finishing_cloud_computer_setup]]',
+      offline: '[[i18n:ui.offline_waiting_for_network]]',
+      failed: '[[i18n:ui.environment_preparation_failed]]',
+      disabled: '[[i18n:ui.cloud_computer_is_not_ready]]',
+      unreachable: '[[i18n:ui.cant_reach_cloud_computer]]',
+      credentials_required: '[[i18n:ui.sign_in_again_to_continue_setup]]',
+    };
+    return messages[window.fennecPreparationStage] || '[[i18n:ui.gs_preparing]]';
+  }
+
+  // The person only picks an agent: Confirm configures that agent's default
+  // model by itself (enable_cloud_agent.go), so step 2 never lists models
+  // (FEN-1265, 17:48). A model problem left after Confirm means the cloud has
+  // no model from this sign-in: say so and import the Mac's sign-in again.
+  // model_unavailable comes after a confirmed import whose models were not
+  // listed in time (FEN-1285): say the import worked and when to try again.
+  function noModelBody(agent, failed) {
     const body = el('div', 'gs-body');
-    const found = candidates();
+    const copy = failed === 'model_unavailable' ? '[[i18n:ui.cloud_models_pending_import]]' : '[[i18n:ui.cloud_models_empty_import]]';
+    const note = el('p', 'gs-note', translate(copy).replace(/\{agent\}/g, agent.name.split(' / ')[0]));
+    note.setAttribute('role', 'alert');
+    const fix = el('button', 'gs-fix', '[[i18n:ui.import_from_this_mac]]'); fix.type = 'button';
+    fix.onclick = () => { trackWait(''); window.toggleAgentRunInCloud?.(agent, { confirm: true }); render(); };
+    body.append(note, fix);
+    return body;
+  }
+
+  function waitingBody(waiting, failed) {
+    if (waiting === 'configuration' && pendingShown && ['model_unavailable', 'model_selection_required', 'consent_required'].includes(failed)) {
+      return noModelBody(pendingShown, failed);
+    }
+    const body = el('div', 'gs-body');
+    if (waiting) {
+      const problem = failed || waitExpired;
+      const message = waiting === 'configuration' && typeof failed === 'string' ? agentProblem(failed) : waitExpired && !failed ? '[[i18n:ui.gs_wait_timed_out]]'
+        : waiting === 'agents' ? (failed ? '[[i18n:ui.gs_agents_failed]]' : '[[i18n:ui.gs_detecting_agents]]')
+        : waiting === 'configuration' ? (failed ? '[[i18n:ui.model_configuration_failed]]' : '[[i18n:ui.configuring_agent_models]]')
+        : waiting === 'selection' ? '[[i18n:ui.gs_loading_selection]]' : preparationNote();
+      const note = el('p', 'gs-note' + (problem ? '' : ' loading-shimmer'), message);
+      note.setAttribute('role', problem ? 'alert' : 'status');
+      body.append(note);
+      body.setAttribute('aria-busy', String(!problem));
+      if (problem) {
+        const retry = el('button', 'gs-fix', '[[i18n:ui.retry]]');
+        retry.type = 'button';
+        retry.onclick = () => {
+          trackWait('');
+          if (waiting === 'agents') discovery = 'loading';
+          if (waiting === 'configuration') {
+            const agent = candidates().find(a => a.id === enableResult?.agent) || candidates().find(a => takeoverAgents.has(a.id));
+            if (agent) window.toggleAgentRunInCloud?.(agent, {confirm: true});
+          } else send(waiting === 'agents' ? 'refresh:agents' : 'retry-runtime');
+          render();
+        };
+        body.append(retry);
+      }
+    }
+    return body;
+  }
+
+  function stepAgents(waiting, failed) {
+    const body = waitingBody(waiting, failed);
+    const found = agentChoices();
+    if (waiting && (!found.length || waiting === 'agents')) return body;
     if (!found.length) {
       body.append(el('p', 'gs-note', "[[i18n:ui.gs_install_an_agent]]"));
       const links = el('div', 'gs-links');
@@ -104,44 +238,94 @@
       body.append(links);
       return body;
     }
-    body.append(el('p', 'gs-note', "[[i18n:ui.gs_pick_an_agent]]"));
+    if (!waiting) body.append(el('p', 'gs-note', "[[i18n:ui.gs_pick_an_agent]]"));
     const chips = el('div', 'gs-chips');
     for (const agent of found) {
       const chip = el('button', 'gs-chip'); chip.type = 'button';
-      const icon = el('img'); icon.alt = ''; icon.src = 'icons/' + agent.icon; icon.draggable = false;
+      const icon = typeof window.createAgentIcon === 'function'
+        ? window.createAgentIcon(agent.icon)
+        : Object.assign(el('img', 'agent-icon'), { alt: '', src: 'icons/' + agent.icon, draggable: false });
       const name = el('span', '', agent.name.split(' / ')[0]);
       chip.append(icon, name);
       const route = routeResults.get(agent.id);
       const selected = takeoverAgents.has(agent.id);
-      if (!ready) { chip.disabled = true; chip.title = "[[i18n:ui.gs_wait_for_cloud]]"; }
-      else if (route && ['credentials_required', 'credentials_unavailable'].includes(route.status) && typeof window.startAgentLogin === 'function') {
-        chip.append(el('span', 'gs-chip-note', "[[i18n:ui.gs_sign_in]]"));
-        chip.title = "[[i18n:ui.gs_no_sign_in_to_copy]]";
-        chip.onclick = () => window.startAgentLogin(agent.id);
-      } else if (selected && route && ['model_selection_required', 'model_unavailable'].includes(route.status) && typeof window.openAgentDetail === 'function') {
-        // Without a model the agent never connects: point at its model picker
-        // instead of saying Connecting… forever (FEN-596).
-        chip.append(el('span', 'gs-chip-note', "[[i18n:ui.choose_a_model]]"));
-        chip.onclick = () => window.openAgentDetail(agent.id);
-      } else if (selected) {
-        chip.disabled = true; chip.append(el('span', 'gs-chip-note', "[[i18n:ui.gs_connecting]]"));
-      } else {
-        chip.disabled = takeoverChanging || !takeoverSelectionKnown;
-        chip.onclick = () => send('toggle-takeover:' + agent.id);
-      }
+      chip.disabled = takeoverChanging || !takeoverSelectionKnown;
+      chip.onclick = () => window.toggleAgentRunInCloud?.(agent, {confirm: true});
       chips.append(chip);
     }
     body.append(chips);
     return body;
   }
 
+  let terminalLaunch = {agent: '', state: '', text: '', attempt: ''};
+  let terminalAnimation = null;
+  // FEN-1316: one random ID per Open in Terminal click. It rides on the
+  // click's submit and on the terminal's opened/failed receipt as run_id, and
+  // reaches the cloud session this click starts, so the four can be joined.
+  const validAttempt = id => typeof id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id);
+  const newAttempt = () => {
+    try { const id = crypto.randomUUID().toLowerCase(); return validAttempt(id) ? id : ''; } catch { return ''; }
+  };
+  const terminalEvent = (agent, action, attempt, extra = {}) => window.emitTelemetryEvent?.('onboarding_action', {
+    step: 'first_cloud_session', action, agent: window.telemetryAgentId?.(agent) || agent,
+    ...(validAttempt(attempt) ? {run_id: attempt} : {}), ...extra,
+  });
+  function openTerminal(agent) {
+    if (['typing', 'opening', 'opened'].includes(terminalLaunch.state)) return;
+    const attempt = newAttempt();
+    terminalEvent(agent.id, 'submit', attempt);
+    terminalLaunch = {agent: agent.id, state: 'typing', text: '', attempt};
+    render();
+    const command = commandOf(agent.id);
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let index = 0;
+    const advance = () => {
+      if (!authorized || !activeTakeoverAgents.has(agent.id)) {
+        clearTimeout(terminalAnimation); terminalLaunch = {agent:'', state:'', text:'', attempt:''}; render(); return;
+      }
+      if (index < command.length && !reduced) {
+        terminalLaunch.text = command.slice(0, ++index);
+        const preview = card.querySelector('.gs-open-terminal');
+        if (preview) preview.textContent = terminalLaunch.text;
+        terminalAnimation = setTimeout(advance, 65);
+        return;
+      }
+      terminalLaunch.text = command + ' ↵';
+      terminalLaunch.state = 'opening';
+      render();
+      terminalAnimation = setTimeout(() => send('get-started-terminal:' + agent.id + (attempt ? ':' + attempt : '')), reduced ? 0 : 180);
+    };
+    advance();
+  }
+  window.renderGetStartedTerminal = value => {
+    if (!value || value.agent !== terminalLaunch.agent) return;
+    terminalLaunch.state = ['opened', 'denied'].includes(value.status) ? value.status : 'failed';
+    const attempt = validAttempt(value.attempt) ? value.attempt : terminalLaunch.attempt;
+    // The receipt says only that the system terminal opened the command; the
+    // first_cloud_session milestone still needs a live cloud session.
+    if (terminalLaunch.state === 'opened') { if (attempt) terminalEvent(value.agent, 'success', attempt); }
+    else terminalEvent(value.agent, 'failed', attempt, {error: value.status === 'denied' ? 'refused' : 'unavailable'});
+    render();
+  };
+
   function stepTerminal(active) {
     const body = el('div', 'gs-body');
-    body.append(el('p', 'gs-note', "[[i18n:ui.gs_open_new_terminal]]"));
-    for (const agent of active) {
-      const line = el('div', 'gs-command');
-      line.append(code(commandOf(agent.id)), copyButton(commandOf(agent.id)));
-      body.append(line);
+    const preferred = active[0];
+    if (preferred) {
+      const launch = el('button', 'gs-open-terminal', "[[i18n:ui.gs_open_terminal]]");
+      launch.type = 'button';
+      launch.disabled = ['typing', 'opening', 'opened'].includes(terminalLaunch.state);
+      launch.onclick = () => openTerminal(preferred);
+      if (['typing', 'opening'].includes(terminalLaunch.state)) launch.textContent = terminalLaunch.text || '…';
+      const controls = el('div', 'gs-launch'); controls.append(launch); body.append(controls);
+      if (terminalLaunch.state) {
+        const message = terminalLaunch.state === 'denied' ? "[[i18n:ui.gs_terminal_denied]]"
+          : terminalLaunch.state === 'failed' ? "[[i18n:ui.gs_terminal_failed]]"
+          : terminalLaunch.state === 'opened' ? "[[i18n:ui.gs_terminal_opened]]" : "[[i18n:ui.gs_terminal_opening]]";
+        const status = el('p', 'gs-note gs-launch-status', translate(message).replace('{command}', commandOf(preferred.id)));
+        status.setAttribute('role', ['denied','failed'].includes(terminalLaunch.state) ? 'alert' : 'status');
+        body.append(status);
+      }
     }
     if (checking && !coverage) { body.append(el('p', 'gs-note gs-checking', "[[i18n:ui.gs_checking_terminal]]")); return body; }
     if (!coverage || coverage.error) return body;
@@ -176,29 +360,54 @@
   function render() {
     const signedIn = typeof authorized !== 'undefined' && authorized;
     const selectionKnown = typeof takeoverSelectionKnown !== 'undefined' && takeoverSelectionKnown;
-    if (!signedIn) for (const name of Object.keys(lastTrue)) delete lastTrue[name];
-    if (!signedIn || !prefs.known || prefs.hidden || (prefs.done && !finishing)) { card.hidden = true; shown = ''; return; }
+    if (!signedIn) {
+      sessionServiceReady = false;
+      enableResult = null;
+      clearTimeout(terminalAnimation);
+      terminalLaunch = {agent:'', state:'', text:''};
+      autoExpandedStep2 = false;
+      reportedSteps.clear();
+      for (const name of Object.keys(lastTrue)) delete lastTrue[name];
+    } else {
+      reportOnboardingStep('signed_in');
+    }
+    if (!signedIn || !prefs.known || prefs.hidden || (prefs.done && !finishing)) { trackWait(''); card.hidden = true; shown = ''; return; }
     // Keep the confirmed completion view stable until its short display ends.
     if (prefs.done && finishing) return;
-    // A cloud computer prepared before counts as ready while Fennec checks it
-    // again after launch, so the agents show at once instead of seconds later.
-    // Not while Runta reports it is not running yet (stage "starting": being
-    // created, started or resumed): the dashboard would say Creating while
-    // the card said ready (FEN-25). That stage is definite, so it does not
-    // wait out the hold either.
+    // Both steps use current runtime evidence. A saved preparation checkpoint
+    // cannot establish that this cloud computer can accept an agent now.
     const stage = window.fennecPreparationStage || '';
-    const ready = held('ready', stage === 'agents_installed'
-      || (preparedBefore && !['starting', 'failed', 'offline', 'disabled', 'credentials_required'].includes(stage)),
-      stage !== 'starting');
+    const preparationFailed = ['failed', 'offline', 'disabled', 'credentials_required', 'unreachable'].includes(stage);
+    const ready = !preparationFailed && !['allocating', 'starting'].includes(stage)
+      && sessionServiceReady;
     const activeNow = activeAgents();
     // Only an agent that is still selected keeps step 2: removing it is the
     // user's choice, not a refresh.
     const stillSelected = lastActive.filter(a => takeoverAgents.has(a.id) && candidates().some(c => c.id === a.id));
-    const running = held('running', activeNow.length > 0, stillSelected.length > 0);
+    const running = held('running', ready && activeNow.length > 0, ready && stillSelected.length > 0);
     if (activeNow.length) lastActive = activeNow;
     const active = activeNow.length ? activeNow : (running ? stillSelected : []);
-    const started = running && held('started', hasSession(active.map(a => a.id)));
+    const sessionAgent = running ? liveSessionAgent(active.map(a => a.id)) : '';
+    const started = running && held('started', !!sessionAgent);
+    lastStep2Ready = ready;
+    lastStep2Running = running;
+    if (ready) reportOnboardingStep('cloud_ready');
+    if (running && active[0]) reportOnboardingStep('agent_enabled', active[0].id);
+    if (started) reportOnboardingStep('first_cloud_session', sessionAgent || active[0]?.id || '');
     const doneCount = [ready, running, started].filter(Boolean).length;
+    // A saved location is not an operation the person just started. Until
+    // Confirm, step 2 offers agent choices while background restoration runs.
+    const pendingAgent = candidates().find(agent => agent.id === enableResult?.agent && enableResult.status !== 'configured');
+    const waiting = !ready ? 'cloud' : running ? ''
+      : !candidates().length && discovery !== 'loaded' ? 'agents'
+      : !selectionKnown ? 'selection' : pendingAgent ? 'configuration' : '';
+    pendingShown = pendingAgent || null;
+    const routeStatus = pendingAgent && (enableResult?.agent === pendingAgent.id && enableResult.status !== 'configured'
+      ? enableResult.status : routeResults.get(pendingAgent.id)?.status);
+    const failed = waiting === 'agents' ? discovery === 'failed'
+      : waiting === 'configuration' ? (routeStatus && !['pending', 'configured', 'configuring'].includes(routeStatus) ? routeStatus : false)
+      : waiting === 'cloud' && preparationFailed;
+    trackWait(waiting);
     if (running && !started) requestCoverage(false, active);
     // Before the key, so starting the timer does not rebuild the card.
     if (doneCount === 3) {
@@ -212,9 +421,9 @@
     const coverageShown = !coverage ? null : coverage.error ? 'error'
       : [active.map(a => coverage.agents?.[a.id]?.coverage || ''), coverage.snippet || ''];
     const key = JSON.stringify({
-      ready, doneCount, finishing: !!finishing, checking: checking && !coverage, fixing, coverage: coverageShown,
+      terminalLaunch: [terminalLaunch.agent, terminalLaunch.state], ready, doneCount, waiting, failed, waitExpired, stage: waiting === 'cloud' ? stage : '', finishing: !!finishing, checking: checking && !coverage, fixing, coverage: coverageShown,
       active: active.map(a => a.id),
-      changing: takeoverChanging, known: selectionKnown,
+      changing: takeoverChanging, known: selectionKnown, noModels: !!window.cloudModelsMissing?.(),
       agents: candidates().map(a => [a.id, a.name, a.icon, takeoverAgents.has(a.id), routeResults.get(a.id)?.status || '']),
     });
     if (key === shown && !card.hidden) return;
@@ -232,21 +441,21 @@
     progress.setAttribute('aria-hidden', 'true');
     for (let i = 0; i < 3; i++) progress.append(el('span', i < doneCount ? 'on' : ''));
     const steps = el('ol', 'gs-steps');
-    const prep = el('div', 'gs-body');
-    prep.append(el('p', 'gs-note', "[[i18n:ui.gs_preparing]]"));
+    const prep = !ready ? waitingBody('cloud', failed) : null;
+    const step2Row = step(2, "[[i18n:ui.gs_run_on_cloud]]", running, ready && !running, ready && !running ? stepAgents(waiting, failed) : null);
+    if (ready && !running) {
+      const step2Title = step2Row.querySelector('.gs-title');
+      if (step2Title) {
+        step2Title.style.cursor = 'pointer';
+        step2Title.onclick = () => openPreferredAgent();
+      }
+    }
     steps.append(
       step(1, "[[i18n:ui.gs_cloud_ready]]", ready, !ready, prep),
-      step(2, "[[i18n:ui.gs_run_on_cloud]]", running, ready && !running, stepAgents(ready)),
-      step(3, "[[i18n:ui.gs_start_from_terminal]]", started, running && !started, stepTerminal(active)),
+      step2Row,
+      step(3, active[0] ? translate("[[i18n:ui.gs_start_agent_from_terminal]]").replace('{agent}', active[0].name.split(' / ')[0].replace(/ CLI$/, '')) : "[[i18n:ui.gs_start_from_terminal]]", started, running && !started, stepTerminal(active)),
     );
     card.append(head, progress, steps);
-    // A fresh cloud computer (no agent has run on it yet) can start from a
-    // backup of the old one instead (THI-188).
-    if (!running && typeof window.openArchiveImport === 'function') {
-      const restore = el('button', 'gs-secondary', "[[i18n:ui.gs_import_backup]]"); restore.type = 'button';
-      restore.onclick = () => window.openArchiveImport();
-      card.append(restore);
-    }
     if (doneCount === 3) card.append(el('p', 'gs-finished', "[[i18n:ui.gs_detach_hint]]"));
     card.hidden = false;
   }
@@ -259,11 +468,38 @@
   for (const name of ['renderAgents', 'renderTakeover', 'renderHerdrSessions', 'renderRouteResults', 'renderAuthorized', 'renderSignedOut']) after(name);
   const preparation = window.renderPreparation;
   if (typeof preparation === 'function') {
-    window.renderPreparation = state => { const out = preparation(state); preparedBefore = state?.prepared_before === 'true'; render(); return out; };
+    window.renderPreparation = state => {
+      const out = preparation(state);
+      sessionServiceReady = state?.session_service_ready === 'true' || state?.session_service_ready === true;
+      render();
+      return out;
+    };
   }
+  window.onAgentsTabOpened = () => {
+    if (autoExpandedStep2 || !lastStep2Ready || lastStep2Running || prefs.done || prefs.hidden) return;
+    if (typeof expandedAgent !== 'undefined' && expandedAgent) return;
+    const target = preferredAgent();
+    if (!target) return;
+    autoExpandedStep2 = true;
+    window.openAgentDetail?.(target.id, 'cloud');
+  };
+  window.renderAgentDiscovery = state => { discovery = state; render(); };
   const preferences = window.renderPreferences;
+  let onboardingRuntime = null;
   window.renderPreferences = value => {
     preferences(value);
+    // A different cloud computer is a new installation (FEN-1264): forget
+    // this card's progress and take done/hidden as the daemon reset them.
+    const runtime = value?.onboarding_runtime_id || '';
+    if (runtime && onboardingRuntime !== null && runtime !== onboardingRuntime) {
+      prefs.done = false; prefs.hidden = false;
+      delete saving.get_started_done; delete saving.get_started_hidden;
+      for (const name of Object.keys(lastTrue)) delete lastTrue[name];
+      lastActive = []; enableResult = null; autoExpandedStep2 = false; reportedSteps.clear();
+      if (finishing) { clearTimeout(finishing); finishing = null; }
+      shown = '';
+    }
+    if (runtime) onboardingRuntime = runtime;
     prefs.known = true;
     // A value this card saved wins until the preferences echo it back.
     for (const [name, field] of [['hidden', 'get_started_hidden'], ['done', 'get_started_done']]) {

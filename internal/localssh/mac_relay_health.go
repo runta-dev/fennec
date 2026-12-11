@@ -77,7 +77,7 @@ func (u *macUpstream) probeHealth(data *ssh.Client, ended <-chan struct{}) bool 
 		}
 		go func() {
 			if attempt > 0 {
-				fresh, err := u.dialSSH(ctx)
+				fresh, err := u.dialSSH(withRelayDialRole(ctx, relayDialHealth))
 				if err != nil {
 					result <- err
 					return

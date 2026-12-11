@@ -1080,7 +1080,7 @@ impl FennecWindow {
     /// starter, with Fennec's icon, and the last project can't be deleted),
     /// so this only shows while the board loads; there is no "create your
     /// first project" page.
-    pub(super) fn no_project(&self, _window: &Window, _cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn no_project(&self, _window: &Window, cx: &mut Context<Self>) -> AnyElement {
         v_flex()
             .id("no-project")
             .flex_1()
@@ -1091,6 +1091,7 @@ impl FennecWindow {
             .justify_center()
             .gap(px(12.0))
             .on_mouse_down(MouseButton::Left, ui::drag_titlebar)
+            .children(self.credit_notice(cx))
             // FEN-1084: no "Loading…" words: the sidebar's skeleton rows say
             // it, and the channel's skeleton stands here.
             .child(no_project_skeleton())

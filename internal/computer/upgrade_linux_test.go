@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fennec/internal/board"
 	"fennec/internal/terminalstream"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -422,5 +424,105 @@ func TestWatchSharedAutomaticallyRelaunchesOnUnexpectedExit(t *testing.T) {
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("timed out waiting for automatic browser relaunch")
+	}
+	// The recovery goroutine still saves the session state and logs under
+	// Home after startSession returns; let it finish before TempDir cleanup.
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		service.mu.Lock()
+		busy := service.relaunching
+		service.mu.Unlock()
+		if !busy {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("automatic relaunch did not finish")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func TestProbeRFBAcceptsValidNoneHandshake(t *testing.T) {
+	sock := filepath.Join(t.TempDir(), "vnc.sock")
+	listener, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+
+	done := make(chan error, 1)
+	go func() {
+		conn, err := listener.Accept()
+		if err != nil {
+			done <- err
+			return
+		}
+		defer conn.Close()
+		if _, err := conn.Write([]byte("RFB 003.008\n")); err != nil {
+			done <- err
+			return
+		}
+		ver := make([]byte, 12)
+		if _, err := io.ReadFull(conn, ver); err != nil {
+			done <- err
+			return
+		}
+		// Offer 1 security type: None (1).
+		if _, err := conn.Write([]byte{1, 1}); err != nil {
+			done <- err
+			return
+		}
+		sel := make([]byte, 1)
+		if _, err := io.ReadFull(conn, sel); err != nil {
+			done <- err
+			return
+		}
+		// SecurityResult: OK (0).
+		if _, err := conn.Write([]byte{0, 0, 0, 0}); err != nil {
+			done <- err
+			return
+		}
+		// ClientInit (shared=1).
+		clientInit := make([]byte, 1)
+		if _, err := io.ReadFull(conn, clientInit); err != nil {
+			done <- err
+			return
+		}
+		// ServerInit header (24 bytes, nameLen=0).
+		_, err = conn.Write(make([]byte, 24))
+		done <- err
+	}()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if err := probeRFB(ctx, sock); err != nil {
+		t.Fatalf("probeRFB returned unexpected error: %v", err)
+	}
+	if err := <-done; err != nil {
+		t.Fatalf("fake rfb server error: %v", err)
+	}
+}
+
+func TestProbeRFBRejectsBlacklistedServer(t *testing.T) {
+	sock := filepath.Join(t.TempDir(), "vnc.sock")
+	listener, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+
+	go func() {
+		conn, err := listener.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		_, _ = conn.Write([]byte("RFB 003.003\n\x00\x00\x00\x00\x00\x00\x00\x1aToo many security failures"))
+	}()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if err := probeRFB(ctx, sock); err == nil {
+		t.Fatal("expected probeRFB to reject blacklisted Xtigervnc server")
 	}
 }

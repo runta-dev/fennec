@@ -45,7 +45,12 @@ func (t *Transport) DialSocket(ctx context.Context, target, device string) (net.
 	}
 	id := hex.EncodeToString(nonce[:])
 	diag := newSocketDiagnostics(id)
-	session, err := t.Launch(Frame{Type: "socket", ID: id, Target: target, Message: device})
+	frame := Frame{Type: "socket", ID: id, Target: target, Message: device}
+	largeScreen := target == SocketComputer && t.Supports(CapabilityScreenWindow)
+	if largeScreen {
+		frame.Features = append(frame.Features, CapabilityScreenWindow)
+	}
+	session, err := t.Launch(frame)
 	if err != nil {
 		return nil, err
 	}
@@ -90,6 +95,9 @@ func (t *Transport) DialSocket(ctx context.Context, target, device string) (net.
 	life, cancel := context.WithCancel(context.Background())
 	window := NewCreditWindow()
 	received := newSocketBuffer()
+	if largeScreen {
+		received.maximum = screenWindow
+	}
 	stop := context.AfterFunc(life, func() { window.Close(); received.close(net.ErrClosed); remote.Close() })
 	conn := &socketConn{Conn: local, cancel: cancel, diag: diag}
 	var workers sync.WaitGroup
@@ -225,17 +233,20 @@ type socketBuffer struct {
 	data    bytes.Buffer
 	changed chan struct{}
 	err     error
+	maximum int
 }
 
-func newSocketBuffer() *socketBuffer { return &socketBuffer{changed: make(chan struct{})} }
-func (b *socketBuffer) notify()      { close(b.changed); b.changed = make(chan struct{}) }
+func newSocketBuffer() *socketBuffer {
+	return &socketBuffer{changed: make(chan struct{}), maximum: Window}
+}
+func (b *socketBuffer) notify() { close(b.changed); b.changed = make(chan struct{}) }
 func (b *socketBuffer) push(data []byte) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.err != nil {
 		return b.err
 	}
-	if len(data) > Window-b.data.Len() {
+	if len(data) > b.maximum-b.data.Len() {
 		return fmt.Errorf("socket receive window exceeded")
 	}
 	b.data.Write(data)

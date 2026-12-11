@@ -36,7 +36,7 @@ func IsFennecRuntime(r Runtime) bool {
 	return p == PurposeShared || p == PurposeIsolated
 }
 
-// Legacy Fennec runtime shape without a plan: 2-8 vCPU, 4-16 GiB memory, 100 GiB disk. An
+// Legacy Fennec runtime shape without a plan: 2-8 vCPU, 4-16 GiB memory, 50 GiB disk. An
 // idle machine holds 2 vCPU and 4 GiB and bursts with its load up to the
 // limits. SharedRuntimeMaxVCPUs is sent as limits.vcpus; an API that predates
 // dynamic vCPU rejects that field, so creation falls back to a fixed
@@ -47,7 +47,7 @@ const (
 	SharedRuntimeMaxVCPUs          = 8
 	SharedRuntimeBaselineMemoryMiB = 4096
 	SharedRuntimeMaxMemoryMiB      = 16384
-	SharedRuntimeDiskGiB           = 100
+	SharedRuntimeDiskGiB           = 50
 
 	// fixedSharedRuntimeVCPUs sizes a runtime on an API without dynamic vCPU,
 	// and is the baseline of runtimes created with the earlier 4-8 vCPU
@@ -340,7 +340,7 @@ func (c *Client) EnsureShared(ctx context.Context) (Runtime, error) {
 	var terminalIDs []string
 	for _, r := range runtimes {
 		if r.Owner == user && r.Environment["FENNEC_PURPOSE"] == "shared-v1" {
-			if r.Status == "deleted" || r.Status == "deleting" || r.Status == "error" || r.Status == "failed" || r.Status == "crashed" {
+			if r.Status == "deleted" || r.Status == "deleting" || r.Status == "crashed" {
 				if r.ID != "" {
 					terminalIDs = append(terminalIDs, r.ID)
 				}
@@ -356,6 +356,9 @@ func (c *Client) EnsureShared(ctx context.Context) (Runtime, error) {
 		if matches[0].ID == "" {
 			return Runtime{}, fmt.Errorf("Fennec runtime response is missing identity")
 		}
+		if matches[0].Status == "failed" || matches[0].Status == "error" {
+			return matches[0], nil
+		}
 		return c.reconcileSharedResources(ctx, matches[0], user), nil
 	}
 	baseSeed := "fennec/shared-v1/" + user
@@ -365,7 +368,7 @@ func (c *Client) EnsureShared(ctx context.Context) (Runtime, error) {
 			seed += "/after-" + gen
 		}
 	}
-	if len(terminalIDs) > 0 {
+	if seed == baseSeed && len(terminalIDs) > 0 {
 		seed += "/skip-" + strings.Join(terminalIDs, ",")
 	}
 	created, err := c.createShared(ctx, user, seed)
@@ -409,7 +412,9 @@ func (c *Client) EnsureShared(ctx context.Context) (Runtime, error) {
 // createShared POSTs the shared runtime, newest API shape first (see
 // sharedCreateIntents). The Idempotency-Key digests seed and body, so retries
 // of one logical creation reuse it.
-func (c *Client) createShared(ctx context.Context, user, seed string) (Runtime, error) {
+func (c *Client) createShared(ctx context.Context, user, seed string) (_ Runtime, resultErr error) {
+	done := telemetry.BeginOnboarding("allocating", "")
+	defer func() { done(resultErr) }()
 	var response struct {
 		Data Runtime `json:"data"`
 	}
@@ -561,6 +566,22 @@ func (c *Client) CreateIsolated(ctx context.Context, name string) (Runtime, erro
 		return Runtime{}, err
 	}
 	seed := "fennec/isolated-v1/" + user + "/" + hex.EncodeToString(nonce[:])
+	return c.createIsolated(ctx, user, name, seed)
+}
+
+func (c *Client) RecreateIsolated(ctx context.Context, previous Runtime) (Runtime, error) {
+	user, err := c.CurrentUser(ctx)
+	if err != nil {
+		return Runtime{}, err
+	}
+	if previous.ID == "" || previous.Owner != user || previous.Environment["FENNEC_PURPOSE"] != PurposeIsolated {
+		return Runtime{}, fmt.Errorf("replacement runtime ownership or purpose mismatch")
+	}
+	return c.createIsolated(ctx, user, previous.Name, "fennec/isolated-v1/"+user+"/after-"+previous.ID)
+}
+
+func (c *Client) createIsolated(ctx context.Context, user, name, seed string) (Runtime, error) {
+	var err error
 	createShape := c.CreateShape
 	if c.ResolveCreateShape != nil {
 		createShape = c.ResolveCreateShape(ctx)
@@ -695,7 +716,95 @@ type ResolveError struct {
 func (e *ResolveError) Error() string { return e.Err.Error() }
 func (e *ResolveError) Unwrap() error { return e.Err }
 
+// Runtime state reasons: the controlled set of causes a RuntimeStateError
+// names. They are not raw API text, so they are safe to count.
+const (
+	RuntimeReasonStopped = "stopped" // shutdown or stopped, and no start is pending
+	RuntimeReasonPaused  = "paused"  // paused or suspended, and no resume is pending
+	RuntimeReasonFailed  = "failed"  // failed, error, crashed or unavailable
+	RuntimeReasonDeleted = "deleted" // deleted or deleting
+	RuntimeReasonBilling = "billing" // Runta refuses to run it until billing is settled
+)
+
+// RuntimeStateError is a WaitReady failure caused by the runtime's own state
+// rather than by reading it: the runtime will not become ready without
+// another action. Status is the status Runta reported and ErrorCode its error
+// code, both kept on this device; telemetry gets only TelemetryKind (FEN-1313).
+type RuntimeStateError struct {
+	Status    string
+	ErrorCode string
+	Reason    string
+}
+
+func (e *RuntimeStateError) Error() string {
+	switch e.Reason {
+	case RuntimeReasonBilling:
+		// BillingRestricted matches this text.
+		return "billing_restricted: " + e.ErrorCode
+	case RuntimeReasonStopped:
+		return "runtime stopped; explicit start required"
+	case RuntimeReasonPaused:
+		return "runtime paused; explicit resume required"
+	}
+	if e.ErrorCode != "" {
+		return fmt.Sprintf("runtime %s (%s)", e.Status, e.ErrorCode)
+	}
+	return "runtime " + e.Status
+}
+
+// TelemetryKind is the telemetry error value: billing for a billing hold,
+// otherwise unavailable.
+func (e *RuntimeStateError) TelemetryKind() string {
+	if e.Reason == RuntimeReasonBilling {
+		return "billing"
+	}
+	return "unavailable"
+}
+
+// runtimeStateError is the error for a runtime status that cannot become
+// ready by itself, or nil for a status that can (running, starting,
+// provisioning, creating and any status this client does not know).
+func runtimeStateError(r Runtime) *RuntimeStateError {
+	reason := ""
+	switch r.Status {
+	case "failed", "error", "crashed", "unavailable":
+		reason = RuntimeReasonFailed
+	case "deleted", "deleting":
+		reason = RuntimeReasonDeleted
+	case "shutdown", "stopped":
+		reason = RuntimeReasonStopped
+	case "paused", "suspended":
+		reason = RuntimeReasonPaused
+	default:
+		return nil
+	}
+	if r.ErrorCode == "balance_exhausted" || r.ErrorCode == "billing_restricted" {
+		reason = RuntimeReasonBilling
+	}
+	return &RuntimeStateError{Status: r.Status, ErrorCode: r.ErrorCode, Reason: reason}
+}
+
+// WaitReady waits, for at most 10 minutes, until the runtime runs healthy
+// with SSH enabled. A runtime that is stopped, paused, failed or deleted
+// fails at once with a *RuntimeStateError, because nothing is starting it.
 func (c *Client) WaitReady(ctx context.Context, id string, emit func(Runtime)) error {
+	return c.waitReady(ctx, id, emit, false)
+}
+
+// WaitReadyAfterStart is WaitReady for a runtime whose Start or Resume this
+// caller has just had accepted. Runta accepts the request before the
+// runtime's status moves, so the first reads can still say stopped or paused
+// (FEN-1312: about 400 ms after an accepted start). Those reads are waited
+// through, inside the same 10 minutes, until the status first moves on. After
+// that, or when the status is failed, deleted or held for billing, it fails
+// at once like WaitReady. It never sends Start or Resume itself.
+func (c *Client) WaitReadyAfterStart(ctx context.Context, id string, emit func(Runtime)) error {
+	return c.waitReady(ctx, id, emit, true)
+}
+
+func (c *Client) waitReady(ctx context.Context, id string, emit func(Runtime), startPending bool) (resultErr error) {
+	done := telemetry.BeginOnboarding("resolve_wait_ready", "")
+	defer func() { done(resultErr) }()
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
 	started := time.Now()
@@ -713,23 +822,15 @@ func (c *Client) WaitReady(ctx context.Context, id string, emit func(Runtime)) e
 		if emit != nil {
 			emit(r)
 		}
-		switch r.Status {
-		case "running":
-			if !r.Degraded && r.SSHEnabled {
-				return nil
-			}
-		case "failed", "error", "crashed", "unavailable", "deleted", "deleting":
-			if r.ErrorCode == "balance_exhausted" || r.ErrorCode == "billing_restricted" {
-				return fail(fmt.Errorf("billing_restricted: %s", r.ErrorCode))
-			}
-			if r.ErrorCode != "" {
-				return fail(fmt.Errorf("runtime %s (%s)", r.Status, r.ErrorCode))
-			}
-			return fail(fmt.Errorf("runtime %s", r.Status))
-		case "shutdown", "stopped":
-			return fail(fmt.Errorf("runtime stopped; explicit start required"))
-		case "paused", "suspended":
-			return fail(fmt.Errorf("runtime paused; explicit resume required"))
+		if r.Status == "running" && !r.Degraded && r.SSHEnabled {
+			return nil
+		}
+		if stateErr := runtimeStateError(r); stateErr == nil {
+			// The status moved on from stopped or paused, so a later
+			// stopped or paused is a real one.
+			startPending = false
+		} else if !startPending || (stateErr.Reason != RuntimeReasonStopped && stateErr.Reason != RuntimeReasonPaused) {
+			return fail(stateErr)
 		}
 		interval := c.PollInterval
 		if interval <= 0 {
@@ -748,14 +849,18 @@ func (c *Client) WaitReady(ctx context.Context, id string, emit func(Runtime)) e
 		}
 	}
 }
-func (c *Client) Start(ctx context.Context, id string) error {
+func (c *Client) Start(ctx context.Context, id string) (resultErr error) {
+	done := telemetry.BeginOnboarding("resolve_start", "")
+	defer func() { done(resultErr) }()
 	r, err := c.Get(ctx, id)
 	if err != nil {
 		return err
 	}
 	return c.request(ctx, "POST", fmt.Sprintf("/v2/runtimes/%s/start?expected_revision=%d", url.PathEscape(id), r.Revision), nil, "", nil)
 }
-func (c *Client) Resume(ctx context.Context, id string) error {
+func (c *Client) Resume(ctx context.Context, id string) (resultErr error) {
+	done := telemetry.BeginOnboarding("resolve_start", "")
+	defer func() { done(resultErr) }()
 	r, err := c.Get(ctx, id)
 	if err != nil {
 		return err
@@ -767,7 +872,7 @@ func (c *Client) Resume(ctx context.Context, id string) error {
 // legacy fixed 2c4g or fixed 2c16g machine) to 4 GiB baseline / 16 GiB max
 // dynamic memory scaling so idle memory automatically drops back to 4 GiB.
 // vCPU and disk are left alone: changing them needs a restart or full
-// shutdown, so existing runtimes get the 2-8 vCPU / 100 GiB shape on recreate.
+// shutdown, so existing runtimes get the 2-8 vCPU / 50 GiB shape on recreate.
 func (c *Client) reconcileSharedResources(ctx context.Context, r Runtime, expectedOwner string) Runtime {
 	if HasShape(r, StarterShape) || HasShape(r, ProShape) {
 		return r

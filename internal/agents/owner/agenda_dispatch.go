@@ -8,7 +8,35 @@ import (
 	"fennec/internal/board"
 )
 
-const dispatchGap = 10 * time.Minute
+const (
+	dispatchGap            = 10 * time.Minute
+	maxDispatchNoopBackoff = 4 * time.Hour
+)
+
+// dispatchCapacityGap backs off repeated "unused dispatch capacity" wakes when
+// consecutive prior work sessions ended with no action ("nothing"), preventing
+// idle projects from burning 144 no-op wakes/day (FEN-1238). Any acted session
+// or pending session resets the gap back to minGap.
+func dispatchCapacityGap(minGap time.Duration, sessions []board.AgendaSession) time.Duration {
+	streak := 0
+	for i := len(sessions) - 1; i >= 0; i-- {
+		if sessions[i].Outcome != "nothing" {
+			break
+		}
+		streak++
+	}
+	if streak == 0 {
+		return minGap
+	}
+	gap := 30 * time.Minute
+	if minGap*3 > gap {
+		gap = minGap * 3
+	}
+	for i := 1; i < streak && gap < maxDispatchNoopBackoff; i++ {
+		gap = min(gap*2, maxDispatchNoopBackoff)
+	}
+	return gap
+}
 
 func agendaCandidates(body string) int {
 	type item struct {

@@ -9,12 +9,12 @@ Revision: 1615e5a149acbaed6e9395ddb9775f96d95e4728
 License: MIT, reproduced in `docs/licenses/magpie-MIT.txt` and the app bundle.
 
 The cloud gateway runtime uses Runta's private downstream at
-`https://github.com/runta-dev/magpie`, based on upstream `v0.1.4177`
-(`e6e0585bd3d92a79dab08f0955789a5801382b71`). Runtime release
-`0.1.4177-runta.1` fixes Codex WebSocket incremental-history matching and is
+`https://github.com/runta-dev/magpie`, based on upstream through
+`003ea565e1e3097cc60c3c581a3c295c1b640778` (immediately after `v0.1.5916`). Runtime release
+`0.1.5916-runta.9` preserves Codex WebSocket incremental-history fixes and is
 updated by Fennec instead of Magpie's upstream self-updater. Its binaries,
 upstream MIT license, third-party notices and build provenance are distributed
-in Fennec's `magpie-v0.1.4177-runta.1` dependency release. The installer pins
+in Fennec's `magpie-v0.1.5916-runta.9` dependency release. The installer pins
 each architecture's SHA-256 in `internal/setup/toolchain.go`.
 
 Copied unchanged from `internal/gui/assets/icons/`:

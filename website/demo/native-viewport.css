@@ -6,3 +6,22 @@ html, body { width: 100%; height: 100%; overflow: hidden; }
 /* Nor a Year with Agents recap to open: hide the gift button in the header (the
    shipping app keeps it). */
 #wrapped-gift { display: none !important; }
+/* Walkthrough emphasis (website only; the shipping app is unchanged). Sessions
+   waiting on you are tinted and edged in orange. In its own beat, while the
+   terminal beside it pauses, one is answered: your reply shows in place of its
+   buttons (demo-answering), and once it moves on to Working it flashes green
+   (demo-resumed). The timing lives in website/components/demo-scenario.ts.
+   Only one side of the demo moves at a time, so the panel's own spinners hold
+   still here. */
+#runtime-list .runtime-row:has(.session-state-dot[data-state=blocked]) { background: color-mix(in srgb, var(--orange) 10%, transparent); box-shadow: inset 3px 0 0 var(--orange); }
+#runtime-list .session-group:has(.session-state-dot[data-state=blocked]) .session-group-heading .runtime-status { color: var(--orange); }
+#runtime-list .session-state-dot[data-state=working] { animation: none; }
+#runtime-list .runtime-row.demo-answering { background: color-mix(in srgb, var(--orange) 18%, transparent); }
+#runtime-list .runtime-row.demo-answering .session-actions { display: none; }
+#runtime-list .runtime-row.demo-answering::after { content: attr(data-demo-reply); flex-shrink: 0; margin-left: 8px; padding: 3px 9px; border-radius: 999px; background: var(--orange); color: #241608; font-size: 11px; font-weight: 600; animation: demo-reply-in .35s cubic-bezier(.22, 1, .36, 1); }
+@keyframes demo-reply-in { from { opacity: 0; transform: translateX(8px) scale(.9); } }
+#runtime-list .runtime-row.demo-resumed { animation: demo-resumed 1.6s ease-out; }
+@keyframes demo-resumed { 0%, 25% { background: color-mix(in srgb, #45c47c 22%, transparent); box-shadow: inset 3px 0 0 #45c47c; } 100% { background: transparent; box-shadow: inset 3px 0 0 transparent; } }
+@media (prefers-reduced-motion: reduce) {
+  #runtime-list .runtime-row.demo-resumed, #runtime-list .runtime-row.demo-answering::after { animation: none; }
+}

@@ -52,7 +52,7 @@ pub(crate) struct SessionModal {
     /// new messages position the viewport without jumping.
     pub(super) scroll: ScrollHandle,
     scrollbar_grab: std::rc::Rc<std::cell::Cell<Option<f32>>>,
-    drawn: std::cell::Cell<(usize, bool)>,
+    drawn: std::cell::Cell<(usize, bool, bool)>,
     /// FEN-584: active scroll anchor cleared as soon as the user scrolls or
     /// toggles the folded brief.
     anchor: std::rc::Rc<std::cell::Cell<Option<OverviewAnchor>>>,
@@ -125,10 +125,11 @@ impl FennecWindow {
     /// event line, a `KEY-n` link, the request list in Settings), shows it in this
     /// modal over the project's channel. There is no thread page any more.
     /// FEN-330: it opens on the overview (the thread's conversation); the
-    /// agent's screen is the Session tab. FEN-440 (user, #860): a thread
-    /// that is running when it is opened opens on Session instead. Only the
-    /// open picks the tab: a status change while it shows, or the person's
-    /// own pick, is left alone; the next open looks again. A thread whose
+    /// agent's screen is the Session tab. FEN-1175 (user, 2026-12-07): every
+    /// open lands on Overview, running or not, and the last tab picked is not
+    /// remembered (this replaces FEN-440's "a running thread opens on
+    /// Session"); the Overview's peek of the agent's lines opens Session. A
+    /// thread whose
     /// session ended is resumed only when that tab is picked; one that never
     /// started says so there.
     pub(crate) fn open_thread(
@@ -161,13 +162,8 @@ impl FennecWindow {
             .and_then(|list| list.iter().find(|r| r.number == number))
             .and_then(|r| r.active_session(&self.sessions))
             .map(|s| s.address.clone());
-        let running = self
-            .requests
-            .get(&project)
-            .and_then(|list| list.iter().find(|r| r.number == number))
-            .is_some_and(|r| thread_running(&r.status));
-        if self.show_modal(Some((project, number)), address, return_focus, window, cx) && running {
-            self.pick_modal_tab(ModalTab::Session, window, cx);
+        if !self.show_modal(Some((project, number)), address, return_focus, window, cx) {
+            self.pick_modal_tab(ModalTab::Overview, window, cx);
         }
     }
 
@@ -574,11 +570,17 @@ impl FennecWindow {
             Some(items.len() - 1)
         };
         let item_count = items.len();
-        let (prev_items, prev_working) = m.drawn.replace((item_count, working));
+        // FEN-1175: the agent's latest lines under the working line.
+        let peek_box = if working { self.thread_peek_box(cx) } else { None };
+        let peeking = peek_box.is_some();
+        let (prev_items, prev_working, prev_peeking) = m.drawn.replace((item_count, working, peeking));
         let at_bottom = m.scroll.offset().y <= -m.scroll.max_offset().y + px(48.0);
         let should_scroll = (prev_items == 0 && (item_count > 0 || working))
             || (item_count > prev_items && (at_bottom || m.anchor.get().is_some()))
-            || (working && !prev_working && (at_bottom || m.anchor.get().is_some()));
+            || (working && !prev_working && (at_bottom || m.anchor.get().is_some()))
+            // FEN-1175: the peek arriving under the working line must not
+            // land below the fold of a conversation read at its bottom.
+            || (peeking && !prev_peeking && (at_bottom || m.anchor.get().is_some()));
         if should_scroll {
             let target = if working {
                 OverviewAnchor::Bottom
@@ -619,8 +621,15 @@ impl FennecWindow {
                         .text_size(px(12.5))
                         .text_color(c("f_muted"))
                         .when(!who.is_empty(), |d| d.child(ui::agent_icon(&who, 13.0)))
-                        .child(tf("thread_working", &[("agent", if who.is_empty() { "" } else { sessions::agent_name(&who) })])),
+                        // FEN-1175: no trailing dots; the words shimmer instead.
+                        .child(ui::shimmer_text(
+                            "overview-working-shimmer",
+                            tf("thread_working", &[("agent", if who.is_empty() { "" } else { sessions::agent_name(&who) })]).into(),
+                            c("f_muted"),
+                            c("f_text"),
+                        )),
                 )
+                .children(peek_box)
             })
             .when_some(failed, |d, reason| {
                 d.child(

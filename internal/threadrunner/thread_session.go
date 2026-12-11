@@ -151,7 +151,11 @@ func continueThread(ctx context.Context, runtime *r.LocalRuntime, store board.St
 		launchedModel = model
 		id := request.Session
 		if latest.State != "starting" || id == "" || latest.Session != latest.ID {
-			id = fmt.Sprintf("%x", sha256.Sum256([]byte(previous+"/resume")))[:32]
+			seed := previous + "/resume"
+			if previous == "" {
+				seed = fmt.Sprintf("%s/%d/%s/fresh", project, number, request.Session)
+			}
+			id = fmt.Sprintf("%x", sha256.Sum256([]byte(seed)))[:32]
 		}
 		continued = previous != ""
 		device := store.Routing().Device
@@ -168,7 +172,7 @@ func continueThread(ctx context.Context, runtime *r.LocalRuntime, store board.St
 		// FEN-862: the run handle names this terminal's session, which every
 		// run continued in it is bound to.
 		launch.ThreadRun = board.RunHandle{Project: project, Number: number, Agent: agent, Session: id}.String()
-		launch.Prompt = launchPrompt(store, request, agent, prompt, continued, id)
+		launch.Prompt = launchPrompt(store, request, agent, prompt, continued)
 		if launch.Prompt != "" {
 			// Journalled like a typed delivery, so nothing types it again.
 			if err = beginDelivery(store, request.Session); err != nil {
@@ -187,7 +191,7 @@ func continueThread(ctx context.Context, runtime *r.LocalRuntime, store board.St
 			launch.ResumeFrom, continued = "", false
 			launch.Device = store.Routing().Device
 			if launch.Prompt != "" {
-				launch.Prompt = launchPrompt(store, request, agent, prompt, false, id)
+				launch.Prompt = launchPrompt(store, request, agent, prompt, false)
 				_ = board.RecordSent(store.Home, id, launch.Prompt)
 			}
 			terminal, err = runtime.Launch(ctx, launch)
@@ -277,10 +281,9 @@ func LaunchArguments(p board.Project, request board.Request, agent string) ([]st
 
 // launchPrompt is the prompt to give a fresh agent on its command line, or
 // "" to type it once the agent is up: only agents that take one, without
-// images (their paths are pasted, which attaches them). A long prompt is
-// written to a file and the agent gets a one-line reference to it (FEN-1162),
-// so a resumed session does not open with tens of KiB in its TUI.
-func launchPrompt(store board.Store, request board.Request, agent string, prompt *board.Prompt, continued bool, session string) string {
+// images (their paths are pasted, which attaches them), and short enough
+// for one argument.
+func launchPrompt(store board.Store, request board.Request, agent string, prompt *board.Prompt, continued bool) string {
 	if continued {
 		request = board.ResumeRequestInput(request)
 	}
@@ -288,9 +291,6 @@ func launchPrompt(store board.Store, request board.Request, agent string, prompt
 		return ""
 	}
 	text := prompt.For(continued)
-	if text != "" {
-		text = launchPromptFile(store.Home, session, text)
-	}
 	if text == "" || len(text) > r.MaxLaunchPrompt || strings.ContainsRune(text, 0) {
 		return ""
 	}

@@ -140,3 +140,10 @@ func TestUnconfiguredRouteDoesNotOpenSSHChannel(t *testing.T) {
 		t.Fatalf("%+v %v", results, err)
 	}
 }
+
+func TestDecodeRoutesPreservesUnavailableModel(t *testing.T) {
+	results, err := DecodeRouteResults([]byte(`[{"agent":"codex","model":"codex/missing","status":"model_unavailable"}]`), []AgentRoute{{Agent: "codex", Model: "codex/missing"}})
+	if err != nil || len(results) != 1 || results[0].Status != "model_unavailable" {
+		t.Fatalf("lost actionable model error: %v %v", results, err)
+	}
+}

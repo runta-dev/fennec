@@ -63,7 +63,7 @@ Every event carries these:
 | `install_id` | A random ID made on this device only for telemetry. Turning telemetry off deletes it; turning it back on makes a new one. | random UUID |
 | `session_id` | A random ID made each time the app starts, so the events of one run can be put in order | random UUID |
 | `user_id` | Your Fennec account ID, only while you are signed in (schema 2 and later). Never your email or name. | lower-case UUID |
-| `project_id`, `message_id`, `run_id` | Optional owner correlation IDs; session sends use `run_id` for a terminal identity digest | UUID format |
+| `project_id`, `message_id`, `run_id` | Optional owner correlation IDs; session sends use `run_id` for a terminal identity digest; `relay_*` events use `run_id` for a random `outage_id` linking one outage's drop, reconnect rounds, and recovery | UUID format |
 | `occurred_at_ms` | Time the sender recorded the event, distinct from the collector's `timestamp` | Unix milliseconds |
 | `instrumentation` | Owner-lifecycle capability, absent on older schema-2 senders | `1` |
 | `env` *(routing only)* | Runta backend environment derived from the active Runta API domain; chooses the dataset (`fennec_telemetry` vs `fennec_telemetry_integration`) and is not stored as a column | `prod`, `integration` |
@@ -127,13 +127,14 @@ Analytics Engine dataset, and analysis-sharing switch described here.
 | `op` | Which operation | see below |
 | `outcome` | How it ended | `ok`, `failed`, `timeout`, `canceled` |
 | `duration_ms` | How long it took, in milliseconds | number |
-| `error` | Kind of error, when it did not work | `timeout`, `network`, `canceled`, `auth`, `billing`, `rate_limited`, `http_4xx`, `http_5xx`, `remote_command`, `disk`, `not_found`, `conflict`, `quota`, `provider`, `no_model`, `decode` (an answer that could not be read), `unavailable` (the cloud computer could not be reached, not a timeout or network error), `invalid` (the request was refused before it was sent), `unknown` |
+| `error` | Kind of error, when it did not work | `timeout`, `network`, `canceled`, `auth`, `billing`, `rate_limited`, `http_4xx`, `http_5xx`, `remote_command`, `disk`, `not_found`, `conflict`, `quota`, `provider`, `no_model`, `decode` (an answer that could not be read), `unavailable` (the cloud computer could not be reached, not a timeout or network error), `invalid` (the request was refused before it was sent), `model` (the sign-in is there, but no model could be chosen or the cloud computer does not list one yet), `unknown` |
+| `rpc_code` | Which failure it was, when the error carried a code | see [Failure codes](#failure-codes-rpc_code-and-credential_state) |
 | `status` | HTTP status code, when the operation is a single request | number |
 | `route` | Kind of request, for `op` = `request` | `sign_in`, `account`, `runtime`, `projects`, `threads`, `messages`, `send`, `computer` |
 | `first` | For `project_create`: whether this was the first project created on this install; for `owner_reply_persisted`: whether this was the run's first saved reply | `true`, `false` |
-| `attempts` | For `preparation`: how many passes it took | number |
-| `method` | For `login`: how you signed in | `apple`, `google`, `github`, `email`, `browser` |
-| `step` | Sub-classification for some operations: `login` timeout cause (`code_expired` when browser authorization was not completed before expiry, `poll_network` when token polling failed on network errors until expiry, `other` for server retryable errors or other timeouts; FEN-1113); `update_download` last stage; `channel_open_fresh` and `project_switch_fresh` cache status (`cache_hit` or `cache_miss`) | see `enums.step` |
+| `attempts` | For `preparation`: how many passes it took. For a failed browser `login`: how many token polls Runta answered after the code was shown (absent when it ended before the code came back, so the browser was never opened; FEN-1219) | number |
+| `method` | For `login`: how you signed in (`qr`: the iPhone scanned the Mac's code, FEN-1282) | `apple`, `google`, `github`, `email`, `browser`, `qr` |
+| `step` | Sub-classification for some operations: `login` timeout cause (`code_expired` when browser authorization was not completed before expiry, `poll_network` when token polling failed on network errors until expiry, `other` for server retryable errors or other timeouts; FEN-1113); a canceled `login`: who ended it, `app` for Cancel in the app (or `fen`, iPhone), `denied` for Deny on the Runta page in the browser, `uninstall` when an uninstall stopped it; FEN-1219); `update_download` last stage; `channel_open_fresh` and `project_switch_fresh` cache status (`cache_hit` or `cache_miss`) | see `enums.step` |
 
 Operations (`op`):
 
@@ -164,11 +165,11 @@ model decoding after a successful reply is outside this measurement.
 
 | Client | Operations and events |
 | --- | --- |
-| Menu bar app (and its Fennec service) | `app_started`, `login`, `agent_location`, `preparation`, `preparation_failed`, `preparation_slow`, `preparation_step`, `credential_import`, `reconnect`, `request`, `project_create`, `projects_load`, `threads_load`, `messages_load`, `message_send`, `ui_hang`, `relay_disconnected`, `relay_reconnected` |
+| Menu bar app (and its Fennec service) | `app_started`, `login`, `agent_location`, `preparation`, `preparation_failed`, `preparation_slow`, `preparation_step`, `credential_import`, `reconnect`, `request`, `project_create`, `projects_load`, `threads_load`, `messages_load`, `message_send`, `ui_hang`, `relay_disconnected`, `relay_reconnect_step`, `relay_reconnected` |
 | Fennec Desktop | `project_switch`, `project_switch_fresh`, `channel_open`, `channel_open_fresh`, and the service's operations above for the requests it makes (in-flight timings are discarded when the app goes to background or the window is minimized/hidden) |
 | `fen` command line | the same service operations, as `client` = `cli` |
 | iOS | `app_started`, `login`, `channel_open`, `project_switch`, `message_send`, `projects_load`, `threads_load`, `messages_load`, `client_reply_received`, `client_reply_displayed` |
-| Cloud computer (`client` = `cloud`) | owner events ([Owner telemetry](owner-telemetry.md)), `cloud_session_started`, `cloud_sessions_active` |
+| Cloud computer (`client` = `cloud`) | owner events ([Owner telemetry](owner-telemetry.md)), `cloud_session_started`, `cloud_sessions_active`, `cloud_session_exited`, `thread_service_started`, `thread_service_stopped` |
 
 ### `cloud_session_started` and `cloud_sessions_active`
 
@@ -187,6 +188,53 @@ Desktop or a thread (FEN-1115).
   agent sessions of kind `step` (`interactive` or `thread`) are running.
 
 Never the agent, folder, prompt, title or session ID.
+
+FEN-1316: a session opened by Get started's Open in Terminal also carries
+`run_id`, the random attempt ID of that click (see
+[First cloud session attempts](#first-cloud-session-attempts)). Every other
+session sends no `run_id`.
+
+### `cloud_session_exited`
+
+Sent by the cloud computer when one of its agent sessions ends (FEN-1254),
+from the facts Herdr keeps about a finished terminal. Analytics Engine has no
+free columns, so the fields reuse existing ones:
+
+| Field | Meaning | Values |
+| --- | --- | --- |
+| `step` | Kind of session | `interactive` (a person's session), `thread` (a board thread's run) |
+| `method` | The agent | `claude`, `codex`, `agy`, `grok`, `kimi`, `cursor`, `opencode`, `pi`, `zcode`, `other` |
+| `op` | Herdr's reason | `exited` (the program ended by itself), `killed` (a stop request), `signaled`, `holder_lost`, `stopped_by_restart`, `host_shutdown`, `server_stop`, `other` |
+| `exit_code` | Exit code, when it exited | number |
+| `status` | Signal number, when a signal ended it (9 = SIGKILL, 15 = SIGTERM) | number |
+| `duration_ms` | How long the session ran | number |
+
+Never the title, folder, command line, output or session ID. Herdr keeps a
+finished terminal for a day and the cloud computer looks every 30 seconds,
+so a session removed within 30 seconds of ending can be missed.
+
+### `thread_service_started` and `thread_service_stopped`
+
+Why the cloud computer's thread service (the board runner, also reported as
+`queue_service`) started or stopped (FEN-1254). Fennec's own install and
+repair code leaves a note naming itself and the reason just before it
+restarts or starts the service; the service keeps a record of its own run, so
+the next start can tell whether the previous one stopped in order.
+
+| Field | Meaning | Values |
+| --- | --- | --- |
+| `step` | What started or stopped it | Fennec itself: `unit_installed`, `binary_changed` (the service binary moved, such as an upgrade), `unit_changed`, `inactive_start` (it was not running), `process_start` (no systemd); otherwise `external` on start (boot, systemd's own restart, the user manager starting), and on stop `systemd_stop` (systemd stopped the unit: someone else's systemctl, or the user manager exiting), `system_shutdown`, `signal` (a signal from outside systemd), `unknown`, `none` |
+| `method` | Which Fennec code, when Fennec did it | `board_connect` (a device connecting to the board), `install_command` (`fennec-terminal thread-service install`) |
+| `op` | Started: how the previous run ended. Stopped: what ended this one | started: `stopped`, `unclean` (killed or crashed without stopping), `reboot`, `none` (no earlier record); stopped: `sigterm`, `sigint`, `returned` |
+| `surface` | How the service is supervised | `system` (systemd system unit), `user` (systemd user unit), `process` |
+| `run_id` | The service binary's SHA-256 as a UUID: its first 32 hex digits with the UUID v4 version and variant bits set | UUID |
+| `duration_ms` | Started: time since the previous start on the same boot. Stopped: this run's uptime | number |
+| `attempts` | OOM kills the kernel counted (`/proc/vmstat` `oom_kill`) since the previous start, or during this run | number |
+| `in_flight` | OOM kills in the computer's own cgroup (`memory.events`), the same way; absent where there is none | number |
+
+The version is the common `version` field. An `unclean` previous run with
+`attempts` above zero points at the out-of-memory killer; `unclean` with
+none points at another SIGKILL or a crash.
 
 ### The sign-in → cloud agent funnel
 
@@ -220,6 +268,71 @@ FROM (
 )
 ```
 
+### Daily signed-in and run-location snapshots (FEN-1220)
+
+`signed_in_snapshot` observes an already signed-in account, including a
+session restored at startup. It is a state observation, not an interactive
+login attempt or a new conversion. `agent_location_snapshot` records `step`
+as `cloud` when any supported agent or Codex Desktop is configured to run
+there, and `local` otherwise. It reads saved choices so startup does not
+temporarily report local while the cloud connection is still being restored.
+Cloud selection does not imply a ready connection or a running session.
+Malformed or unreadable preferences defer the location snapshot.
+
+The Mac/CLI daemon checks at startup and every 15 seconds while running.
+It waits for restored authorization and the validated account ID; signed-out
+observations do not consume the day's allowance. Both events are restricted
+to stable clients with telemetry enabled. The existing opt-out, account UUID,
+installation identity and environment routing rules apply. No account name,
+agent name, credential, path or project data is included. Desktop delegates
+to this daemon; this change does not add an iOS snapshot.
+
+Each event is allowed once per installation per Singapore calendar day
+(UTC+8), including across process restarts, account changes and upgrades.
+The daemon persists dates only in `~/.config/fennec/telemetry-daily.json`,
+using a file lock and atomic replacement before enqueueing. Turning telemetry
+off does not remove these non-identifying dates or reset the day's allowance.
+Clock rollback does not reopen a previous day. Write errors or a damaged
+watermark suppress reporting instead of risking duplicate counts. As with
+other best-effort telemetry, a crash after persisting the date but before
+delivery can lose that day's observation; this is not a delivery guarantee.
+No historical events are backfilled. FEN-1159's cloud launch watermark is
+unchanged.
+
+These are additive schema-2 events using existing columns (`blob1` for the
+event, `blob12` for location, `blob16` for account); the schema version stays
+2. At implementation time the newest release tag is 0.5.47. The intended
+first stable version is 0.5.48, provided it includes this commit. Deploy the
+updated receiver and schema before that release: the production Worker does
+not automatically deploy with main, and an old receiver drops unknown events.
+
+Recommended dashboard definition (the dashboard is not changed here):
+
+1. Build a cohort of distinct nonempty account IDs active on each Singapore
+   day. Include `signed_in_snapshot`, successful interactive login and other
+   authenticated product activity, including cloud session events. A running
+   signed-in daemon counts as active here; this is not a foreground-use metric.
+2. Within that cohort, count accounts with a cloud location snapshot or a
+   successful explicit `agent_location` switch to cloud that day. For a
+   cloud-use funnel, actual cloud session activity also proves cloud use,
+   even when the Mac was asleep. Keep the raw configuration-only count
+   available separately so missing Mac observations remain visible.
+3. Count accounts with `cloud_session_started` that day, intersected with the
+   same cohort. Optionally include `cloud_sessions_active` to measure use of
+   sessions started on earlier days; label that as cloud activity rather
+   than new sessions. Keep interactive/background/thread breakdowns explicit.
+
+Join across Mac and cloud by account, never installation. Use event time
+(`occurred_at_ms`, with collector time only for older senders) in UTC+8, and
+filter stable production data and known internal/test accounts consistently.
+Do not require login-before-location-before-session ordering for these daily
+state observations: long-running sessions and asynchronous delivery violate
+that ordering without implying drop-off. Retain the earlier strict ordered
+query only for a separately labelled new-user conversion cohort. Compare
+pre-snapshot clients separately; missing observations are not confirmed
+abandonment. Multiple installations must not multiply an account's daily
+count, and raw event totals are not a funnel denominator.
+
 ### `preparation_failed`
 
 One pass of preparing the cloud computer failed. Fennec usually retries by
@@ -228,13 +341,14 @@ computer; only these fields are sent:
 
 | Field | Meaning | Values |
 | --- | --- | --- |
-| `step` | The step that failed | `resolve_discover`, `resolve_start`, `resolve_wait_ready`, `resolve_ssh`, `resolve`, `shell_check`, `start_resident`, `install_magpie`, `start_magpie`, `sync_accounts`, `install_node`, `install_agents`, `recover_routes`, `capacity` (checking the cloud computer's CPU and memory), `herdr` (installing or starting the session service, Herdr Core), `terminal_binary` (installing Fennec's terminal service), `unknown` |
+| `step` | The step that failed | `resolve_discover`, `resolve_start`, `resolve_wait_ready`, `resolve_ssh`, `resolve`, `shell_check`, `start_resident`, `install_magpie`, `start_magpie`, `sync_accounts`, `install_node`, `install_agents`, `route_prerequisites` (reading model preferences before agent downloads), `recover_routes`, `capacity` (checking the cloud computer's CPU and memory), `herdr` (installing or starting the session service, Herdr Core), `terminal_binary` (installing Fennec's terminal service), `unknown` |
 | `error` | Kind of error | as above |
 | `exit_code` | Exit code of the command that failed on the cloud computer; absent when the connection ended before the command reported one (`error` is then `network`) | number |
 | `retrying` | Whether Fennec will retry by itself | `true`, `false` |
 | `attempts` | Which pass this was | number |
-| `duration_ms` | Resolve failures only: how long the failed phase ran | number |
+| `duration_ms` | How long the failed pass ran (or, for resolve failures, how long the failed phase ran) | number |
 | `runtime_state` | Resolve failures only: the last state of the cloud computer that Fennec read | number, see below |
+| `rpc_code` | Which failure it was, when the error carried a code; for `sync_accounts` usually one of the three `operation_*` codes | see [Failure codes](#failure-codes-rpc_code-and-credential_state) |
 
 Finding and connecting to the cloud computer (resolve) has four phases, sent
 as the step: `resolve_discover` (finding or creating it), `resolve_start`
@@ -250,6 +364,13 @@ when SSH is enabled, or -1 when no state was read. Status codes: 1 running,
 stopped, 7 failed, error or crashed, 8 unavailable, 9 deleting or deleted,
 99 anything else. For example 100 is running without SSH yet and 110 is
 running but degraded. It never carries the computer's ID.
+
+When the wait ends because of the computer's own state (stopped, paused,
+failed or deleted), `error` is `unavailable`, or `billing` when Runta holds
+the computer for billing; `runtime_state` says which state it was. Right
+after Fennec's start or resume was accepted, a state that still reads stopped
+or paused is waited through, so it is only reported when nothing is starting
+the computer (FEN-1313).
 
 ### `preparation_slow`
 
@@ -319,6 +440,8 @@ account name, an email or a credential:
 | `step` | Whether any sign-in reached the cloud computer | `imported`, `no_credentials` |
 | `accounts` | How many agents are signed in on the cloud computer afterwards | number |
 | `magpie` | Whether a local Magpie's accounts were included | `true`, `false` |
+| `rpc_code` | Failures only: which failure it was, when the error carried a code | see [Failure codes](#failure-codes-rpc_code-and-credential_state) |
+| `credential_state` | Failures only: whether this device had any agent sign-in or Magpie store to give | `signed_in`, `not_signed_in`, `unknown` (none found, and some agent's credentials could not be read) |
 | `outcome`, `error`, `duration_ms` | as above | |
 
 `no_credentials` with `accounts` = 0 means no agent can answer on the cloud
@@ -331,20 +454,47 @@ The app's interface did not respond for at least 1 second, with `surface`
 (`panel`, `channel`, `thread`, `terminal`, `settings`, `onboarding`, `other`)
 and `duration_ms`.
 
-### `relay_disconnected` and `relay_reconnected`
+### `relay_disconnected`, `relay_reconnect_step` and `relay_reconnected`
 
 The menu bar app's Fennec service keeps a link (the Relay) from this Mac to
-the cloud computer so agents there can run commands on the Mac. These two
-events count how often that link drops and how long it takes to come back.
+the cloud computer so agents there can run commands on the Mac. These events
+count how often that link drops, how long it takes to come back, and which
+setup stage each reconnect round spent time or failed in (FEN-1111, FEN-1221).
 A drop is a link that had been verified (its first health check passed) and
 then ended, or a stop and start of the Fennec service. `relay_disconnected` is
-sent for each drop and `relay_reconnected` when the link is verified again.
+sent for each drop, `relay_reconnect_step` for each setup stage of the first 5
+reconnect rounds during that outage, and `relay_reconnected` when the link is
+verified again. All three are emitted by the Mac daemon (`client` = `menubar`
+or `cli`) and carry the same random UUID v4 `outage_id` in `run_id` (`blob19`)
+when `attempts` = 1.
 
 | Field | Meaning |
 | --- | --- |
-| `step` | Why it dropped (see below). `relay_reconnected` repeats the reason of the drop it recovers from |
-| `attempts` | How many drops (or recoveries) the event stands for, normally 1 |
-| `duration_ms` | `relay_disconnected`: total time connected before dropping. `relay_reconnected`: total time offline |
+| `step` | `relay_disconnected` / `relay_reconnected`: why it dropped (see below). `relay_reconnect_step`: setup stage (`relay_ssh`, `relay_master`, `relay_tunnel`, `relay_probe`, `relay_probe_rebuild`) |
+| `attempts` | `relay_disconnected` / `relay_reconnected`: how many drops (or recoveries) the event stands for, normally 1. `relay_reconnect_step`: 1-based round number in this outage (for a round run, the last round of the run) |
+| `duration_ms` | `relay_disconnected`: total time connected before dropping. `relay_reconnect_step`: stage duration (for a round run, the total time of its rounds, each from its start to its end). `relay_reconnected`: total time offline |
+| `calls_started` | `relay_reconnected` (when `attempts` = 1): cumulative reconnect rounds attempted during this outage. `relay_reconnect_step`: present only on a round run, the number of consecutive rounds it stands for |
+| `outcome`, `error` | `relay_reconnect_step` only: `ok`, `failed`, `timeout`, or `canceled`, and the classified failure reason (`timeout`, `refused`, `auth`, `canceled`, `network`, `unavailable`, `remote_command`, `invalid`, `unknown`) without hostnames, IPs, or raw stderr |
+| `run_id` | Random UUID v4 `outage_id` joining `relay_disconnected`, `relay_reconnect_step`, and `relay_reconnected` for the same outage (omitted on folded multi-outage summaries) |
+
+Reconnect round stages (`relay_reconnect_step.step`):
+
+| `step` | Meaning |
+| --- | --- |
+| `relay_ssh` | Acquiring or handshaking the SSH connection to the cloud computer (`SharedSSH` or `Connect`). On a reconnect round that borrows the shared connection it includes one round trip that checks the connection still answers (FEN-1291) |
+| `relay_master` | Cloud resident `connector_prepare` / relay master bootstrap and pairing key setup |
+| `relay_tunnel` | Cold pairing/relay/alias setup (when needed) and opening the first reverse bridge |
+| `relay_probe` | First end-to-end health probe (`connector_health` -> cloud resident `ProbeMac`). A first probe that ran out of time is tried once more on the same link, so one round can carry two `relay_probe` events (FEN-1291) |
+| `relay_probe_rebuild` | First health probe failed specifically while rebuilding the replacement SSH ControlMaster (`ProbeMac` `rebuilding=true`) |
+
+Note that `ProbeMac` runs inside the cloud computer's resident (`fennec-terminal`):
+the cloud resident does not emit separate relay telemetry events, but once it
+runs a version with FEN-1221 it classifies OpenSSH stderr locally into a fixed
+reason word (`timeout`, `refused`, `auth`, `canceled`, `network`,
+`remote_command`) without leaking hostnames, IPs, or raw stderr, so the Mac's
+`relay_probe` failure reason is more specific than generic exit status 255.
+
+Drop reasons (`relay_disconnected.step` / `relay_reconnected.step`):
 
 | `step` | Meaning |
 | --- | --- |
@@ -359,14 +509,33 @@ sent for each drop and `relay_reconnected` when the link is verified again.
 | `unknown` | None of the above |
 
 The first three are not network drops; leave them out when counting real
-drops. Each kind of event is sent at most 12 times an hour. During a burst of
-drops the rest are added up and sent later, as one event per reason with their
-total `attempts` and `duration_ms`, so count drops with
-`SUM(attempts × _sample_interval)`, not rows. Sleep is detected from the gap
-between the wall clock and the clock that stops while the Mac sleeps; no system
-logs are read. The service keeps the link's state in
+drops. `relay_disconnected` and `relay_reconnected` are each sent at most 12
+times an hour; during a burst of drops the rest are added up and sent later,
+as one event per reason with their total `attempts` and `duration_ms`, so count
+drops with `SUM(attempts × _sample_interval)`, not rows. `relay_reconnect_step`
+stage events are sent only for the first 5 rounds of each outage and at most
+60 an hour, while `relay_reconnected.calls_started` still records the total
+rounds attempted during the outage.
+
+An outage that goes past those 5 rounds, or loses a stage event to the hourly
+budget, also reports every one of its rounds (from round 1) as round runs
+(FEN-1291), so a long recovery can be read back round by round. A round run is
+a `relay_reconnect_step` event with `calls_started`: that many consecutive
+rounds ended at the same stage (`step`: the first stage that failed, or
+`relay_probe` with `outcome` = `ok` for the round that verified the link) with
+the same `outcome` and `error`. `attempts` is the last round of the run, so the
+run covers rounds `attempts - calls_started + 1` to `attempts`, and
+`duration_ms` is their total time. A link that fails the same way round after
+round is therefore one event. Round runs have their own budget of 120 an hour;
+runs beyond it wait on this Mac (at most 256) and are sent later, so
+`timestamp` can be later than the rounds. Select stage events with
+`calls_started` unset (`double9 <= 0`) and round runs with `double9 >= 1`.
+Sleep is detected from the gap between the
+wall clock and the clock that stops while the Mac sleeps; no system logs are
+read. The service keeps the link's state in
 `~/.config/fennec/ssh/relay-link.json` on this Mac to tell a restart from a
-drop; nothing from it is sent other than these fields.
+drop and keep the outage ID and round count across restarts; nothing from it is
+sent other than these fields.
 
 ## Matching a bug report to its events
 
@@ -462,6 +631,60 @@ days at most; it is not stored in Analytics Engine. Later versions no longer
 send it; they send the `preparation_failed` event instead, and the
 detailed reason stays in the logs on your device and your cloud computer.
 
+### Failure codes: `rpc_code` and `credential_state`
+
+Added by FEN-1319. A failure inside Fennec's own service is a control fault: a
+fixed code plus a sentence for the screen. Only the sentence used to reach the
+error classifier, so enabling an agent without a sign-in, or before the cloud
+computer listed its models, was sent as `error` = `unknown`. The code now
+decides `error` (`credentials_required`, `login_required`, `not_signed_in` →
+`auth`; `model_unavailable`, `model_selection_required` → `model`;
+`provider_import_unsupported` → `provider`; `billing_restricted` → `billing`;
+`not_ready`, `runtime_unavailable`, `unavailable`, `cloud_disabled` →
+`unavailable`; `consent_required`, `invalid_params` → `invalid`; `not_found`;
+`conflict`). A timeout or cancellation still wins, and a code without a kind
+stays `unknown`.
+
+`rpc_code` sends the code itself, as one of the values below, on failed
+`operation_finished` (including `op` = `agent_location`), failed
+`onboarding_action` (`agent_enable`, `credential_import`, `sync_accounts` and
+the failed preparation step), `preparation_failed` and failed
+`credential_import`. It is left out when the error carried no code. The
+sentence, paths, commands and credentials are never sent; a code that is not in
+the list is sent as `other`.
+
+| `rpc_code` | Meaning |
+| --- | --- |
+| `credentials_required` | The agent is not signed in on this device, or its sign-in was not recognised |
+| `provider_import_unsupported` | The agent is signed in, but this kind of sign-in cannot be imported automatically |
+| `provider_remove_failed` | The agent was turned off, but its credentials stayed on the cloud computer |
+| `model_unavailable` | The sign-in was imported, but the cloud computer did not list a model for it in time |
+| `model_selection_required` | A model has to be chosen first |
+| `consent_required` | Synchronizing the provider was not confirmed |
+| `configuration_failed`, `verification_failed` | The cloud computer could not configure or confirm the agent's model |
+| `local_gateway_not_found`, `unsupported_agent`, `local_provider_unavailable`, `local_credential_command`, `unsupported_operation` | The local setup cannot be carried to the cloud computer as it is |
+| `not_ready`, `runtime_unavailable`, `unavailable`, `cloud_disabled`, `busy` | The cloud computer or the service was not ready for the request |
+| `login_required`, `not_signed_in`, `not_installed`, `account_changed`, `billing_restricted` | Account or installation state refused the request |
+| `invalid_params`, `not_found`, `conflict`, `internal` | The request itself |
+| `operation_outcome_unknown` | A cloud operation (such as account synchronization) lost its connection before answering |
+| `operation_failed` | The cloud computer answered the operation with an error; `error` is then the kind the cloud computer gave its own failure, when it sent one |
+| `operation_not_confirmed` | The cloud computer's answer was not a result |
+| `other` | A code outside this list |
+
+`credential_state` is sent with a failed `credential_import` and says what this
+device recognised, never which account: `signed_in`, `not_signed_in`, or
+`unknown` (credentials were found but could not be read, which is not the same
+as signed out). On `onboarding_action` it describes the one agent being
+enabled; on the `credential_import` event it describes the whole preparation.
+
+Both reuse existing columns on these events only, because all 20 text columns
+are taken: `rpc_code` is stored in `blob14` (elsewhere `surface`) and
+`credential_state` in `blob13` (elsewhere `route`; `operation_finished` keeps
+`route` there and has no `credential_state`). The schema version stays 2.
+Availability: the first Mac and cloud build containing this change, and only
+after the receiver has the matching schema; an older receiver keeps the event
+but drops these two fields and the new `error` value `model`.
+
 ## Rules for changing telemetry
 
 These keep the data comparable over time and keep this page true.
@@ -485,3 +708,217 @@ These keep the data comparable over time and keep this page true.
 - **Nothing personal.** Apart from `user_id`, no field may hold free text,
   identifiers of a person or their data, or anything listed under
   [What is never collected](#what-is-never-collected).
+
+
+## Usage inventory and onboarding (FEN-1259)
+
+The receiver's `website/deploy/telemetry-schema.json` is the complete event and
+field inventory. This audit retains the operation, owner/reply, updater,
+preparation, relay, credential-import and service lifecycle families: they still
+answer reliability or latency questions. No free text is added.
+
+| Family | Existing coverage | Gap / decision |
+| --- | --- | --- |
+| Login / daily snapshots | `operation_finished` (`op=login`, `outcome=ok`), `signed_in_snapshot`, account-bearing activity | Include restored and older signed-in accounts; missing UUIDs cannot be recovered. |
+| Preparation | successful `operation_finished` (`op=preparation`); anonymous `preparation_usable` / `preparation_step` | Anonymous timings must remain anonymous; never join them to a person. |
+| Cloud selection | successful `agent_location`, `agent_location_snapshot` | Existing cloud configuration is evidence of enablement; a consent click alone is not. |
+| Session launches | `cloud_session_started` (`step=interactive/background/thread`) | Launch journal intent, no harness, can include failed starts; retain as historical requests, never sum with creation events. |
+| Session activity / exits | `cloud_sessions_active`, `cloud_session_exited` | Heartbeats and exits are not daily creations. Retain for activity/reliability. |
+| Old project/message/reply funnel | operation and owner/reply events | Retire as the primary onboarding funnel; keep events for latency and historical readiness evidence. |
+| `queue_service` heartbeat | legacy thread-service health | Candidate for removal after consumers migrate to `thread_service_started/stopped`; not removed while older clients/queries use it. |
+
+### New event contract
+
+| Event | Fields | Existing AE slots |
+| --- | --- | --- |
+| `onboarding_step` (FEN-1258 sender) | `step=signed_in/cloud_ready/agent_enabled/first_cloud_session`; `agent` on the last two | step → blob12, agent → blob15 |
+| `agent_cloud_toggle` (FEN-1258 sender) | `agent`, `action=enable/disable`, `result=confirm/cancel` | agent → blob15, action → blob9, result → blob10 |
+| `agent_session_created` | `agent`, `location=local/cloud`, `step=interactive/background/thread` | agent → blob15, location → blob14, step → blob12 |
+
+`agent` is allowlisted: claude, codex, agy, pi, kimi, cursor, opencode, grok,
+zcode, other. Schema 2 and all 20 blob / 20 double positions remain unchanged.
+The per-event `columns` aliases only select sanitized enum fields. Other event
+meanings in those slots do not change. Common account UUID, installation,
+client, version and environment retain the existing privacy/opt-out behavior.
+Never send titles, paths, command arguments, content, credentials or session IDs.
+
+Cloud creation comes from confirmed Herdr terminal records (`terminal.list all`),
+not the pre-spawn journal. A separate persisted creation-time watermark starts
+at installation of this observer, scans every 30 seconds, and includes terminals
+that already finished. Shells and native-login terminals are excluded. Reattach
+and repeated scans do not create another event. First install does not backfill.
+As with the existing observers, delivery is best effort: disabled telemetry,
+crashes, failed mark writes, a full sender queue or terminals pruned while the
+resident is offline can lose or repeat observations. No exactly-once guarantee.
+
+Local coverage is interactive dispatch through Fennec, handed to the existing
+Mac daemon immediately before exec, with a 100 ms local-socket budget. It is
+not a confirmed agent conversation: an exec failure can overcount. Direct native
+CLI launches, bypassed/headless subprocesses, management/help/version commands,
+missing daemons and telemetry opt-out are not observed. No arguments leave the
+process. Cloud and local rows stay separate in the dashboard.
+
+### Dashboard and historical interpretation
+
+`https://dashboard.fennec/#onboarding` shows cumulative steps through the chosen
+end date, Users and evidence Events, plus every retained account UUID and its
+furthest observed stage (explicit `onboarding_step` or inferred). This panel alone
+includes pre-0.5.45 retained rows to avoid dropping old signed-in accounts;
+other panels retain the existing version floor. Environment and explicit
+client/channel/platform filters apply. Internal/test accounts remain included.
+Any account-bearing activity proves sign-in. Successful cloud preparation or
+legacy project/message/reply activity supports cloud-ready; cloud selection or
+cloud session activity supports enabled; launch requests support an inferred
+first session. A new confirmed cloud creation also supports completion.
+Toggle confirm/cancel alone never advances the funnel. These are reached
+milestones, not current enabled/disabled settings. Events count supporting
+observations and can support more than one step; Users deduplicate by account.
+Signed-in Events count only explicit milestones, successful logins and signed-in
+snapshots; inferred accounts can have zero sign-in events. Background activity
+proves account presence but is not counted as a login.
+
+`#agent-sessions` shows UTC+8 receipt-day session totals by harness/location and
+by account/harness/location/kind. These are daily, not cumulative. Legacy cloud
+requests are a separate table with unknown harness, never added to confirmed
+creations. Empty new-event data means no observations, not zero usage.
+Counts use `_sample_interval`; distinct users are sampled observations.
+
+Analytics Engine retains only three months. The list includes all identifiable
+signed-in users in retained telemetry, not a lifetime registered-account roster.
+Unknown-account login counts remain visible and cannot be assigned by guessing;
+no email/database lookup is introduced. Previously dropped versions, opted-out
+users and expired rows cannot be reconstructed. At the 10,000-row query cap the
+panel reports unavailable rather than silently presenting partial totals.
+
+### Version availability
+
+Existing cloud launch requests began with FEN-1115; FEN-1159 fixes restart
+replays. Exit harness data begins with FEN-1254, but cannot be substituted for
+creation-day counts. `agent_session_created` starts with the first Mac release
+containing FEN-1259 (and its installed cloud terminal), not with server deployment.
+`onboarding_step` / `agent_cloud_toggle` start with the release containing
+FEN-1258. At implementation time the latest stable release is recorded in the
+FEN-1259 delivery report; do not assign a future release number before publication.
+
+## Detailed onboarding observations (FEN-1259 follow-up)
+
+`onboarding_action` extends the same schema-2 sender, native `telemetry.record`
+bridge, receiver allowlist and AE dataset. It does not replace `onboarding_step`
+or `agent_cloud_toggle`. Common properties are `user_id`, `version`, `os`, `arch`,
+`client`, `channel`, `env`, installation/process IDs and occurrence time.
+The receiver requires an account, a valid `step`, and a valid `action`.
+
+| Step | Trigger / actions | Extra properties |
+| --- | --- | --- |
+| `sign_in` | Sign-in page shown/closed, button submit/cancel, login operation start/success/failed/cancel; milestone success also covers restored login | safe `error`, operation `duration_ms` |
+| `checklist` | Checklist shown, action click, hide = skip, visibility close | visible dwell `duration_ms` on close |
+| `cloud_request` | Preparation pass start; current checklist step shown/click/close | `attempts`, visible dwell |
+| `allocating` | Actual create-shared-runtime request start/success/failed/cancel | operation duration, safe error |
+| `resolve_start` | Actual runtime start/resume request start/success/failed/cancel | operation duration, safe error |
+| `resolve_wait_ready` | Ready polling start/success/failed/cancel, including deadline | operation duration, safe error |
+| Existing preparation steps (`prepare`, `resolve`, `starting`, `installing_session_service`, `starting_magpie`, `configuring_routes`, etc.) | State transitions start/success; actual preparation failure reports the failed step immediately | duration, error, attempts |
+| `cloud_ready` | Actual completed preparation / observed ready milestone success | operation duration when available |
+| `agents_page` | Enter Agents click, actually visible shown/close | visible dwell |
+| `agent_list` | List discovery start/success/failed; actual visible nonempty list shown/close | failure `unavailable`, visible dwell |
+| `agent_detail` | Actual user click vs expanded detail shown/close (auto-expand is shown only) | `agent`, visible dwell |
+| `agent_consent` | Enable modal shown, confirm submit, cancel (including dismissal through its cancel callback) | `agent`, modal duration |
+| `agent_enable` | Toggle click; `takeover.set` start/success/failed/cancel | `agent`, duration, safe error, `rpc_code` on failure; success means request completed, not usable route |
+| `credential_import` | Cloud Magpie import start and actual response success/failed/cancel; missing local credentials fail with `auth`, unavailable transport with `unavailable` | `agent` for native/agent-scoped imports; bulk Magpie import has no single agent; duration, safe error, `rpc_code` on failure, and `credential_state` when the agent's own sign-in decided the failure |
+| `sync_accounts` | Existing preparation account synchronization transport start/success/failed/cancel | duration, safe error, `rpc_code` on failure; distinct from explicit provider import |
+| `agent_enabled` | Observed transition to active usable cloud agent success; current checklist step shown/click/close | `agent` for success, visible dwell |
+| `session_create` / `session_harness` | Desktop New session click; selector shown/click/submit/close | selected `agent`; shell selections are not agent sessions |
+| `session_request` | Desktop control request or CLI launch-broker request/plan start/success/failed/cancel, including failures before reaching cloud | `agent`, duration, safe error; plan success is not terminal creation |
+| `session_launch` | Cloud `LocalRuntime.Launch` start/success/failed/cancel for agent sessions | `agent`, duration, safe error; attempts/resumes can repeat, never use this event as the daily session count |
+| `first_cloud_session` | Current checklist step shown/click/close and observed first-session milestone success | `agent` for success, visible dwell |
+
+`action` is one of `shown/click/submit/start/success/failed/skip/close/cancel`.
+Only actions that exist at a boundary are emitted: background allocation does
+not manufacture a click or skip. The new module observes the FEN-1258 interface;
+poll-driven rerenders do not repeat exposure events. Tab changes, panel blur,
+visibility changes and page hide end visible dwell; a process crash cannot emit
+close and is not assigned a fabricated duration. Selector close also occurs
+when a choice is accepted; it is not itself proof of abandonment.
+
+`duration_ms` is the actual operation duration or visible dwell as specified
+above. `retry_delay_ms` is reused **only for this event** as elapsed milliseconds
+since the preceding onboarding action recorded in this sender process/account;
+-1 means no preceding observation. It is not a cross-device journey duration or
+wall-clock time since an inferred historical milestone. Account-ID-delayed
+observations are released together, so their inter-event delay is not a measure
+of time spent on the login page; use explicit dwell/operation duration instead.
+`step` uses blob12, `action` borrows outcome/blob10, `agent` borrows method/blob15,
+error uses blob11, duration uses double2, previous elapsed uses double14. No AE
+columns are added or historical column meanings changed.
+
+Account attribution uses a bounded, in-memory wait (up to 200 events / two
+minutes) while login resolves its ID. Successful login and onboarding events
+never fall back to anonymous emission on expiry or sign-out. Telemetry-off
+clears held observations. A person who never signs in has no account ID to
+attach: existing anonymous login diagnostics remain available, but cannot be
+invented as an account in this funnel. No titles, paths, commands, messages,
+credential contents, provider account names, raw error strings or email are sent.
+
+The dashboard keeps the historical four-stage account inventory and adds
+observed detailed stages, all actions/dwell, safe failure reasons and each
+account's last observed action. Users are distinct observed accounts; Events
+are weighted by AE sampling. Missing next is an account-set difference through
+the selected cutoff, not subtraction of independent totals or proof of ordered
+conversion. Optional paths (auto-expanded details, existing credentials, terminal
+launch instead of Desktop selection), mixed client versions, sampling and dropped
+telemetry can all produce gaps. No observations is shown explicitly before these
+clients ship. Raw detail query limits produce unavailable results, never partial
+totals. The detailed stages do not backfill old users with invented actions.
+
+Availability: first Mac/Desktop/CLI and cloud deployment containing this
+follow-up, on top of FEN-1258 `333a1012`. No released version is claimed until it
+actually contains the change. iOS has no new UI call sites in this task; its cloud
+launches use the shared backend after cloud upgrade. Daily session counts remain
+`agent_session_created`, never counts of onboarding attempts or launch requests.
+
+FEN-1262: Get started terminal actions use `onboarding_action` with
+`step=first_cloud_session`, the selected `agent`, and `action=submit` for
+Open in Terminal or `action=click` for Copy. Opening failures use `action=failed`
+and `error=refused/unavailable`. Opening a terminal is not the milestone: the existing
+real cloud-session observation emits completion. These controls are excluded
+from the generic checklist click observer to avoid counting both paths alike.
+
+#### First cloud session attempts
+
+FEN-1316: FEN-1315 could not tell what happened after an Open in Terminal
+click: an opened terminal sent nothing, and the cloud computer's session
+events could not be tied to the click. Each click now makes one random
+attempt ID (UUID v4), sent as `run_id` (`blob19`, an existing column):
+
+| Where | Event | Meaning |
+| --- | --- | --- |
+| Mac | `onboarding_action` `first_cloud_session` / `submit` | The click |
+| Mac | `onboarding_action` `first_cloud_session` / `success` **with** `run_id` | The system terminal opened the agent command (a receipt, new) |
+| Mac | `onboarding_action` `first_cloud_session` / `failed` | The terminal could not be opened (`error` `refused` / `unavailable`) |
+| Cloud computer | `cloud_session_started`, `agent_session_created` | The session this click's command launched / its confirmed terminal |
+| Cloud computer | `cloud_session_exited` | How it ended: `op` (Herdr's reason), `exit_code`, `status` (signal), `duration_ms` |
+
+`first_cloud_session` / `success` **without** `run_id` is still the milestone
+(a live cloud session seen by the menu bar app); only rows with `run_id` are
+terminal receipts. The exit's reason fields are sent for every session, so an
+exit within the first minute is `duration_ms < 60000` on the attempt's
+`cloud_session_exited`; no conversation, output or command line is sent.
+
+The ID is made in the panel, written into the temporary `.command` file as the
+environment variable `FENNEC_LAUNCH_ATTEMPT` (never on the visible command
+line), read and removed from the environment by the agent command, and put on
+the cloud terminal as the label `fennec.attempt`. It names nothing: it is not
+the session ID and is used for nothing but these events. Only a lower-case
+UUID v4 is accepted at each hop. A session started any other way, a Copy
+click, or a cloud computer or Mac older than this change has no `run_id`, and
+an agent that runs on the Mac starts no cloud session at all.
+
+```sql
+SELECT blob19 AS attempt, blob1 AS event, blob2 AS client, blob10 AS action, blob9 AS reason,
+       double4 AS exit_code, double3 AS signal, double2 AS duration_ms,
+       IF(double8 > 0, double8, toUnixTimestamp(timestamp) * 1000) AS at_ms
+FROM fennec_telemetry
+WHERE blob16 = '<account ID>' AND blob19 != ''
+  AND ((blob1 = 'onboarding_action' AND blob12 = 'first_cloud_session')
+    OR blob1 IN ('cloud_session_started', 'agent_session_created', 'cloud_session_exited'))
+ORDER BY attempt, at_ms
+```

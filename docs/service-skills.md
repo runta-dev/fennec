@@ -30,8 +30,7 @@ zero screenshot submissions, zero crash submissions, and zero reviews. Errand's
 `fennec-feedback.yml` remains manual-only; no monitor or schedule was installed.
 
 The original eight service reads succeeded. Seven were additionally repeated using copies
-outside the repository; the repeated Google Docs listing hit shared API quota. Commands
-and redacted responses are in [service-skills-read-report.md](service-skills-read-report.md).
+outside the repository; the repeated Google Docs listing hit shared API quota.
 Writes require --confirm and prior authorization. Read verification is not a
 claim that writes were exercised against real customers. Gmail browser login
 does not grant Gmail API sending permission; OAuth token refresh requires the
@@ -87,8 +86,9 @@ Retained until approved cutover, or because it serves shared functionality:
   They are used by live routines and approved outbound replies, not by these
   skills. Removing them now would stop existing commands or break reply receipts.
 - Generic browser automation/login screens, ingestion supervision, routine
-  health, outbound approvals and receipts. Existing owner discord_reply,
-  notion_reply and outbound tools remain for authorized responses.
+  health, outbound approvals and receipts. Existing owner discord_reply and outbound tools remain for authorized
+  responses. Notion monitoring only notifies the owner in Fennec; the owner
+  notion_reply tool was removed (FEN-1249).
 - Admin-only Analytics CLI/check and private Google Docs/GitHub monitor scripts;
   the Analytics owner-registration bridge is deleted. The CLI is not distributed
   as a product service integration and the skill does not invoke it.

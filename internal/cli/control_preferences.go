@@ -10,7 +10,9 @@ import (
 	"fennec/internal/sessionid"
 	"fennec/internal/setup"
 	"fennec/internal/sshcarrier"
+	"fennec/internal/telemetry"
 	"path/filepath"
+	"runtime"
 	"time"
 )
 
@@ -72,6 +74,9 @@ func (s *daemonServices) handlers(controller *controlplane.Controller) map[strin
 			// account's.
 			s.boardScopes.clear(s.home)
 			clearDesktopBoardCaches(s.home)
+			if s.chatgpt != nil {
+				_ = s.chatgpt.reset()
+			}
 			s.mu.Lock()
 			defer s.mu.Unlock()
 			if err := launcher.PublishEnabled(filepath.Join(s.home, ".config/fennec/takeover.json"), nil); err != nil {
@@ -86,19 +91,70 @@ func (s *daemonServices) handlers(controller *controlplane.Controller) map[strin
 		"takeover.set": func(ctx context.Context, raw json.RawMessage) (_ any, resultErr error) {
 			started := time.Now()
 			defer func() { recordAgentLocation(raw, started, resultErr) }()
+			var request struct {
+				Agent          string `json:"agent"`
+				Enabled        bool   `json:"enabled"`
+				Cleanup        bool   `json:"cleanup"`
+				ImportProvider bool   `json:"import_provider"`
+				ConfirmEnable  bool   `json:"confirm_enable"`
+			}
+			json.Unmarshal(raw, &request)
+			if request.Enabled {
+				done := telemetry.BeginOnboarding("agent_enable", request.Agent)
+				defer func() { done(resultErr) }()
+			}
+			_, _, epoch, _ := s.account.Session()
+			if request.Enabled && request.ImportProvider && !request.ConfirmEnable {
+				return nil, &control.Fault{Code: "consent_required", Message: "Confirm provider synchronization first"}
+			}
+			if request.Enabled && request.ImportProvider {
+				if err := s.importAgentProviderOnDemand(ctx, epoch, request.Agent, controller); err != nil {
+					return nil, err
+				}
+			}
+			// A failed credential removal still turns the agent off; the
+			// result then says the credentials stayed (FEN-1264).
+			var removeErr error
+			if !request.Enabled && request.Cleanup {
+				removeErr = s.disableAgentCleanup(ctx, epoch, request.Agent, controller)
+			}
+			defer func() {
+				if resultErr == nil && removeErr != nil {
+					resultErr = &control.Fault{Code: "provider_remove_failed", Message: "The agent is off, but its credentials could not be removed from the cloud computer: " + removeErr.Error()}
+				}
+			}()
 			if desktop, handled, err := s.setCodexDesktop(raw); handled {
+				if err == nil {
+					if request.Enabled {
+						s.settings.setAgentDisabled(request.Agent, false)
+						if request.ConfirmEnable {
+							s.settings.markAgentCloudConfirmed(request.Agent)
+						}
+						if runtime.GOOS == "darwin" {
+							go func() { _, _ = initializeDefaultLoginItem(context.Background()) }()
+						}
+					} else if request.Cleanup {
+						s.settings.setAgentDisabled(request.Agent, true)
+					}
+				}
 				return desktop, err
 			}
 			result, err := s.setTakeover(ctx, raw)
 			if err != nil {
 				return nil, err
 			}
-			var request struct {
-				Agent   string
-				Enabled bool
+			if request.Enabled {
+				s.settings.setAgentDisabled(request.Agent, false)
+				if request.ConfirmEnable {
+					s.settings.markAgentCloudConfirmed(request.Agent)
+				}
+				if runtime.GOOS == "darwin" {
+					go func() { _, _ = initializeDefaultLoginItem(context.Background()) }()
+				}
+			} else if request.Cleanup {
+				s.settings.setAgentDisabled(request.Agent, true)
 			}
-			json.Unmarshal(raw, &request)
-			if request.Enabled && s.needsPass(request.Agent) {
+			if request.Enabled && (!request.ImportProvider || !newDesktopSettings(s.home).value.magpieFor(request.Agent)) && s.needsPass(request.Agent) {
 				// Reconcile queues a follow-up pass when one is running, since that
 				// pass may already have captured an inventory without this agent.
 				if _, err := controller.Reconcile(ctx); err != nil {

@@ -172,7 +172,7 @@ func TestOperationsGolden(t *testing.T) {
 				calls = append(calls, call{Via: "query " + method, Args: params})
 				if method == "terminal.list" {
 					return json.RawMessage(`{"terminals":[` +
-						`{"address":"t1","name":"one","state":"live","title":"Work","argv":["/usr/bin/codex","secret prompt"],"labels":{"fennec.session":"` + id + `","fennec.agent":"codex","where":"cloud"},"status":{"app":"codex","state":"idle"}},` +
+						`{"address":"t1","name":"one","state":"live","title":"Work","argv":["/usr/bin/codex","secret prompt"],"labels":{"fennec.session":"` + id + `","fennec.agent":"codex","fennec.workspace":"` + p.ID + `","fennec.project":"` + p.ID + `","fennec.request":"1","where":"cloud"},"status":{"app":"codex","state":"idle"}},` +
 						`{"address":"t2","state":"finished","argv":["/usr/local/bin/claude"],"labels":{}}` +
 						`],"machines":[{"name":"m","state":"up","since_ms":1,"why":"ok","host":"10.0.0.1","key":"secret"}],"version":"x"}`), nil
 				}

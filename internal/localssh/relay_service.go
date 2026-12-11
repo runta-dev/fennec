@@ -26,6 +26,73 @@ const legacyRelayRevision = "go-relay-v1"
 
 const cloudBridgeIdleLimit = 30 * time.Second
 
+// relayLogMaxBytes caps a single relay log file before rotating it to log.1,
+// keeping two generations (<= 64 MiB) so daily 24h sampling never loses recent
+// history while preventing unbounded growth during a connection storm.
+const relayLogMaxBytes = 32 * 1024 * 1024
+
+var relayLoggerMu sync.Mutex
+var relayLogger *rotatingRelayLog
+
+type rotatingRelayLog struct {
+	mu       sync.Mutex
+	path     string
+	maxBytes int64
+	file     *os.File
+	approx   int64
+	writes   int
+}
+
+func newRotatingRelayLog(path string, maxBytes int64) *rotatingRelayLog {
+	return &rotatingRelayLog{path: path, maxBytes: maxBytes}
+}
+
+func (r *rotatingRelayLog) WriteLine(line string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.file == nil {
+		f, err := os.OpenFile(r.path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
+		if err != nil {
+			fmt.Fprint(os.Stderr, line)
+			return
+		}
+		r.file = f
+		if info, err := f.Stat(); err == nil {
+			r.approx = info.Size()
+		}
+	}
+	if r.maxBytes > 0 && (r.approx >= r.maxBytes || r.writes >= 256) {
+		r.writes = 0
+		if info, err := os.Stat(r.path); err == nil {
+			r.approx = info.Size()
+			if info.Size() >= r.maxBytes {
+				_ = r.file.Close()
+				r.file = nil
+				_ = os.Rename(r.path, r.path+".1")
+				f, err := os.OpenFile(r.path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
+				if err != nil {
+					fmt.Fprint(os.Stderr, line)
+					return
+				}
+				r.file = f
+				r.approx = 0
+			}
+		}
+	}
+	n, _ := r.file.WriteString(line)
+	r.approx += int64(n)
+	r.writes++
+}
+
+func (r *rotatingRelayLog) Close() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.file != nil {
+		_ = r.file.Close()
+		r.file = nil
+	}
+}
+
 type parkedRelayBridge struct {
 	net.Conn
 	parkedAt time.Time
@@ -191,6 +258,19 @@ func ServeRelay(ctx context.Context, home, device string, revisions ...string) e
 	}
 	defer agents.Close()
 	base := filepath.Join(home, ".local/fennec/relay-"+device)
+	logger := newRotatingRelayLog(filepath.Join(base, "log"), relayLogMaxBytes)
+	relayLoggerMu.Lock()
+	prevLogger := relayLogger
+	relayLogger = logger
+	relayLoggerMu.Unlock()
+	defer func() {
+		relayLoggerMu.Lock()
+		if relayLogger == logger {
+			relayLogger = prevLogger
+		}
+		relayLoggerMu.Unlock()
+		logger.Close()
+	}()
 	state := relayState{bridges.Addr().(*net.TCPAddr).Port, agents.Addr().(*net.TCPAddr).Port, os.Getpid(), revision}
 	raw, _ := json.Marshal(state)
 	if err = os.WriteFile(filepath.Join(base, "state.json.next"), raw, 0600); err != nil {
@@ -210,10 +290,19 @@ func ServeRelay(ctx context.Context, home, device string, revisions ...string) e
 	return err
 }
 
-// relayLog appends one timestamped line to the relay log (the service's
-// stderr), so restarts can be matched with link failures.
+// relayLog appends one timestamped line to the relay log (rotating at
+// relayLogMaxBytes when running inside ServeRelay, or writing to stderr in
+// standalone tests), so restarts can be matched with link failures.
 func relayLog(format string, args ...any) {
-	fmt.Fprintf(os.Stderr, "%s "+format+"\n", append([]any{time.Now().UTC().Format(time.RFC3339Nano)}, args...)...)
+	line := fmt.Sprintf("%s "+format+"\n", append([]any{time.Now().UTC().Format(time.RFC3339Nano)}, args...)...)
+	relayLoggerMu.Lock()
+	logger := relayLogger
+	relayLoggerMu.Unlock()
+	if logger != nil {
+		logger.WriteLine(line)
+		return
+	}
+	fmt.Fprint(os.Stderr, line)
 }
 
 func relayStopReason(ctx context.Context, err error) string {
@@ -510,7 +599,11 @@ func idleRelayAlive(c net.Conn) bool {
 }
 
 func appendRelayLog(base, line string) {
-	file, err := os.OpenFile(filepath.Join(base, "log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
+	logPath := filepath.Join(base, "log")
+	if info, err := os.Stat(logPath); err == nil && info.Size() >= relayLogMaxBytes {
+		_ = os.Rename(logPath, logPath+".1")
+	}
+	file, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
 	if err != nil {
 		return
 	}

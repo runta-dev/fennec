@@ -19,23 +19,24 @@ import (
 )
 
 type Controller struct {
-	Additional          map[string]control.Handler
-	Services            func() any
-	Settings            func() any
-	UpdateState         func() any
-	PreparationBlocked  func() bool
-	UninstallState      func() any
-	LoginAllowed        func() bool
-	authActions         sync.Mutex
-	Account             *account.Manager
-	Connectivity        *connectivity.Monitor
-	Prepare             func(context.Context, account.Principal, io.Writer) error
-	Session             func(context.Context, account.Principal, string, string, SessionParams) (any, error)
+	Additional         map[string]control.Handler
+	Services           func() any
+	Settings           func() any
+	UpdateState        func() any
+	PreparationBlocked func() bool
+	UninstallState     func() any
+	LoginAllowed       func() bool
+	authActions        sync.Mutex
+	Account            *account.Manager
+	Connectivity       *connectivity.Monitor
+	Prepare            func(context.Context, account.Principal, io.Writer) error
+	Session            func(context.Context, account.Principal, string, string, SessionParams) (any, error)
 	// FenbaseSession routes sessions.* to the active Fenbase context when one
 	// is selected, returning handled=false to keep the Runta cloud path.
 	FenbaseSession      func(context.Context, string, json.RawMessage) (any, bool, error)
 	FenbaseActive       func() bool
 	CloudConnection     func(epoch uint64) string
+	UnreachableCause    func(epoch uint64) string
 	RunningTerminal     func(epoch uint64, runtimeID string) *TerminalStatus
 	RelayActiveCommands func() int
 	mu                  sync.Mutex
@@ -45,10 +46,13 @@ type Controller struct {
 	// FEN-620: the preparation in flight was cancelled because the network
 	// went offline (cancelInFlightOffline), not by a person or a teardown.
 	runtimeOfflineCancel bool
-	// FEN-702: stop looping forever when the same deterministic preparation
-	// error repeats consecutively; reset on success, manual retry, or reconnect.
-	lastFailureKey      string
-	consecutiveFailures int
+	// FEN-702 / FEN-1292: stop looping forever when the same preparation error
+	// or step+error kind repeats consecutively; reset on success, manual retry,
+	// or reconnect.
+	lastFailureKey          string
+	consecutiveFailures     int
+	lastStepFailureKey      string
+	consecutiveStepFailures int
 	// preparation times one preparation, across its retries, for telemetry.
 	preparation       preparationTiming
 	runtimeGeneration uint64
