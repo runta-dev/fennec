@@ -333,6 +333,13 @@ var usage = func() *usageReader {
 	return u
 }()
 
+// NewSubscriptionUsageSource reuses quota parsing and caching for an isolated
+// service gateway. It never reads the process owner's account stores.
+func NewSubscriptionUsageSource(endpoint string) func(context.Context) Usage {
+	reader := newUsageReader(endpoint)
+	return reader.read
+}
+
 func newUsageReader(url string) *usageReader {
 	dialer := &net.Dialer{Timeout: 2 * time.Second}
 	return &usageReader{

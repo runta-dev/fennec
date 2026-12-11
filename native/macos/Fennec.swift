@@ -1445,9 +1445,19 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     }
     private func loadProviders() {
         if activeServiceContext != nil {
+            guard !loadingProviders else { return }
+            loadingProviders = true
             lastProvidersPoll = Date()
-            render("renderProviders", [["providers": []]])
+            render("renderProvidersLoading")
             render("preloadProviderManagement")
+            serviceCall("providers.usage") { [weak self] result in
+                guard let self else { return }
+                self.loadingProviders = false
+                switch result {
+                case .success(let value): self.render("renderProviders", [value])
+                case .failure: self.render("renderProviders", [["error": true]])
+                }
+            }
             return
         }
         guard !loadingProviders else { return }

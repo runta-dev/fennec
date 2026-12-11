@@ -92,6 +92,7 @@ type Server struct {
 	jobsMu           sync.Mutex
 	jobs             map[string]*activeExecution
 	panels           sync.Map
+	providerUsages   sync.Map
 	terminals        sync.Map
 	monitors         sync.Map
 	notified         sync.Map

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fennec/internal/board"
 	runtimeinfo "fennec/internal/runtime"
 	"fennec/internal/tailnet"
 	"fmt"
@@ -15,7 +16,7 @@ import (
 
 // These operations use the same services and wire types as the resident daemon.
 // They never read the server process owner's provider or worker configuration.
-var panelMethods = []string{"runtime.metrics", "machines.list", "agents.list", "agents.settings", "agents.settings.set", "model.get", "model.set", "agent.account.get", "agent.account.logout", "agents.install", "agent.login.start", "agent.login.finish", "agent.login.cancel", "terminal.read", "terminal.write", "terminal.resize", "magpie.gateway", "providers.import", "tailnet.status", "tailnet.login", "tailnet.logout", "tailnet.add", "tailnet.remove", "tailnet.primary", "tailnet.this_mac", "magpie.providers"}
+var panelMethods = []string{"runtime.metrics", "machines.list", "agents.list", "agents.settings", "agents.settings.set", "model.get", "model.set", "agent.account.get", "agent.account.logout", "agents.install", "agent.login.start", "agent.login.finish", "agent.login.cancel", "terminal.read", "terminal.write", "terminal.resize", "magpie.gateway", "providers.import", "providers.usage", "tailnet.status", "tailnet.login", "tailnet.logout", "tailnet.add", "tailnet.remove", "tailnet.primary", "tailnet.this_mac", "magpie.providers"}
 
 func (server *Server) panelOperation(connection *peer, workspace Workspace, message Message) (any, error) {
 	if workspace.Owner != connection.user.ID {
@@ -58,6 +59,18 @@ func (server *Server) panelOperation(connection *peer, workspace Workspace, mess
 		return server.gatewayPanel(ctx, service)
 	case "providers.import":
 		return server.importProviders(ctx, connection, workspace, message.Data)
+	case "providers.usage":
+		gateway, err := server.scopedGateway(ctx, service)
+		if err != nil {
+			return nil, err
+		}
+		// A restarted gateway or another workspace cannot reuse this cache.
+		key := service.Scope.Key() + "/" + gateway
+		source, ok := server.providerUsages.Load(key)
+		if !ok {
+			source, _ = server.providerUsages.LoadOrStore(key, board.NewSubscriptionUsageSource(gateway+"/v1/magpie/quotas"))
+		}
+		return source.(func(context.Context) board.Usage)(ctx), nil
 	case "magpie.providers":
 		return server.magpieProviders(ctx, connection, workspace, message.Data)
 	}
