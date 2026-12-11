@@ -15,6 +15,12 @@ func installBrowserTerminal(ctx context.Context, s *daemonServices, c *controlpl
 	server := &browserterminal.Server{}
 	context.AfterFunc(ctx, func() { server.Close() })
 	c.Additional["sessions.browser"] = func(_ context.Context, raw json.RawMessage) (any, error) {
+		// A Fenbase session needs neither the Runta sign-in nor its computer.
+		if fb := s.activeFenbase(); fb != nil {
+			if value, handled, err := fb.browserSession(server, raw); handled {
+				return value, err
+			}
+		}
 		var params controlplane.SessionParams
 		if json.Unmarshal(raw, &params) != nil || !sessionid.Valid(params.SessionID) {
 			return nil, fmt.Errorf("invalid session")

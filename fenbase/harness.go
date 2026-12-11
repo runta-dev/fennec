@@ -8,6 +8,7 @@ import (
 	"fennec/internal/agent"
 	"fennec/internal/agentcmd"
 	"fennec/internal/agentservice"
+	"fennec/internal/setup"
 	"io"
 	"net"
 	"net/url"
@@ -181,17 +182,35 @@ func (server *Server) startHost(connection *peer, session Session) (any, error) 
 	if err != nil {
 		return nil, err
 	}
+	prepareContext, cancelPrepare := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancelPrepare()
+	if profile, err = server.currentGatewayProfile(prepareContext, service, profile); err != nil {
+		return nil, err
+	}
+	// A session's own model wins over the agent's default for this run only.
+	var prepared agentservice.Prepared
+	sessionRoute := session.Model != "" && gatewayModel(session.Harness, session.Model)
+	if sessionRoute {
+		route, configuration, routed, err := server.sessionGateway(prepareContext, service, session.Harness, session.Model, environment)
+		if err != nil {
+			return nil, err
+		}
+		route.Revision = profile.Revision
+		profile = route
+		prepared = agentservice.Prepared{Environment: routed, Configuration: configuration, Secrets: []string{route.Token}, Profile: route}
+	} else if session.Model != "" && (profile.Revision == 0 || profile.Mode != "native") {
+		return nil, errors.New("model_unavailable: this session's model needs the agent's own signed-in account, or a provider/model of this workspace's gateway")
+	}
 	provenance, err := runtimeProvenance(service, session, profile, config, connection.epoch)
 	if err != nil {
 		return nil, err
 	}
-	var prepared agentservice.Prepared
-	if profile.Revision > 0 {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		prepared, err = service.Prepare(ctx, session.Harness, home, environment)
-		cancel()
-		if err != nil {
-			return nil, err
+	if profile.Revision > 0 || sessionRoute {
+		if !sessionRoute {
+			prepared, err = service.Prepare(prepareContext, session.Harness, home, environment)
+			if err != nil {
+				return nil, err
+			}
 		}
 		environment = prepared.Environment
 		for name, data := range prepared.Configuration.Files {
@@ -204,6 +223,16 @@ func (server *Server) startHost(connection *peer, session Session) (any, error) 
 		}
 		if session.Harness == "kimi" && profile.Mode == "native" {
 			ensureKimiDefaultModel(home)
+		}
+		if session.Model != "" && !sessionRoute {
+			id := agent.ConfigID(session.Harness)
+			state, err := service.NativeModels(prepareContext, id, false)
+			if err != nil {
+				return nil, err
+			}
+			if err := setup.ApplyNativeSessionModel(home, setup.NativeModelSelection{Agent: id, Model: session.Model}, state); err != nil {
+				return nil, errors.New("model_unavailable: " + err.Error())
+			}
 		}
 	}
 	command, err = wireHarnessToolsEnvironment(session.Harness, home, mcpURL, token, command, environment)

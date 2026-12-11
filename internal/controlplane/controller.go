@@ -105,6 +105,13 @@ func (c *Controller) fenbaseSessionOwned(sessionID string) bool {
 }
 
 func (c *Controller) fenbaseTargets(method string, raw json.RawMessage) bool {
+	// An agent sign-in on the selected Fenbase service needs no cloud computer.
+	if strings.HasPrefix(method, "agent.login.") {
+		var hint struct {
+			Backend string `json:"backend"`
+		}
+		return c.fenbaseActive() && json.Unmarshal(raw, &hint) == nil && hint.Backend == "fenbase"
+	}
 	if !strings.HasPrefix(method, "sessions.") {
 		return false
 	}

@@ -2478,9 +2478,13 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             case "start-agent-login:":
                 let agent = params["agent"] as? String ?? ""
                 let key = "login:" + agent
+                // The selected Fenbase service signs the agent in on its own server.
+                let loginService: [String:Any] = activeServiceContext != nil ? ["backend":"fenbase"] : [:]
                 let start: (String) -> Void = { [weak self] requestID in
                     guard let self else { return };self.launchRequests[key] = requestID
-                    self.mutate("agent.login.start",["agent":agent,"session_id":requestID]) { [weak self] success,value in
+                    var startParams: [String:Any] = ["agent":agent,"session_id":requestID]
+                    for (name,value) in loginService { startParams[name] = value }
+                    self.mutate("agent.login.start",startParams) { [weak self] success,value in
                         guard let self else{return}
                         guard success,let receipt=value as? [String:Any],let sessionID=receipt["session_id"] as? String,let runtimeID=receipt["runtime_id"] as? String else {self.render("renderAgentLoginStarted",[NSNull(),agent]);return}
                         self.openBrowserSession(["session_id":sessionID,"expected_runtime_id":runtimeID]) { opened in
@@ -2499,7 +2503,9 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
                 }
                 if let requestID=launchRequests[key] {
                     if !requestID.isEmpty {
-                        mutate("agent.login.finish",["agent":agent,"session_id":requestID]) { [weak self] success,value in
+                        var finishParams: [String:Any] = ["agent":agent,"session_id":requestID]
+                        for (name,value) in loginService { finishParams[name] = value }
+                        mutate("agent.login.finish",finishParams) { [weak self] success,value in
                             guard let self else{return}
                             if success,let state=value as? [String:Any] {
                                 if state["signed_in"] as? Bool == true {
@@ -2516,17 +2522,24 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
                     }
                 } else {allocate()}
             case "finish-agent-login:":
-                mutate("agent.login.finish",params) { [weak self] success,value in
+                var finishParams = params
+                if activeServiceContext != nil { finishParams["backend"] = "fenbase" }
+                mutate("agent.login.finish",finishParams) { [weak self] success,value in
                     if let state=value as? [String:Any],state["signed_in"] as? Bool==true || state["running"] as? Bool==false {self?.launchRequests.removeValue(forKey:"login:"+(params["agent"] as? String ?? ""))}
                     self?.render("renderAgentLoginFinished",[success ? value ?? NSNull() : NSNull()])
                 }
             case "cancel-agent-login:":
-                mutate("agent.login.cancel",params) { [weak self] success,_ in
+                var cancelParams = params
+                if activeServiceContext != nil { cancelParams["backend"] = "fenbase" }
+                mutate("agent.login.cancel",cancelParams) { [weak self] success,_ in
                     if success {self?.launchRequests.removeValue(forKey:"login:"+(params["agent"] as? String ?? ""))}
                     self?.render("renderAgentLoginCanceled",[success])
                 }
             case "copy-attach:": copyCloudAttachCommand(address,id)
-            case "browser-attach:": openBrowserSession(params)
+            case "browser-attach:":
+                var browserParams = params
+                if activeServiceContext != nil { browserParams["backend"] = "fenbase" }
+                openBrowserSession(browserParams)
             case "stop-session:":
                 var stopParams = params
                 if activeServiceContext != nil { stopParams["backend"] = "fenbase" }

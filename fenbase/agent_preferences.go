@@ -57,8 +57,24 @@ func (server *Server) agentPanelOperation(ctx context.Context, connection *peer,
 	id := agent.ConfigID(input.Agent)
 	switch message.Type {
 	case "model.get":
-		return service.NativeModels(ctx, id, false)
+		state, err := service.NativeModels(ctx, id, false)
+		if err != nil {
+			return nil, err
+		}
+		return server.modelState(ctx, service, id, state), nil
 	case "model.set":
+		// A provider/model of the workspace gateway routes the agent through
+		// it; one of the agent's own models returns it to its own account.
+		if gatewayModel(id, input.Model) {
+			if _, err := server.setGatewayRoute(ctx, service, id, input.Model); err != nil {
+				return nil, err
+			}
+			state, err := service.NativeModels(ctx, id, false)
+			if err != nil {
+				return nil, err
+			}
+			return server.modelState(ctx, service, id, state), nil
+		}
 		choice := setup.NativeModelSelection{Agent: id, Model: input.Model, Effort: input.Effort}
 		result, err := service.SetNativeModel(ctx, choice)
 		if err != nil {
@@ -68,9 +84,11 @@ func (server *Server) agentPanelOperation(ctx context.Context, connection *peer,
 		if err != nil {
 			return nil, err
 		}
-		profile.Model = input.Model
-		_, err = service.Configure(profile)
-		return result, err
+		profile.Mode, profile.Model = "native", input.Model
+		if _, err = service.Configure(profile); err != nil {
+			return nil, err
+		}
+		return server.modelState(ctx, service, id, result), nil
 	case "agent.account.get":
 		return service.Account(id)
 	case "agent.account.logout":
@@ -86,6 +104,20 @@ func (server *Server) agentPanelOperation(ctx context.Context, connection *peer,
 		return service.Logout(ctx, id)
 	}
 	return nil, errors.New("unknown agent settings operation")
+}
+
+// modelState adds the workspace gateway's cross-provider choices and the
+// route in effect to the agent's own model list.
+func (server *Server) modelState(ctx context.Context, service agentservice.Service, id string, state setup.NativeModelState) any {
+	result := map[string]any{}
+	_ = json.Unmarshal(payload(state), &result)
+	choices, profile := server.gatewayChoices(ctx, service, id)
+	result["gateway_models"] = choices
+	result["route_mode"] = profile.Mode
+	if scopedGatewayProfile(profile) {
+		result["route_model"] = profile.Model
+	}
+	return result
 }
 
 // The provider panel already obtains account-specific models. Retain only

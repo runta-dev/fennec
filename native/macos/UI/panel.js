@@ -779,6 +779,12 @@ window.renderAgents = agents => {
               menuList.append(signInCloudItem);
             }
           }
+          // A Fenbase server signs the agent in itself: its own sign-in runs there, shown in the browser.
+          if(fenbase&&enabled&&account?.status==='signed_out'&&['codex','claude','pi','kimi','zcode','cursor','grok'].includes(configAgent)){
+            const signInCloudItem=document.createElement('button');signInCloudItem.type='button';signInCloudItem.className='native-account-menu-item';signInCloudItem.setAttribute('role','menuitem');signInCloudItem.textContent="[[i18n:ui.sign_in_on_cloud]]";
+            signInCloudItem.onclick=(event)=>{event.stopPropagation();closeNativeAccountMenus();window.startAgentLogin(configAgent);};
+            menuList.append(signInCloudItem);
+          }
           if(account?.status==='signed_in'){
             const signOutItem=document.createElement('button');signOutItem.type='button';signOutItem.className='native-account-menu-item';signOutItem.setAttribute('role','menuitem');signOutItem.textContent="[[i18n:ui.sign_out]]";
             signOutItem.onclick=(event)=>{
@@ -809,8 +815,11 @@ window.renderAgents = agents => {
         if(!agentMagpie && !native && expandedAgent===agent.id && !nativeModelRequests.has(configAgent))loadNativeModel(configAgent);
         // Agents rows always show the cloud computer's model list so it matches
         // the Providers tab instead of leaking local ~/.config/magpie models (FEN-1286).
-        const models=agentMagpie ? gatewayModels.map(id=>describeGatewayModel(id,gatewayCatalogByID)) : native?.models || [{id:'',name:"[[i18n:ui.default]]"}];
-        const current=agentMagpie ? route?.model || '' : native?.model || '';
+        // A Fenbase workspace adds the models its other providers offer through its own gateway;
+        // choosing one routes the agent there, choosing one of the agent's own returns it to its account.
+        const routed=fenbase&&Array.isArray(native?.gateway_models)?native.gateway_models.map(m=>({...describeGatewayModel(m.id,new Map([[m.id,m]])),routed:true})):[];
+        const models=agentMagpie ? gatewayModels.map(id=>describeGatewayModel(id,gatewayCatalogByID)) : (native?.models || [{id:'',name:"[[i18n:ui.default]]"}]).concat(routed);
+        const current=agentMagpie ? route?.model || '' : (fenbase && native?.route_model) || native?.model || '';
         const row=document.createElement('div');row.className='agent-model-row';
         const cloudPending=agentMagpie&&models.length===0&&!window.cloudModelsMissing();
         const select=document.createElement('select');select.hidden=true;select.setAttribute('aria-label',"[[i18n:ui.model]]");
@@ -819,7 +828,7 @@ window.renderAgents = agents => {
           option.value=model.id;
           option.textContent=model.name;
           if(model.description)option.dataset.description=model.description;
-          if(agentMagpie){
+          if(agentMagpie||model.routed){
             if(model.group)option.dataset.group=model.group;
             if(model.account)option.dataset.account=model.account;
             const spec=gatewayProviderIconSpec(model.provider);
@@ -1121,7 +1130,6 @@ window.renderRuntimes = (rows, message) => {
       browser.setAttribute('aria-label',"[[i18n:ui.open_in_browser]]");browser.title="[[i18n:ui.open_in_browser]]";
       browser.innerHTML='<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M11 3h6v6m0-6-9 9M8 5H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2v-3"/></svg>';
       browser.onclick=()=>send('browser-attach:'+payload);
-      if(window.isFenbaseServiceActive?.()){browser.disabled=true;browser.title='[[i18n:ui.fenbase_browser_unavailable]]';}
       actions.append(browser);
       if(row.canStop){
        const more=document.createElement('button');more.className='session-more';more.type='button';

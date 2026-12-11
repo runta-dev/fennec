@@ -46,13 +46,13 @@ Control comparison:
 | Tab | Controls | Fenbase behavior |
 | --- | --- | --- |
 | Sessions | Refresh, groups/counts, row expansion, terminal input/resize, stop menu, copy attach | Same UI, Fenbase cloud sessions plus context-scoped local terminals |
-| Sessions | Open in browser | Disabled with explanation: no Fenbase browser-terminal attach protocol; use inline terminal or CLI attach |
+| Sessions | Open in browser | Enabled: the Mac daemon serves the same loopback browser terminal and bridges it to the session's attach terminal (FEN-1341) |
 | Agents | Fold, show more/less, install/progress/retry | Shared rows; installation remains a scoped server operation |
 | Agents | Run in cloud, location | Persisted on Fenbase; new Mac daemon sessions launch on cloud or this Mac |
 | Agents | Native model, effort, new-session note | Shared picker and native catalog; saved on Fenbase, running hosts stay loaded |
 | Agents | Account identity, refresh, sign out | Cloud uses scoped Fenbase accounts, local uses the Mac's native account |
-| Agents | Cloud account sign-in/import | Providers import works; no Fenbase-native agent browser-login session bridge yet |
-| Agents | Cross-provider Magpie model routing | Provider management works, but automatic per-agent Magpie gateway provisioning remains unavailable; native model picker is used |
+| Agents | Cloud account sign-in/import | Providers import works; a signed-out agent also offers Sign in on cloud, which runs the agent's own sign-in on the server in a browser terminal (FEN-1341) |
+| Agents | Cross-provider Magpie model routing | Codex and Claude Code list the workspace gateway's other-provider models in the same picker; choosing one routes new sessions through the scoped gateway (FEN-1341) |
 | Providers | Account list, presets, API-key/OAuth dialogs, refresh/delete, local import/consent | Existing shared management calls the scoped Fenbase Magpie service; OAuth still needs the person's consent |
 | Machines | Cloud details/metrics, this Mac details/metrics, worker rows | Shared renderers; this Mac is no longer hidden |
 | Machines | Tailnet login/logout, add/remove, primary, allow this Mac | Existing scoped Fenbase tailnet operations; enrollment still requires authorization |
@@ -61,9 +61,8 @@ Known limits: worker computers can execute tools/builds but are not agent-host
 locations in the current Menubar implementation (Fennec itself has a cloud/local
 switch, not a worker agent-host selector). A remote worker host, credential scope,
 terminal attachment and recovery protocol must exist before offering it here.
-The Mac's local terminals are retained by its terminal core; they are not durable
-Fenbase trajectory records and cannot be resumed by Fenbase on another client.
-Local project binding and durable event export are unsupported. The local command
+Local sessions are recorded on the server and resumable on their own Mac (see
+FEN-1341 below); another client reads them but cannot run them. The local command
 builder accepts models/effort only for agents supported by Fennec's shared
 threadrunner; unsupported choices fail instead of silently choosing another model.
 Codex Desktop remains a cloud harness; local desktop-app launch is not a local
@@ -83,3 +82,68 @@ and stopped. The signed-in Codex provider supplies nine native choices including
 GPT-6 Astra. `light-butter` retained its GPT-6.2 Sol runtime after model/location
 changes and returned `FEN1340_MODEL_OK`; newly created `reef-food` used GPT-6
 Astra. Original defaults were restored. Location survived a server restart.
+
+## Closing the FEN-1340 gaps (FEN-1341)
+
+Browser terminal. `sessions.browser {backend:"fenbase"}` returns the same
+loopback URL as Fennec. The daemon runs its own `fen fenbase attach` for the
+session on a pseudo-terminal and carries it over the existing browser-terminal
+frames, so cloud and local sessions share one path. A server terminal (agent
+sign-in) is carried through the owner-only `terminal.read` (long poll after a
+byte offset), `terminal.write` and `terminal.resize` operations.
+
+Local sessions. `session.create {location:"local",host}` makes a server record
+for a session that runs on its owner's Mac; the Mac uses the server's session
+ID for its terminal. The daemon uploads the agent's transcript as
+`turn.started` / `item.updated` / `turn.completed` events with
+`session.record {state,native_id,cursor,next,events}`; the cursor makes a
+repeated upload harmless and a mismatch returns `conflict` with the server's
+cursor. Every client lists the session with its host, state, model and project
+and reads its trajectory. `sessions.resume` on the hosting Mac relaunches the
+agent with its own resume arguments under the same ID. Start, input, stop and
+fork from the server answer `local_session` and name the host: the agent's
+credentials and files stay on that Mac, so another client cannot run it.
+
+Per-session model and project. `session.create {model,project}` stores both on
+the session. A native model is written to that session's own agent home at
+start and never changes the workspace default; a `provider/model` of the
+gateway starts that one session through the gateway; an unknown model fails
+the start with `model_unavailable`. `project` is the workspace board's project
+by ID or name and needs an initialized board. The daemon's `sessions.start
+{backend:"fenbase",model,project}` passes both for cloud and local sessions
+and opens the session with the same project introduction as Fennec.
+
+Gateway routing. Each scoped Magpie process serves its gateway on a persisted
+loopback port (`.config/fennec/gateway-port` in the workspace home).
+`magpie.gateway` lists its models and each agent's route. `model.get` adds
+`gateway_models`, `route_mode` and `route_model`; `model.set` with a
+`provider/model` writes the agent's gateway configuration and switches its
+profile to `magpie`, and with one of the agent's own models returns it to
+`native`. Only Codex (and Codex Desktop) and Claude Code have gateway
+configurations here; other agents keep their own models.
+
+Agent sign-in. `agent.login.start|finish|cancel` take the agent in `agent` and
+the login ID as the request's session (the client reserves `session_id` for
+it). Start stages the login in the workspace home and opens the agent's own
+sign-in there as `fenbase _login`, with only that home in its environment.
+A sign-in that exits cleanly is activated and the agent's native profile is
+enabled; cancel stops the terminal and discards what it wrote. Supported
+agents are the ones Fennec signs in this way: codex, claude, pi, kimi, zcode,
+cursor and grok.
+
+Checked on fenbase-dev (2026-12-11): a Codex session created with a model
+other than the default and bound to the board project answered on that model;
+a Claude Code session with `codex/gpt-6-luna`, and another after making that
+the agent's default, answered through the gateway (the gateway's call log shows
+agent claude, provider codex, status 200); the default was returned to native.
+A Pi sign-in opened, showed its prompt over `terminal.read`, resized and was
+canceled with every existing account still signed in. A new API-key provider
+was added, given a second key, had that key removed and was deleted, leaving
+the two existing accounts unchanged. An OAuth sign-in was started (state
+waiting, authorization link issued), polled and canceled; finishing one needs
+the person's consent in a browser, so it was not completed. A local session
+record accepted its events, reported a cursor conflict, refused a foreign
+event kind and refused server-side start and input.
+
+Not changed: ordinary `codex` and other shims still do not follow the selected
+service, and worker computers are still not agent hosts.

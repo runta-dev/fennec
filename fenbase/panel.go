@@ -15,7 +15,7 @@ import (
 
 // These operations use the same services and wire types as the resident daemon.
 // They never read the server process owner's provider or worker configuration.
-var panelMethods = []string{"runtime.metrics", "machines.list", "agents.list", "agents.settings", "agents.settings.set", "model.get", "model.set", "agent.account.get", "agent.account.logout", "agents.install", "providers.import", "tailnet.status", "tailnet.login", "tailnet.logout", "tailnet.add", "tailnet.remove", "tailnet.primary", "tailnet.this_mac", "magpie.providers"}
+var panelMethods = []string{"runtime.metrics", "machines.list", "agents.list", "agents.settings", "agents.settings.set", "model.get", "model.set", "agent.account.get", "agent.account.logout", "agents.install", "agent.login.start", "agent.login.finish", "agent.login.cancel", "terminal.read", "terminal.write", "terminal.resize", "magpie.gateway", "providers.import", "tailnet.status", "tailnet.login", "tailnet.logout", "tailnet.add", "tailnet.remove", "tailnet.primary", "tailnet.this_mac", "magpie.providers"}
 
 func (server *Server) panelOperation(connection *peer, workspace Workspace, message Message) (any, error) {
 	if workspace.Owner != connection.user.ID {
@@ -50,6 +50,12 @@ func (server *Server) panelOperation(connection *peer, workspace Workspace, mess
 		return server.agentPanelOperation(ctx, connection, workspace, service, message)
 	case "agents.install":
 		return server.installPanelAgent(service.Scope.Home, message.Data)
+	case "agent.login.start", "agent.login.finish", "agent.login.cancel":
+		return server.agentLoginOperation(ctx, connection, workspace, service, message)
+	case "terminal.read", "terminal.write", "terminal.resize":
+		return server.terminalOperation(service, message)
+	case "magpie.gateway":
+		return server.gatewayPanel(ctx, service)
 	case "providers.import":
 		return server.importProviders(ctx, connection, workspace, message.Data)
 	case "magpie.providers":

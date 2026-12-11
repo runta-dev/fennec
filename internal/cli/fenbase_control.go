@@ -45,6 +45,12 @@ type fenbaseControl struct {
 	cachedStamp   string
 	cachedRuntime string
 	sessionOwners map[string]string
+	// localFollowers are the local sessions whose conversation this daemon
+	// is uploading to the server.
+	localFollowers map[string]bool
+	// loginTerminals are the agent sign-ins the server is running, by
+	// context and login ID.
+	loginTerminals map[string]string
 }
 
 func fenbaseDisabledFault() error {

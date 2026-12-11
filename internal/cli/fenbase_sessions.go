@@ -186,7 +186,8 @@ func buildFenbaseListing(status fenbaselink.Status, payload fenbaseSessionListPa
 		if state == "" {
 			state = "live"
 		}
-		if hasSession && (session.State == "stopped" || session.State == "failed" || session.State == "archived") {
+		// A local session is live exactly while its terminal on this Mac is.
+		if hasSession && terminal.Labels["fennec.fenbase"] == "" && (session.State == "stopped" || session.State == "failed" || session.State == "archived") {
 			state = "exited"
 		}
 		harness := terminal.Agent
@@ -275,6 +276,16 @@ func buildFenbaseTerminalRow(id, address, harness, state, statusState string, se
 		},
 	}
 	if hasSession {
+		// What this session was started with, for every client that lists it.
+		if session.Location == "local" {
+			row["location"], row["host"] = "local", session.Host
+		}
+		if session.Model != "" {
+			row["model"] = session.Model
+		}
+		if session.Project != "" {
+			row["project"] = session.Project
+		}
 		if !session.Created.IsZero() {
 			row["created_ms"] = session.Created.UnixMilli()
 		}
@@ -302,10 +313,62 @@ func (h *fenbaseControl) fetchSessions(ctx context.Context, runCtx context.Conte
 	if err != nil {
 		return nil, "", err
 	}
-	payload.Terminals = append(payload.Terminals, local...)
+	h.mergeLocalFenbase(link, fenbaseRuntimeID(status), &payload, local)
 	listing, stamp := buildFenbaseListing(status, payload)
 	h.cacheSessionListing(fenbaseRuntimeID(status), stamp, listing)
 	return listing, stamp, nil
+}
+
+// mergeLocalFenbase joins the server's records of local sessions with the
+// terminals this Mac runs for them: one row per session, live only while its
+// terminal is. A record left running by a terminal that is gone is closed.
+func (h *fenbaseControl) mergeLocalFenbase(link *fenbaselink.Link, runtimeID string, payload *fenbaseSessionListPayload, local []cloudruntime.LocalTerminal) {
+	host := fenbaseLocalHost()
+	live, known := map[string]bool{}, map[string]cloudruntime.LocalTerminal{}
+	for _, terminal := range local {
+		if previous, exists := known[terminal.ID]; !exists || previous.State != "live" {
+			known[terminal.ID] = terminal
+		}
+		live[terminal.ID] = live[terminal.ID] || terminal.State == "live"
+	}
+	records := map[string]agentservice.Session{}
+	for _, session := range payload.Sessions {
+		if session.Location == "local" {
+			records[normalizeFenbaseSessionID(session.ID)] = session
+		}
+	}
+	terminals := payload.Terminals[:0]
+	for _, terminal := range payload.Terminals {
+		id := normalizeFenbaseSessionID(terminal.ID)
+		record, isLocal := records[id]
+		if !isLocal {
+			terminals = append(terminals, terminal)
+			continue
+		}
+		if _, here := known[id]; here {
+			continue
+		}
+		if record.Host == host && record.State == "running" {
+			terminal.State = "exited"
+			go h.recordLocalState(link, record.ID, "stopped")
+		}
+		if terminal.Labels == nil {
+			terminal.Labels = map[string]string{}
+		}
+		terminal.Labels["fennec.location"] = "local"
+		terminals = append(terminals, terminal)
+	}
+	for id, terminal := range known {
+		terminals = append(terminals, terminal)
+		if record, recorded := records[id]; recorded && live[id] && record.Host == host {
+			directory := terminal.Labels["fennec.directory"]
+			if directory == "" {
+				directory = fenbaseLocalDirectory(h.home, id)
+			}
+			h.followLocalFenbase(link, runtimeID, record.ID, record.Harness, directory)
+		}
+	}
+	payload.Terminals = terminals
 }
 
 // waitSessions serves sessions.wait only when the caller explicitly selects
@@ -415,7 +478,7 @@ func (h *fenbaseControl) handleSession(ctx context.Context, operation string, ra
 	if expectedRuntime != "" && expectedRuntime != runtimeID {
 		return nil, true, &control.Fault{Code: "runtime_mismatch", Message: "Session runtime mismatch"}
 	}
-	if value, handled, err := h.localFenbaseOperation(ctx, runtimeID, operation, raw); handled {
+	if value, handled, err := h.localFenbaseOperation(ctx, link, runtimeID, operation, raw); handled {
 		return value, true, err
 	}
 	switch operation {
@@ -587,11 +650,12 @@ func (h *fenbaseControl) startSession(ctx context.Context, raw json.RawMessage) 
 		return nil, true, err
 	}
 	if preferences[agent].Location == "local" {
-		if project != "" {
-			return nil, true, &control.Fault{Code: "not_supported", Message: "Project binding is not available for local Fenbase sessions"}
-		}
-		result, err := h.startLocalFenbase(ctx, link, runtimeID, agent, model, message)
+		result, err := h.startLocalFenbase(ctx, link, runtimeID, agent, model, project, message)
 		return result, true, err
+	}
+	message, err := fenbaseProjectIntro(ctx, link, project, message)
+	if err != nil {
+		return nil, true, err
 	}
 	createParams := map[string]any{"harness": agent}
 	if model != "" {

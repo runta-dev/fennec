@@ -824,6 +824,15 @@ func SetNativeModelWithRefresh(ctx context.Context, home string, choice NativeMo
 	return state, nil
 }
 
+// ApplyNativeSessionModel writes a validated choice into one session's private
+// copy of the agent configuration; the stored default stays as it is.
+func ApplyNativeSessionModel(home string, choice NativeModelSelection, state NativeModelState) error {
+	if err := ValidateNativeSelection(choice, state); err != nil {
+		return err
+	}
+	return writeNativeSelection(home, choice)
+}
+
 // Only model fields may be reconciled across a policy upgrade. Credentials and
 // unrelated configuration retain the normal conflict checks.
 func compatibleNativeNonModel(name string, a, b []byte) bool {

@@ -45,20 +45,30 @@ type Provenance struct {
 }
 
 type Session struct {
-	ID           string      `json:"id"`
-	Workspace    string      `json:"workspace"`
-	Harness      string      `json:"harness"`
-	Owner        string      `json:"owner"`
-	State        string      `json:"state"`
-	Created      time.Time   `json:"created"`
-	LastActivity time.Time   `json:"last_activity,omitempty"`
-	ArchivedAt   *time.Time  `json:"archived_at,omitempty"`
-	RetainUntil  *time.Time  `json:"retain_until,omitempty"`
-	ParentID     string      `json:"parent_id,omitempty"`
-	ForkSequence uint64      `json:"fork_sequence,omitempty"`
-	ForkTurn     string      `json:"fork_turn,omitempty"`
-	NativeID     string      `json:"native_id,omitempty"`
-	Error        string      `json:"error,omitempty"`
+	ID           string     `json:"id"`
+	Workspace    string     `json:"workspace"`
+	Harness      string     `json:"harness"`
+	Owner        string     `json:"owner"`
+	State        string     `json:"state"`
+	Created      time.Time  `json:"created"`
+	LastActivity time.Time  `json:"last_activity,omitempty"`
+	ArchivedAt   *time.Time `json:"archived_at,omitempty"`
+	RetainUntil  *time.Time `json:"retain_until,omitempty"`
+	ParentID     string     `json:"parent_id,omitempty"`
+	ForkSequence uint64     `json:"fork_sequence,omitempty"`
+	ForkTurn     string     `json:"fork_turn,omitempty"`
+	NativeID     string     `json:"native_id,omitempty"`
+	Error        string     `json:"error,omitempty"`
+	// Model is this session's own model; empty uses the agent's default.
+	Model string `json:"model,omitempty"`
+	// Project is the board project the session was started in.
+	Project string `json:"project,omitempty"`
+	// Location "local" marks a session whose agent runs on Host, the owner's
+	// computer. The server keeps its record and trajectory, never a process.
+	Location string `json:"location,omitempty"`
+	Host     string `json:"host,omitempty"`
+	// RecordCursor is the host's position in the agent's own log.
+	RecordCursor int64       `json:"record_cursor,omitempty"`
 	Origin       *Provenance `json:"origin,omitempty"`
 	Runtime      *Provenance `json:"runtime,omitempty"`
 }

@@ -31,12 +31,10 @@ func (server *Server) magpieProviders(ctx context.Context, connection *peer, wor
 	if _, err := server.authorize(connection, workspace.ID); err != nil {
 		return nil, err
 	}
-	if err := privateConfig(service.Scope.Home, ".config/fennec/gateway-enabled", []byte("true\n")); err != nil {
+	panel, err := server.scopedMagpie(service)
+	if err != nil {
 		return nil, err
 	}
-	candidate := &magpieweb.Cloud{Isolated: true, Binary: server.Config.MagpieBinary}
-	value, _ := server.panels.LoadOrStore(service.Scope.Key(), candidate)
-	panel := value.(*magpieweb.Cloud)
 	call := func(ctx context.Context, method, path string, body json.RawMessage) (json.RawMessage, error) {
 		return panel.ProviderCall(ctx, service.Scope.Home, method, path, body)
 	}

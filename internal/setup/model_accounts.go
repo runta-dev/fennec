@@ -224,7 +224,13 @@ func GatewayModels(ctx context.Context, endpoint, token string) ([]string, error
 }
 
 func LocalGatewayCatalog(ctx context.Context, home string) ([]GatewayModelItem, error) {
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://127.0.0.1:3425/v1/models", nil)
+	return GatewayCatalog(ctx, "http://127.0.0.1:3425", home)
+}
+
+// GatewayCatalog describes the models of a gateway at endpoint, naming the
+// accounts recorded in home.
+func GatewayCatalog(ctx context.Context, endpoint, home string) ([]GatewayModelItem, error) {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(endpoint, "/")+"/v1/models", nil)
 	if err != nil {
 		return nil, err
 	}

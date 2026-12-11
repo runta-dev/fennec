@@ -72,7 +72,8 @@ func fenbaseAttach(arguments []string, input io.Reader, output io.Writer) error 
 		return localErr
 	}
 	for _, terminal := range terminals {
-		if terminal.ID != normalizeFenbaseSessionID(session) {
+		// A terminal that ended leaves the session's record on the server.
+		if terminal.ID != normalizeFenbaseSessionID(session) || terminal.State != "live" {
 			continue
 		}
 		if *jsonOutput || *after != 0 {

@@ -92,6 +92,7 @@ type Server struct {
 	jobsMu           sync.Mutex
 	jobs             map[string]*activeExecution
 	panels           sync.Map
+	terminals        sync.Map
 	monitors         sync.Map
 	notified         sync.Map
 	admin            *adminMetrics
@@ -383,6 +384,13 @@ func (server *Server) dispatch(connection *peer, message Message) (any, error) {
 		ReleaseLease bool             `json:"release_lease"`
 		RetainUntil  *time.Time       `json:"retain_until"`
 		AtSequence   uint64           `json:"at_sequence"`
+		Location     string           `json:"location"`
+		Host         string           `json:"host"`
+		State        string           `json:"state"`
+		NativeID     string           `json:"native_id"`
+		Cursor       int64            `json:"cursor"`
+		Next         int64            `json:"next"`
+		Events       []RecordedEvent  `json:"events"`
 	}
 	if len(message.Data) > 0 {
 		if err := json.Unmarshal(message.Data, &input); err != nil {
@@ -398,7 +406,7 @@ func (server *Server) dispatch(connection *peer, message Message) (any, error) {
 	case "ping":
 		return map[string]string{"protocol": "fenbase/1"}, nil
 	case "api.methods":
-		methods := append([]string{"sessions.list", "sessions.attach", "sessions.send", "sessions.read", "sessions.stop", "session.create", "session.start", "session.detach", "session.runtime", "session.respond", "session.request", "session.operation", "session.interrupt", "machine.enroll", "machine.read", "machine.remove", "operations.job", "operations.audit", "operations.status", "compute.acquire", "compute.list", "compute.renew", "compute.release", "compute.execute"}, boardMethods...)
+		methods := append([]string{"sessions.list", "sessions.attach", "sessions.send", "sessions.read", "sessions.stop", "session.create", "session.record", "session.start", "session.detach", "session.runtime", "session.respond", "session.request", "session.operation", "session.interrupt", "machine.enroll", "machine.read", "machine.remove", "operations.job", "operations.audit", "operations.status", "compute.acquire", "compute.list", "compute.renew", "compute.release", "compute.execute"}, boardMethods...)
 		methods = append(methods, panelMethods...)
 		methods = append(methods, operationsBoardMethods...)
 		methods = append(methods, previewMethods...)
@@ -595,23 +603,11 @@ func (server *Server) dispatch(connection *peer, message Message) (any, error) {
 		}
 		return sessions, nil
 	case "session.create":
-		if server.agentPreferences(workspace.ID)[input.Harness].Location == "local" {
-			return nil, errors.New("local agent sessions must be started through the Mac daemon's sessions.start with backend fenbase")
+		session, err := server.newSession(current, workspace, input.Harness, input.Model, input.Project, input.Location, input.Host)
+		if err != nil {
+			return nil, err
 		}
-		if strings.TrimSpace(input.Model) != "" {
-			return nil, errors.New("not_supported: model selection is not supported on Fenbase yet")
-		}
-		if strings.TrimSpace(input.Project) != "" {
-			return nil, errors.New("not_supported: project binding is not supported on Fenbase yet")
-		}
-		if !knownHarness(input.Harness) {
-			if input.Harness == "shell" {
-				return nil, errors.New("not_supported: shell harness is not supported on Fenbase yet")
-			}
-			return nil, errors.New("unknown harness")
-		}
-		session := Session{Workspace: workspace.ID, Harness: input.Harness, Owner: current.ID, State: "created", Created: time.Now().UTC()}
-		err := server.Store.Update(func(next *State) error {
+		err = server.Store.Update(func(next *State) error {
 			id, err := newSessionID(next)
 			if err != nil {
 				return err
@@ -639,8 +635,13 @@ func (server *Server) dispatch(connection *peer, message Message) (any, error) {
 	if !exists || session.Workspace != workspace.ID {
 		return nil, errors.New("session not found")
 	}
-	if session.Owner != current.ID && (message.Type == "session.start" || message.Type == "session.input" || message.Type == "session.respond" || message.Type == "session.stop" || message.Type == "session.unload" || message.Type == "session.interrupt" || message.Type == "session.archive" || message.Type == "session.unarchive" || message.Type == "session.delete" || message.Type == "session.retention" || message.Type == "compute.execute") {
+	if session.Owner != current.ID && (message.Type == "session.start" || message.Type == "session.input" || message.Type == "session.respond" || message.Type == "session.stop" || message.Type == "session.unload" || message.Type == "session.interrupt" || message.Type == "session.archive" || message.Type == "session.unarchive" || message.Type == "session.delete" || message.Type == "session.retention" || message.Type == "session.record" || message.Type == "compute.execute") {
 		return nil, errors.New("session owner required to use its provider account")
+	}
+	if session.Location == "local" {
+		if value, handled, err := server.localSessionOperation(current, session, message.Type, input.State, input.NativeID, input.Cursor, input.Next, input.Events); handled {
+			return value, err
+		}
 	}
 	switch message.Type {
 	case "session.runtime":

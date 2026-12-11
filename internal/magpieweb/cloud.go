@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -27,6 +28,7 @@ type Cloud struct {
 
 	mu           sync.Mutex
 	address, key string
+	gateway      string
 	cancel       context.CancelFunc
 	done         <-chan struct{}
 }
@@ -37,7 +39,7 @@ func (c *Cloud) Close() {
 		c.cancel()
 		c.cancel = nil
 	}
-	c.address = ""
+	c.address, c.gateway = "", ""
 	done := c.done
 	c.mu.Unlock()
 	// Reap the owned child before terminal serve exits; cancel alone schedules
@@ -77,6 +79,12 @@ func (c *Cloud) start(ctx context.Context, home string) error {
 	if err != nil {
 		return err
 	}
+	gateway := ""
+	if c.Isolated {
+		if gateway, err = isolatedGateway(home); err != nil {
+			return err
+		}
+	}
 	life, cancel := context.WithCancel(context.Background())
 	binary := c.Binary
 	if binary == "" {
@@ -85,7 +93,7 @@ func (c *Cloud) start(ctx context.Context, home string) error {
 	cmd := exec.CommandContext(life, binary, "web", "--no-open", "--addr", address)
 	cmd.Env = append(os.Environ(), "HOME="+home, "MAGPIE_ADDR=127.0.0.1:3425", "MAGPIE_WEB_KEY="+key, "DBUS_SESSION_BUS_ADDRESS=disabled:", "CODEX_HOME="+home+"/.local/fennec/native/codex", "CLAUDE_CONFIG_DIR="+home+"/.local/fennec/native/claude", "PI_CODING_AGENT_DIR="+home+"/.local/fennec/native/pi", "KIMI_CODE_HOME="+home+"/.local/fennec/native/kimi")
 	if c.Isolated {
-		cmd.Env = []string{"HOME=" + home, "PATH=/usr/local/bin:/usr/bin:/bin", "XDG_CONFIG_HOME=" + filepath.Join(home, ".config"), "XDG_DATA_HOME=" + filepath.Join(home, ".local/share"), "XDG_CACHE_HOME=" + filepath.Join(home, ".cache"), "MAGPIE_WEB_KEY=" + key, "MAGPIE_ADDR=127.0.0.1:0", "DBUS_SESSION_BUS_ADDRESS=disabled:", "CODEX_HOME=" + home + "/.local/fennec/native/codex", "CLAUDE_CONFIG_DIR=" + home + "/.local/fennec/native/claude", "PI_CODING_AGENT_DIR=" + home + "/.local/fennec/native/pi", "KIMI_CODE_HOME=" + home + "/.local/fennec/native/kimi"}
+		cmd.Env = []string{"HOME=" + home, "PATH=/usr/local/bin:/usr/bin:/bin", "XDG_CONFIG_HOME=" + filepath.Join(home, ".config"), "XDG_DATA_HOME=" + filepath.Join(home, ".local/share"), "XDG_CACHE_HOME=" + filepath.Join(home, ".cache"), "MAGPIE_WEB_KEY=" + key, "MAGPIE_ADDR=" + gateway, "DBUS_SESSION_BUS_ADDRESS=disabled:", "CODEX_HOME=" + home + "/.local/fennec/native/codex", "CLAUDE_CONFIG_DIR=" + home + "/.local/fennec/native/claude", "PI_CODING_AGENT_DIR=" + home + "/.local/fennec/native/pi", "KIMI_CODE_HOME=" + home + "/.local/fennec/native/kimi"}
 	}
 	cmd.Env = setup.SystemCertificateEnvironment(cmd.Env)
 	// Magpie prints its authenticated link; never forward its output to logs.
@@ -113,7 +121,24 @@ func (c *Cloud) start(ctx context.Context, home string) error {
 		case <-time.After(50 * time.Millisecond):
 		}
 	}
-	c.address, c.key, c.cancel, c.done = address, key, cancel, done
+	// The page answers before the gateway of the same process is listening.
+	for gateway != "" {
+		conn, e := (&net.Dialer{}).DialContext(ready, "tcp", gateway)
+		if e == nil {
+			conn.Close()
+			break
+		}
+		select {
+		case <-done:
+			cancel()
+			return fmt.Errorf("Magpie control panel stopped")
+		case <-ready.Done():
+			cancel()
+			return fmt.Errorf("Magpie gateway is not ready")
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
+	c.address, c.key, c.cancel, c.done, c.gateway = address, key, cancel, done, gateway
 	go func() {
 		ticker := time.NewTicker(time.Second)
 		defer ticker.Stop()
@@ -122,7 +147,7 @@ func (c *Cloud) start(ctx context.Context, home string) error {
 			case <-done:
 				c.mu.Lock()
 				if c.address == address {
-					c.address = ""
+					c.address, c.gateway = "", ""
 					c.cancel = nil
 				}
 				c.mu.Unlock()
@@ -136,6 +161,51 @@ func (c *Cloud) start(ctx context.Context, home string) error {
 	}()
 	return nil
 }
+
+// isolatedGateway keeps one loopback port per workspace home, so the agent
+// configuration that names it survives a restart. A port another process has
+// taken since is replaced; the caller rewrites what pointed at the old one.
+func isolatedGateway(home string) (string, error) {
+	name := filepath.Join(home, ".config/fennec/gateway-port")
+	if data, err := os.ReadFile(name); err == nil {
+		if port, err := strconv.Atoi(strings.TrimSpace(string(data))); err == nil && port > 1023 && port < 65536 {
+			address := net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
+			if ln, err := net.Listen("tcp", address); err == nil {
+				ln.Close()
+				return address, nil
+			}
+		}
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return "", err
+	}
+	address := ln.Addr().String()
+	ln.Close()
+	_, port, _ := net.SplitHostPort(address)
+	if err := os.MkdirAll(filepath.Dir(name), 0700); err != nil {
+		return "", err
+	}
+	return address, os.WriteFile(name, []byte(port+"\n"), 0600)
+}
+
+// Gateway starts the isolated process and returns its model gateway's origin.
+// Only that workspace's sessions are given a route to it.
+func (c *Cloud) Gateway(ctx context.Context, home string) (string, error) {
+	if !c.Isolated {
+		return "", fmt.Errorf("Magpie gateway is shared")
+	}
+	if err := c.start(ctx, home); err != nil {
+		return "", err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.gateway == "" {
+		return "", fmt.Errorf("Magpie gateway is unavailable")
+	}
+	return "http://" + c.gateway, nil
+}
+
 func (c *Cloud) Dial(ctx context.Context, home string) (net.Conn, error) {
 	if err := c.start(ctx, home); err != nil {
 		return nil, err
