@@ -47,7 +47,7 @@ func (server *Server) panelOperation(connection *peer, workspace Workspace, mess
 		}
 		return rows, nil
 	case "agents.settings", "agents.settings.set", "model.get", "model.set", "agent.account.get", "agent.account.logout":
-		return server.agentPanelOperation(ctx, workspace, service, message)
+		return server.agentPanelOperation(ctx, connection, workspace, service, message)
 	case "agents.install":
 		return server.installPanelAgent(service.Scope.Home, message.Data)
 	case "providers.import":

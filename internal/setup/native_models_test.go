@@ -269,3 +269,21 @@ func TestNativePolicyDoesNotAcceptAnExtraCloudProvider(t *testing.T) {
 		t.Fatal("provider routing change was mistaken for TUI state")
 	}
 }
+
+func TestNativeModelsScopedProviderCatalog(t *testing.T) {
+	home := t.TempDir()
+	nativeFixture(t, home, ".local/fennec/native/codex/fennec-models.json", `[{"id":"gpt-fixture","name":"Fixture","efforts":["low","high"]},{"id":"claude-foreign","name":"Foreign"}]`)
+	state, err := StoredNativeModels(t.Context(), home, "codex")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(state.Models) != 2 || state.Models[1].ID != "gpt-fixture" {
+		t.Fatalf("wrong scoped models: %+v", state.Models)
+	}
+	if err = ValidateNativeSelection(NativeModelSelection{Agent: "codex", Model: "gpt-fixture", Effort: "high"}, state); err != nil {
+		t.Fatal(err)
+	}
+	if err = ValidateNativeSelection(NativeModelSelection{Agent: "codex", Model: "claude-foreign"}, state); err == nil {
+		t.Fatal("accepted another native family")
+	}
+}

@@ -221,6 +221,16 @@ func nativeModels(ctx context.Context, home, agent string, refresh, execute bool
 		}
 		state.Models = append(state.Models, choice)
 	}
+	// A scoped service can publish its signed-in provider's catalog without
+	// starting a disposable agent or copying any client credentials.
+	if raw, err := readNativeFile(filepath.Join(root, agent, "fennec-models.json")); err == nil {
+		var catalog []NativeModelChoice
+		if json.Unmarshal(raw, &catalog) == nil {
+			for _, choice := range catalog {
+				add(choice)
+			}
+		}
+	}
 	switch agent {
 	case "codex":
 		raw, _ := readNativeFile(filepath.Join(root, "codex/models_cache.json"))

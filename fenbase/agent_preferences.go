@@ -7,6 +7,7 @@ import (
 	"fennec/internal/agent"
 	"fennec/internal/agentservice"
 	"fennec/internal/setup"
+	"path/filepath"
 )
 
 func (server *Server) agentPreferences(workspace string) map[string]AgentPreference {
@@ -15,7 +16,7 @@ func (server *Server) agentPreferences(workspace string) map[string]AgentPrefere
 
 // Preferences belong to the selected service, not to the operator or the Mac's
 // Fennec account. Changing a default never unloads an existing session.
-func (server *Server) agentPanelOperation(ctx context.Context, workspace Workspace, service agentservice.Service, message Message) (any, error) {
+func (server *Server) agentPanelOperation(ctx context.Context, connection *peer, workspace Workspace, service agentservice.Service, message Message) (any, error) {
 	var input struct {
 		Agent    string `json:"agent"`
 		Location string `json:"location"`
@@ -30,6 +31,9 @@ func (server *Server) agentPanelOperation(ctx context.Context, workspace Workspa
 	}
 	if !knownHarness(input.Agent) {
 		return nil, errors.New("unknown agent")
+	}
+	if message.Type == "model.get" || message.Type == "model.set" {
+		server.refreshAgentCatalog(ctx, connection, workspace, service, agent.ConfigID(input.Agent))
 	}
 	lock := server.workspaceLock("services/" + service.Scope.Key())
 	lock.Lock()
@@ -82,4 +86,51 @@ func (server *Server) agentPanelOperation(ctx context.Context, workspace Workspa
 		return service.Logout(ctx, id)
 	}
 	return nil, errors.New("unknown agent settings operation")
+}
+
+// The provider panel already obtains account-specific models. Retain only
+// public model metadata for the matching native account, never its auth fields.
+func (server *Server) refreshAgentCatalog(ctx context.Context, connection *peer, workspace Workspace, service agentservice.Service, id string) {
+	value, err := server.magpieProviders(ctx, connection, workspace, payload(map[string]string{"method": "GET", "path": "/api/providers"}))
+	if err != nil {
+		return
+	}
+	raw, ok := value.(json.RawMessage)
+	if !ok {
+		return
+	}
+	var response struct {
+		Providers []struct {
+			ID     string `json:"id"`
+			Off    bool   `json:"off"`
+			Models []struct {
+				setup.NativeModelChoice
+				On *bool `json:"on"`
+			} `json:"models"`
+		} `json:"providers"`
+	}
+	if json.Unmarshal(raw, &response) != nil {
+		return
+	}
+	for _, provider := range response.Providers {
+		if provider.ID != id || provider.Off {
+			continue
+		}
+		models := []setup.NativeModelChoice{}
+		for _, model := range provider.Models {
+			if len(models) >= 512 {
+				break
+			}
+			if model.On != nil && !*model.On || !setup.NativeModelFamily(id, model.ID) || len(model.Name) > 256 {
+				continue
+			}
+			choice := model.NativeModelChoice
+			choice.Provider = id
+			models = append(models, choice)
+		}
+		if len(models) > 0 {
+			_ = privateConfig(service.Scope.Home, filepath.Join(".local/fennec/native", id, "fennec-models.json"), payload(models))
+		}
+		return
+	}
 }
