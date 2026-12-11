@@ -16,6 +16,9 @@ type sandboxProfile struct {
 	ProxyExecutable string
 	Sidecar         []string
 	SidecarReady    string
+	Binds           map[string]string
+	Files           map[string]string
+	Links           map[string]string
 }
 
 func SandboxMain() bool      { return false }

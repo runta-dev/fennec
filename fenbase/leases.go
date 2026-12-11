@@ -26,6 +26,9 @@ type CloudConfig struct {
 type Lease struct {
 	ID           string    `json:"id"`
 	Workspace    string    `json:"workspace"`
+	Session      string    `json:"session,omitempty"`
+	Name         string    `json:"name,omitempty"`
+	Target       string    `json:"target,omitempty"`
 	Provider     string    `json:"provider"`
 	State        string    `json:"state"`
 	Runtime      string    `json:"runtime,omitempty"`
@@ -88,7 +91,7 @@ func (server *Server) acquireLease(ctx context.Context, workspace Workspace, pro
 	count := 0
 	snapshot := server.Store.Snapshot()
 	for _, lease := range snapshot.Leases {
-		if lease.Workspace == workspace.ID && lease.State != "released" {
+		if lease.Workspace == workspace.ID && lease.Session == "" && lease.State != "released" {
 			return Lease{}, errors.New("workspace already has a lease; renew or release it")
 		}
 		principal := lease.Principal
@@ -175,6 +178,13 @@ func (server *Server) provisionCloud(ctx context.Context, lease Lease) (Lease, e
 		return lease, err
 	}
 	runtime, err := client.CreateIsolated(ctx, "fenbase-"+lease.ID)
+	var refused *runta.APIError
+	if errors.As(err, &refused) && refused.Status >= 400 && refused.Status < 500 {
+		lease.State = "released"
+		lease.Error = "Runta refused to create the cloud computer: " + refused.Error()
+		server.saveLease(lease)
+		return lease, err
+	}
 	if err != nil {
 		lease.State = "provisioning-unknown"
 		lease.Error = "creation outcome unknown; reconciliation required"
@@ -213,11 +223,10 @@ func (server *Server) prepareCloudLocked(ctx context.Context, lease Lease) (Leas
 	if err != nil {
 		return lease, err
 	}
-	defer connection.Close()
-	stop := context.AfterFunc(ctx, func() { connection.Close() })
-	defer stop()
-	if err = uploadWorker(connection, lease.ID); err != nil {
-		return lease, err
+	connection.Close()
+	lease = server.Store.Snapshot().Leases[lease.ID]
+	if lease.State == "released" || lease.State == "releasing" {
+		return lease, nil
 	}
 	lease.State = "ready"
 	lease.Error = ""
@@ -339,6 +348,10 @@ func (server *Server) reconcileLeases(parent context.Context) {
 		if lease.Expires.Before(time.Now()) || lease.State == "releasing" {
 			if err := server.releaseLease(ctx, lease, true); err != nil {
 				server.leaseError(lease.ID, fmt.Sprintf("lease cleanup: %v", err))
+			} else if session, ok := server.Store.Snapshot().Sessions[lease.Session]; ok && lease.Session != "" {
+				// The session's ssh config must stop naming the machine.
+				server.Store.AppendEvent(session, "machine.released", map[string]string{"machine": lease.Name, "lease": lease.ID, "reason": "lease expired"})
+				server.writeSSHConfig(ctx, session)
 			}
 		} else if lease.Provider == "runta" && lease.Runtime != "" && (lease.State == "provisioning" || lease.State == "provisioning-unknown") {
 			if _, err := server.prepareCloud(ctx, lease); err != nil {

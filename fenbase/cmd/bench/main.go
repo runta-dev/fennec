@@ -38,23 +38,25 @@ type sample struct {
 	ElapsedMS  int64  `json:"elapsed_ms"`
 }
 type result struct {
-	Harness        string         `json:"harness"`
-	Version        string         `json:"version"`
-	Command        []string       `json:"command"`
-	Protocol       string         `json:"protocol"`
-	Multi          bool           `json:"multi_session_requested"`
-	Samples        []sample       `json:"samples"`
-	Stop           string         `json:"stop"`
-	Error          string         `json:"error,omitempty"`
-	Host           string         `json:"host"`
-	Kernel         string         `json:"kernel"`
-	Timestamp      string         `json:"timestamp"`
-	BudgetMiB      int            `json:"budget_mib"`
-	Scope          string         `json:"scope"`
-	SessionIDs     []string       `json:"session_ids,omitempty"`
-	MockRequests   map[string]int `json:"mock_requests"`
-	CompletedTurns int            `json:"completed_turns"`
-	LeaseMS        float64        `json:"connected_lease_ms,omitempty"`
+	Harness        string           `json:"harness"`
+	Version        string           `json:"version"`
+	Command        []string         `json:"command"`
+	Protocol       string           `json:"protocol"`
+	Multi          bool             `json:"multi_session_requested"`
+	Samples        []sample         `json:"samples"`
+	Stop           string           `json:"stop"`
+	Error          string           `json:"error,omitempty"`
+	Host           string           `json:"host"`
+	Kernel         string           `json:"kernel"`
+	Timestamp      string           `json:"timestamp"`
+	BudgetMiB      int              `json:"budget_mib"`
+	Scope          string           `json:"scope"`
+	SessionIDs     []string         `json:"session_ids,omitempty"`
+	MockRequests   map[string]int   `json:"mock_requests"`
+	CompletedTurns int              `json:"completed_turns"`
+	Flow           string           `json:"agent_flow,omitempty"`
+	Leases         []map[string]any `json:"leases,omitempty"`
+	MachineEvents  []map[string]any `json:"machine_events,omitempty"`
 }
 type process struct {
 	command   *exec.Cmd
@@ -92,7 +94,7 @@ func start(ctx context.Context, def definition, directory, work, endpoint string
 			args = []string{executable, "_opencode"}
 			command.Env = append(command.Env, "OPENCODE_PASSWORD=fenbase-mock-fixture", "OPENCODE_SERVER_PASSWORD=fenbase-mock-fixture")
 		}
-		command, cleanup, err = fenbase.ConfinedCommand(args, work, directory, paths, command.Env, []string{address.Host}, sidecar)
+		command, cleanup, err = fenbase.ConfinedCommand(args, work, directory, paths, command.Env, []string{address.Host}, sidecar, "")
 		if err != nil {
 			return nil, err
 		}
@@ -453,7 +455,7 @@ func run(def definition, max, budget int, settle time.Duration, turns bool) (rep
 }
 
 func main() {
-	if fenbase.NetworkProxyMain() || fenbase.SandboxMain() || fenbase.OpenCodeBridgeMain() {
+	if fenbase.NetworkProxyMain() || fenbase.SandboxMain() || fenbase.OpenCodeBridgeMain() || fenbase.MachineCLIMain() {
 		return
 	}
 	flag.BoolVar(&confined, "sandbox", false, "use the Fenbase Linux central execution sandbox")

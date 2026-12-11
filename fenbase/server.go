@@ -32,6 +32,7 @@ type Config struct {
 	Gateways         []string                 `json:"gateways,omitempty"`
 	MaxJobsPerUser   int                      `json:"max_jobs_per_user,omitempty"`
 	Lifecycle        LifecycleConfig          `json:"lifecycle,omitempty"`
+	SSHHosts         []SSHHost                `json:"ssh_hosts,omitempty"`
 }
 type Message struct {
 	Version   int             `json:"v"`
@@ -87,6 +88,11 @@ type Server struct {
 	jobs             map[string]*activeExecution
 	monitors         sync.Map
 	notified         sync.Map
+	admin            *adminMetrics
+	adminWeb         *adminWeb
+	// resolveCloud fills a ready cloud machine's SSH address, user, host key
+	// and signer; nil uses Runta (tests substitute a local SSH server).
+	resolveCloud func(context.Context, *agentMachine) error
 
 	// notifyMu guards notifyClosed and notifyWG.Add so Close can wait for
 	// every push notification goroutine before the store is closed.
@@ -96,7 +102,7 @@ type Server struct {
 }
 
 func NewServer(store *Store, config Config) *Server {
-	return &Server{Store: store, Config: config, hosts: map[string]*Host{}, workers: map[string]*executionWorker{}, pending: map[string]chan ToolResult{}, tokens: map[string]string{}, controllers: map[string]*peer{}, peers: map[*peer]bool{}}
+	return &Server{Store: store, Config: config, admin: newAdminMetrics(), hosts: map[string]*Host{}, workers: map[string]*executionWorker{}, pending: map[string]chan ToolResult{}, tokens: map[string]string{}, controllers: map[string]*peer{}, peers: map[*peer]bool{}}
 }
 
 func (server *Server) Start(ctx context.Context) {
@@ -160,6 +166,10 @@ func (server *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/v1", server.serveConnection)
 	mux.HandleFunc("/mcp/", server.serveMCP)
+	mux.HandleFunc("/mcp/machines", server.serveMachines)
+	mux.HandleFunc("/mcp/machines/", server.serveMachines)
+	mux.HandleFunc("/admin", server.serveAdmin)
+	mux.HandleFunc("/admin/", server.serveAdmin)
 	return mux
 }
 
@@ -339,6 +349,8 @@ func (server *Server) dispatch(connection *peer, message Message) (any, error) {
 		Name         string           `json:"name"`
 		User         string           `json:"user"`
 		Harness      string           `json:"harness"`
+		Model        string           `json:"model"`
+		Project      string           `json:"project"`
 		Text         string           `json:"text"`
 		After        uint64           `json:"after"`
 		Path         string           `json:"path"`
@@ -387,6 +399,7 @@ func (server *Server) dispatch(connection *peer, message Message) (any, error) {
 		methods = append(methods, lifecycleMethods...)
 		methods = append(methods, backupMethods...)
 		methods = append(methods, buildMethods...)
+		methods = append(methods, "admin.status")
 		return map[string]any{"version": control.Version, "methods": methods, "capabilities": []string{"cursor_attach_v1", "turn_item_v1", "pending_request_v1", "input_operation_v1", "board_v1", "operations_v1", "preview_v1", "monitors_v1", "push_v1", "computer_v1", "lifecycle_v1", "backup_v1", "build_v1"}}, nil
 	case "harness.list":
 		return HarnessCatalog(), nil
@@ -405,6 +418,12 @@ func (server *Server) dispatch(connection *peer, message Message) (any, error) {
 		return workspaces, nil
 	case "workspace.create":
 		return server.Store.CreateWorkspace(current, input.Name)
+	case "admin.status":
+		// Server-wide, so it needs no workspace; only administrators.
+		if !current.Admin {
+			return nil, errAdminRequired
+		}
+		return server.AdminStatus(), nil
 	}
 	workspaceID := message.Workspace
 	if workspaceID == "" {
@@ -564,7 +583,16 @@ func (server *Server) dispatch(connection *peer, message Message) (any, error) {
 		}
 		return sessions, nil
 	case "session.create":
+		if strings.TrimSpace(input.Model) != "" {
+			return nil, errors.New("not_supported: model selection is not supported on Fenbase yet")
+		}
+		if strings.TrimSpace(input.Project) != "" {
+			return nil, errors.New("not_supported: project binding is not supported on Fenbase yet")
+		}
 		if !knownHarness(input.Harness) {
+			if input.Harness == "shell" {
+				return nil, errors.New("not_supported: shell harness is not supported on Fenbase yet")
+			}
 			return nil, errors.New("unknown harness")
 		}
 		session := Session{Workspace: workspace.ID, Harness: input.Harness, Owner: current.ID, State: "created", Created: time.Now().UTC()}
@@ -607,7 +635,10 @@ func (server *Server) dispatch(connection *peer, message Message) (any, error) {
 		if host == nil {
 			return map[string]any{"loaded": false, "provenance": session.Runtime}, nil
 		}
-		return map[string]any{"loaded": true, "turn": host.currentTurn(), "compatibility": host.Compatibility(), "capabilities": host.Capabilities(), "provenance": session.Runtime}, nil
+		host.mu.Lock()
+		ready := host.ready
+		host.mu.Unlock()
+		return map[string]any{"loaded": true, "ready": ready, "turn": host.currentTurn(), "compatibility": host.Compatibility(), "capabilities": host.Capabilities(), "provenance": session.Runtime}, nil
 	case "session.attach":
 		server.mu.Lock()
 		host := server.hosts[session.ID]
@@ -689,6 +720,16 @@ func (server *Server) dispatch(connection *peer, message Message) (any, error) {
 		if input.Operation == "" {
 			return nil, errors.New("operation_id required; query session.operation before retrying uncertain input")
 		}
+		server.mu.Lock()
+		if controller := server.controllers[session.ID]; controller != nil && controller != connection {
+			server.mu.Unlock()
+			return nil, errors.New("session input is controlled by another attached client")
+		}
+		host := server.hosts[session.ID]
+		server.mu.Unlock()
+		if host == nil {
+			return nil, errors.New("session is not running")
+		}
 		operation, fresh, err := server.Store.ReserveInput(session, input.Operation, input.Text)
 		if err != nil || !fresh {
 			return operation, err
@@ -698,7 +739,7 @@ func (server *Server) dispatch(connection *peer, message Message) (any, error) {
 			server.mu.Unlock()
 			return nil, errors.New("session input is controlled by another attached client")
 		}
-		host := server.hosts[session.ID]
+		host = server.hosts[session.ID]
 		if host != nil {
 			server.controllers[session.ID] = connection
 		}
@@ -714,9 +755,12 @@ func (server *Server) dispatch(connection *peer, message Message) (any, error) {
 			operation.State = "submitted"
 		}
 		if _, persistErr := server.Store.AppendEvent(session, "operation.updated", operation); persistErr != nil {
-			return nil, persistErr
+			return nil, &control.Fault{Code: "operation_uncertain", Message: persistErr.Error()}
 		}
-		return operation, err
+		if err != nil {
+			return operation, &control.Fault{Code: "operation_uncertain", Message: err.Error()}
+		}
+		return operation, nil
 	case "session.stop", "session.unload":
 		server.mu.Lock()
 		host := server.hosts[session.ID]
@@ -724,6 +768,13 @@ func (server *Server) dispatch(connection *peer, message Message) (any, error) {
 		if host != nil {
 			if err := host.Unload(session.ID); err != nil {
 				return nil, err
+			}
+			if host.done != nil {
+				select {
+				case <-host.done:
+				case <-connection.done:
+					return nil, errors.New("connection closed while waiting for session stop")
+				}
 			}
 		}
 		return map[string]bool{"ok": true}, nil

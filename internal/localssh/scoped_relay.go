@@ -74,3 +74,27 @@ func DialPairedRelay(ctx context.Context, home, device string) (*ssh.Client, err
 	}}}
 	return upstream.dialSSH(ctx)
 }
+
+// PairedRelayEndpoint returns what a plain SSH client needs to reach a paired
+// machine through its relay: the local relay address, the pairing identity
+// (user "fennec") and the machine's pinned host key. Fenbase serves the
+// identity from an ssh-agent and forwards the agent's own ssh to the address
+// (FEN-1235).
+func PairedRelayEndpoint(ctx context.Context, home, device string) (string, ssh.Signer, ssh.PublicKey, error) {
+	identity, err := pairedIdentity(home, device)
+	if err != nil {
+		return "", nil, nil, err
+	}
+	key, err := knownHostKey(filepath.Join(home, ".ssh", "fennec", device+".known_hosts"), "fennec-"+device)
+	if err != nil {
+		return "", nil, nil, err
+	}
+	state, err := inspectExistingRelay(ctx, home, device, os.ReadFile)
+	if err != nil {
+		return "", nil, nil, err
+	}
+	if !state.Ready {
+		return "", nil, nil, fmt.Errorf("paired relay unavailable")
+	}
+	return net.JoinHostPort("127.0.0.1", strconv.Itoa(state.AgentPort)), identity, key, nil
+}

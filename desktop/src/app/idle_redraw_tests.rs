@@ -373,6 +373,7 @@ fn session_modal_terminal_output_redraws_without_input_and_stays_idle_without_ou
             state: crate::sessions::State::Idle,
             activity: String::new(),
             since_ms: 0,
+            runtime_id: String::new(),
         }];
     });
     cx.update(|window, cx| {
@@ -484,6 +485,7 @@ fn cloud_view_state_follows_visibility_not_focus(cx: &mut TestAppContext) {
             state: crate::sessions::State::Working,
             activity: String::new(),
             since_ms: 0,
+            runtime_id: String::new(),
         }];
     });
     cx.update(|window, cx| {

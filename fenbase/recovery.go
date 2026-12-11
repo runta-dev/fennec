@@ -92,6 +92,21 @@ func (store *Store) Attach(session Session, after uint64, generation string) (ag
 	return result, nil
 }
 
+// SessionPrompted reports whether a prompt was ever sent in the session,
+// including turns a fork copied from its parent.
+func (store *Store) SessionPrompted(session Session) (bool, error) {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	prompted := false
+	_, err := store.scanSession(session, func(event Event) error {
+		if event.Kind == "turn.started" {
+			prompted = true
+		}
+		return nil
+	})
+	return prompted, err
+}
+
 func (store *Store) operation(session Session, id string) (agentservice.Operation, error) {
 	var operation agentservice.Operation
 	_, err := store.scanSession(session, func(event Event) error {

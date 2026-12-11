@@ -3,14 +3,30 @@ package fenbase
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fennec/internal/preview"
 	"fennec/internal/sessiondownload"
+	"fennec/internal/sessionid"
 	"io"
+
+	"github.com/google/uuid"
 )
 
 var previewMethods = []string{"preview.register", "preview.read", "preview.metadata", "files.download"}
+
+func previewSessionKey(id string) string {
+	if sessionid.Valid(id) {
+		return id
+	}
+	if parsed, err := uuid.Parse(id); err == nil {
+		return hex.EncodeToString(parsed[:])
+	}
+	sum := sha256.Sum256([]byte(id))
+	return hex.EncodeToString(sum[:16])
+}
 
 func (server *Server) downloadOperation(workspace Workspace, message Message) (any, error) {
 	var input struct {
@@ -38,7 +54,17 @@ func (server *Server) previewStore(connection *peer, workspace Workspace) (previ
 		if _, err := server.authorize(connection, workspace.ID); err != nil {
 			return "", err
 		}
-		session, ok := server.Store.Snapshot().Sessions[id]
+		sessions := server.Store.Snapshot().Sessions
+		session, ok := sessions[id]
+		if !ok {
+			for _, candidate := range sessions {
+				if previewSessionKey(candidate.ID) == id {
+					session = candidate
+					ok = true
+					break
+				}
+			}
+		}
 		if !ok || session.Workspace != workspace.ID {
 			return "", errors.New("preview session outside workspace")
 		}
@@ -76,7 +102,8 @@ func (server *Server) previewOperation(connection *peer, workspace Workspace, me
 	if err != nil {
 		return nil, err
 	}
-	if _, err := store.WorkspacePath(message.Session); err != nil {
+	sessionKey := previewSessionKey(message.Session)
+	if _, err := store.WorkspacePath(sessionKey); err != nil {
 		return nil, err
 	}
 	var input struct {
@@ -91,15 +118,15 @@ func (server *Server) previewOperation(connection *peer, workspace Workspace, me
 	}
 	switch message.Type {
 	case "preview.register":
-		metadata, err := store.Register(message.Session, input.Path, input.Title)
+		metadata, err := store.Register(sessionKey, input.Path, input.Title)
 		if err != nil {
 			return nil, err
 		}
-		return preview.Reference{Session: message.Session, Ref: metadata.Ref, Title: metadata.Title, Name: metadata.Name, MIME: metadata.MIME, Size: metadata.Size}, nil
+		return preview.Reference{Session: sessionKey, Ref: metadata.Ref, Title: metadata.Title, Name: metadata.Name, MIME: metadata.MIME, Size: metadata.Size}, nil
 	case "preview.metadata":
-		return store.Metadata(message.Session, input.Ref)
+		return store.Metadata(sessionKey, input.Ref)
 	case "preview.read":
-		file, metadata, err := store.Open(message.Session, input.Ref)
+		file, metadata, err := store.Open(sessionKey, input.Ref)
 		if err != nil {
 			return nil, err
 		}

@@ -80,6 +80,48 @@ was becoming ready; the original failure is retained. A bounded retry of that
 explicit unavailable response fixed readiness; its 14:50:27 retry measured four
 hosts within budget (five exceeds it).
 
+## Agent machines over plain ssh (FEN-1235)
+
+2026-12-08 (UTC+8), cloud computer `runta` (Linux 6.12.8 x86_64), mock model
+provider, no real-provider login. `agent-machines.jsonl` records **10/10**
+passing runs of the scripted agent turn through the actual Fenbase server, the
+central sandbox and the installed harness, using only the harness's own tools:
+
+1. write `native-proof.txt` with its write tool (Claude/Kimi/ZCode `Write`,
+   agy `write_file`, Pi/OpenCode/Grok `write`, Cursor `write_args`; Codex
+   CLI/Desktop have no separate write tool and write with their shell,
+   `exec_command`);
+2. run `python3 -V` in its shell tool: it must come back with exit 127 and
+   Fenbase's guidance (`fenbase: python3: not available on this central
+   machine …`);
+3. run `fenbase machine ls && ssh bench-machine '…'` in its shell tool.
+
+Shell tools used: Claude/ZCode `Bash`, Pi/OpenCode `bash`, Kimi `Shell`, Codex
+`exec_command`, agy `run_command` (in a PTY), Grok `run_terminal_command`,
+Cursor `shell_args`. The machine is the in-process SSH server in
+`fenbase/sshmachine`, registered as an `ssh_hosts` connected machine; the bench
+checks the file landed in the workspace, the guidance reached the model, the
+SSH command's file exists on the machine and not in the workspace, and the
+ssh output reached the model.
+
+`agent-machines-runta.jsonl` is one Claude Code run against the **Integration**
+test account with a real Runta cloud computer, the shell command being
+`fenbase machine new m1 && ssh m1 '…'; fenbase machine rm m1`: ready after
+15 s, `ssh m1` (through Fenbase to `ssh.runta.xyz`, falling back to Runta's
+HTTPS tunnel because this cloud computer's egress does not pass port 22)
+returned `FENBASE_SSH_OUTPUT / Linux 6.12.8 x86_64 / runta`, and `rm` deleted
+the runtime (`GET` 404 afterwards, no `fenbase-*` runtime left on the account).
+One sample, not a latency distribution.
+
+```sh
+FENBASE_BENCH_TOOLS=1 go run ./fenbase/cmd/bench --harness all --server-smoke
+FENBASE_BENCH_TOOLS=1 FENBASE_BENCH_MACHINE_PROVIDER=runta \
+  FENBASE_BENCH_RUNTA_ENDPOINT=https://api.runta.xyz FENBASE_BENCH_RUNTA_TOKEN=<test-account token> \
+  go run ./fenbase/cmd/bench --harness claude --server-smoke
+```
+
+`remote-tools.jsonl` below is the superseded FEN-1130 route (`remote_exec`).
+
 ## End-to-end tools and sandbox
 
 `remote-tools.jsonl` records **10/10 successful** Fenbase SCRAM authentication,

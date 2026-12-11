@@ -289,6 +289,7 @@ func registerControlApplication(ctx context.Context, services *daemonServices, e
 	}
 	installBrowserTerminal(ctx, services, controller)
 	installMagpiePanel(ctx, services, controller, settings)
+	fenbase := installFenbase(ctx, services, controller, settings)
 	installCloudCredentials(services, controller)
 	installProviderLocalImports(services, controller)
 	installPreviewCache(ctx, services, controller)
@@ -318,6 +319,7 @@ func registerControlApplication(ctx context.Context, services *daemonServices, e
 	controller.Additional["settings.get"] = func(context.Context, json.RawMessage) (any, error) { return controller.Settings(), nil }
 	controller.Additional["settings.set"] = func(ctx context.Context, raw json.RawMessage) (any, error) {
 		prevPreset := effectivePermissionPreset(settings.snapshot().(desktopPreferences))
+		prevFenbase := settings.fenbaseEnabled()
 		_, err := settings.update(ctx, raw, func() error {
 			env := runta.ActiveEnvironment(home)
 			if manager.Endpoint() != env.API {
@@ -343,6 +345,9 @@ func registerControlApplication(ctx context.Context, services *daemonServices, e
 		})
 		if err != nil {
 			return nil, err
+		}
+		if nextFenbase := settings.fenbaseEnabled(); nextFenbase != prevFenbase && fenbase != nil {
+			fenbase.syncEnabled()
 		}
 		nextPreset := effectivePermissionPreset(settings.snapshot().(desktopPreferences))
 		if nextPreset == sandbox.PresetAsk && prevPreset != sandbox.PresetAsk {

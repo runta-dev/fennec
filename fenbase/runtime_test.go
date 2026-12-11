@@ -14,6 +14,29 @@ type runtimeInput struct{ bytes.Buffer }
 
 func (input *runtimeInput) Close() error { return nil }
 
+func TestRuntimeReportsHarnessReadiness(t *testing.T) {
+	server, alice, _, workspace := setupGroup5Fixture(t)
+	created, err := server.dispatch(alice, Message{Type: "session.create", Workspace: workspace.ID, Data: payload(map[string]string{"harness": "codex"})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	session := created.(Session)
+	request := Message{Type: "session.runtime", Workspace: workspace.ID, Session: session.ID}
+	result, err := server.dispatch(alice, request)
+	if err != nil || result.(map[string]any)["loaded"] != false {
+		t.Fatalf("unloaded runtime = %v, %v", result, err)
+	}
+	host := &Host{session: session, server: server}
+	server.hosts[session.ID] = host
+	for _, ready := range []bool{false, true} {
+		host.ready = ready
+		result, err = server.dispatch(alice, request)
+		if err != nil || result.(map[string]any)["loaded"] != true || result.(map[string]any)["ready"] != ready {
+			t.Fatalf("ready %v: runtime = %v, %v", ready, result, err)
+		}
+	}
+}
+
 func TestRuntimeScopeProvenanceAndTurnInterruption(t *testing.T) {
 	store, err := OpenStore(filepath.Join(t.TempDir(), "data"))
 	if err != nil {

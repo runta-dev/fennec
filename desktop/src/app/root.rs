@@ -90,6 +90,7 @@ impl FennecWindow {
             || self.new_project.is_some()
             || self.session_modal.is_some()
             || self.archive.is_some()
+            || self.developer.open
             || self.image_viewer.is_some()
             || self.context_menu.is_some()
     }
@@ -100,6 +101,7 @@ impl FennecWindow {
             || self.new_project.is_some()
             || self.session_modal.is_some()
             || self.archive.is_some()
+            || self.developer.open
             || self.image_viewer.is_some()
     }
 

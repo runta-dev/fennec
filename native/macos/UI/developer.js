@@ -1,6 +1,9 @@
 // Developer debug modal: Ctrl + 5 clicks on the Fennec avatar switches Runta
-// environment (production / integration / custom HTTPS), SSH TCP_NODELAY, and,
-// in builds that carry the window, Fennec Desktop (Alpha, FEN-602).
+// environment (production / integration / custom HTTPS), SSH TCP_NODELAY, in
+// builds that carry the window, Fennec Desktop (Alpha, FEN-602), and the
+// daemon's Fenbase (experimental) switch (FEN-1327). That switch is the only
+// Fenbase entry in the menu bar: Account, Machines, onboarding and Settings
+// have none, and Sessions keep their existing backend whatever it says.
 (() => {
   const brand = document.querySelector('.brand');
   const badge = document.querySelector('#env-badge');
@@ -13,7 +16,8 @@
     api_endpoint: 'https://api.runta.com',
     dashboard_url: 'https://dashboard.runta.com',
     ssh_host: 'ssh.runta.com',
-    ssh_nodelay: true
+    ssh_nodelay: true,
+    fenbase: false
   };
 
   const t = token => (typeof translate === 'function' ? translate(token) : token);
@@ -48,6 +52,10 @@
     '<div class="developer-toggle-row" id="fennec-desktop-row" hidden>' +
     '<span class="developer-toggle-name"><span id="fennec-desktop-label">Fennec Desktop</span><span id="fennec-desktop-alpha" class="preference-tag">Alpha</span></span>' +
     '<button type="button" class="switch" id="fennec-desktop" role="switch" aria-checked="false" aria-labelledby="fennec-desktop-label fennec-desktop-alpha"></button>' +
+    '</div>' +
+    '<div class="developer-toggle-row" id="developer-fenbase-row">' +
+    '<span id="developer-fenbase-label">Fenbase (experimental)</span>' +
+    '<button type="button" class="switch" id="developer-fenbase" role="switch" aria-checked="false" aria-labelledby="developer-fenbase-label"></button>' +
     '</div>';
   document.body?.append(dialog);
 
@@ -66,6 +74,8 @@
   const desktopLabel = dialog.querySelector('#fennec-desktop-label');
   const desktopAlpha = dialog.querySelector('#fennec-desktop-alpha');
   const desktopBtn = dialog.querySelector('#fennec-desktop');
+  const fenbaseLabel = dialog.querySelector('#developer-fenbase-label');
+  const fenbaseBtn = dialog.querySelector('#developer-fenbase');
 
   let customExpanded = false;
 
@@ -112,6 +122,7 @@
     customApply.textContent = t('[[i18n:ui.apply]]');
     desktopLabel.textContent = t('[[i18n:ui.fennec_desktop]]');
     desktopAlpha.textContent = t('[[i18n:ui.alpha]]');
+    fenbaseLabel.textContent = t('[[i18n:ui.fenbase_experimental]]');
 
     const mode = customExpanded ? 'custom' : modeOf(state.environment);
     prodBtn.setAttribute('aria-checked', String(mode === 'production'));
@@ -124,6 +135,7 @@
     apiValue.textContent = state.api_endpoint || 'https://api.runta.com';
     sshValue.textContent = state.ssh_host || 'ssh.runta.com';
     nodelayBtn.setAttribute('aria-checked', String(state.ssh_nodelay !== false));
+    fenbaseBtn.setAttribute('aria-checked', String(state.fenbase === true));
 
     if (badge) {
       const nonProd = state.environment && state.environment !== 'production';
@@ -174,6 +186,16 @@
     send('settings:' + JSON.stringify({ ssh_nodelay: next }));
   };
 
+  // The daemon owns the switch (`fenbase` in the shared settings, off by
+  // default); the saved value comes back through renderDeveloperPreferences.
+  // Off closes the daemon's Fenbase connection; saved contexts stay.
+  fenbaseBtn.onclick = () => {
+    const next = state.fenbase !== true;
+    state = { ...state, fenbase: next };
+    draw();
+    send('settings:' + JSON.stringify({ fenbase: next }));
+  };
+
   desktopBtn.onclick = () => window.toggleFennecDesktop?.();
   window.syncFennecDesktopSwitch?.();
 
@@ -217,7 +239,8 @@
       api_endpoint: prefs.api_endpoint || derived.api,
       dashboard_url: prefs.dashboard_url || state.dashboard_url,
       ssh_host: prefs.ssh_host || derived.ssh,
-      ssh_nodelay: prefs.ssh_nodelay !== undefined ? prefs.ssh_nodelay !== false : prefs.no_ssh_nodelay !== true
+      ssh_nodelay: prefs.ssh_nodelay !== undefined ? prefs.ssh_nodelay !== false : prefs.no_ssh_nodelay !== true,
+      fenbase: prefs.fenbase === true
     };
     draw();
   };

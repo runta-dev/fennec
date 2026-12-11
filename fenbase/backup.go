@@ -11,7 +11,9 @@ import (
 	"fennec/internal/cloudarchive"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -19,13 +21,15 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/klauspost/compress/zstd"
+	"golang.org/x/sys/unix"
 )
 
 var backupMethods = []string{"backup.create", "backup.list", "backup.inspect", "backup.restore"}
 
 const (
-	backupFormat  = "fenbase-workspace-backup"
-	backupVersion = 1
+	backupFormat        = "fenbase-workspace-backup"
+	backupVersion       = 1
+	maxBackupEntryBytes = 64 << 20
 )
 
 type BackupManifest struct {
@@ -35,10 +39,17 @@ type BackupManifest struct {
 	Workspace   string                 `json:"workspace"`
 	Created     time.Time              `json:"created"`
 	Sessions    int                    `json:"sessions"`
+	WorkFiles   int                    `json:"work_files,omitempty"`
 	Board       *cloudarchive.Manifest `json:"board,omitempty"`
 	Checksums   map[string]string      `json:"checksums,omitempty"`
 	SizeBytes   int64                  `json:"size_bytes,omitempty"`
 	ArchiveHash string                 `json:"archive_hash,omitempty"`
+}
+
+type backupEntry struct {
+	name string
+	data []byte
+	mode int64
 }
 
 func (server *Server) backupOperation(connection *peer, workspace Workspace, message Message) (any, error) {
@@ -121,6 +132,11 @@ func (server *Server) createBackup(connection *peer, workspace Workspace) (Backu
 	}
 
 	var boardBuf bytes.Buffer
+	boardLock := server.workspaceLock("board/" + workspace.ID)
+	workLock := server.workspaceLock(workspace.ID)
+	boardLock.Lock()
+	workLock.Lock()
+
 	boardRoot := filepath.Join(service.Scope.Storage, "board")
 	if _, statErr := os.Stat(boardRoot); statErr == nil {
 		boardManifest, _, err := cloudarchive.Export(context.Background(), service.Scope.Home, cloudarchive.Options{
@@ -128,42 +144,45 @@ func (server *Server) createBackup(connection *peer, workspace Workspace) (Backu
 			Sessions:  false,
 		}, &boardBuf)
 		if err != nil {
+			workLock.Unlock()
+			boardLock.Unlock()
 			return BackupManifest{}, fmt.Errorf("export board archive: %w", err)
 		}
 		manifest.Board = &boardManifest
 	}
 
-	state := server.Store.Snapshot()
-	sessions := []Session{}
-	for _, session := range state.Sessions {
-		if session.Workspace == workspace.ID {
-			sessions = append(sessions, session)
-		}
+	workEntries, err := readWorkspaceBackupFiles(server.Store.WorkPath(workspace.ID))
+	if err != nil {
+		workLock.Unlock()
+		boardLock.Unlock()
+		return BackupManifest{}, fmt.Errorf("snapshot workspace files: %w", err)
 	}
-	sort.Slice(sessions, func(i, j int) bool { return sessions[i].ID < sessions[j].ID })
-	manifest.Sessions = len(sessions)
 
-	type entry struct {
-		name string
-		data []byte
+	sessions, trajectories, err := server.Store.SnapshotWorkspaceSessions(workspace.ID)
+	workLock.Unlock()
+	boardLock.Unlock()
+	if err != nil {
+		return BackupManifest{}, fmt.Errorf("snapshot workspace sessions: %w", err)
 	}
-	entries := []entry{}
+	manifest.Sessions = len(sessions)
+	manifest.WorkFiles = len(workEntries)
+
+	entries := []backupEntry{}
 	if boardBuf.Len() > 0 {
-		entries = append(entries, entry{"board.fenarchive", boardBuf.Bytes()})
+		entries = append(entries, backupEntry{name: "board.fenarchive", data: boardBuf.Bytes(), mode: 0600})
 	}
 	sessionsJSON, err := json.MarshalIndent(sessions, "", "  ")
 	if err != nil {
 		return BackupManifest{}, err
 	}
-	entries = append(entries, entry{"sessions.json", sessionsJSON})
+	entries = append(entries, backupEntry{name: "sessions.json", data: sessionsJSON, mode: 0600})
 
 	for _, session := range sessions {
-		logPath := filepath.Join(server.Store.SessionPath(workspace.ID, session.ID), "trajectory.log")
-		data, err := os.ReadFile(logPath)
-		if err == nil {
-			entries = append(entries, entry{"trajectories/" + session.ID + ".log", data})
+		if data, ok := trajectories[session.ID]; ok {
+			entries = append(entries, backupEntry{name: "trajectories/" + session.ID + ".log", data: data, mode: 0600})
 		}
 	}
+	entries = append(entries, workEntries...)
 
 	for _, e := range entries {
 		sum := sha256.Sum256(e.data)
@@ -189,10 +208,13 @@ func (server *Server) createBackup(connection *peer, workspace Workspace) (Backu
 		return BackupManifest{}, err
 	}
 	tw := tar.NewWriter(encoder)
-	writeEntry := func(name string, data []byte) error {
+	writeEntry := func(name string, data []byte, mode int64) error {
+		if mode == 0 {
+			mode = 0600
+		}
 		if err := tw.WriteHeader(&tar.Header{
 			Name:     name,
-			Mode:     0600,
+			Mode:     mode & 0777,
 			Size:     int64(len(data)),
 			ModTime:  now,
 			Typeflag: tar.TypeReg,
@@ -202,7 +224,7 @@ func (server *Server) createBackup(connection *peer, workspace Workspace) (Backu
 		_, err := tw.Write(data)
 		return err
 	}
-	if err := writeEntry("manifest.json", manifestJSON); err != nil {
+	if err := writeEntry("manifest.json", manifestJSON, 0600); err != nil {
 		tw.Close()
 		encoder.Close()
 		file.Close()
@@ -210,7 +232,7 @@ func (server *Server) createBackup(connection *peer, workspace Workspace) (Backu
 		return BackupManifest{}, err
 	}
 	for _, e := range entries {
-		if err := writeEntry(e.name, e.data); err != nil {
+		if err := writeEntry(e.name, e.data, e.mode); err != nil {
 			tw.Close()
 			encoder.Close()
 			file.Close()
@@ -335,6 +357,7 @@ func (server *Server) restoreBackup(connection *peer, workspace Workspace, id st
 
 	var manifest *BackupManifest
 	files := map[string][]byte{}
+	modes := map[string]int64{}
 	for {
 		header, err := reader.Next()
 		if errors.Is(err, io.EOF) {
@@ -343,7 +366,7 @@ func (server *Server) restoreBackup(connection *peer, workspace Workspace, id st
 		if err != nil {
 			return nil, errors.New("corrupt backup archive")
 		}
-		if header.Typeflag != tar.TypeReg || header.Size < 0 || header.Size > 64<<20 {
+		if header.Typeflag != tar.TypeReg || header.Size < 0 || header.Size > maxBackupEntryBytes {
 			return nil, errors.New("invalid backup entry")
 		}
 		data, err := io.ReadAll(io.LimitReader(reader, header.Size+1))
@@ -359,6 +382,7 @@ func (server *Server) restoreBackup(connection *peer, workspace Workspace, id st
 			continue
 		}
 		files[header.Name] = data
+		modes[header.Name] = header.Mode
 	}
 	if manifest == nil || manifest.Format != backupFormat || manifest.Version != backupVersion || manifest.Workspace != workspace.ID {
 		return nil, errors.New("backup does not match this workspace")
@@ -366,6 +390,7 @@ func (server *Server) restoreBackup(connection *peer, workspace Workspace, id st
 	if len(files) != len(manifest.Checksums) {
 		return nil, errors.New("backup checksum mismatch")
 	}
+	workEntries := []backupEntry{}
 	for name, expected := range manifest.Checksums {
 		data, ok := files[name]
 		if !ok {
@@ -375,13 +400,38 @@ func (server *Server) restoreBackup(connection *peer, workspace Workspace, id st
 		if hex.EncodeToString(sum[:]) != expected {
 			return nil, errors.New("backup checksum verification failed")
 		}
+		if strings.HasPrefix(name, "work/") {
+			rel := strings.TrimPrefix(name, "work/")
+			if err := safeRelative(rel); err != nil {
+				return nil, errors.New("invalid workspace file path in backup")
+			}
+			workEntries = append(workEntries, backupEntry{name: rel, data: data, mode: modes[name]})
+		}
 	}
+	sort.Slice(workEntries, func(i, j int) bool { return workEntries[i].name < workEntries[j].name })
 
-	var boardResult *cloudarchive.Result
 	if boardData, ok := files["board.fenarchive"]; ok {
 		if _, err := cloudarchive.Inspect(bytes.NewReader(boardData)); err != nil {
 			return nil, fmt.Errorf("invalid embedded board archive: %w", err)
 		}
+	}
+
+	var sessions []Session
+	if raw, ok := files["sessions.json"]; ok {
+		if err := json.Unmarshal(raw, &sessions); err != nil {
+			return nil, errors.New("invalid sessions metadata in backup")
+		}
+	}
+
+	boardLock := server.workspaceLock("board/" + workspace.ID)
+	workLock := server.workspaceLock(workspace.ID)
+	boardLock.Lock()
+	defer boardLock.Unlock()
+	workLock.Lock()
+	defer workLock.Unlock()
+
+	var boardResult *cloudarchive.Result
+	if boardData, ok := files["board.fenarchive"]; ok {
 		res, err := cloudarchive.ImportWithOptions(context.Background(), service.Scope.Home, cloudarchive.ImportOptions{
 			BoardRoot: filepath.Join(service.Scope.Storage, "board"),
 		}, bytes.NewReader(boardData))
@@ -391,12 +441,11 @@ func (server *Server) restoreBackup(connection *peer, workspace Workspace, id st
 		boardResult = &res
 	}
 
-	var sessions []Session
-	if raw, ok := files["sessions.json"]; ok {
-		if err := json.Unmarshal(raw, &sessions); err != nil {
-			return nil, errors.New("invalid sessions metadata in backup")
-		}
+	restoredWorkFiles, existingWorkFiles, err := restoreWorkspaceBackupFiles(server.Store.WorkPath(workspace.ID), workspace.Quota, workEntries)
+	if err != nil {
+		return nil, fmt.Errorf("restore workspace files: %w", err)
 	}
+
 	restoredSessions := 0
 	skippedSessions := 0
 	for _, session := range sessions {
@@ -409,6 +458,22 @@ func (server *Server) restoreBackup(connection *peer, workspace Workspace, id st
 		}
 		if session.State == "running" || session.State == "starting" {
 			session.State = "stopped"
+			session.Error = ""
+		}
+		// Backups intentionally exclude sessions/<id>/home/ to keep credentials out
+		// of archives; clear NativeID so session.start starts a fresh native thread
+		// while preserving the restored Fenbase trajectory history.
+		session.NativeID = ""
+		if logData, ok := files["trajectories/"+session.ID+".log"]; ok {
+			sessionDir := server.Store.SessionPath(workspace.ID, session.ID)
+			if err := os.MkdirAll(sessionDir, 0700); err != nil {
+				return nil, err
+			}
+			logPath := filepath.Join(sessionDir, "trajectory.log")
+			if err := os.WriteFile(logPath, logData, 0600); err != nil {
+				return nil, err
+			}
+			server.Store.ResetSessionCache(session.ID)
 		}
 		if err := server.Store.Update(func(state *State) error {
 			if _, exists := state.Sessions[session.ID]; exists {
@@ -419,22 +484,174 @@ func (server *Server) restoreBackup(connection *peer, workspace Workspace, id st
 		}); err != nil {
 			return nil, err
 		}
-		if logData, ok := files["trajectories/"+session.ID+".log"]; ok {
-			sessionDir := server.Store.SessionPath(workspace.ID, session.ID)
-			if err := os.MkdirAll(sessionDir, 0700); err != nil {
-				return nil, err
-			}
-			logPath := filepath.Join(sessionDir, "trajectory.log")
-			if err := os.WriteFile(logPath, logData, 0600); err != nil {
-				return nil, err
-			}
-		}
 		restoredSessions++
 	}
 	return map[string]any{
-		"backup_id":         manifest.ID,
-		"board":             boardResult,
-		"sessions_restored": restoredSessions,
-		"sessions_existing": skippedSessions,
+		"backup_id":           manifest.ID,
+		"board":               boardResult,
+		"sessions_restored":   restoredSessions,
+		"sessions_existing":   skippedSessions,
+		"work_files_restored": restoredWorkFiles,
+		"work_files_existing": existingWorkFiles,
 	}, nil
+}
+
+func readWorkspaceBackupFiles(workDir string) ([]backupEntry, error) {
+	if _, err := os.Stat(workDir); os.IsNotExist(err) {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
+	}
+	root, err := os.OpenRoot(workDir)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	entries := []backupEntry{}
+	err = fs.WalkDir(root.FS(), ".", func(name string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if entry.IsDir() {
+			return nil
+		}
+		if err := safeRelative(name); err != nil {
+			return err
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("unsupported non-regular workspace entry: %s", name)
+		}
+		if len(entries) >= MaxManifestFiles {
+			return errors.New("workspace manifest limit exceeded")
+		}
+		file, err := root.OpenFile(name, os.O_RDONLY|unix.O_NOFOLLOW, 0)
+		if err != nil {
+			return err
+		}
+		data, err := io.ReadAll(io.LimitReader(file, maxBackupEntryBytes+1))
+		file.Close()
+		if err != nil {
+			return err
+		}
+		if int64(len(data)) > maxBackupEntryBytes {
+			return fmt.Errorf("workspace file exceeds backup entry limit: %s", name)
+		}
+		mode := int64(info.Mode().Perm())
+		if mode == 0 {
+			mode = 0600
+		}
+		entries = append(entries, backupEntry{name: "work/" + name, data: data, mode: mode})
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	sort.Slice(entries, func(i, j int) bool { return entries[i].name < entries[j].name })
+	return entries, nil
+}
+
+func restoreWorkspaceBackupFiles(workDir string, quota int64, entries []backupEntry) (int, int, error) {
+	if len(entries) == 0 {
+		return 0, 0, nil
+	}
+	if err := os.MkdirAll(workDir, 0700); err != nil {
+		return 0, 0, err
+	}
+	_, used, err := manifest(workDir)
+	if err != nil {
+		return 0, 0, err
+	}
+	root, err := os.OpenRoot(workDir)
+	if err != nil {
+		return 0, 0, err
+	}
+	defer root.Close()
+
+	restored := 0
+	existing := 0
+	for _, entry := range entries {
+		if err := safeRelative(entry.name); err != nil {
+			return restored, existing, err
+		}
+		wantMode := fs.FileMode(entry.mode & 0777)
+		if wantMode == 0 {
+			wantMode = 0600
+		}
+		var before int64
+		current, err := root.OpenFile(entry.name, os.O_RDONLY|unix.O_NOFOLLOW, 0)
+		if err == nil {
+			info, statErr := current.Stat()
+			if statErr != nil {
+				current.Close()
+				return restored, existing, statErr
+			}
+			if !info.Mode().IsRegular() {
+				current.Close()
+				return restored, existing, fmt.Errorf("not a regular file: %s", entry.name)
+			}
+			hash := sha256.New()
+			before, err = io.Copy(hash, current)
+			current.Close()
+			if err != nil {
+				return restored, existing, err
+			}
+			if hex.EncodeToString(hash.Sum(nil)) == digest(entry.data) && info.Mode().Perm() == wantMode {
+				existing++
+				continue
+			}
+		} else if !os.IsNotExist(err) {
+			return restored, existing, err
+		}
+
+		nextUsed := used - before + int64(len(entry.data))
+		if quota > 0 && nextUsed > quota {
+			return restored, existing, errors.New("workspace nominal quota exceeded")
+		}
+		var disk unix.Statfs_t
+		if err := unix.Statfs(workDir, &disk); err != nil {
+			return restored, existing, err
+		}
+		if uint64(disk.Bavail)*uint64(disk.Bsize) < uint64(len(entry.data))+(64<<20) {
+			return restored, existing, errors.New("physical disk headroom exhausted")
+		}
+		parent := path.Dir(entry.name)
+		if err := root.MkdirAll(parent, 0700); err != nil {
+			return restored, existing, err
+		}
+		temporary := path.Join(parent, ".fenbase-"+randomToken())
+		file, err := root.OpenFile(temporary, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+		if err != nil {
+			return restored, existing, err
+		}
+		_, err = file.Write(entry.data)
+		if err == nil {
+			err = file.Sync()
+		}
+		closeErr := file.Close()
+		if err == nil {
+			err = closeErr
+		}
+		if err != nil {
+			root.Remove(temporary)
+			return restored, existing, err
+		}
+		if err := root.Chmod(temporary, wantMode); err != nil {
+			root.Remove(temporary)
+			return restored, existing, err
+		}
+		if err := root.Rename(temporary, entry.name); err != nil {
+			root.Remove(temporary)
+			return restored, existing, err
+		}
+		if err := syncDirectory(filepath.Join(workDir, filepath.FromSlash(parent))); err != nil {
+			return restored, existing, err
+		}
+		used = nextUsed
+		restored++
+	}
+	return restored, existing, nil
 }

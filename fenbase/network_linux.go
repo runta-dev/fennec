@@ -75,7 +75,7 @@ func launchNetworkProxy(profile *sandboxProfile) error {
 	}
 	defer read.Close()
 	defer write.Close()
-	control := os.NewFile(5, "network-broker")
+	control := os.NewFile(4, "network-broker")
 	defer control.Close()
 	command := exec.Command(profile.ProxyExecutable, "_network-proxy")
 	command.ExtraFiles = []*os.File{control, write}

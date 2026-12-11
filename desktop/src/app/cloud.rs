@@ -93,15 +93,19 @@ impl FennecWindow {
                         }
                     }
                     _ => {
-                        if signed_out
-                            && this
-                                .update_in(cx, |this, window, cx| {
-                                    if generation != this.cloud_generation {
-                                        return;
-                                    }
+                        if this
+                            .update_in(cx, |this, window, cx| {
+                                if generation != this.cloud_generation {
+                                    return;
+                                }
+                                let stale_fenbase = this.cloud_listing["runtime_id"]
+                                    .as_str()
+                                    .is_some_and(|runtime| runtime.starts_with("fenbase:"));
+                                if signed_out || stale_fenbase {
                                     this.set_cloud_listing(json!({"terminals":[]}), window, cx);
-                                })
-                                .is_err()
+                                }
+                            })
+                            .is_err()
                         {
                             break;
                         }
@@ -118,6 +122,18 @@ impl FennecWindow {
                 }
             }
         }));
+    }
+
+    /// FEN-1327: the daemon's Fenbase switch went off. A listing that came
+    /// from Fenbase is dropped with its views, and the next `sessions.wait`
+    /// (which names no backend) fills the list from the cloud computer again.
+    pub(super) fn drop_fenbase_listing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let from_fenbase = self.cloud_listing["runtime_id"]
+            .as_str()
+            .is_some_and(|runtime| runtime.starts_with("fenbase:"));
+        if from_fenbase {
+            self.set_cloud_listing(json!({"terminals":[]}), window, cx);
+        }
     }
 
     fn set_cloud_listing(&mut self, listing: Value, window: &mut Window, cx: &mut Context<Self>) {
@@ -185,6 +201,14 @@ impl FennecWindow {
             .as_str()
             .unwrap_or_default()
             .to_owned();
+        if !session.runtime_id.is_empty() && !runtime.is_empty() && session.runtime_id != runtime {
+            return;
+        }
+        let bound_runtime = if !session.runtime_id.is_empty() {
+            session.runtime_id.clone()
+        } else {
+            runtime
+        };
         // Recover a previous view after UI restart, never create a second attach after an uncertain receipt.
         if let Some(address) = self
             .events
@@ -194,7 +218,7 @@ impl FennecWindow {
             .flatten()
             .find(|r| {
                 r["labels"]["fennec.cloud-view"] == session.name
-                    && r["labels"]["fennec.cloud-runtime"] == runtime
+                    && r["labels"]["fennec.cloud-runtime"] == bound_runtime
                     // FEN-1122: not the attach that just ended (re-attaching).
                     && r["state"].as_str().is_none_or(|s| s == "live")
             })
@@ -229,17 +253,18 @@ impl FennecWindow {
         let state = state.to_string_lossy().into_owned();
         let key = key.to_owned();
         let display = crate::terminal::initial_display(window);
-        let expected_runtime = runtime.clone();
+        let expected_runtime = bound_runtime.clone();
         self._tasks.push(cx.spawn_in(window, async move |this, cx| {
             let result = cx.background_spawn(async move {
                 let cli = std::env::var_os("FENNEC_CLI").map(std::path::PathBuf::from)
                     .or_else(|| std::env::current_exe().ok().and_then(|p| p.parent().map(|p| p.join("fen"))))
                     .ok_or_else(|| anyhow::anyhow!("Fennec command unavailable"))?;
+                let argv = attach_argv(&cli.to_string_lossy(), &session);
                 let record = core.call("terminal.run", json!({
-                    "argv":["/usr/bin/env","-u","NO_COLOR",cli.to_string_lossy(),"attach",session.name],
+                    "argv":argv,
                     "cwd":std::env::var("HOME").ok(), "keep":false,
                     "env":{"TERM":"xterm-256color","COLORTERM":"truecolor","TERM_PROGRAM":"ghostty","FENNEC_VIEW_STATE":state},
-                    "labels":{"fennec.cloud-view":session.name,"fennec.cloud-runtime":runtime,"fennec.view-state":"1"},"display":display
+                    "labels":{"fennec.cloud-view":session.name,"fennec.cloud-runtime":bound_runtime,"fennec.view-state":"1"},"display":display
                 }))?;
                 record["address"].as_str().map(str::to_owned).ok_or_else(|| anyhow::anyhow!("Attach view not confirmed"))
             }).await;
@@ -482,10 +507,12 @@ impl FennecWindow {
         let Some(session) = self.layout.members.get(&key).cloned().or_else(|| self.sessions.iter().find(|s| s.address == key).cloned()) else {
             return;
         };
+        let expected_runtime = session.runtime_id.clone();
+        let stop_params = stop_session_params(&session);
         self._tasks.push(cx.spawn_in(window, async move |this, cx| {
             let result = cx
                 .background_spawn(async move {
-                    crate::control::call("sessions.stop", json!({"session_id":session.name}))
+                    crate::control::call("sessions.stop", stop_params)
                 })
                 .await;
             let _ = this.update_in(cx, |this, window, cx| match result {
@@ -493,14 +520,17 @@ impl FennecWindow {
                     this.cloud_generation += 1;
                     this.tab_closed(&key, window, cx);
                     this.detach_cloud_view(&key, cx);
-                    let mut listing = this.cloud_listing.clone();
-                    if let Some(rows) = listing["terminals"].as_array_mut() {
-                        rows.retain(|r| {
-                            Some(r["address"].as_str().unwrap_or_default())
-                                != key.strip_prefix("cloud:")
-                        });
+                    let current_runtime = this.cloud_listing["runtime_id"].as_str().unwrap_or_default();
+                    if expected_runtime.is_empty() || current_runtime == expected_runtime {
+                        let mut listing = this.cloud_listing.clone();
+                        if let Some(rows) = listing["terminals"].as_array_mut() {
+                            rows.retain(|r| {
+                                Some(r["address"].as_str().unwrap_or_default())
+                                    != key.strip_prefix("cloud:")
+                            });
+                        }
+                        this.set_cloud_listing(listing, window, cx);
                     }
-                    this.set_cloud_listing(listing, window, cx);
                     // FEN-106: back to the project, not into another terminal.
                     if this.route.is_none() {
                         this.go_home(window, cx);
@@ -540,6 +570,10 @@ impl FennecWindow {
             .iter()
             .filter_map(|r| r["address"].as_str().map(str::to_owned))
             .collect();
+        let cloud_runtime = self.cloud_listing["runtime_id"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned();
         let mut roots = HashMap::new();
         for terminal in &mut cloud {
             if let Some(address) = terminal["address"].as_str() {
@@ -555,6 +589,9 @@ impl FennecWindow {
                 terminal["parent"] = json!(format!("cloud:{parent}"));
             }
             terminal["source"] = json!("cloud");
+            if !cloud_runtime.is_empty() && terminal["runtime_id"].as_str().is_none_or(str::is_empty) {
+                terminal["runtime_id"] = json!(cloud_runtime);
+            }
             if let (Some(name), Some(address)) = (
                 terminal["labels"]["fennec.session"].as_str(),
                 terminal["address"].as_str(),
@@ -591,6 +628,30 @@ impl FennecWindow {
     }
 }
 
+fn attach_argv(cli: &str, session: &crate::sessions::Session) -> Vec<String> {
+    let mut argv = vec![
+        "/usr/bin/env".into(),
+        "-u".into(),
+        "NO_COLOR".into(),
+        cli.to_owned(),
+        "attach".into(),
+    ];
+    if let Some(context) = session.fenbase_context() {
+        argv.push("--context".into());
+        argv.push(context.to_owned());
+    }
+    argv.push(session.name.clone());
+    argv
+}
+
+fn stop_session_params(session: &crate::sessions::Session) -> Value {
+    if session.runtime_id.is_empty() {
+        json!({"session_id": session.name})
+    } else {
+        json!({"session_id": session.name, "expected_runtime_id": session.runtime_id})
+    }
+}
+
 /// The last few printed lines of an ended `fen attach`, without blank lines.
 fn attach_error_text(screen: &str) -> String {
     let lines: Vec<&str> = screen.lines().map(str::trim_end).filter(|l| !l.trim().is_empty()).collect();
@@ -604,6 +665,8 @@ fn attach_error_text(screen: &str) -> String {
 
 #[cfg(test)]
 mod attach_error_tests {
+    use serde_json::json;
+
     #[test]
     fn keeps_the_last_printed_lines() {
         let screen = "\n\nconnecting\nError: Session is not active. Refresh the list before retrying.\n\n\n";
@@ -612,6 +675,56 @@ mod attach_error_tests {
             "connecting\nError: Session is not active. Refresh the list before retrying."
         );
         assert_eq!(super::attach_error_text("\n  \n"), "");
+    }
+
+    #[test]
+    fn attach_argv_and_stop_params_bind_session_backend() {
+        let legacy = crate::sessions::Session {
+            address: "cloud:t1".into(),
+            name: "calm-fox".into(),
+            agent: "codex".into(),
+            title: String::new(),
+            directory: String::new(),
+            project: String::new(),
+            board_scope: String::new(),
+            request: None,
+            internal: false,
+            state: crate::sessions::State::Idle,
+            activity: String::new(),
+            since_ms: 0,
+            runtime_id: "rt_legacy".into(),
+        };
+        assert_eq!(
+            super::attach_argv("/usr/local/bin/fen", &legacy),
+            vec!["/usr/bin/env", "-u", "NO_COLOR", "/usr/local/bin/fen", "attach", "calm-fox"]
+        );
+        assert_eq!(
+            super::stop_session_params(&legacy),
+            json!({"session_id": "calm-fox", "expected_runtime_id": "rt_legacy"})
+        );
+
+        let fenbase = crate::sessions::Session {
+            runtime_id: "fenbase:local-demo".into(),
+            name: "11111111111141118111111111111111".into(),
+            ..legacy
+        };
+        assert_eq!(
+            super::attach_argv("/usr/local/bin/fen", &fenbase),
+            vec![
+                "/usr/bin/env",
+                "-u",
+                "NO_COLOR",
+                "/usr/local/bin/fen",
+                "attach",
+                "--context",
+                "local-demo",
+                "11111111111141118111111111111111"
+            ]
+        );
+        assert_eq!(
+            super::stop_session_params(&fenbase),
+            json!({"session_id": "11111111111141118111111111111111", "expected_runtime_id": "fenbase:local-demo"})
+        );
     }
 }
 

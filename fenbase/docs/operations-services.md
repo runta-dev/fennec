@@ -50,7 +50,8 @@ jobs. Expiry and unknown-creation reconciliation remain durable.
 
 ## Execution and diagnostics
 
-`compute.execute` and MCP `remote_exec` accept an optional `operation_id`.
+`compute.execute` accepts an optional `operation_id`. (Harnesses no longer
+have `remote_exec`; they run plain `ssh` from their own shell, FEN-1235.)
 Reuse it after losing a response: a second submission cannot execute again.
 `operations.job` takes either `id`, or `session` plus `operation_id`, and
 returns the authenticated user's record inside this workspace. Records carry

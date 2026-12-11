@@ -64,7 +64,6 @@ type Host struct {
 	ready          bool
 	cleanup        func()
 	server         *Server
-	terminals      map[string]*remoteTerminal
 	token          string
 	mcpURL         string
 	done           chan struct{}
@@ -82,12 +81,8 @@ type Host struct {
 	streamItem     string
 	approvals      map[string]nativeApproval
 	lastActive     time.Time
-}
-
-type remoteTerminal struct {
-	done   chan struct{}
-	cancel context.CancelFunc
-	result ToolResult
+	started        time.Time
+	freshThread    bool
 }
 
 func (server *Server) startHost(connection *peer, session Session) (any, error) {
@@ -169,12 +164,7 @@ func (server *Server) startHost(connection *peer, session Session) (any, error) 
 		return nil, errors.New("harness executable must be an absolute pinned path")
 	}
 	readOnly := append([]string{}, config.ReadOnly...)
-	for _, directory := range []string{"/usr", "/lib", "/lib64", "/etc/ssl", "/etc/ld.so.cache", "/dev/null", "/dev/urandom", work} {
-		if _, err := os.Stat(directory); err == nil {
-			readOnly = append(readOnly, directory)
-		}
-	}
-	environment := []string{"PATH=/usr/bin:/bin", "HOME=" + home, "TMPDIR=/tmp", "CODEX_HOME=" + home, "XDG_CONFIG_HOME=" + home, "XDG_CACHE_HOME=" + home, "FENBASE_SESSION_TOKEN=" + token, "FENBASE_WORKSPACE=" + work, "FENNEC_PURPOSE=isolated-v1"}
+	environment := []string{"HOME=" + home, "TMPDIR=/tmp", "CODEX_HOME=" + home, "XDG_CONFIG_HOME=" + home, "XDG_CACHE_HOME=" + home, "FENBASE_SESSION_TOKEN=" + token, "FENBASE_URL=" + mcpURL, "FENBASE_WORKSPACE=" + work, "FENNEC_PURPOSE=isolated-v1"}
 	for key, value := range config.Environment {
 		if strings.HasPrefix(value, "env:") {
 			return nil, errors.New("host environment credentials are not available to tenant harnesses")
@@ -182,7 +172,7 @@ func (server *Server) startHost(connection *peer, session Session) (any, error) 
 		if !server.Config.InsecureLoopback && providerEnvironment(key) {
 			return nil, errors.New("provider credentials must be configured per user and workspace")
 		}
-		if key == "HOME" || key == "FENBASE_SESSION_TOKEN" || key == "FENBASE_WORKSPACE" {
+		if key == "HOME" || key == "FENBASE_SESSION_TOKEN" || key == "FENBASE_URL" || key == "FENBASE_WORKSPACE" || key == "SSH_AUTH_SOCK" {
 			return nil, errors.New("reserved harness environment")
 		}
 		environment = append(environment, key+"="+render.Replace(value))
@@ -251,10 +241,25 @@ func (server *Server) startHost(connection *peer, session Session) (any, error) 
 		command = []string{executable, "_opencode"}
 		environment = append(environment, "OPENCODE_PASSWORD="+token, "OPENCODE_SERVER_PASSWORD="+token)
 	}
-	process, cleanup, err := sandboxCommand(sandboxProfile{Command: command, Directory: work, ReadOnly: readOnly, Writable: []string{home}, Environment: environment, NetworkAllow: network, Sidecar: sidecar, SidecarReady: "127.0.0.1:29999"})
+	// The workspace is a writable (noexec) bind mount: harnesses read and
+	// write it with their own file tools, and their shell runs only the
+	// allowlisted commands, ssh among them (FEN-1235).
+	agentSocket, stopAgent, err := server.startSessionAgent(session)
 	if err != nil {
 		return nil, err
 	}
+	if err = server.writeSSHConfig(context.Background(), session); err != nil {
+		stopAgent()
+		return nil, err
+	}
+	sandbox := sandboxProfile{Command: command, Directory: work, ReadOnly: readOnly, Writable: []string{home, work}, Environment: environment, NetworkAllow: network, Sidecar: sidecar, SidecarReady: "127.0.0.1:29999"}
+	centralShell(&sandbox, home, agentSocket)
+	process, cleanupSandbox, err := sandboxCommand(sandbox)
+	if err != nil {
+		stopAgent()
+		return nil, err
+	}
+	cleanup := func() { cleanupSandbox(); stopAgent() }
 	input, err := process.StdinPipe()
 	if err != nil {
 		cleanup()
@@ -270,7 +275,7 @@ func (server *Server) startHost(connection *peer, session Session) (any, error) 
 		cleanup()
 		return nil, err
 	}
-	host := &Host{command: process, input: input, session: session, protocol: harnessProtocol(session.Harness), cleanup: cleanup, server: server, terminals: map[string]*remoteTerminal{}, token: token, mcpURL: mcpURL, done: make(chan struct{}), lastActive: time.Now().UTC()}
+	host := &Host{command: process, input: input, session: session, protocol: harnessProtocol(session.Harness), cleanup: cleanup, server: server, token: token, mcpURL: mcpURL, done: make(chan struct{}), lastActive: time.Now().UTC(), started: time.Now().UTC()}
 	host.generation = randomToken()
 	host.profile = config
 	host.key = provenance.Key
@@ -296,6 +301,7 @@ func (server *Server) startHost(connection *peer, session Session) (any, error) 
 	}
 	server.hosts[session.ID] = host
 	server.hostWG.Add(1)
+	go host.watchWorkspaceLimits()
 	server.tokens[token] = session.ID
 	credentialContext, cancelCredentials := context.WithCancel(context.Background())
 	approvalDone := make(chan struct{})
@@ -332,6 +338,7 @@ func (server *Server) startHost(connection *peer, session Session) (any, error) 
 		<-credentialDone
 		<-approvalDone
 		host.finishRuntime()
+		server.releaseSessionMachines(session)
 		if profile.Revision > 0 {
 			serviceLock.Lock()
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -342,11 +349,6 @@ func (server *Server) startHost(connection *peer, session Session) (any, error) 
 				server.Store.AppendEvent(session, "provider.sync.deferred", map[string]string{"message": "credential refresh synchronization deferred"})
 			}
 		}
-		server.mu.Lock()
-		delete(server.hosts, session.ID)
-		delete(server.tokens, token)
-		delete(server.controllers, session.ID)
-		server.mu.Unlock()
 		state := "stopped"
 		host.mu.Lock()
 		unloaded := host.unloaded
@@ -356,11 +358,19 @@ func (server *Server) startHost(connection *peer, session Session) (any, error) 
 		}
 		server.Store.AppendEvent(session, "host.exit", map[string]any{"state": state})
 		server.Store.Update(func(next *State) error {
-			item := next.Sessions[session.ID]
+			item, exists := next.Sessions[session.ID]
+			if !exists {
+				return nil
+			}
 			item.State = state
 			next.Sessions[item.ID] = item
 			return nil
 		})
+		server.mu.Lock()
+		delete(server.hosts, session.ID)
+		delete(server.tokens, token)
+		delete(server.controllers, session.ID)
+		server.mu.Unlock()
 	}()
 	if err = host.initialize(); err != nil {
 		host.Stop()
@@ -407,14 +417,14 @@ func (host *Host) initialize() error {
 	case "codex":
 		return host.write(map[string]any{"id": "init", "method": "initialize", "params": map[string]any{"clientInfo": map[string]string{"name": "fenbase", "version": "1"}, "capabilities": map[string]bool{"experimentalApi": true}}})
 	case "acp":
-		return host.write(map[string]any{"jsonrpc": "2.0", "id": "init", "method": "initialize", "params": map[string]any{"protocolVersion": 1, "clientCapabilities": map[string]any{"fs": map[string]bool{"readTextFile": true, "writeTextFile": true}, "terminal": true}}})
+		return host.write(map[string]any{"jsonrpc": "2.0", "id": "init", "method": "initialize", "params": map[string]any{"protocolVersion": 1, "clientCapabilities": map[string]any{"fs": map[string]bool{"readTextFile": false, "writeTextFile": false}, "terminal": false}}})
 	case "claude":
 		return host.write(map[string]any{"type": "control_request", "request_id": "init", "request": map[string]any{"subtype": "initialize", "hooks": map[string]any{}}})
 	case "pi":
 		return host.write(map[string]string{"type": "get_state", "id": "init"})
 	case "zcode":
 		work := host.server.Store.WorkPath(host.session.Workspace)
-		params := map[string]any{"workspace": map[string]string{"workspacePath": work, "workspaceKey": work}, "titleGenerationEnabled": false, "mcpServers": host.mcpServers(), "toolAllowlist": []string{"mcp__fenbase__remote_exec", "mcp__fenbase__workspace_read", "mcp__fenbase__workspace_write", "mcp__fenbase__thread_report", "mcp__fenbase__thread_ask"}}
+		params := map[string]any{"workspace": map[string]string{"workspacePath": work, "workspaceKey": work}, "titleGenerationEnabled": false, "mcpServers": host.mcpServers(), "toolAllowlist": zcodeTools}
 		config := host.profile
 		if config.SessionModel != nil {
 			params["model"] = config.SessionModel
@@ -456,6 +466,9 @@ func (host *Host) read(reader io.Reader, stderr bool) {
 			return
 		}
 		host.observeTurn(message)
+		if message["id"] == "new" && message["error"] != nil && host.retryCodexThread(message["error"]) {
+			continue
+		}
 		if (message["id"] == "init" || message["id"] == "new") && message["error"] != nil {
 			detail := string(payload(message["error"]))
 			detail = host.redact(detail)
@@ -474,9 +487,7 @@ func (host *Host) read(reader io.Reader, stderr bool) {
 			switch host.protocol {
 			case "codex":
 				host.write(map[string]string{"method": "initialized"})
-				params := map[string]any{"cwd": host.server.Store.WorkPath(host.session.Workspace), "approvalPolicy": "never", "sandbox": "read-only"}
-				method, params := agentcmd.SessionRequest("codex", host.session.NativeID, params)
-				host.write(map[string]any{"id": "new", "method": method, "params": params})
+				host.startCodexThread()
 			case "acp":
 				params := map[string]any{"cwd": host.server.Store.WorkPath(host.session.Workspace), "mcpServers": host.mcpServers()}
 				method, params := agentcmd.SessionRequest("acp", host.session.NativeID, params)
@@ -497,7 +508,7 @@ func (host *Host) read(reader io.Reader, stderr bool) {
 					remote, _ = session["sessionId"].(string)
 				}
 			}
-			if remote == "" {
+			if remote == "" && !host.freshThread {
 				remote = host.session.NativeID
 			}
 			if remote != "" {
@@ -530,6 +541,60 @@ func (host *Host) read(reader io.Reader, stderr bool) {
 		host.server.Store.AppendEvent(host.session, "session.error", map[string]string{"message": "native output exceeded limit or could not be read"})
 		host.Stop()
 	}
+}
+
+// startCodexThread resumes the session's Codex thread, or starts a new one
+// when there is nothing to resume. Codex writes a thread's rollout only once
+// the first turn starts, so a session that was never prompted has a
+// native_id that thread/resume rejects with "no rollout found" after a
+// restart (FEN-1242). Such a session starts a fresh thread instead.
+func (host *Host) startCodexThread() {
+	host.mu.Lock()
+	native := host.session.NativeID
+	if native != "" && !host.freshThread {
+		prompted, err := host.server.Store.SessionPrompted(host.session)
+		if err == nil && !prompted {
+			host.freshThread = true
+		}
+	}
+	if host.freshThread {
+		native = ""
+	}
+	fresh := host.freshThread && host.session.NativeID != ""
+	host.mu.Unlock()
+	if fresh {
+		host.server.Store.AppendEvent(host.session, "session.thread.fresh", map[string]string{"previous_native_id": host.session.NativeID, "reason": "never_prompted"})
+	}
+	params := map[string]any{"cwd": host.server.Store.WorkPath(host.session.Workspace), "approvalPolicy": "never", "sandbox": "danger-full-access"}
+	method, params := agentcmd.SessionRequest("codex", native, params)
+	host.write(map[string]any{"id": "new", "method": method, "params": params})
+}
+
+// retryCodexThread handles a thread/resume that Codex rejected because the
+// thread has no rollout: it starts a new thread once instead of failing the
+// session. It reports whether it took over the error.
+func (host *Host) retryCodexThread(failure any) bool {
+	if host.protocol != "codex" {
+		return false
+	}
+	detail, _ := failure.(map[string]any)
+	message, _ := detail["message"].(string)
+	if !strings.Contains(message, "no rollout found") {
+		return false
+	}
+	host.mu.Lock()
+	if host.freshThread || host.session.NativeID == "" {
+		host.mu.Unlock()
+		return false
+	}
+	host.freshThread = true
+	previous := host.session.NativeID
+	host.mu.Unlock()
+	host.server.Store.AppendEvent(host.session, "session.thread.fresh", map[string]string{"previous_native_id": previous, "reason": "no_rollout"})
+	params := map[string]any{"cwd": host.server.Store.WorkPath(host.session.Workspace), "approvalPolicy": "never", "sandbox": "danger-full-access"}
+	method, params := agentcmd.SessionRequest("codex", "", params)
+	host.write(map[string]any{"id": "new", "method": method, "params": params})
+	return true
 }
 
 func (host *Host) markReady(native string) {
@@ -593,139 +658,23 @@ func (host *Host) Stop() {
 	if host.server != nil {
 		host.server.cancelExecutions(host.session.ID, "")
 	}
-	host.mu.Lock()
-	for _, terminal := range host.terminals {
-		terminal.cancel()
-	}
-	host.mu.Unlock()
 	if host.command != nil && host.command.Process != nil {
 		syscall.Kill(-host.command.Process.Pid, syscall.SIGKILL)
 	}
 }
 
-func (host *Host) clientRequest(id any, method string, raw any) {
+func (host *Host) clientRequest(id any, method string, _ any) {
 	if err := host.authorized(); err != nil {
 		host.write(map[string]any{"jsonrpc": "2.0", "id": id, "error": map[string]any{"code": -32000, "message": "session authority revoked"}})
 		return
 	}
-	params, _ := raw.(map[string]any)
-	name, _ := params["path"].(string)
-	work := host.server.Store.WorkPath(host.session.Workspace)
-	if filepath.IsAbs(name) {
-		name, _ = filepath.Rel(work, name)
-	}
 	var result any
 	var err error
-	lock := host.server.workspaceLock(host.session.Workspace)
 	switch method {
 	case "session/requestRuntimePreferences":
 		result = map[string]any{"nativeSearchEnhancementsEnabled": false, "toolSearchMode": "off", "memoryEnabled": false, "agentAlwaysBackgroundEnabled": false}
-	case "terminal/create":
-		command, _ := params["command"].(string)
-		arguments := []string{command}
-		if values, ok := params["args"].([]any); ok {
-			for _, value := range values {
-				if text, ok := value.(string); ok {
-					arguments = append(arguments, text)
-				} else {
-					err = errors.New("invalid terminal argv")
-				}
-			}
-		}
-		if command == "" {
-			err = errors.New("missing remote command")
-		}
-		if cwd, _ := params["cwd"].(string); cwd != "" && cwd != work {
-			err = errors.New("remote terminal cwd must be workspace root")
-		}
-		if values, ok := params["env"].([]any); ok && len(values) > 0 {
-			err = errors.New("remote environment overrides are not supported")
-		}
-		if err == nil {
-			id := randomToken()
-			ctx, cancel := context.WithCancel(context.Background())
-			terminal := &remoteTerminal{done: make(chan struct{}), cancel: cancel}
-			host.mu.Lock()
-			host.terminals[id] = terminal
-			host.mu.Unlock()
-			go func() {
-				defer close(terminal.done)
-				defer cancel()
-				owner := host.server.Store.Snapshot().Users[host.session.Owner]
-				var failure error
-				terminal.result, failure = host.server.execute(ctx, &peer{user: owner, epoch: host.key.PrincipalEpoch}, host.session, arguments)
-				if failure != nil {
-					terminal.result.Error = failure.Error()
-				}
-			}()
-			result = map[string]string{"terminalId": id}
-		}
-	case "terminal/output", "terminal/wait_for_exit", "terminal/release", "terminal/kill":
-		id, _ := params["terminalId"].(string)
-		host.mu.Lock()
-		terminal := host.terminals[id]
-		host.mu.Unlock()
-		if terminal == nil {
-			err = errors.New("unknown terminal")
-			break
-		}
-		switch method {
-		case "terminal/kill", "terminal/release":
-			terminal.cancel()
-			if method == "terminal/release" {
-				host.mu.Lock()
-				delete(host.terminals, id)
-				host.mu.Unlock()
-			}
-			result = map[string]any{}
-		case "terminal/wait_for_exit":
-			<-terminal.done
-			if terminal.result.Error != "" {
-				err = errors.New(terminal.result.Error)
-			} else {
-				result = map[string]int{"exitCode": terminal.result.Exit}
-			}
-		case "terminal/output":
-			result = map[string]any{"output": "", "truncated": false}
-			select {
-			case <-terminal.done:
-				if terminal.result.Error != "" {
-					err = errors.New(terminal.result.Error)
-				} else {
-					result = map[string]any{"output": terminal.result.Output, "truncated": false, "exitStatus": map[string]int{"exitCode": terminal.result.Exit}}
-				}
-			default:
-			}
-		}
-	case "fs/read_text_file":
-		lock.Lock()
-		var data []byte
-		if err = host.authorized(); err == nil {
-			data, err = readFile(work, name, 0, MaxFileBytes)
-		}
-		lock.Unlock()
-		result = map[string]string{"content": string(data)}
-	case "fs/write_text_file":
-		content, _ := params["content"].(string)
-		lock.Lock()
-		if err = host.authorized(); err != nil {
-			lock.Unlock()
-			break
-		}
-		var previous []byte
-		previous, err = readFile(work, name, 0, MaxFileBytes)
-		base := ""
-		if err == nil {
-			base = digest(previous)
-		}
-		workspace := host.server.Store.Snapshot().Workspaces[host.session.Workspace]
-		if err == nil || os.IsNotExist(err) {
-			err = writeFile(work, workspace.Quota, FileWrite{Path: name, Data: []byte(content), Base: base})
-		}
-		lock.Unlock()
-		result = map[string]any{}
 	default:
-		err = errors.New("local tool execution denied; use the explicit Fenbase remote executor")
+		err = errors.New("not provided by Fenbase: use your own file and shell tools; run workloads on a machine with ssh <machine> '<command>'")
 	}
 	response := map[string]any{"jsonrpc": "2.0", "id": id, "result": result}
 	if host.protocol == "zcode" {
@@ -737,3 +686,11 @@ func (host *Host) clientRequest(id any, method string, raw any) {
 	}
 	host.write(response)
 }
+
+var zcodeTools = func() []string {
+	tools := []string{"Bash", "Read", "Write", "Edit", "Glob", "Grep"}
+	for _, name := range []string{"preview_register", "thread_report", "thread_ask", "computer_action", "build_dispatch"} {
+		tools = append(tools, "mcp__fenbase__"+name)
+	}
+	return tools
+}()

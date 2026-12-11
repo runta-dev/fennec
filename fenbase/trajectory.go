@@ -85,6 +85,7 @@ func (host *Host) recordTrajectory(line string, message map[string]any) error {
 			host.trajectoryTurn = ""
 			host.turn = ""
 			host.lastActive = time.Now().UTC()
+			go host.enforceWorkspaceLimits()
 			if err := host.expireApprovalsLocked(); err != nil {
 				return err
 			}

@@ -245,6 +245,8 @@ impl FennecWindow {
             cx.notify();
         } else if self.image_viewer.is_some() {
             self.close_image_viewer(cx);
+        } else if self.developer.open {
+            self.close_developer(window, cx);
         } else if self.new_project.is_some() {
             self.close_new_project(window, cx);
         } else if self.session_modal.is_some() {

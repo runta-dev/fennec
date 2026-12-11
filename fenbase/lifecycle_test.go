@@ -8,7 +8,9 @@ import (
 	"fennec/internal/builddispatch"
 	"fennec/internal/placement"
 	"fennec/internal/tailnet"
+	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -351,5 +353,246 @@ func TestBuildPlacementAdmissionAndDeferral(t *testing.T) {
 	}
 	if _, err := server.dispatch(alice, Message{Version: 1, ID: "w4", Type: "build.plan", Workspace: workspace.ID, Data: payload(map[string]any{"platform": placement.PlatformMacOS})}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestWorkspaceBackupIncludesWorkFilesAndClearsNativeIDOnRestore(t *testing.T) {
+	server, alice, _, workspace := setupGroup5Fixture(t)
+	created, err := server.dispatch(alice, Message{Version: 1, ID: "s1", Type: "session.create", Workspace: workspace.ID, Data: payload(map[string]string{"harness": "codex"})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	session := created.(Session)
+	if err := server.Store.Update(func(state *State) error {
+		item := state.Sessions[session.ID]
+		item.NativeID = "codex-thread-original"
+		item.State = "running"
+		state.Sessions[session.ID] = item
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := server.Store.AppendEvent(session, "turn.started", agentservice.TurnItem{Turn: "t1", State: "in_progress"}); err != nil {
+		t.Fatal(err)
+	}
+	// Put a credential file in sessions/<id>/home/ to verify backups never include it.
+	homeDir := filepath.Join(server.Store.SessionPath(workspace.ID, session.ID), "home")
+	if err := os.MkdirAll(homeDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(homeDir, "auth.json"), []byte(`{"token":"super-secret"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Write workspace files under workspaces/<uuid>/work/.
+	workDir := server.Store.WorkPath(workspace.ID)
+	if err := os.MkdirAll(filepath.Join(workDir, "src"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(workDir, "bin"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(workDir, "src", "hello.txt"), []byte("hello fenbase\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(workDir, "bin", "run.sh"), []byte("#!/bin/sh\necho ok\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+
+	manifestAny, err := server.dispatch(alice, Message{Version: 1, ID: "b1", Type: "backup.create", Workspace: workspace.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest := manifestAny.(BackupManifest)
+	if manifest.WorkFiles != 2 {
+		t.Fatalf("expected 2 work files in manifest, got %+v", manifest)
+	}
+	if _, ok := manifest.Checksums["work/src/hello.txt"]; !ok {
+		t.Fatalf("missing work/src/hello.txt checksum: %+v", manifest.Checksums)
+	}
+	if _, ok := manifest.Checksums["work/bin/run.sh"]; !ok {
+		t.Fatalf("missing work/bin/run.sh checksum: %+v", manifest.Checksums)
+	}
+	for name := range manifest.Checksums {
+		if strings.Contains(name, "home") || strings.Contains(name, "auth.json") {
+			t.Fatalf("backup archive leaked session home credential entry: %s", name)
+		}
+	}
+
+	// Stop and delete session, remove one workspace file and corrupt the other.
+	if err := server.Store.Update(func(state *State) error {
+		item := state.Sessions[session.ID]
+		item.State = "stopped"
+		state.Sessions[session.ID] = item
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := server.dispatch(alice, Message{Version: 1, ID: "d1", Type: "session.delete", Workspace: workspace.ID, Session: session.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(workDir, "src", "hello.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(workDir, "bin", "run.sh"), []byte("corrupted"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	restoredAny, err := server.dispatch(alice, Message{Version: 1, ID: "r1", Type: "backup.restore", Workspace: workspace.ID, Data: payload(map[string]string{"id": manifest.ID})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	restoredMap := restoredAny.(map[string]any)
+	if restoredMap["sessions_restored"] != 1 || restoredMap["work_files_restored"] != 2 {
+		t.Fatalf("unexpected restore summary: %+v", restoredMap)
+	}
+	restoredSession := server.Store.Snapshot().Sessions[session.ID]
+	if restoredSession.State != "stopped" {
+		t.Fatalf("expected restored session state stopped, got %q", restoredSession.State)
+	}
+	if restoredSession.NativeID != "" {
+		t.Fatalf("expected restored session NativeID cleared, got %q", restoredSession.NativeID)
+	}
+	events, err := server.Store.Events(restoredSession, 0, 32)
+	if err != nil || len(events) != 1 {
+		t.Fatalf("expected restored trajectory preserved, got len=%d err=%v", len(events), err)
+	}
+	helloData, err := os.ReadFile(filepath.Join(workDir, "src", "hello.txt"))
+	if err != nil || string(helloData) != "hello fenbase\n" {
+		t.Fatalf("expected restored src/hello.txt, got %q err=%v", string(helloData), err)
+	}
+	runData, err := os.ReadFile(filepath.Join(workDir, "bin", "run.sh"))
+	if err != nil || string(runData) != "#!/bin/sh\necho ok\n" {
+		t.Fatalf("expected restored bin/run.sh, got %q err=%v", string(runData), err)
+	}
+	runInfo, err := os.Stat(filepath.Join(workDir, "bin", "run.sh"))
+	if err != nil || runInfo.Mode().Perm() != 0755 {
+		t.Fatalf("expected restored bin/run.sh mode 0755, got %v err=%v", runInfo.Mode().Perm(), err)
+	}
+
+	// Second restore should be idempotent.
+	secondAny, err := server.dispatch(alice, Message{Version: 1, ID: "r2", Type: "backup.restore", Workspace: workspace.ID, Data: payload(map[string]string{"id": manifest.ID})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	secondMap := secondAny.(map[string]any)
+	if secondMap["sessions_restored"] != 0 || secondMap["sessions_existing"] != 1 || secondMap["work_files_restored"] != 0 || secondMap["work_files_existing"] != 2 {
+		t.Fatalf("expected idempotent second restore, got %+v", secondMap)
+	}
+}
+
+func TestSessionStopWaitsForHostUnloadBeforeDelete(t *testing.T) {
+	server, alice, _, workspace := setupGroup5Fixture(t)
+	created, err := server.dispatch(alice, Message{Version: 1, ID: "1", Type: "session.create", Workspace: workspace.ID, Data: payload(map[string]string{"harness": "codex"})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	session := created.(Session)
+	if err := server.Store.Update(func(state *State) error {
+		item := state.Sessions[session.ID]
+		item.State = "running"
+		state.Sessions[session.ID] = item
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	host := &Host{
+		command: &exec.Cmd{},
+		session: session,
+		server:  server,
+		done:    make(chan struct{}),
+	}
+	server.mu.Lock()
+	server.hosts[session.ID] = host
+	server.mu.Unlock()
+
+	// Simulate asynchronous host exit teardown that finishes 30ms after Unload().
+	go func() {
+		for {
+			host.mu.Lock()
+			unloaded := host.unloaded
+			host.mu.Unlock()
+			if unloaded {
+				break
+			}
+			time.Sleep(2 * time.Millisecond)
+		}
+		time.Sleep(30 * time.Millisecond)
+		_ = server.Store.Update(func(next *State) error {
+			if item, ok := next.Sessions[session.ID]; ok {
+				item.State = "stopped"
+				next.Sessions[session.ID] = item
+			}
+			return nil
+		})
+		server.mu.Lock()
+		delete(server.hosts, session.ID)
+		server.mu.Unlock()
+		close(host.done)
+	}()
+
+	if _, err := server.dispatch(alice, Message{Version: 1, ID: "2", Type: "session.stop", Workspace: workspace.ID, Session: session.ID}); err != nil {
+		t.Fatalf("session.stop failed: %v", err)
+	}
+	if _, err := server.dispatch(alice, Message{Version: 1, ID: "3", Type: "session.delete", Workspace: workspace.ID, Session: session.ID}); err != nil {
+		t.Fatalf("immediate session.delete after session.stop failed: %v", err)
+	}
+	if _, exists := server.Store.Snapshot().Sessions[session.ID]; exists {
+		t.Fatal("session still exists after delete")
+	}
+}
+
+func TestClientSessionInputDeterministicRejection(t *testing.T) {
+	server, _, _, _ := setupGroup5Fixture(t)
+	server.Config.HBA = []HBARule{{"127.0.0.0/8", "*", "*", "scram-sha-256"}}
+	httpServer := httptest.NewServer(server.Handler())
+	defer httpServer.Close()
+	defer server.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	uri := ConnectionURI{
+		Endpoint:  "ws" + strings.TrimPrefix(httpServer.URL, "http") + "/v1",
+		Username:  "alice",
+		Password:  "alice-secret-password",
+		Workspace: "ws",
+	}
+	client, err := Dial(ctx, uri)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+
+	var session Session
+	if err := client.Call(ctx, "session.create", "", map[string]string{"harness": "codex"}, &session); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.Call(ctx, "session.archive", session.ID, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	err = client.Call(ctx, "session.input", session.ID, map[string]string{"text": "hello"}, nil)
+	if err == nil {
+		t.Fatal("expected archived session input to be rejected")
+	}
+	if err.Error() != "unarchive session before sending input" {
+		t.Fatalf("expected deterministic server error, got: %q", err.Error())
+	}
+	if strings.Contains(err.Error(), "outcome uncertain") {
+		t.Fatalf("deterministic rejection must not be wrapped as uncertain: %q", err.Error())
+	}
+
+	if err := client.Call(ctx, "session.unarchive", session.ID, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	err = client.Call(ctx, "session.input", session.ID, map[string]string{"text": "hello"}, nil)
+	if err == nil {
+		t.Fatal("expected stopped session input to be rejected")
+	}
+	if err.Error() != "session is not running" {
+		t.Fatalf("expected deterministic server error for stopped session, got: %q", err.Error())
+	}
+	if strings.Contains(err.Error(), "outcome uncertain") {
+		t.Fatalf("deterministic rejection must not be wrapped as uncertain: %q", err.Error())
 	}
 }

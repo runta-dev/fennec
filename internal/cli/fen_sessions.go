@@ -123,7 +123,10 @@ func fenParseSessions(data []byte, runtimeID string) ([]fenSession, error) {
 
 func fenCommand(arguments []string, output io.Writer) error {
 	if len(arguments) >= 2 && arguments[0] == "attach" && arguments[1] == "--fenbase" {
-		return fenbaseAttach(arguments[2:], os.Stdin, output)
+		return legacyFenbaseAttach(arguments[2:], os.Stdin, output)
+	}
+	if handled, err := fenbaseDispatch(arguments, output); handled {
+		return err
 	}
 	if len(arguments) > 0 && arguments[0] == "agent" {
 		return fenAgentLogin(arguments[1:], output)

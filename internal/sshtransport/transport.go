@@ -299,3 +299,57 @@ func (conn *webSocketConn) SetDeadline(deadline time.Time) error {
 	}
 	return conn.socket.SetWriteDeadline(deadline)
 }
+
+// DialStream opens a raw byte stream to an SSH server for a client that runs
+// its own handshake (Fenbase relays an agent's ssh this way, FEN-1235). Like
+// Dial in auto mode it uses direct TCP when the server's banner arrives and
+// otherwise the HTTPS tunnel for known gateways.
+func DialStream(ctx context.Context, address string) (net.Conn, error) {
+	mode := Mode()
+	endpoint := Tunnel(address)
+	var directErr error
+	if mode != "https" {
+		opening, cancel := context.WithTimeout(ctx, HandshakeTimeout)
+		connection, err := dialTCP(opening, address)
+		cancel()
+		if err == nil {
+			connection.SetReadDeadline(time.Now().Add(HandshakeTimeout / 2))
+			banner := make([]byte, 4)
+			_, err = io.ReadFull(connection, banner)
+			connection.SetReadDeadline(time.Time{})
+			if err == nil && string(banner) == "SSH-" {
+				return &prefixedConn{Conn: connection, prefix: banner}, nil
+			}
+			connection.Close()
+			if err == nil {
+				err = fmt.Errorf("%s did not answer with an SSH banner", address)
+			}
+		}
+		directErr = err
+		if mode == "ssh" || endpoint == "" || ctx.Err() != nil {
+			return nil, err
+		}
+	}
+	if endpoint == "" {
+		return nil, fmt.Errorf("HTTPS transport is not available for this SSH host")
+	}
+	connection, err := dialWebSocket(ctx, endpoint)
+	if err != nil && directErr != nil {
+		return nil, fmt.Errorf("SSH connection failed (%v); HTTPS fallback failed (%w)", directErr, err)
+	}
+	return connection, err
+}
+
+type prefixedConn struct {
+	net.Conn
+	prefix []byte
+}
+
+func (conn *prefixedConn) Read(buffer []byte) (int, error) {
+	if len(conn.prefix) > 0 {
+		count := copy(buffer, conn.prefix)
+		conn.prefix = conn.prefix[count:]
+		return count, nil
+	}
+	return conn.Conn.Read(buffer)
+}

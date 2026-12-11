@@ -72,6 +72,9 @@ type desktopPreferences struct {
 	// upgrades from pre-FEN-171 configs that explicitly set fennec_terminal=true
 	// preserve that opt-in until fennec_desktop is explicitly saved.
 	FennecDesktop bool `json:"fennec_desktop,omitempty"`
+	// Fenbase enables the experimental Fenbase developer feature in the daemon.
+	// Off by default; persisted locally in settings.json (FEN-1323).
+	Fenbase bool `json:"fenbase,omitempty"`
 	// AgentsWrapped is retained for older preference files; NoAgentsWrapped
 	// persists turning the menu bar entry off in Settings (on by default).
 	// WrappedReadConsent remembers its required consent to read local logs.
@@ -428,6 +431,15 @@ func (s *desktopSettings) bindOnboardingRuntime(environment, runtimeID string) b
 }
 func (s *desktopSettings) snapshot() any { s.mu.Lock(); defer s.mu.Unlock(); return s.value }
 
+func (s *desktopSettings) fenbaseEnabled() bool {
+	if s == nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.value.Fenbase
+}
+
 // Keep persistence and reconciliation ordering consistent for concurrent clients.
 // Otherwise two writers can both observe the old mode and the second can skip
 // reconciliation even though it reverses the first writer's choice.
@@ -473,6 +485,7 @@ func (s *desktopSettings) set(importing bool) control.Handler {
 			GetStartedHidden *bool           `json:"get_started_hidden"`
 			GetStartedDone   *bool           `json:"get_started_done"`
 			FennecDesktop    *bool           `json:"fennec_desktop"`
+			Fenbase          *bool           `json:"fenbase"`
 			AgentsWrapped    *bool           `json:"agents_wrapped"`
 			WrappedConsent   *bool           `json:"wrapped_read_consent"`
 			WrappedSeen      *bool           `json:"wrapped_seen"`
@@ -543,6 +556,9 @@ func (s *desktopSettings) set(importing bool) control.Handler {
 		}
 		if request.FennecDesktop != nil && !importing {
 			next.FennecDesktop = *request.FennecDesktop
+		}
+		if request.Fenbase != nil && !importing {
+			next.Fenbase = *request.Fenbase
 		}
 		if request.SSHNoDelay != nil && !importing {
 			next.NoSSHNoDelay = !*request.SSHNoDelay

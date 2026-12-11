@@ -33,6 +33,9 @@ pub struct Session {
     pub activity: String,
     /// When the status last changed, in ms since the epoch.
     pub since_ms: u64,
+    /// Authoritative runtime identity this session came from (e.g. Runta
+    /// runtime ID or `"fenbase:<context>"`), bound to the session itself.
+    pub runtime_id: String,
 }
 
 impl Session {
@@ -42,6 +45,12 @@ impl Session {
         } else {
             self.name.clone()
         }
+    }
+
+    pub fn fenbase_context(&self) -> Option<&str> {
+        self.runtime_id
+            .strip_prefix("fenbase:")
+            .filter(|context| !context.is_empty())
     }
 }
 
@@ -203,6 +212,11 @@ pub fn from_terminals(terminals: &[Value]) -> Vec<Session> {
                     .as_u64()
                     .or_else(|| t["created_ms"].as_u64())
                     .unwrap_or(0),
+                runtime_id: t["runtime_id"]
+                    .as_str()
+                    .or_else(|| labels["fennec.runtime"].as_str())
+                    .unwrap_or_default()
+                    .to_owned(),
             })
         })
         .collect();
@@ -522,5 +536,34 @@ mod other_session_tests {
         let mut local = terminal("t9", "desktop-1", "/Users/me/site", json!({}), "idle", 10);
         local["title"] = json!("zsh");
         assert_eq!(other_session_title(&from_terminals(&[local])[0]), "site");
+    }
+
+    // FEN-1202: Fenbase sessions adapted by the daemon appear in Sessions
+    // with their harness icon and title.
+    #[test]
+    fn fenbase_sessions_appear_in_other_sessions() {
+        let id = "11111111111141118111111111111111";
+        let record = json!({
+            "id": id,
+            "address": format!("cloud:tfenbase{id}"),
+            "name": "codex",
+            "agent": "codex",
+            "title": "codex · 11111111",
+            "state": "live",
+            "status": {"app": "codex", "state": "working"},
+            "status_ms": 1700000000000u64,
+            "labels": {
+                "fennec.session": id,
+                "fennec.agent": "codex",
+                "fennec.source": "fenbase"
+            }
+        });
+        let parsed = from_terminals(&[record]);
+        let other = other_sessions(&parsed);
+        assert_eq!(other.len(), 1);
+        assert_eq!(other[0].name, id);
+        assert_eq!(other[0].agent, "codex");
+        assert_eq!(other[0].state, State::Working);
+        assert_eq!(other_session_title(other[0]), "codex · 11111111");
     }
 }

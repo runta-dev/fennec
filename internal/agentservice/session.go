@@ -7,6 +7,7 @@ import (
 )
 
 type SessionParams struct {
+	Backend           string   `json:"backend,omitempty"`
 	ExpectedRuntimeID string   `json:"expected_runtime_id,omitempty"`
 	SessionID         string   `json:"session_id,omitempty"`
 	Agent             string   `json:"agent,omitempty"`

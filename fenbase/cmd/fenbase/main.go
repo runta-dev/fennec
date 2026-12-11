@@ -19,7 +19,7 @@ import (
 )
 
 func main() {
-	if fenbase.NetworkProxyMain() || fenbase.SandboxMain() || fenbase.OpenCodeBridgeMain() {
+	if fenbase.NetworkProxyMain() || fenbase.SandboxMain() || fenbase.OpenCodeBridgeMain() || fenbase.MachineCLIMain() {
 		return
 	}
 	if err := run(); err != nil {
@@ -45,6 +45,7 @@ func run() error {
 	responseFile := flags.String("response-file", "", "create a private response file instead of printing JSON")
 	name := flags.String("name", "worker", "worker name")
 	work := flags.String("work", "", "dedicated worker scratch directory")
+	admin := flags.Bool("admin", false, "user-add: make the account a server administrator")
 	if err := flags.Parse(os.Args[2:]); err != nil {
 		return err
 	}
@@ -70,7 +71,7 @@ func run() error {
 			return err
 		}
 		defer store.Close()
-		return store.AddUser(*username, password, false)
+		return store.AddUser(*username, password, *admin)
 	case "harnesses":
 		return json.NewEncoder(os.Stdout).Encode(fenbase.HarnessCatalog())
 	case "serve":
@@ -111,6 +112,11 @@ func run() error {
 			defer stop()
 			httpServer.Shutdown(shutdown)
 		}()
+		scheme := "https"
+		if config.InsecureLoopback {
+			scheme = "http"
+		}
+		fmt.Fprintf(os.Stderr, "fenbase: serving %s; administrator dashboard at %s://%s/admin/\n", config.Listen, scheme, config.Listen)
 		if config.InsecureLoopback {
 			err = httpServer.ListenAndServe()
 		} else {

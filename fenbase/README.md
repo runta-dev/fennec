@@ -47,6 +47,26 @@ All hosted components, including workspace volumes, image registry, object
 storage and execution VMs, reside on Runta. This binary does not provision the
 registry/object-storage service or install Desktop UI.
 
+## Administration
+
+The account created by `fenbase init` is the server administrator; add more
+with `fenbase user-add --admin` (server stopped). `fenbase serve` prints the
+dashboard address: the same listener serves it at `/admin/`, for example
+`https://fenbase.internal:7443/admin/`, or `http://127.0.0.1:7443/admin/` for a
+loopback fixture. Sign in with an administrator account; the page refreshes
+every 5 seconds. The CLI reads the same `admin.status` operation:
+
+```sh
+fen admin status [--json]       # sessions, CPU, memory, disk, workspaces, users
+fen admin sessions [--json]     # running sessions with CPU, memory, storage
+fen admin workspaces [--json]   # per-workspace sessions and storage
+fen admin dashboard             # print this context's dashboard address
+fen call admin.status           # raw operation, for agents
+```
+
+Field definitions and the security model are in `DESIGN.md` (Server
+administration).
+
 ## Connect, grant and run
 
 URI: `fennec://user:pass@host[:port]/workspace`; default port **7443**. A password
@@ -85,11 +105,15 @@ has no SSH listener requirement. Desktop enrollment remains separate work.
 
 ## Client attach and recovery
 
-With `FENBASE_URI` set privately to the authenticated workspace connection, use
-`fen attach --fenbase <session-id>`. The optional `--after <sequence>` resumes
-from a previously consumed durable event; `--json` emits the original event
-sequence. `--insecure-loopback` is available only for explicit local development.
-Do not put connection passwords in command arguments or shared shell history.
+Log in once with `fen login fennec://alice@fenbase.internal/demo` (fen asks for
+the password, or `--password-stdin` reads it), which saves a kubectl-style
+context and makes it current; then use `fen attach <session-id>`. `--context
+NAME`, `FENBASE_URI` or `FENBASE_CONTEXT` override the current context for one
+command (see `docs/fenbase-connection.md`). The optional `--after <sequence>`
+resumes from a previously consumed durable event; `--json` emits the original
+event sequence. `fen login --insecure-loopback` is available only for explicit
+local development. Do not put connection passwords in command arguments or
+shared shell history.
 
 The interactive client accepts messages and `/approve <request-id>
 <reject|allow_once>`, `/request <request-id>`, `/operation <operation-id>`,
@@ -130,8 +154,10 @@ work are documented in [reuse-gap.md](docs/reuse-gap.md#fen-1146-implementation-
 | `session_model`, `thought_level` | ZCode native model selection when needed. |
 | `version` | Pinned installation/version identity, included in the runtime compatibility key. |
 
-Fenbase supplies session-scoped HTTP MCP configuration and disables native
-executors where supported. ACP terminal callbacks use the execution worker.
+Fenbase supplies session-scoped HTTP MCP configuration. Native file and shell
+tools stay on: the workspace is a writable (noexec) bind mount and the shell
+is the central subset (see Agent machines). ACP clients advertise no terminal
+or file callbacks, so ACP agents use their own tools.
 The verified provider setup for every installed harness is in
 `cmd/bench/mock.go` and `cmd/bench/setup.go`. For a complete local configuration
 with **dummy authentication only**, keep this fixture running:
@@ -222,6 +248,54 @@ Claude stores its native `session_id` and resumes that conversation explicitly.
 The existing event sequence and cursor replay remain authoritative; native
 resume does not replace them with a history snapshot.
 
+## Agent machines (FEN-1235)
+
+Agents use their own shell and plain `ssh`; Fenbase offers no machine or SSH
+tool and never reroutes a harness's tools. On the central machine the shell is
+a subset: `ssh`/`scp`/`sftp`, `fenbase` and common file tools (`ShellTools` in
+`shell.go`) are the only programs in the sandbox; anything else prints
+
+```text
+fenbase: python3: not available on this central machine. Only ssh, scp, fenbase and file tools run here (…).
+Run builds, tests, interpreters and package managers on a machine: ssh <machine> '<command>'. Your machines: fenbase machine ls (the Host entries in ~/.ssh/config). A new Runta cloud computer: fenbase machine new <name>.
+```
+
+What an agent runs:
+
+```sh
+fenbase machine ls                 # machines this session can use
+ssh box 'make test'                # a connected machine of the workspace
+fenbase machine new build          # a Runta cloud computer, about 15 s; default lease 60 min
+ssh build 'git clone … && go test ./...'
+scp report.txt build:              # copy files either way yourself
+fenbase machine renew build 120    # minutes, at most 240 per call
+fenbase machine rm build           # release; the cloud computer is deleted
+```
+
+Machines are visible per session: the workspace's connected machines plus the
+cloud computers that session created; `ls`, `ssh`, `renew` and `rm` never see
+another session's. Each session home (its own `HOME`) has `~/.ssh/config` (one `Host` per ready machine, with
+`ProxyCommand /usr/bin/fenbase machine connect <name>`) and `known_hosts`
+(pinned host keys). Private keys stay in Fenbase behind a per-session
+ssh-agent socket (`SSH_AUTH_SOCK=/run/fenbase/ssh-agent.sock`) that signs only
+with the keys of that session's machines. The sandbox network is unchanged
+(model endpoints and the session's Fenbase endpoint only); Fenbase opens the
+machine's SSH stream for the ProxyCommand and relays bytes: the Runta SSH
+gateway (direct, or Runta's HTTPS tunnel when port 22 is filtered), the
+paired machine's relay, or an `ssh_hosts` address. Cloud computers are
+released when the session stops; expired leases by the background reconciler.
+
+Operator-registered machines appear as connected machines for the listed
+workspaces:
+
+```json
+{"ssh_hosts":[{"name":"linux-box","address":"10.0.0.5:22","user":"agent","host_key":"ssh-ed25519 AAAA...","identity_file":"/srv/fenbase/keys/linux-box","workspaces":["demo"]}]}
+```
+
+Keep harness installs in their own directories: every `read_only` path in a
+harness profile is mounted executable, so pointing one at `/usr/bin` would
+expose the whole directory to the agent's shell.
+
 ## Runta leases
 
 Cloud provisioning is disabled by default (`max_runtimes:0`). Configure an
@@ -231,15 +305,17 @@ explicit budget and an existing operator-authorized service credential:
 {"cloud":{"endpoint":"https://RUNTA_API_HOST","token_env":"FENBASE_RUNTA_TOKEN","max_runtimes":2,"warm_runtimes":1}}
 ```
 
-`compute.acquire {provider:"runta",seconds:900}` reserves durable allocation
-intent, creates an isolated runtime, pins SSH identity and uploads the executor.
+Agents use `fenbase machine new` above. The client API below remains for
+operators: `compute.acquire {provider:"runta",seconds:900}` reserves durable
+allocation intent, creates an isolated runtime and pins SSH identity; the
+executor helper is uploaded only when `compute.execute` first needs it.
 It returns the lease when usable; `compute.renew` / `compute.release` take its
 `lease` UUID. `compute.execute {command:[...]}` routes to a connected worker or
 a ready cloud lease. SSH credentials stay on the server, not in RPC responses.
 The caller receives a managed execution capability rather than unrestricted SSH
 credentials. Warm capacity is budgeted and replenished by a background worker.
-No real paid machine was created in this change; the 100 ms cloud target is not
-yet measured. An unknown creation consumes budget until reconciliation finds
+FEN-1235 measured Integration cloud computers acquired by an agent: ready
+in 14–16 s; the 100 ms warm-pool target is not measured. An unknown creation consumes budget until reconciliation finds
 its unique runtime name; inspect `compute.list` rather than retrying creation.
 
 V1 limits: Linux amd64 central hosting, per-session host processes, bounded

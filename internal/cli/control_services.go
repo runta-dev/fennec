@@ -44,6 +44,7 @@ type daemonServices struct {
 	boardCore                                  *boardLocalCore
 	boardCloudWrites                           atomic.Uint64
 	auditStore                                 *audit.Store
+	fenbase                                    *fenbaseControl
 	settings                                   *desktopSettings
 	sandboxPolicy                              func() sandbox.Policy
 	network                                    *connectivity.Monitor
@@ -118,6 +119,18 @@ func newDaemonServices(home string, account *account.Manager, monitors ...*conne
 	return &daemonServices{network: network, home: home, account: account, integrationReconciler: reconcileTerminalIntegrationOnSelection, entryInstaller: func(ctx context.Context, id string) (string, error) {
 		return installManagedEntryAt(ctx, executable, id)
 	}}
+}
+
+func (s *daemonServices) setFenbase(fb *fenbaseControl) {
+	s.mu.Lock()
+	s.fenbase = fb
+	s.mu.Unlock()
+}
+
+func (s *daemonServices) activeFenbase() *fenbaseControl {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.fenbase
 }
 func writePublicJSON(path string, value any) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {

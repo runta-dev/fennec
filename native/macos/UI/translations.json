@@ -368,6 +368,16 @@
     "desktop.model_order_detail": {"en-US":"Fennec replies with the first model here that has usage left. Drag to change the order.","zh-CN":"Fennec 回复时按顺序使用第一个还有额度的模型，拖动可调整顺序。"},
     "desktop.model_in_use": {"en-US":"In use","zh-CN":"正在使用"},
     "desktop.model_order_unavailable": {"en-US":"Can't load the models right now","zh-CN":"暂时无法读取模型列表"},
+    "desktop.developer_options": {"en-US":"Developer options","zh-CN":"开发者选项","zh-TW":"開發者選項"},
+    "desktop.fenbase_experimental": {"en-US":"Fenbase (experimental)","zh-CN":"Fenbase（实验）","zh-TW":"Fenbase（實驗）"},
+    "desktop.fenbase_connect": {"en-US":"Connect","zh-CN":"连接"},
+    "desktop.fenbase_logout": {"en-US":"Log out","zh-CN":"退出登录"},
+    "desktop.fenbase_use": {"en-US":"Use","zh-CN":"使用"},
+    "desktop.fenbase_connected": {"en-US":"Connected","zh-CN":"已连接"},
+    "desktop.fenbase_connecting": {"en-US":"Connecting","zh-CN":"正在连接"},
+    "desktop.fenbase_offline": {"en-US":"Reconnecting","zh-CN":"正在重连"},
+    "desktop.fenbase_rejected": {"en-US":"Wrong user name or password","zh-CN":"用户名或密码不对"},
+    "desktop.fenbase_invalid": {"en-US":"Use fennec://user:password@host/workspace","zh-CN":"格式为 fennec://用户:密码@主机/工作区"},
     "desktop.app_horizontal": {"en-US":"Horizontal","zh-CN":"水平"},
     "desktop.app_vertical": {"en-US":"Vertical","zh-CN":"垂直"},
     "desktop.app_shortcuts": {"en-US":"Keyboard shortcuts","zh-CN":"快捷键"},
@@ -4282,6 +4292,14 @@
       "ko": "사용자 지정",
       "zh-CN": "自定义",
       "zh-TW": "自訂"
+    },
+    "ui.fenbase_experimental": {
+      "en-GB": "Fenbase (experimental)",
+      "en-US": "Fenbase (experimental)",
+      "ja": "Fenbase（試験的）",
+      "ko": "Fenbase(실험적)",
+      "zh-CN": "Fenbase（实验）",
+      "zh-TW": "Fenbase（實驗）"
     },
     "ui.developer_options": {
       "en-GB": "Developer options",

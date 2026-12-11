@@ -23,21 +23,43 @@ func approvalMethod(method string) bool {
 	return false
 }
 
+// fenbaseTools are this server's MCP tools that need a person's decision.
+// Native harnesses title them in several ways.
+var fenbaseTools = []string{"thread_report", "thread_ask"}
+
+func fenbaseToolTitle(title string, names ...string) bool {
+	if len(names) == 0 {
+		names = fenbaseTools
+	}
+	for _, name := range names {
+		switch title {
+		case "mcp__fenbase__" + name, "fenbase_" + name, "fenbase__" + name, "Run mcp_fenbase_" + name, "fenbase_" + name + ": " + name, "mcp_fenbase_" + name, "MCP Tool " + name:
+			return true
+		}
+	}
+	return false
+}
+
 func remotePermission(params map[string]any) string {
-	tool, _ := params["toolCall"].(map[string]any)
-	title, _ := tool["title"].(string)
-	switch title {
-	case "mcp__fenbase__remote_exec", "mcp__fenbase__workspace_read", "mcp__fenbase__workspace_write", "mcp__fenbase__thread_report", "mcp__fenbase__thread_ask", "fenbase_remote_exec", "fenbase__remote_exec", "Run mcp_fenbase_remote_exec", "fenbase_remote_exec: remote_exec":
-		options, _ := params["options"].([]any)
-		for _, entry := range options {
-			option, _ := entry.(map[string]any)
-			if option["kind"] == "allow_once" {
-				id, _ := option["optionId"].(string)
-				return id
-			}
+	options, _ := params["options"].([]any)
+	for _, entry := range options {
+		option, _ := entry.(map[string]any)
+		if option["kind"] == "allow_once" {
+			id, _ := option["optionId"].(string)
+			return id
 		}
 	}
 	return ""
+}
+
+// automaticPermission is true for requests that are the agent's own business
+// (FEN-1235): its file and shell tools, which the sandbox confines to the
+// workspace and the allowlisted commands, and its other MCP tools. Thread
+// reports and questions still go to the person.
+func automaticPermission(params map[string]any) bool {
+	tool, _ := params["toolCall"].(map[string]any)
+	title, _ := tool["title"].(string)
+	return remotePermission(params) != "" && !fenbaseToolTitle(title)
 }
 
 func (host *Host) queueApproval(id any, method string, raw any) error {
@@ -84,6 +106,25 @@ func (host *Host) queueApproval(id any, method string, raw any) error {
 	}
 	host.approvals[request.ID] = nativeApproval{request, id, option}
 	host.lastActive = time.Now().UTC()
+	if option != "" && automaticPermission(params) {
+		// The agent's own file and shell tools, which the sandbox confines
+		// to the workspace and the allowlisted commands, are its own business
+		// (FEN-1235): approve them at once instead of waiting for a person.
+		request.Decision = "allow_once"
+		request, claimed, err := host.server.Store.claimApproval(host.session, request)
+		if err != nil || !claimed {
+			return err
+		}
+		approval := nativeApproval{request, id, option}
+		if err := host.writeLocked(nativeResponse(id, approvalResult(approval, "allow_once"))); err != nil {
+			return err
+		}
+		request.State = "resolved"
+		approval.Request = request
+		host.approvals[request.ID] = approval
+		_, err = host.server.Store.AppendEvent(host.session, "request.resolved", request)
+		return err
+	}
 	host.server.notifyCanonicalAsync(host.session.Owner, host.session.Workspace, "pending:"+request.ID, board.Notification{
 		Title: "Approval required",
 		Body:  method,

@@ -152,14 +152,94 @@ func allowedHBA(rules []HBARule, address, user, workspace string) bool {
 	return false
 }
 
-type ConnectionURI struct{ Endpoint, Username, Password, Workspace string }
+type SSHGateway struct {
+	User string
+	Host string
+	Port string
+}
+
+func (g SSHGateway) Destination() string {
+	if g.Port != "" && g.Port != "22" {
+		return g.User + "@" + net.JoinHostPort(g.Host, g.Port)
+	}
+	if strings.Contains(g.Host, ":") {
+		return g.User + "@[" + g.Host + "]"
+	}
+	return g.User + "@" + g.Host
+}
+
+type ConnectionURI struct {
+	Endpoint, Username, Password, Workspace string
+	SSH                                     *SSHGateway
+}
 
 const DefaultPort = "7443"
 
+const RestrictedSSHUser = "fenbase"
+
+func parseSSHGateway(raw string) (*SSHGateway, error) {
+	at := strings.LastIndex(raw, "@")
+	if at <= 0 || at == len(raw)-1 {
+		return nil, errors.New("invalid ssh gateway (expected fenbase@host[:port])")
+	}
+	user, hostport := raw[:at], raw[at+1:]
+	if user != RestrictedSSHUser {
+		return nil, errors.New("ssh gateway login must use the restricted \"fenbase\" user (expected fenbase@host[:port])")
+	}
+	host, port := hostport, "22"
+	if strings.HasPrefix(hostport, "[") {
+		if strings.HasSuffix(hostport, "]") {
+			host = strings.TrimSuffix(strings.TrimPrefix(hostport, "["), "]")
+		} else {
+			var err error
+			host, port, err = net.SplitHostPort(hostport)
+			if err != nil {
+				return nil, errors.New("invalid ssh gateway host or port")
+			}
+		}
+	} else if strings.Contains(hostport, ":") {
+		if strings.Count(hostport, ":") > 1 {
+			return nil, errors.New("IPv6 ssh gateway hosts require brackets")
+		}
+		var err error
+		host, port, err = net.SplitHostPort(hostport)
+		if err != nil {
+			return nil, errors.New("invalid ssh gateway host or port")
+		}
+	}
+	if host == "" || strings.ContainsAny(host, " \t\r\n/@") {
+		return nil, errors.New("invalid ssh gateway host")
+	}
+	number, err := strconv.Atoi(port)
+	if err != nil || number < 1 || number > 65535 {
+		return nil, errors.New("invalid ssh gateway port")
+	}
+	return &SSHGateway{User: user, Host: host, Port: port}, nil
+}
+
+func isLoopbackHost(host string) bool {
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
 func ParseURI(raw string, insecure bool) (ConnectionURI, error) {
 	parsed, err := url.Parse(raw)
-	if err != nil || parsed.Scheme != "fennec" || parsed.Host == "" || parsed.User == nil || parsed.RawQuery != "" || parsed.Fragment != "" {
+	if err != nil || parsed.Scheme != "fennec" || parsed.Host == "" || parsed.User == nil || parsed.Fragment != "" {
 		return ConnectionURI{}, errors.New("invalid fennec connection URI")
+	}
+	var gateway *SSHGateway
+	if parsed.RawQuery != "" {
+		query, qErr := url.ParseQuery(parsed.RawQuery)
+		if qErr != nil || len(query) != 1 || len(query["ssh"]) != 1 || query.Get("ssh") == "" {
+			return ConnectionURI{}, errors.New("invalid fennec connection URI query (only ?ssh=user@host[:port] is supported)")
+		}
+		gateway, err = parseSSHGateway(query.Get("ssh"))
+		if err != nil {
+			return ConnectionURI{}, err
+		}
 	}
 	if strings.Count(parsed.Host, ":") > 1 && !strings.HasPrefix(parsed.Host, "[") {
 		return ConnectionURI{}, errors.New("IPv6 hosts require brackets")
@@ -170,9 +250,13 @@ func ParseURI(raw string, insecure bool) (ConnectionURI, error) {
 	}
 	scheme := "wss"
 	if insecure {
-		if parsed.Hostname() != "localhost" && !net.ParseIP(parsed.Hostname()).IsLoopback() {
+		if !isLoopbackHost(parsed.Hostname()) {
 			return ConnectionURI{}, errors.New("insecure connections require a loopback host")
 		}
+		scheme = "ws"
+	} else if gateway != nil && isLoopbackHost(parsed.Hostname()) {
+		// An SSH tunnel to a loopback listener on the remote host is already
+		// encrypted and host-key-authenticated at the SSH transport layer.
 		scheme = "ws"
 	}
 	password, _ := parsed.User.Password()
@@ -188,5 +272,5 @@ func ParseURI(raw string, insecure bool) (ConnectionURI, error) {
 		return ConnectionURI{}, errors.New("invalid connection port or host")
 	}
 	endpoint := url.URL{Scheme: scheme, Host: net.JoinHostPort(parsed.Hostname(), port), Path: "/v1"}
-	return ConnectionURI{endpoint.String(), parsed.User.Username(), password, workspace}, nil
+	return ConnectionURI{Endpoint: endpoint.String(), Username: parsed.User.Username(), Password: password, Workspace: workspace, SSH: gateway}, nil
 }

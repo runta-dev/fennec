@@ -8,6 +8,7 @@ import (
 	"fennec/internal/agentservice"
 	"fennec/internal/control"
 	"fmt"
+	"net"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -32,7 +33,21 @@ type Client struct {
 var ErrAuthentication = errors.New("authentication failed")
 
 func Dial(ctx context.Context, uri ConnectionURI) (*Client, error) {
-	conn, _, err := websocket.DefaultDialer.DialContext(ctx, uri.Endpoint, nil)
+	if uri.SSH != nil {
+		return nil, errors.New("SSH gateway connection requires an SSH dialer")
+	}
+	return DialWithDialer(ctx, uri, nil)
+}
+
+func DialWithDialer(ctx context.Context, uri ConnectionURI, netDial func(ctx context.Context, network, addr string) (net.Conn, error)) (*Client, error) {
+	dialer := websocket.DefaultDialer
+	if netDial != nil {
+		dialer = &websocket.Dialer{
+			NetDialContext:   netDial,
+			HandshakeTimeout: 20 * time.Second,
+		}
+	}
+	conn, _, err := dialer.DialContext(ctx, uri.Endpoint, nil)
 	if err != nil {
 		return nil, errors.New("connection failed")
 	}
@@ -221,9 +236,12 @@ func (client *Client) Call(ctx context.Context, operation, session string, input
 	case message := <-reply:
 		if message.Error != "" {
 			if message.fault != nil {
-				return uncertainOperation(operationID, message.fault)
+				if message.fault.Code == "operation_uncertain" {
+					return uncertainOperation(operationID, message.fault)
+				}
+				return message.fault
 			}
-			return uncertainOperation(operationID, errors.New(message.Error))
+			return errors.New(message.Error)
 		}
 		if output != nil {
 			return json.Unmarshal(message.Data, output)

@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"sync"
 	"time"
 
@@ -95,6 +96,9 @@ type State struct {
 	Workspaces map[string]Workspace       `json:"workspaces"`
 	Sessions   map[string]Session         `json:"sessions"`
 	Leases     map[string]Lease           `json:"leases"`
+	// DeletedSessions counts deleted sessions so the administrator's
+	// cumulative session total survives deletion.
+	DeletedSessions uint64 `json:"deleted_sessions,omitempty"`
 }
 type record struct {
 	Version  int             `json:"v"`
@@ -139,10 +143,32 @@ func OpenStore(directory string) (*Store, error) {
 		return nil, err
 	}
 	store := &Store{Directory: directory, state: State{Users: map[string]User{}, Workspaces: map[string]Workspace{}, Sessions: map[string]Session{}, Leases: map[string]Lease{}}, log: journal, lock: lock, eventSequences: map[string]uint64{}}
-	sequence, err := replay(journal, func(data []byte) error { return json.Unmarshal(data, &store.state) })
+	// Every record is a full snapshot. Decode each into an empty State:
+	// decoding into the previous one merges map keys, so a session, lease or
+	// user deleted by a later record came back after a restart.
+	sequence, err := replay(journal, func(data []byte) error {
+		var next State
+		if err := json.Unmarshal(data, &next); err != nil {
+			return err
+		}
+		store.state = next
+		return nil
+	})
 	if err != nil {
 		store.Close()
 		return nil, err
+	}
+	if store.state.Users == nil {
+		store.state.Users = map[string]User{}
+	}
+	if store.state.Workspaces == nil {
+		store.state.Workspaces = map[string]Workspace{}
+	}
+	if store.state.Sessions == nil {
+		store.state.Sessions = map[string]Session{}
+	}
+	if store.state.Leases == nil {
+		store.state.Leases = map[string]Lease{}
 	}
 	store.sequence = sequence
 	needsRecovery := false
@@ -446,6 +472,44 @@ func (store *Store) eventIndex(session Session, file *os.File) ([]int64, error) 
 	store.eventIndexes[session.ID] = index
 	store.eventSequences[session.ID] = sequence
 	return index, nil
+}
+
+func (store *Store) SnapshotWorkspaceSessions(workspaceID string) ([]Session, map[string][]byte, error) {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	sessions := []Session{}
+	for _, session := range store.state.Sessions {
+		if session.Workspace == workspaceID {
+			encoded, err := json.Marshal(session)
+			if err != nil {
+				return nil, nil, err
+			}
+			var cloned Session
+			if err := json.Unmarshal(encoded, &cloned); err != nil {
+				return nil, nil, err
+			}
+			sessions = append(sessions, cloned)
+		}
+	}
+	sort.Slice(sessions, func(i, j int) bool { return sessions[i].ID < sessions[j].ID })
+	trajectories := make(map[string][]byte, len(sessions))
+	for _, session := range sessions {
+		logPath := filepath.Join(store.SessionPath(workspaceID, session.ID), "trajectory.log")
+		data, err := os.ReadFile(logPath)
+		if err == nil {
+			trajectories[session.ID] = data
+		} else if !os.IsNotExist(err) {
+			return nil, nil, err
+		}
+	}
+	return sessions, trajectories, nil
+}
+
+func (store *Store) ResetSessionCache(sessionID string) {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	delete(store.eventSequences, sessionID)
+	delete(store.eventIndexes, sessionID)
 }
 
 func digest(data []byte) string { sum := sha256.Sum256(data); return hex.EncodeToString(sum[:]) }
