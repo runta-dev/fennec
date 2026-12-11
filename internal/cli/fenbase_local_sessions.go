@@ -4,15 +4,18 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fennec/internal/agentcmd"
 	"fennec/internal/board"
 	"fennec/internal/control"
 	"fennec/internal/fenbaselink"
+	"fennec/internal/launcher"
 	r "fennec/internal/runtime"
 	"fennec/internal/sessionid"
 	"fennec/internal/setup"
 	"fennec/internal/threadrunner"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // Reuse the Mac's resident terminal core. Labels fence every lookup by the
@@ -55,6 +58,10 @@ func (h *fenbaseControl) localFenbaseTerminals(ctx context.Context, runtimeID st
 	return result, nil
 }
 func (h *fenbaseControl) startLocalFenbase(ctx context.Context, link *fenbaselink.Link, runtimeID, agent, model, message string) (any, error) {
+	if !launcher.Supported[agent] {
+		return nil, &control.Fault{Code: "not_supported", Message: "This agent does not support local CLI sessions"}
+	}
+
 	var state setup.NativeModelState
 	if err := link.Call(ctx, "model.get", "", map[string]string{"agent": agent}, &state); err != nil {
 		return nil, err
@@ -79,6 +86,7 @@ func (h *fenbaseControl) startLocalFenbase(ctx context.Context, link *fenbaselin
 		return nil, err
 	}
 	args := []string{exe, "local-agent", agent}
+	args = append(args, agentcmd.NoUpdateArguments(agent)...)
 	args = append(args, launch...)
 	if message != "" {
 		args = append(args, message)
@@ -89,7 +97,12 @@ func (h *fenbaseControl) startLocalFenbase(ctx context.Context, link *fenbaselin
 	}
 	argv := append([]string{shell, "-lc", `exec "$@"`, "fenbase-session"}, args...)
 	labels := map[string]string{"fennec.session": id, "fennec.agent": agent, "fennec.fenbase": runtimeID, "fennec.source": "fenbase", "fennec.location": "local"}
-	raw, err := h.localCore().call(ctx, "terminal.run", map[string]any{"argv": argv, "cwd": directory, "env": map[string]string{"TERM": "xterm-256color"}, "labels": labels, "size": map[string]int{"cols": 120, "rows": 40}})
+	env := map[string]string{"TERM": "xterm-256color"}
+	for _, entry := range agentcmd.NoUpdateEnvironment(agent) {
+		key, value, _ := strings.Cut(entry, "=")
+		env[key] = value
+	}
+	raw, err := h.localCore().call(ctx, "terminal.run", map[string]any{"argv": argv, "cwd": directory, "env": env, "labels": labels, "size": map[string]int{"cols": 120, "rows": 40}})
 	if err != nil {
 		return nil, err
 	}
@@ -138,6 +151,14 @@ func (h *fenbaseControl) localFenbaseOperation(ctx context.Context, runtimeID, o
 			return nil, false, nil
 		}
 		result, err := h.localCore().call(ctx, method, input)
+		if operation == "send" && err == nil {
+			var receipt struct {
+				Started *bool `json:"started"`
+			}
+			if json.Unmarshal(result, &receipt) != nil || receipt.Started != nil && !*receipt.Started {
+				return nil, true, &control.Fault{Code: "send_unconfirmed", Message: "Input was not confirmed as started; inspect the session before sending again"}
+			}
+		}
 		if operation == "read" && err == nil {
 			var screen any
 			if err = json.Unmarshal(result, &screen); err != nil {
