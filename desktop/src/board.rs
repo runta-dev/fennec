@@ -1687,6 +1687,8 @@ pub struct MonitorStatus {
     pub reason: String,
     /// How often it checks (Go's duration: nanoseconds).
     pub cadence: u64,
+    /// When the check under way began (RFC 3339; zero or empty: idle).
+    pub running: String,
     pub last: Option<MonitorBeat>,
 }
 

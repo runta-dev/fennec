@@ -62,11 +62,12 @@ fn the_tab_lists_the_declared_monitors(cx: &mut TestAppContext) {
     let second = cx.debug_bounds("monitor-row-1").expect("Sentry errors");
     assert!(first.bottom() <= second.top(), "one row under the other");
     assert!(cx.debug_bounds("monitor-row-2").is_none(), "the built-in routine is not listed");
-    for (row, delete) in [("monitor-row-0", "monitor-delete-0"), ("monitor-row-1", "monitor-delete-1")] {
+    for (row, more) in [("monitor-row-0", "monitor-more-0"), ("monitor-row-1", "monitor-more-1")] {
         let row = cx.debug_bounds(row).unwrap();
-        let delete = cx.debug_bounds(delete).expect("each row has its delete");
-        assert!(delete.top() >= row.top() && delete.bottom() <= row.bottom() && delete.right() <= row.right());
+        let more = cx.debug_bounds(more).expect("each row has its more button");
+        assert!(more.top() >= row.top() && more.bottom() <= row.bottom() && more.right() <= row.right());
     }
+    assert!(cx.debug_bounds("monitor-delete-0").is_none(), "no trash button on the row");
     assert!(cx.debug_bounds("monitors-empty").is_none());
 }
 
@@ -109,4 +110,16 @@ fn a_failed_delete_keeps_the_monitor(cx: &mut TestAppContext) {
     cx.run_until_parked();
     cx.update(|_, cx| assert_eq!(app.read(cx).monitors[project].feed.as_ref().unwrap().monitors.len(), 3));
     assert!(cx.debug_bounds("monitor-row-1").is_some());
+}
+
+/// Delete sits in the row's "…" menu (and its right-click), not on the row.
+#[gpui::test]
+fn a_rows_more_button_opens_a_menu_with_delete(cx: &mut TestAppContext) {
+    let (app, cx) = window_with(cx, "fen1322-menu", feed());
+    cx.update(|_, cx| assert!(app.read(cx).context_menu_labels().is_empty()));
+    let more = cx.debug_bounds("monitor-more-1").expect("Sentry errors has its more button");
+    cx.simulate_mouse_down(more.center(), gpui::MouseButton::Left, gpui::Modifiers::default());
+    cx.run_until_parked();
+    cx.update(|_, cx| assert_eq!(app.read(cx).context_menu_labels(), ["monitor_delete"]));
+    cx.update(|_, cx| assert_eq!(app.read(cx).monitors["fen1322-menu"].feed.as_ref().unwrap().monitors.len(), 3, "opening the menu deletes nothing"));
 }

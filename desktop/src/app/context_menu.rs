@@ -67,6 +67,8 @@ pub(super) enum Target {
     NewSession(Vec<String>),
     /// FEN-491: Settings' Agent button: the agents to pick from.
     Agents { project: String, current: String, agents: Vec<String> },
+    /// FEN-1322: a Monitors tab row (its "…", or a right-click).
+    Monitor { project: String, name: String, title: String },
 }
 #[derive(Clone)]
 enum Action {
@@ -91,10 +93,12 @@ enum Action {
     StartSession(String),
     /// FEN-749: ends a cloud session outside every project.
     StopSession(String),
+    /// FEN-1322: deletes a monitor (project, name, title), after asking.
+    DeleteMonitor(String, String, String),
 }
 impl Action {
     fn destructive(&self) -> bool {
-        matches!(self, Action::DeleteRequest(..) | Action::StopSession(_))
+        matches!(self, Action::DeleteRequest(..) | Action::StopSession(_) | Action::DeleteMonitor(..))
     }
     /// Closing, archiving and deleting sit below a divider, apart from the other items.
     fn separated(&self) -> bool {
@@ -280,6 +284,11 @@ impl FennecWindow {
                 label: "delete_request",
                 icon: "trash",
                 action: Action::DeleteRequest(project, number),
+            }],
+            Target::Monitor { project, name, title } => vec![Item {
+                label: "monitor_delete",
+                icon: "trash",
+                action: Action::DeleteMonitor(project, name, title),
             }],
             Target::Text(text) => vec![Item {
                 label: "context_copy",
@@ -502,6 +511,9 @@ impl FennecWindow {
             Some(Action::UnarchiveProject(id)) => self.set_project_archived(id, false, window, cx),
             Some(Action::DeleteRequest(project, number)) => {
                 self.delete_request(project, number, window, cx)
+            }
+            Some(Action::DeleteMonitor(project, name, title)) => {
+                self.delete_monitor(project, name, title, window, cx)
             }
             Some(Action::RenameProject(id)) => {
                 self.go(

@@ -2,7 +2,8 @@
 //! owner agent keeps running for this workspace, one plain row each (its
 //! title and state, what it watches, how often it checks, and when it last
 //! checked and last woke Fennec, in local time), under thin separators. A
-//! row's trash button deletes its monitor after asking: the cloud stops it
+//! row's "…" button (quiet until the row is hovered) or a right-click opens
+//! a menu whose Delete removes its monitor after asking: the cloud stops it
 //! at once and it leaves the list.
 //!
 //! Read when the tab opens, when the channel moves (the owner agent says so
@@ -35,18 +36,33 @@ enum Status {
 
 /// A monitor's state for its row: stopped once its declaration is no longer
 /// active, failing while the supervisor can't run it or its last check
-/// failed, otherwise running (starting until its first check).
+/// failed, otherwise running. Starting is only for one that has never
+/// checked: after the cloud restarts, the supervisor calls every monitor
+/// `starting` until its next check, hours away for a slow one, though it
+/// has checked before and is simply waiting. A check under way that began
+/// after the last one ended (a long-running monitor started again) makes
+/// that last failure history.
 fn status_of(monitor: &MonitorStatus, face: &MonitorFace) -> Status {
     if !face.state.is_empty() && face.state != "active" {
         return Status::Stopped;
     }
-    let failed = monitor.last.as_ref().is_some_and(|last| !last.ok);
-    match monitor.health.as_str() {
-        "down" | "degraded" => Status::Failing,
-        _ if failed => Status::Failing,
-        "starting" | "" => Status::Starting,
-        _ => Status::Running,
+    if matches!(monitor.health.as_str(), "down" | "degraded") {
+        return Status::Failing;
     }
+    let Some(last) = monitor.last.as_ref() else {
+        return if matches!(monitor.health.as_str(), "starting" | "") { Status::Starting } else { Status::Running };
+    };
+    if last.ok || began_after(&monitor.running, &last.at) {
+        Status::Running
+    } else {
+        Status::Failing
+    }
+}
+
+/// Whether a check is under way (`running` is set) that began after `at`.
+fn began_after(running: &str, at: &str) -> bool {
+    let time = |s: &str| chrono::DateTime::parse_from_rfc3339(s).ok();
+    board::is_set(running) && matches!((time(running), time(at)), (Some(running), Some(at)) if running > at)
 }
 
 /// How often it checks, in the largest unit that says it exactly: (key, n).
@@ -147,8 +163,8 @@ impl FennecWindow {
         }));
     }
 
-    /// A row's trash button: asks, then deletes the monitor.
-    fn delete_monitor(&mut self, project: String, name: String, title: String, window: &mut Window, cx: &mut Context<Self>) {
+    /// Delete in a row's menu: asks, then deletes the monitor.
+    pub(super) fn delete_monitor(&mut self, project: String, name: String, title: String, window: &mut Window, cx: &mut Context<Self>) {
         if crate::preview::active() {
             return;
         }
@@ -276,19 +292,40 @@ impl FennecWindow {
             Some(time) => tf("monitor_last_fired", &[("time", &time)]),
             None => t("monitor_never_fired"),
         });
-        let delete = {
-            let (project, name, title) = (project.to_owned(), monitor.name.clone(), title.clone());
-            ui::compact_icon_button(SharedString::from(format!("monitor-delete-{i}")), "trash")
-                .debug_selector(move || format!("monitor-delete-{i}"))
-                .when(deleting, |d| d.opacity(0.4))
-                .when(!deleting, |d| {
-                    d.cursor_pointer().on_click(cx.listener(move |this, _, window, cx| {
-                        this.delete_monitor(project.clone(), name.clone(), title.clone(), window, cx);
-                    }))
-                })
+        let target = || super::context_menu::Target::Monitor {
+            project: project.to_owned(),
+            name: monitor.name.clone(),
+            title: title.clone(),
         };
-        v_flex()
-            .debug_selector(move || format!("monitor-row-{i}"))
+        // The row's "…": faint until the row is hovered, off while its
+        // monitor is being deleted. Its menu opens under the pointer.
+        let group = SharedString::from(format!("monitor-row-{i}"));
+        let more = {
+            let target = target();
+            div()
+                .flex_none()
+                .opacity(if deleting { 0.2 } else { 0.35 })
+                .when(!deleting, |d| d.group_hover(group.clone(), |s| s.opacity(1.0)))
+                .child(
+                    ui::compact_icon_button(SharedString::from(format!("monitor-more-{i}")), "more")
+                        .debug_selector(move || format!("monitor-more-{i}"))
+                        .when(!deleting, |d| {
+                            d.cursor_pointer().on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                                    cx.stop_propagation();
+                                    this.open_context_menu(target.clone(), event.position, window, cx);
+                                }),
+                            )
+                        }),
+                )
+        };
+        let row = v_flex()
+            .id(SharedString::from(format!("monitor-row-{i}")))
+            .group(group)
+            .debug_selector(move || format!("monitor-row-{i}"));
+        let row = if deleting { row } else { self.context_row(row, target(), cx) };
+        row
             .w_full()
             .py(px(10.0))
             .gap(px(3.0))
@@ -318,7 +355,7 @@ impl FennecWindow {
                             .text_color(color)
                             .child(label),
                     )
-                    .child(delete),
+                    .child(more),
             )
             .when(!face.what.trim().is_empty(), |d| {
                 d.child(
@@ -382,7 +419,7 @@ fn monitor_bars() -> Div {
 
 #[cfg(test)]
 mod tests {
-    use super::{interval, status_of, Status};
+    use super::{began_after, interval, status_of, Status};
     use crate::board::{MonitorBeat, MonitorFace, MonitorStatus};
 
     fn monitor(health: &str, last_ok: Option<bool>) -> MonitorStatus {
@@ -405,6 +442,33 @@ mod tests {
         assert_eq!(status_of(&monitor("ok", Some(false)), &active), Status::Failing);
         assert_eq!(status_of(&monitor("ok", Some(true)), &retired), Status::Stopped);
         assert_eq!(status_of(&monitor("down", Some(false)), &retired), Status::Stopped);
+    }
+
+    /// After the cloud restarts the supervisor says `starting` until each
+    /// monitor's next check; one that has checked before is running.
+    #[test]
+    fn a_monitor_waiting_for_its_next_check_is_running_not_starting() {
+        let active = MonitorFace { state: "active".into(), ..Default::default() };
+        assert_eq!(status_of(&monitor("starting", Some(true)), &active), Status::Running);
+        assert_eq!(status_of(&monitor("starting", Some(false)), &active), Status::Failing);
+        assert_eq!(status_of(&monitor("starting", None), &active), Status::Starting);
+        // A long-running monitor with no check finished yet is its own heartbeat.
+        assert_eq!(status_of(&monitor("ok", None), &active), Status::Running);
+    }
+
+    /// A long-running monitor that exited yesterday and was started again
+    /// is running: the failure belongs to the run before.
+    #[test]
+    fn a_run_under_way_since_the_last_failure_is_running() {
+        let active = MonitorFace { state: "active".into(), ..Default::default() };
+        let mut restarted = monitor("ok", Some(false));
+        restarted.last.as_mut().unwrap().at = "2026-12-10T11:16:45.8Z".into();
+        restarted.running = "2026-12-11T02:59:13Z".into();
+        assert_eq!(status_of(&restarted, &active), Status::Running);
+        restarted.running = "0001-01-01T00:00:00Z".into();
+        assert_eq!(status_of(&restarted, &active), Status::Failing);
+        assert!(!began_after("", "2026-12-10T11:16:45Z"));
+        assert!(!began_after("2026-12-10T11:00:00Z", "2026-12-10T11:16:45Z"));
     }
 
     #[test]
