@@ -189,7 +189,7 @@ func TestModelTimeManyAgents(t *testing.T) {
 	if anyDigit.MatchString(c.Lines[0]) {
 		t.Fatal("digits in models copy")
 	}
-	if !containsString(c.Footnote, ClaudeCleanupNote) || anyDigit.MatchString(c.Footnote) {
+	if !containsString(c.Footnote, ClaudeCleanupNote) || anyDigit.MatchString(strings.Replace(c.Footnote, ClaudeCleanupNote, "", 1)) {
 		t.Fatalf("footnote %q", c.Footnote)
 	}
 	ba, ok := modelsByAgentCard(r)

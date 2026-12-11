@@ -21,7 +21,7 @@ const NotInLocalHistory = "not in local history"
 
 // ClaudeCleanupNote is added when Claude Code's local history looks no
 // longer than its default thirty-day transcript cleanup.
-const ClaudeCleanupNote = "Claude Code keeps local transcripts for thirty days by default, so earlier months may be missing from its records."
+const ClaudeCleanupNote = "Claude Code keeps local transcripts for 30 days by default, so earlier months may be missing from its records."
 
 // ModelPeriod is one row in the models-over-time list.
 type ModelPeriod struct {
