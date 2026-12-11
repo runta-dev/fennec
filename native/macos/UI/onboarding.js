@@ -483,9 +483,9 @@
       setMainChromeHidden(true);
       ensureFoxLoop();
       loginBtn.disabled = loginBusy;
-      const admissionWaiting = !loginBusy && ADMISSION_WAITING_CODES.has(loginErrorCode);
+      const showWaitingYear = !loginBusy && ADMISSION_WAITING_CODES.has(loginErrorCode) && yearAvailable();
       const connectingText = t('[[i18n:ui.connecting_to_runta]]');
-      const showHint = !admissionWaiting && !!loginMessage && loginMessage !== '[[i18n:ui.connecting_to_runta]]' && loginMessage !== connectingText;
+      const showHint = !showWaitingYear && !!loginMessage && loginMessage !== '[[i18n:ui.connecting_to_runta]]' && loginMessage !== connectingText;
       // Once the code is on screen, Fennec is only waiting for the person to
       // approve it in the browser; "Connecting…" would read as stuck.
       const busyText = showHint ? t('[[i18n:ui.waiting_for_browser_confirmation]]') : connectingText;
@@ -497,16 +497,11 @@
         loginCancel.textContent = t('[[i18n:ui.cancel]]');
       }
       if (admissionBox) {
-        admissionBox.hidden = !admissionWaiting;
-        if (admissionWaiting) {
-          const showYear = yearAvailable();
+        admissionBox.hidden = !showWaitingYear;
+        if (showWaitingYear) {
           if (admissionTitle) admissionTitle.textContent = t('[[i18n:ui.admission_denied_title]]');
-          if (admissionBody) {
-            admissionBody.hidden = !showYear;
-            admissionBody.textContent = showYear ? t('[[i18n:ui.admission_denied_body]]') : '';
-          }
-          if (yearBtn) yearBtn.hidden = !showYear;
-          if (yearLabel) yearLabel.textContent = showYear ? t('[[i18n:ui.try_year_with_agents]]') : '';
+          if (admissionBody) admissionBody.textContent = t('[[i18n:ui.admission_denied_body]]');
+          if (yearLabel) yearLabel.textContent = t('[[i18n:ui.try_year_with_agents]]');
         }
       }
       return;
