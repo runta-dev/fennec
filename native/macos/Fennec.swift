@@ -2120,6 +2120,20 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             control.call(method, params, timeout: timeout, completion: receive)
         }
     }
+    private func pollFenbaseInstall(_ id: String, generation: Int) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+            guard let self, self.fenbaseDataGeneration == generation, self.activeServiceContext != nil else { return }
+            self.serviceCall("agents.list") { [weak self] result in
+                guard let self, self.fenbaseDataGeneration == generation else { return }
+                if case .success(let value) = result, let rows = value as? [[String:Any]] {
+                    self.render("renderAgents", [rows])
+                    if rows.contains(where: { ($0["id"] as? String) == id && ($0["installing"] as? Bool) == true }) {
+                        self.pollFenbaseInstall(id, generation: generation)
+                    }
+                }
+            }
+        }
+    }
     private func loadFenbaseAgents() { refreshAgents() }
     private func loadFenbaseProviders() { loadProviders() }
     private func loadFenbaseMachines() { loadMetrics(); loadTailnet(probe: true) }
@@ -2161,9 +2175,19 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             }
             return
         }
+        if action.hasPrefix("agent-install:"), activeServiceContext != nil {
+            let id = String(action.dropFirst("agent-install:".count))
+            serviceCall("agents.install", ["agent": id]) { [weak self] result in
+                guard let self else { return }
+                if case .failure(let error) = result { self.render("showError", [error.localizedDescription]) }
+                self.refreshAgents()
+                self.pollFenbaseInstall(id, generation: self.fenbaseDataGeneration)
+            }
+            return
+        }
         if action.hasPrefix("local-provider-imports:"), let data = String(action.dropFirst(23)).data(using: .utf8), let params = (try? JSONSerialization.jsonObject(with: data)) as? [String:Any] {
             let epoch = accountEpoch
-            guard authorized, activeServiceContext == nil else { render("localProviderImportsResponse", [["error": true]]); return }
+            guard authorized || activeServiceContext != nil else { render("localProviderImportsResponse", [["error": true]]); return }
             serviceCall("providers.local_imports", params, timeout: 60) { [weak self] result in
                 guard let self, self.accountEpoch == epoch else { return }
                 switch result {

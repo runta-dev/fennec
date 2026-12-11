@@ -606,7 +606,11 @@ window.renderAgents = agents => {
     if (fenbase) {
       state.textContent = agent.installed ? '[[i18n:ui.cloud_computer]]' : '[[i18n:ui.not_installed]]';
       arrow.remove();
-      head.disabled = true;
+      head.disabled = agent.installed || agent.installing || !agent.cloudSupported || agent.id === 'codex-desktop';
+      if (agent.installing) state.textContent = '[[i18n:ui.installing]]';
+      else if (agent.install_error) state.textContent = agent.install_error;
+      else if (!head.disabled) state.textContent = '[[i18n:ui.install]]';
+      head.onclick = () => { head.disabled = true; state.textContent = '[[i18n:ui.installing]]'; send('agent-install:' + agent.id); };
       head.removeAttribute('aria-expanded');
       head.removeAttribute('aria-controls');
       article.append(head);

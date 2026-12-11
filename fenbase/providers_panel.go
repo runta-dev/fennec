@@ -66,3 +66,34 @@ func (server *Server) magpieProviders(ctx context.Context, connection *peer, wor
 	}
 	return call(ctx, request.Method, request.Path, request.Body)
 }
+
+func (server *Server) importProviders(ctx context.Context, connection *peer, workspace Workspace, raw json.RawMessage) (any, error) {
+	var input struct {
+		Files         map[string]string `json:"files"`
+		ShowProviders []string          `json:"show_providers"`
+	}
+	if json.Unmarshal(raw, &input) != nil {
+		return nil, errors.New("invalid credential import")
+	}
+	if err := setup.ValidateMagpieCredentials(input.Files); err != nil {
+		return nil, err
+	}
+	service, err := server.service(connection.user.ID, workspace.ID)
+	if err != nil {
+		return nil, err
+	}
+	lock := server.workspaceLock("provider-panel/" + service.Scope.Key())
+	lock.Lock()
+	defer lock.Unlock()
+	if _, err := server.authorize(connection, workspace.ID); err != nil {
+		return nil, err
+	}
+	report, err := service.SyncMagpie(ctx, input.Files)
+	if err != nil {
+		return nil, errors.New("could not import provider credentials")
+	}
+	if err := setup.ShowMagpieProviders(service.Scope.Home, input.ShowProviders); err != nil {
+		return nil, errors.New("could not show imported provider")
+	}
+	return report, nil
+}

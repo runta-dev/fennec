@@ -80,6 +80,7 @@ type Server struct {
 	workers          map[string]*executionWorker
 	pending          map[string]chan ToolResult
 	locks            sync.Map
+	agentInstalls    sync.Map
 	tokens           map[string]string
 	controllers      map[string]*peer
 	peers            map[*peer]bool

@@ -493,6 +493,9 @@ func (h *fenbaseControl) call(ctx context.Context, raw json.RawMessage) (any, er
 	}
 	callCtx, cancel := h.operationContext(ctx, runCtx, 65*time.Second)
 	defer cancel()
+	if params.Operation == "providers.local_imports" {
+		return h.localImports(callCtx, link, params.Params)
+	}
 	if params.Operation == "magpie.providers" {
 		result, err := h.providers(callCtx, runCtx, link, params.Params)
 		if err != nil {

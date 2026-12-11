@@ -1569,6 +1569,8 @@
       "ja": "Fennec の改善に役立ちます。アカウント ID に関連付けられ、コード、ファイル、プロンプト、メール、名前は含みません。",
       "ko": "Fennec 개선에 도움이 됩니다. 계정 ID와 연결되며 코드, 파일, 프롬프트, 이메일, 이름은 포함하지 않습니다."
     },
+    "ui.install": {"en-US":"Install","zh-CN":"安装","zh-TW":"安裝","ja":"インストール","ko":"설치"},
+    "ui.installing": {"en-US":"Installing…","zh-CN":"正在安装…","zh-TW":"正在安裝…","ja":"インストール中…","ko":"설치 중…"},
     "ui.install_id": {
       "en-US": "Install ID",
       "en-GB": "Install ID",

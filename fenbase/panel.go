@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
-	"fennec/internal/agent"
 	runtimeinfo "fennec/internal/runtime"
 	"fennec/internal/tailnet"
 	"fmt"
@@ -16,7 +15,7 @@ import (
 
 // These operations use the same services and wire types as the resident daemon.
 // They never read the server process owner's provider or worker configuration.
-var panelMethods = []string{"runtime.metrics", "machines.list", "agents.list", "tailnet.status", "tailnet.login", "tailnet.logout", "tailnet.add", "tailnet.remove", "tailnet.primary", "tailnet.this_mac", "magpie.providers"}
+var panelMethods = []string{"runtime.metrics", "machines.list", "agents.list", "agents.install", "providers.import", "tailnet.status", "tailnet.login", "tailnet.logout", "tailnet.add", "tailnet.remove", "tailnet.primary", "tailnet.this_mac", "magpie.providers"}
 
 func (server *Server) panelOperation(connection *peer, workspace Workspace, message Message) (any, error) {
 	if workspace.Owner != connection.user.ID {
@@ -38,11 +37,11 @@ func (server *Server) panelOperation(connection *peer, workspace Workspace, mess
 	case "machines.list":
 		return map[string]any{"cloud": server.cloudMetrics(), "tailnet": tailnet.ReadStatus(ctx, home, true), "machine": server.Store.Snapshot().Machines[workspace.ID]}, nil
 	case "agents.list":
-		items := agent.PanelList(nil)
-		for i := range items {
-			items[i].Installed = len(server.Config.Harnesses[items[i].ID].Command) > 0
-		}
-		return items, nil
+		return server.installedAgents(service.Scope.Home), nil
+	case "agents.install":
+		return server.installPanelAgent(service.Scope.Home, message.Data)
+	case "providers.import":
+		return server.importProviders(ctx, connection, workspace, message.Data)
 	case "magpie.providers":
 		return server.magpieProviders(ctx, connection, workspace, message.Data)
 	}

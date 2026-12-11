@@ -969,13 +969,12 @@ let localProviderImportsRequested = false;
 let localProviderImportsBusy = '';
 let localProviderImportsError = '';
 window.loadLocalProviderImports = (force = false) => {
-  if (window.isFenbaseServiceActive?.() || !authorized || (localProviderImportsRequested && !force)) return;
+  if ((!authorized && !window.isFenbaseServiceActive?.()) || (localProviderImportsRequested && !force)) return;
   localProviderImportsRequested = true;
   send('local-provider-imports:' + JSON.stringify({action: 'list'}));
 };
 window.getLocalSignedInAgentIds = () => new Set((localProviderImports?.agents || []).map(item => item.agent));
 window.localProviderImportsResponse = value => {
-  if (window.isFenbaseServiceActive?.()) return;
   localProviderImportsBusy = '';
   if (value && Array.isArray(value.agents)) {
     localProviderImports = value;
