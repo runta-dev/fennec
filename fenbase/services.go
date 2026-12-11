@@ -157,7 +157,7 @@ func (server *Server) providerOperation(connection *peer, workspace Workspace, m
 		if _, err := service.Configure(profile); err != nil {
 			return nil, err
 		}
-		server.stopAccountHosts(connection.user.ID, workspace.ID, profile.Agent)
+		// Model defaults apply only to subsequently started sessions.
 		return result, nil
 	default:
 		return nil, errors.New("unknown provider operation")

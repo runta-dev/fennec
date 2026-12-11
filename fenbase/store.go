@@ -86,16 +86,21 @@ func (store *Store) UpdateSession(ctx context.Context, scope servicescope.Scope,
 	})
 }
 
+type AgentPreference struct {
+	Location string `json:"location"`
+}
+
 type State struct {
-	Machines   map[string]PairedMachine   `json:"machines,omitempty"`
-	Jobs       map[string]ExecutionRecord `json:"jobs,omitempty"`
-	Boards     map[string]BoardService    `json:"boards,omitempty"`
-	BoardRuns  map[string]BoardRun        `json:"board_runs,omitempty"`
-	Computers  map[string]ComputerSurface `json:"computers,omitempty"`
-	Users      map[string]User            `json:"users"`
-	Workspaces map[string]Workspace       `json:"workspaces"`
-	Sessions   map[string]Session         `json:"sessions"`
-	Leases     map[string]Lease           `json:"leases"`
+	AgentPreferences map[string]map[string]AgentPreference `json:"agent_preferences,omitempty"`
+	Machines         map[string]PairedMachine              `json:"machines,omitempty"`
+	Jobs             map[string]ExecutionRecord            `json:"jobs,omitempty"`
+	Boards           map[string]BoardService               `json:"boards,omitempty"`
+	BoardRuns        map[string]BoardRun                   `json:"board_runs,omitempty"`
+	Computers        map[string]ComputerSurface            `json:"computers,omitempty"`
+	Users            map[string]User                       `json:"users"`
+	Workspaces       map[string]Workspace                  `json:"workspaces"`
+	Sessions         map[string]Session                    `json:"sessions"`
+	Leases           map[string]Lease                      `json:"leases"`
 	// DeletedSessions counts deleted sessions so the administrator's
 	// cumulative session total survives deletion.
 	DeletedSessions uint64 `json:"deleted_sessions,omitempty"`

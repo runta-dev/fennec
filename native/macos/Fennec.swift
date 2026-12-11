@@ -812,7 +812,8 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     private func copyCloudAttachCommand(_ address: String, _ sessionID: String) {
         if activeServiceContext != nil {
             guard sessionID.range(of: "^(?:[a-z]{3,12}-[a-z]{3,12}|[a-f0-9]{32}|[a-f0-9-]{36})$", options: .regularExpression) != nil else { return }
-            let command = "fen fenbase attach \(sessionID)"
+            let context = (activeServiceContext ?? "").replacingOccurrences(of: "'", with: "'\\''")
+            let command = "fen fenbase attach --context '\(context)' \(sessionID)"
             NSPasteboard.general.clearContents()
             let copied = NSPasteboard.general.setString(command, forType: .string)
             if let data = try? JSONSerialization.data(withJSONObject: [sessionID, copied] as [Any]),
@@ -2141,7 +2142,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     }
     private func loadFenbaseAgents() { refreshAgents() }
     private func loadFenbaseProviders() { loadProviders() }
-    private func loadFenbaseMachines() { loadMetrics(); loadTailnet(probe: true) }
+    private func loadFenbaseMachines() { loadMetrics(); loadHostMetrics(); loadTailnet(probe: true) }
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.frameInfo.isMainFrame, message.frameInfo.request.url?.isFileURL == true, let action = message.body as? String else { return }
         if action.hasPrefix("plan-purchase:"), let data = String(action.dropFirst(14)).data(using: .utf8),
@@ -2387,6 +2388,19 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             control.call("telemetry.record", payload, timeout: 5) { _ in }
             return
         }
+        if action.hasPrefix("fenbase-agent-location:"), activeServiceContext != nil,
+           let data = String(action.dropFirst("fenbase-agent-location:".count)).data(using: .utf8),
+           let params = (try? JSONSerialization.jsonObject(with: data)) as? [String:Any] {
+            serviceCall("agents.settings.set", params) { [weak self] result in
+                guard let self else { return }
+                if case .failure(let error) = result {
+                    self.render("renderAgentToggleResult", [["agent":params["agent"] ?? "","action":"enable","ok":false,"error":error.localizedDescription]])
+                }
+                self.render("resetNativeAccountViews")
+                self.refreshAgents()
+            }
+            return
+        }
         if action.hasPrefix("toggle-takeover:") {
             let agent = String(action.dropFirst(16))
             let enabling = !takeoverAgents.contains(agent)
@@ -2528,14 +2542,14 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
                 mutate("sessions.read",readParams) { [weak self] success,value in guard let self,self.sessionReadRevision == revision else { return }; self.render("renderSessionDetail",[success ? value ?? ["error":true] : ["error":true]]) }
             case "get-agent-account:":
                 let epoch=accountEpoch
-                control.call("agent.account.get",params) { [weak self] result in
+                serviceCall("agent.account.get",params) { [weak self] result in
                     guard let self,self.accountEpoch==epoch else{return}
                     if case .success(let value)=result {self.render("renderNativeAccount",[value])}
                     else {self.render("renderNativeAccount",[["agent":params["agent"] as? String ?? "","location":params["location"] as? String ?? "local","status":"unavailable","accounts":[]] as [String:Any]])}
                 }
             case "agent-account-logout:":
                 let epoch=accountEpoch
-                control.call("agent.account.logout",params) { [weak self] result in
+                serviceCall("agent.account.logout",params) { [weak self] result in
                     guard let self,self.accountEpoch==epoch else{return}
                     if case .success(let value)=result {self.render("renderNativeAccount",[value])}
                     else {self.render("renderNativeAccount",[["agent":params["agent"] as? String ?? "","location":params["location"] as? String ?? "local","status":"unavailable","accounts":[]] as [String:Any]])}
@@ -2560,14 +2574,17 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
                 }
             case "get-model:":
                 let epoch=accountEpoch
-                control.call("model.get",params) { [weak self] result in
+                serviceCall("model.get",params) { [weak self] result in
                     guard let self,self.accountEpoch==epoch else{return}
                     if case .success(let value)=result {self.render("renderNativeModels",[value])}
                     else {self.render("renderNativeModelFailure",[params["agent"] as? String ?? ""])}
                 }
             case "select-model:":
                 render("renderModelSaving",[true])
-                mutate("model.set",params) { [weak self] success,value in
+                serviceCall("model.set",params) { [weak self] result in
+                    let success: Bool
+                    let value: Any?
+                    switch result { case .success(let payload): success = true; value = payload; case .failure: success = false; value = nil }
                     if success, let value {
                         if let reply = value as? [String:Any], let routes = reply["routes"] {
                             self?.render("renderRouteResults", [routes])

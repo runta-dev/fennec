@@ -24,3 +24,47 @@ Development VM provider accounts and Tailscale identity must be authorized indep
 ## Session launch
 
 A session of an installed agent starts without operator configuration: the server derives the launch profile from the workspace's installed executable and enables the imported account's native profile at the first start (see README, Harness setup). The sandbox proxy binds each allowed provider host on its real port inside the private network namespace, which real HTTPS providers need. On the Mac, `sessions.read` returns `{terminal, screen}` like the cloud computer, and the Menubar session view opens its terminal on `fen fenbase attach --context NAME SESSION` for a live session. The Menubar has no control that creates a session for either service; `sessions.start` with `backend: "fenbase"` creates one.
+
+## Agent defaults and local sessions (FEN-1340)
+
+The shared Agents fold now uses Fenbase `agents.settings` / `agents.settings.set`
+for cloud/local location, and `model.get` / `model.set` for the existing native
+model and reasoning-effort picker. Preferences are workspace-owner scoped in the
+Fenbase journal. Existing installations default to cloud. These are defaults for
+new sessions; model changes do not unload running hosts. Account read/sign-out
+uses the selected service; a local account operation explicitly uses this Mac.
+
+The Mac daemon's `sessions.start {backend:"fenbase",agent:...}` reads those
+preferences before launching. Cloud sessions retain the FEN-1339 harness path.
+Local sessions use the existing local-agent resolver and resident terminal core,
+with context-scoped labels and Fenbase-selected model/effort arguments. They are
+included in the same session listing and support read, send, stop and CLI attach.
+The attach command pins its context. Local credentials stay on the Mac.
+
+Control comparison:
+
+| Tab | Controls | Fenbase behavior |
+| --- | --- | --- |
+| Sessions | Refresh, groups/counts, row expansion, terminal input/resize, stop menu, copy attach | Same UI, Fenbase cloud sessions plus context-scoped local terminals |
+| Sessions | Open in browser | Disabled with explanation: no Fenbase browser-terminal attach protocol; use inline terminal or CLI attach |
+| Agents | Fold, show more/less, install/progress/retry | Shared rows; installation remains a scoped server operation |
+| Agents | Run in cloud, location | Persisted on Fenbase; new Mac daemon sessions launch on cloud or this Mac |
+| Agents | Native model, effort, new-session note | Shared picker and native catalog; saved on Fenbase, running hosts stay loaded |
+| Agents | Account identity, refresh, sign out | Cloud uses scoped Fenbase accounts, local uses the Mac's native account |
+| Agents | Cloud account sign-in/import | Providers import works; no Fenbase-native agent browser-login session bridge yet |
+| Agents | Cross-provider Magpie model routing | Provider management works, but automatic per-agent Magpie gateway provisioning remains unavailable; native model picker is used |
+| Providers | Account list, presets, API-key/OAuth dialogs, refresh/delete, local import/consent | Existing shared management calls the scoped Fenbase Magpie service; OAuth still needs the person's consent |
+| Machines | Cloud details/metrics, this Mac details/metrics, worker rows | Shared renderers; this Mac is no longer hidden |
+| Machines | Tailnet login/logout, add/remove, primary, allow this Mac | Existing scoped Fenbase tailnet operations; enrollment still requires authorization |
+
+Known limits: worker computers can execute tools/builds but are not agent-host
+locations in the current Menubar implementation (Fennec itself has a cloud/local
+switch, not a worker agent-host selector). A remote worker host, credential scope,
+terminal attachment and recovery protocol must exist before offering it here.
+The Mac's local terminals are retained by its terminal core; they are not durable
+Fenbase trajectory records and cannot be resumed by Fenbase on another client.
+Local project binding and durable event export are unsupported. The local command
+builder accepts models/effort only for agents supported by Fennec's shared
+threadrunner; unsupported choices fail instead of silently choosing another model.
+Codex Desktop remains a cloud harness; local desktop-app launch is not a local
+CLI session. No new Menubar New Session control is added (neither backend had one).

@@ -11,7 +11,9 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"sync"
 	"syscall"
@@ -59,6 +61,31 @@ func fenbaseAttach(arguments []string, input io.Reader, output io.Writer) error 
 	settings, err := fenbaselink.Resolve(home, *contextName, *insecure)
 	if err != nil {
 		return err
+	}
+	// Local Fenbase sessions use the same persistent terminal core as Fennec.
+	// Resolve by both context and session label before falling back to the server.
+	localCtx, localCancel := context.WithCancel(context.Background())
+	defer localCancel()
+	local := &fenbaseControl{home: home, ctx: localCtx}
+	terminals, localErr := local.localFenbaseTerminals(localCtx, fenbaseRuntimePrefix+settings.Context)
+	if localErr != nil {
+		return localErr
+	}
+	for _, terminal := range terminals {
+		if terminal.ID != normalizeFenbaseSessionID(session) {
+			continue
+		}
+		if *jsonOutput || *after != 0 {
+			return errors.New("durable event export is not available for local terminal sessions")
+		}
+		exe, err := os.Executable()
+		if err != nil {
+			return err
+		}
+		cmd := exec.CommandContext(localCtx, filepath.Join(filepath.Dir(exe), "hc"), "attach", terminal.Address)
+		cmd.Env = append(os.Environ(), "HC_SESSION=fennec")
+		cmd.Stdin, cmd.Stdout, cmd.Stderr = input, output, os.Stderr
+		return cmd.Run()
 	}
 	link, err := fenbaselink.New(settings)
 	if err != nil {

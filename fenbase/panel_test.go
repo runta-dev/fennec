@@ -53,3 +53,31 @@ func TestWorkerChangesRefreshLiveSessionSSH(t *testing.T) {
 		t.Fatal("removed machine remains in live session")
 	}
 }
+
+func TestAgentLocationScopeAndSnapshots(t *testing.T) {
+	server, owner, guest, workspace := setupGroup5Fixture(t)
+	request := Message{Type: "agents.settings.set", Workspace: workspace.ID, Data: json.RawMessage(`{"agent":"codex","location":"local"}`)}
+	if _, err := server.dispatch(guest, request); err == nil {
+		t.Fatal("guest changed agent location")
+	}
+	if _, err := server.dispatch(owner, request); err != nil {
+		t.Fatal(err)
+	}
+	if got := server.Store.Snapshot().AgentPreferences[workspace.ID]["codex"].Location; got != "local" {
+		t.Fatalf("location = %q", got)
+	}
+	snapshot := server.Store.Snapshot()
+	snapshot.AgentPreferences[workspace.ID]["codex"] = AgentPreference{Location: "cloud"}
+	if got := server.agentPreferences(workspace.ID)["codex"].Location; got != "local" {
+		t.Fatal("snapshot leaked mutable settings")
+	}
+	for _, raw := range []string{`{"agent":"unknown","location":"local"}`, `{"agent":"codex","location":"worker:unregistered"}`} {
+		request.Data = json.RawMessage(raw)
+		if _, err := server.dispatch(owner, request); err == nil {
+			t.Fatalf("accepted %s", raw)
+		}
+	}
+	if got := server.agentPreferences("another-workspace"); len(got) != 0 {
+		t.Fatal("settings crossed workspaces")
+	}
+}

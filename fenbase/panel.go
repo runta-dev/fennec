@@ -15,7 +15,7 @@ import (
 
 // These operations use the same services and wire types as the resident daemon.
 // They never read the server process owner's provider or worker configuration.
-var panelMethods = []string{"runtime.metrics", "machines.list", "agents.list", "agents.install", "providers.import", "tailnet.status", "tailnet.login", "tailnet.logout", "tailnet.add", "tailnet.remove", "tailnet.primary", "tailnet.this_mac", "magpie.providers"}
+var panelMethods = []string{"runtime.metrics", "machines.list", "agents.list", "agents.settings", "agents.settings.set", "model.get", "model.set", "agent.account.get", "agent.account.logout", "agents.install", "providers.import", "tailnet.status", "tailnet.login", "tailnet.logout", "tailnet.add", "tailnet.remove", "tailnet.primary", "tailnet.this_mac", "magpie.providers"}
 
 func (server *Server) panelOperation(connection *peer, workspace Workspace, message Message) (any, error) {
 	if workspace.Owner != connection.user.ID {
@@ -37,7 +37,17 @@ func (server *Server) panelOperation(connection *peer, workspace Workspace, mess
 	case "machines.list":
 		return map[string]any{"cloud": server.cloudMetrics(), "tailnet": tailnet.ReadStatus(ctx, home, true), "machine": server.Store.Snapshot().Machines[workspace.ID]}, nil
 	case "agents.list":
-		return server.installedAgents(service.Scope.Home), nil
+		rows := server.installedAgents(service.Scope.Home)
+		preferences := server.agentPreferences(workspace.ID)
+		for i := range rows {
+			rows[i].Location = preferences[rows[i].ID].Location
+			if rows[i].Location == "" {
+				rows[i].Location = "cloud"
+			}
+		}
+		return rows, nil
+	case "agents.settings", "agents.settings.set", "model.get", "model.set", "agent.account.get", "agent.account.logout":
+		return server.agentPanelOperation(ctx, workspace, service, message)
 	case "agents.install":
 		return server.installPanelAgent(service.Scope.Home, message.Data)
 	case "providers.import":

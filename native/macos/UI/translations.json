@@ -3431,6 +3431,7 @@
       "zh-CN": "云端运行",
       "zh-TW": "雲端執行"
     },
+    "ui.fenbase_browser_unavailable": {"en-US":"Browser attachment is not available on this service. Open the session here or copy its attach command","zh-CN":"此服务暂不支持浏览器会话。请在此处打开，或复制连接命令","zh-TW":"此服務暫不支援瀏覽器工作階段。請在此處開啟，或複製連線指令","ja":"このサービスではブラウザー接続を利用できません。ここで開くか、接続コマンドをコピーしてください","ko":"이 서비스에서는 브라우저 연결을 사용할 수 없습니다. 여기서 열거나 연결 명령을 복사하세요"},
     "ui.run_location": {
       "en-US": "Run location",
       "ja": "実行場所",

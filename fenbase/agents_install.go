@@ -22,6 +22,7 @@ type agentInstall struct {
 }
 type installedAgent struct {
 	agent.Agent
+	Location     string `json:"location"`
 	Installing   bool   `json:"installing"`
 	InstallError string `json:"install_error,omitempty"`
 	InstallStage string `json:"install_stage,omitempty"`

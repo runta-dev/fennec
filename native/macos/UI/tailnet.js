@@ -101,7 +101,7 @@
   hostSlot.append(hostRow);
   let hostSample = null;
   const drawHostRow = () => {
-    hostSlot.hidden = window.isFenbaseServiceActive?.() === true;
+    hostSlot.hidden = false;
     if (hostSlot.hidden) return;
     const p = hostSample || {};
     const os = [p.os_name || 'macOS', p.os_version].filter(Boolean).join(' ');

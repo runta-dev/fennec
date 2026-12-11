@@ -517,21 +517,23 @@ window.openAgentsTab = id => {
 
 window.renderAgents = agents => {
   const fenbase = window.isFenbaseServiceActive?.() === true;
+  const selectedAgents = fenbase ? new Set((agents || []).filter(a => a.location !== 'local').map(a => a.id)) : takeoverAgents;
+  const readyAgents = fenbase ? selectedAgents : activeTakeoverAgents;
   agents = (agents || []).filter(agent => agent && agent.cloudSupported);
   detectedAgents = agents;
   if (agentFoldTimer !== null || agentLocationTimer !== null || agentEffortEditing || modelSaving) { pendingAgentRender = true; return; }
   const list = document.querySelector('#agent-list');
   list.replaceChildren();
-  if (authorized) {
+  if (authorized || fenbase) {
     window.loadLocalProviderImports?.();
   }
   // Agents that are not on this Mac stay out of the list unless they run on
   // the cloud computer: hiding those would hide a switch that is on.
-  const shown = agents.filter(agent => fenbase || takeoverAgents.has(agent.id) || agent.installed);
-  const activeShown = shown.filter(agent => fenbase || !disabledAgents.has(agent.id) || takeoverAgents.has(agent.id));
-  const disabledShown = fenbase ? [] : shown.filter(agent => disabledAgents.has(agent.id) && !takeoverAgents.has(agent.id));
+  const shown = agents.filter(agent => fenbase || selectedAgents.has(agent.id) || agent.installed);
+  const activeShown = shown.filter(agent => fenbase || !disabledAgents.has(agent.id) || selectedAgents.has(agent.id));
+  const disabledShown = fenbase ? [] : shown.filter(agent => disabledAgents.has(agent.id) && !selectedAgents.has(agent.id));
   const signedInLocal = typeof window.getLocalSignedInAgentIds === 'function' ? window.getLocalSignedInAgentIds() : new Set();
-  const isEnabled = agent => fenbase ? agent.installed : takeoverAgents.has(agent.id);
+  const isEnabled = agent => selectedAgents.has(agent.id);
   const isLocalSignedIn = agent => !fenbase && agent.installed && signedInLocal.has(agent.id);
   const isPrimary = agent => PRIMARY_AGENT_IDS.has(agent.id);
   const topRank = agent => isEnabled(agent) ? 0 : isLocalSignedIn(agent) ? 1 : 2;
@@ -603,20 +605,6 @@ window.renderAgents = agents => {
     arrow.className = 'chevron';
     arrow.innerHTML = chevron;
     head.append(icon, name, state, arrow);
-    if (fenbase) {
-      state.textContent = agent.installed ? '[[i18n:ui.cloud_computer]]' : '[[i18n:ui.not_installed]]';
-      arrow.remove();
-      head.disabled = agent.installed || agent.installing || !agent.cloudSupported || agent.id === 'codex-desktop';
-      if (agent.installing) state.textContent = agent.install_stage === 'installing_node' ? '[[i18n:ui.installing_runtime_tools]]' : '[[i18n:ui.installing]]';
-      else if (agent.install_error) state.textContent = agent.install_error;
-      else if (!head.disabled) state.textContent = '[[i18n:ui.install]]';
-      head.onclick = () => { head.disabled = true; state.textContent = '[[i18n:ui.installing]]'; send('agent-install:' + agent.id); };
-      head.removeAttribute('aria-expanded');
-      head.removeAttribute('aria-controls');
-      article.append(head);
-      list.append(article);
-      return;
-    }
     const desktop = agent.id === 'codex-desktop';
     // ChatGPT (Codex Desktop) shares Codex's Magpie, account and model settings
     // for the computer it runs on.
@@ -625,7 +613,7 @@ window.renderAgents = agents => {
     // reverse proxy of Google's Gemini service, which can get the account suspended.
     const nativeOnly = configAgent === 'cursor' || configAgent === 'agy';
     const nativeModelPicker = !['cursor','grok','opencode','agy'].includes(configAgent);
-    const magpieAvailable = magpieEnabled && !nativeOnly;
+    const magpieAvailable = !fenbase && magpieEnabled && !nativeOnly;
     const agentMagpie = magpieAvailable && !magpieOffAgents.has(configAgent);
     const detail = document.createElement('div');
     detail.className = 'detail';
@@ -639,11 +627,17 @@ window.renderAgents = agents => {
       <div class="takeover"><span class="takeover-name" id="run-in-cloud-${agent.id}">[[i18n:ui.run_in_cloud]]</span><button type="button" class="switch" role="switch" aria-checked="false" aria-labelledby="run-in-cloud-${agent.id}" disabled></button></div>
       <div class="takeover-status">[[i18n:ui.sign_in_for_cloud_takeover]]</div>
 `;
+    if (fenbase && !agent.installed) {
+      const install=document.createElement('button');install.type='button';install.className='choice-trigger';
+      install.textContent=agent.installing?'[[i18n:ui.installing]]':'[[i18n:ui.install]]';install.disabled=agent.installing;
+      install.onclick=()=>{install.disabled=true;send('agent-install:'+agent.id);};detail.append(install);
+      if(agent.install_error){const error=document.createElement('p');error.className='agent-model-note is-error';error.textContent=agent.install_error;detail.append(error);}
+    }
     if (!agent.installed) state.textContent = "[[i18n:ui.not_installed]]";
     head.onclick = () => {
       expandedAgent = expandedAgent === agent.id ? null : agent.id;
       if(expandedAgent && agentMagpie)refreshModelListOnExpand();
-      if(expandedAgent && !agentMagpie){loadNativeAccount(configAgent,takeoverAgents.has(agent.id)?'cloud':'local');if(takeoverAgents.has(agent.id)&&nativeModelPicker)loadNativeModel(configAgent);}
+      if(expandedAgent && !agentMagpie){loadNativeAccount(configAgent,selectedAgents.has(agent.id)?'cloud':'local');if(selectedAgents.has(agent.id)&&nativeModelPicker)loadNativeModel(configAgent);}
       list.querySelectorAll('.agent-head').forEach(button => {
         const body = document.getElementById(button.getAttribute('aria-controls'));
         if (!body) return;
@@ -660,25 +654,31 @@ window.renderAgents = agents => {
         if (pendingAgentRender) { pendingAgentRender = false; window.renderAgents(detectedAgents); }
       }, window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 360);
     };
-    if (authorized) {
+    if (authorized || fenbase) {
       const route = routeResults.get(configAgent);
       const toggle = detail.querySelector('.switch');
-      const enabled = takeoverAgents.has(agent.id);
+      const enabled = selectedAgents.has(agent.id);
       toggle.setAttribute('aria-checked', String(enabled));
-      toggle.disabled = takeoverChanging || (!takeoverSelectionKnown && !enabled) || !agent.cloudSupported || (agent.id === 'codex-desktop' && !enabled && !agent.installed);
-      toggle.onclick = () => window.toggleAgentRunInCloud(agent);
+      toggle.disabled = takeoverChanging || (!fenbase && !takeoverSelectionKnown && !enabled) || !agent.cloudSupported || (agent.id === 'codex-desktop' && !enabled && !agent.installed);
+      toggle.onclick = () => { if (fenbase) { toggle.disabled = true; send('fenbase-agent-location:' + JSON.stringify({agent:agent.id,location:enabled?'local':'cloud'})); } else window.toggleAgentRunInCloud(agent); };
+      if (fenbase) {
+        const location = document.createElement('select'); location.setAttribute('aria-label','[[i18n:ui.run_location]]');
+        for (const [value,label] of [['cloud','[[i18n:ui.cloud_computer]]'],['local','[[i18n:ui.this_mac]]']]) { const option=document.createElement('option');option.value=value;option.textContent=label;location.append(option); }
+        location.value=enabled?'cloud':'local';location.onchange=()=>{location.disabled=true;send('fenbase-agent-location:'+JSON.stringify({agent:agent.id,location:location.value}));};
+        detail.prepend(location);
+      }
       if (enabled) {
         state.textContent = "[[i18n:ui.cloud_computer]]";
       }
       const labels = {verification_failed:"[[i18n:ui.cloud_configuration_unconfirmed]]", configuration_failed:"[[i18n:ui.cloud_configuration_unconfirmed]]", model_unavailable:"[[i18n:ui.selected_model_unavailable]]", local_gateway_not_found:"[[i18n:ui.local_model_gateway_not_found]]"};
-      detail.querySelector('.takeover-status').textContent = !enabled || activeTakeoverAgents.has(agent.id) ? '' : route && route.status !== 'configured' ? (labels[route.status] || '') : enabled ? "[[i18n:ui.configuring_agent_models]]" : '';
+      detail.querySelector('.takeover-status').textContent = !enabled || readyAgents.has(agent.id) ? '' : route && route.status !== 'configured' ? (labels[route.status] || '') : enabled ? "[[i18n:ui.configuring_agent_models]]" : '';
 
       const statusNode = detail.querySelector('.takeover-status');
-      if (!activeTakeoverAgents.has(agent.id)) {
+      if (!readyAgents.has(agent.id)) {
         const recoveryLabels = {model_authentication_required:"[[i18n:ui.model_credentials_expired_sign_in_again]]", model_access_denied:"[[i18n:ui.model_access_denied_check_your_provider_s_limits]]"};
         if (recoveryLabels[route?.status]) statusNode.textContent = recoveryLabels[route.status];
       }
-      const unknown = !takeoverSelectionKnown && agent.cloudSupported && !enabled;
+      const unknown = !fenbase && !takeoverSelectionKnown && agent.cloudSupported && !enabled;
       if(unknown){
         state.textContent='';state.classList.add('agent-location-skeleton','setting-skeleton');state.setAttribute('aria-label',"[[i18n:ui.loading_settings]]");toggle.hidden=true;statusNode.textContent='';
         const placeholder=document.createElement('span');placeholder.className='takeover-loading setting-skeleton';placeholder.setAttribute('aria-label',"[[i18n:ui.loading_settings]]");
@@ -705,7 +705,7 @@ window.renderAgents = agents => {
       // A failure shown here is cleared once the state shows the switch
       // got where it was asked to go (FEN-1264: "offers no model" stayed
       // after the models arrived and the agent ran in the cloud).
-      if (failed?.error && (failed.failed === 'disable' ? !enabled : enabled && (activeTakeoverAgents.has(agent.id) || route?.status === 'configured'))) agentToggles.delete(agent.id);
+      if (failed?.error && (failed.failed === 'disable' ? !enabled : enabled && (readyAgents.has(agent.id) || route?.status === 'configured'))) agentToggles.delete(agent.id);
       const toggling = agentToggles.get(agent.id);
       if (toggling) {
         const note = document.createElement('span');
@@ -748,7 +748,7 @@ window.renderAgents = agents => {
           const refreshItem=document.createElement('button');refreshItem.type='button';refreshItem.className='native-account-menu-item';refreshItem.setAttribute('role','menuitem');refreshItem.textContent="[[i18n:ui.refresh]]";
           refreshItem.onclick=(event)=>{event.stopPropagation();closeNativeAccountMenus();loadNativeAccount(configAgent,location,true);menuButton.disabled=true;};
           menuList.append(refreshItem);
-          if(enabled&&account?.status==='signed_out'){
+          if(!fenbase&&enabled&&account?.status==='signed_out'){
             const localKey=configAgent+':local';
             if(!nativeAccountStates.get(localKey)&&!nativeAccountPending.has(localKey))loadNativeAccount(configAgent,'local');
             const localAccount=nativeAccountStates.get(localKey);
@@ -798,7 +798,7 @@ window.renderAgents = agents => {
         // agy's cloud sign-in is opt-in: sign in on this Mac, then choose Sign in on cloud.
         if(configAgent==='agy'&&account?.status==='signed_out'){const hint=document.createElement('div');hint.className='agent-account-hint';hint.textContent="[[i18n:ui.agy_sign_in_on_mac]]";detail.append(hint);}
       }
-      if (agentMagpie || (enabled && ['codex','claude','pi','kimi','zcode'].includes(configAgent))) {
+      if (agentMagpie || ((enabled || fenbase) && ['codex','claude','pi','kimi','zcode'].includes(configAgent))) {
         const native=nativeModelStates.get(configAgent);
         if(!agentMagpie && !native && expandedAgent===agent.id && !nativeModelRequests.has(configAgent))loadNativeModel(configAgent);
         // Agents rows always show the cloud computer's model list so it matches
@@ -1114,7 +1114,9 @@ window.renderRuntimes = (rows, message) => {
       const browser=document.createElement('button');browser.className='session-more session-browser';browser.type='button';
       browser.setAttribute('aria-label',"[[i18n:ui.open_in_browser]]");browser.title="[[i18n:ui.open_in_browser]]";
       browser.innerHTML='<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M11 3h6v6m0-6-9 9M8 5H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2v-3"/></svg>';
-      browser.onclick=()=>send('browser-attach:'+payload);actions.append(browser);
+      browser.onclick=()=>send('browser-attach:'+payload);
+      if(window.isFenbaseServiceActive?.()){browser.disabled=true;browser.title='[[i18n:ui.fenbase_browser_unavailable]]';}
+      actions.append(browser);
       if(row.canStop){
        const more=document.createElement('button');more.className='session-more';more.type='button';
        more.setAttribute('aria-label',"[[i18n:ui.session_actions]]");more.setAttribute('aria-haspopup','menu');more.setAttribute('aria-expanded','false');
@@ -2021,9 +2023,10 @@ window.renderRuntimeMetrics = payload => {
 // computers added over Tailscale (tailnet.js sets tailnetComputerCount).
 window.updateComputerCount = () => {
  const computerCount = document.querySelector('#computer-count');
- if (computerCount) computerCount.textContent = String((window.isFenbaseServiceActive?.() ? 0 : 1) + (lastMetricsPayload?.ready === true ? 1 : 0) + (window.tailnetComputerCount || 0));
+ if (computerCount) computerCount.textContent = String(1 + (lastMetricsPayload?.ready === true ? 1 : 0) + (window.tailnetComputerCount || 0));
 };
 window.resetServiceData = () => {
+ window.resetNativeAccountViews();
  resetProviderManagement();
  window.resetLocalProviderImports?.();
  window.resetTailnetService?.();
@@ -2142,7 +2145,7 @@ window.renderNativeAccount = state => {if(!state?.agent||!state?.location)return
 window.resetNativeAccountViews = () => {modelSaving=false;agentEffortEditing=false;nativeAccountStates.clear();nativeAccountPending.clear();nativeModelStates.clear();nativeModelRequests.clear();};
 window.renderLocalModel = state => {if(!state?.agent)return;localGatewayPending.delete(state.agent);localGatewayModels.set(state.agent,{...localGatewayModels.get(state.agent),...state});window.renderAgents(detectedAgents);};
 window.renderNativeModelFailure = agent => {nativeModelRequests.set(agent,'failed');window.renderAgents(detectedAgents);};
-window.renderNativeModels = state => { if(!state || (magpieEnabled && !magpieOffAgents.has(state.agent) && state.agent!=='cursor') || !Array.isArray(state.models))return;nativeModelStates.set(state.agent,state);window.renderAgents(detectedAgents); };
+window.renderNativeModels = state => { if(!state || (!window.isFenbaseServiceActive?.() && magpieEnabled && !magpieOffAgents.has(state.agent) && state.agent!=='cursor') || !Array.isArray(state.models))return;nativeModelStates.set(state.agent,state);window.renderAgents(detectedAgents); };
 window.renderModelCatalog = (models, catalog) => {
   if (JSON.stringify(gatewayModels) !== JSON.stringify(models) && currentMenu?.trigger?.classList.contains('agent-model-trigger')) closeMenu();
   const arrived = Array.isArray(models) && models.some(m => !gatewayModels.includes(m));

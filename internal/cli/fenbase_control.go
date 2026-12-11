@@ -21,15 +21,16 @@ import (
 // one fen login and fen context use write). Passwords stay in the private
 // credentials file and this process; replies carry redacted servers only.
 type fenbaseControl struct {
-	panelMu    sync.Mutex
-	panel      *magpieweb.Local
-	panelLink  *fenbaselink.Link
-	home       string
-	ctx        context.Context
-	account    *account.Manager
-	services   *daemonServices
-	controller *controlplane.Controller
-	enabled    func() bool
+	fenbaseLocalCore *boardLocalCore
+	panelMu          sync.Mutex
+	panel            *magpieweb.Local
+	panelLink        *fenbaselink.Link
+	home             string
+	ctx              context.Context
+	account          *account.Manager
+	services         *daemonServices
+	controller       *controlplane.Controller
+	enabled          func() bool
 
 	syncMu      sync.Mutex
 	cleanupOnce sync.Once
@@ -502,6 +503,21 @@ func (h *fenbaseControl) call(ctx context.Context, raw json.RawMessage) (any, er
 			return nil, providerFault(err)
 		}
 		return result, nil
+	}
+	if params.Operation == "agent.account.get" || params.Operation == "agent.account.logout" {
+		var request struct {
+			Location string `json:"location"`
+		}
+		_ = json.Unmarshal(params.Params, &request)
+		if request.Location == "local" {
+			return h.controller.Handlers()[params.Operation](callCtx, params.Params)
+		}
+		var value map[string]any
+		if err := link.Call(callCtx, params.Operation, "", input, &value); err != nil {
+			return nil, err
+		}
+		value["location"] = "cloud"
+		return value, nil
 	}
 	var result json.RawMessage
 	if err := link.Call(callCtx, params.Operation, params.Session, input, &result); err != nil {

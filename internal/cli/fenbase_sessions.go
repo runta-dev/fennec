@@ -212,6 +212,9 @@ func buildFenbaseListing(status fenbaselink.Status, payload fenbaseSessionListPa
 			address = "tfenbase" + id
 		}
 		row := buildFenbaseTerminalRow(id, address, harness, state, statusState, session, hasSession)
+		if terminal.Labels["fennec.location"] == "local" {
+			row["location"] = "local"
+		}
 		terminals = append(terminals, row)
 	}
 	for _, session := range payload.Sessions {
@@ -295,6 +298,11 @@ func (h *fenbaseControl) fetchSessions(ctx context.Context, runCtx context.Conte
 		return nil, "", fenbaseFault("fenbase_call_failed", err)
 	}
 	status := link.Status()
+	local, err := h.localFenbaseTerminals(callCtx, fenbaseRuntimeID(status))
+	if err != nil {
+		return nil, "", err
+	}
+	payload.Terminals = append(payload.Terminals, local...)
 	listing, stamp := buildFenbaseListing(status, payload)
 	h.cacheSessionListing(fenbaseRuntimeID(status), stamp, listing)
 	return listing, stamp, nil
@@ -406,6 +414,9 @@ func (h *fenbaseControl) handleSession(ctx context.Context, operation string, ra
 	}
 	if expectedRuntime != "" && expectedRuntime != runtimeID {
 		return nil, true, &control.Fault{Code: "runtime_mismatch", Message: "Session runtime mismatch"}
+	}
+	if value, handled, err := h.localFenbaseOperation(ctx, runtimeID, operation, raw); handled {
+		return value, true, err
 	}
 	switch operation {
 	case "list", "refresh":
@@ -568,6 +579,19 @@ func (h *fenbaseControl) startSession(ctx context.Context, raw json.RawMessage) 
 	}
 	if agent == launcher.ShellAgent && (model != "" || message != "" || project != "") {
 		return nil, true, &control.Fault{Code: "invalid_params", Message: "Invalid session"}
+	}
+	var preferences map[string]struct {
+		Location string `json:"location"`
+	}
+	if err := link.Call(ctx, "agents.settings", "", nil, &preferences); err != nil {
+		return nil, true, err
+	}
+	if preferences[agent].Location == "local" {
+		if project != "" {
+			return nil, true, &control.Fault{Code: "not_supported", Message: "Project binding is not available for local Fenbase sessions"}
+		}
+		result, err := h.startLocalFenbase(ctx, link, runtimeID, agent, model, message)
+		return result, true, err
 	}
 	createParams := map[string]any{"harness": agent}
 	if model != "" {
