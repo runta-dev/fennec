@@ -43,8 +43,10 @@ let stageEl = null;
 const bodyEl = makeNode('body');
 const sent = [];
 
+let agentsTabOpened = 0;
 const context = vm.createContext({
   window: {
+    openAgentsTab() { agentsTabOpened++; },
     renderSignedOut() {},
     renderAuthorized() {},
     renderLogin() {},
@@ -109,163 +111,37 @@ context.window.renderLogin('', false, false);
 assert.match(nodes['#onboarding-login-btn'].textContent, /sign_in_to_runta/);
 assert.equal(nodes['#onboarding-login-cancel'].hidden, true);
 
-// 2. Signing in transitions into full-screen cloud setup with peeking mascot & progress.
+// 2. Signing in goes straight to the main window (Agents tab) and never enters
+// the blocking full-screen setup stage — even while connecting, failing, or on
+// agents_need_attention.
 context.window.renderAuthorized();
-context.window.renderPreparation({ stage: 'connecting', status: '' });
-assert.equal(stageEl.hidden, false);
-assert.equal(nodes['#onboarding-signin'].hidden, true);
-assert.equal(nodes['#onboarding-setup'].hidden, false);
-assert.equal(nodes['#onboarding-story-title'].textContent, '[[i18n:ui.onboarding_setup_tagline]]');
-assert.notEqual(nodes['#onboarding-story-title'].textContent, '[[i18n:ui.onboarding_signin_tagline]]');
-assert.equal(nodes['#onboarding-bar-fill'].style.width, '62%');
-assert.equal(nodes['#onboarding-stage-text'].hidden, false);
-assert.equal(nodes['#onboarding-stage-text'].textContent, '[[i18n:ui.cloud_setup_no_sign_ins_copied]]');
+assert.equal(agentsTabOpened, 1, 'signing in opens the Agents tab directly');
+assert.equal(stageEl.hidden, true, 'onboarding hides immediately after sign-in');
+assert.equal(bodyEl.classList.contains('is-onboarding'), false);
+for (const prep of [
+  { stage: 'connecting', status: '' },
+  { stage: 'failed', status: 'runtime_preparation_failed' },
+  { stage: 'agents_installed', status: 'agents_need_attention' },
+  { stage: 'offline', status: 'network_offline' },
+  { stage: 'agents_installed', status: 'ready' },
+]) {
+  context.window.renderPreparation(prep);
+  assert.equal(stageEl.hidden, true, `setup stays inline for ${prep.stage}/${prep.status}`);
+  assert.equal(bodyEl.classList.contains('is-onboarding'), false);
+}
 
-// 2a. Setup stage tagline exists in all locales without trailing periods and keeps en-US exact.
+// 2a. Inline setup copy keys exist in all 6 locales with no trailing periods.
 {
   const catalog = JSON.parse(fs.readFileSync('native/macos/UI/translations.json', 'utf8')).messages;
   const locales = [...new Set(Object.values(catalog).flatMap(row => Object.keys(row)))].sort();
   const fullStops = ['.', String.fromCharCode(0x3002), String.fromCharCode(0xff0e)];
   const checkEntry = entry => locales.find(l => !(entry?.[l] || '').trim() || fullStops.some(s => entry[l].trim().endsWith(s))) || null;
-  const entry = catalog['ui.onboarding_setup_tagline'];
-  assert.equal(entry['en-US'], 'Setting up your own cloud computer');
-  assert.equal(checkEntry(entry), null, 'ui.onboarding_setup_tagline covers all locales with no trailing period');
-  assert.equal(checkEntry({ ...entry, 'en-US': 'Setting up your own cloud computer.' }), 'en-US');
+  for (const key of ['ui.onboarding_setup_tagline', 'ui.gs_nothing_synced_yet', 'ui.gs_will_start_when_ready', 'ui.gs_while_waiting_year']) {
+    assert.equal(checkEntry(catalog[key]), null, `${key} covers all locales with no trailing period`);
+  }
 }
 
-// 2b. Error/offline replaces the reassurance line with the actionable status.
-context.window.renderPreparation({ stage: 'failed', status: 'runtime_preparation_failed' });
-assert.equal(nodes['#onboarding-stage-text'].hidden, false);
-assert.equal(nodes['#onboarding-stage-text'].textContent, '[[i18n:ui.environment_preparation_failed]]');
-context.window.renderPreparation({ stage: 'connecting', status: '' });
-assert.equal(nodes['#onboarding-stage-text'].textContent, '[[i18n:ui.cloud_setup_no_sign_ins_copied]]');
-
-// 3. Core workspace readiness (agents_installed) smoothly exits onboarding into main UI.
-context.window.renderPreparation({ stage: 'agents_installed', status: 'ready' });
-assert.equal(nodes['#onboarding-stage-text'].hidden, true);
-assert.equal(stageEl.hidden, true, 'onboarding exits once core cloud workspace is ready');
-assert.equal(bodyEl.classList.contains('is-onboarding'), false);
-
-// 4. With requestAnimationFrame active, pseudo-progress trickles smoothly while waiting,
-// accelerates across real stage breakpoints, never regresses, and sprints to 100% on completion.
-{
-  let rafNow = 1000;
-  let rafQueue = [];
-  const rafNodes = {
-    '#onboarding-signin': makeNode('div'),
-    '#onboarding-setup': makeNode('div'),
-    '#onboarding-logo-hit': makeNode('div'),
-    '#onboarding-env-badge': makeNode('button'),
-    '#onboarding-tagline': makeNode('p'),
-    '#onboarding-login-btn': makeNode('button'),
-    '#onboarding-login-hint': makeNode('p'),
-    '#onboarding-always-on': makeNode('span'),
-    '#onboarding-cloud-caption': makeNode('span'),
-    '#onboarding-term-cmd': makeNode('span'),
-    '#onboarding-story-title': makeNode('strong'),
-    '#onboarding-peek-stage': makeNode('div'),
-    '#onboarding-bar-fill': makeNode('div'),
-    '#onboarding-stage-text': makeNode('span'),
-    '#onboarding-action-btn': makeNode('button')
-  };
-  let rafStage = null;
-  const rafBody = makeNode('body');
-  rafBody.append = el => { rafStage = el; };
-  const rafCtx = vm.createContext({
-    lastBillingPayload: {},
-    window: {
-      renderSignedOut() {},
-      renderAuthorized() {},
-      renderLogin() {},
-      renderPreparation() {},
-      renderPreferences() {},
-      renderDeveloperPreferences() {}
-    },
-    Date: { now: () => rafNow },
-    requestAnimationFrame: fn => { rafQueue.push(fn); return rafQueue.length; },
-    cancelAnimationFrame() {},
-    setTimeout: fn => { fn(); return 1; },
-    clearTimeout() {},
-    setInterval: () => 2,
-    clearInterval() {},
-    document: {
-      hidden: false,
-      body: rafBody,
-      createElement: tag => {
-        const n = makeNode(tag);
-        n.querySelector = s => rafNodes[s] || null;
-        n.querySelectorAll = () => [];
-        return n;
-      }
-    },
-    translate: s => s,
-    send() {}
-  });
-  const stepFrames = (count, dtMs = 50) => {
-    for (let i = 0; i < count; i++) {
-      rafNow += dtMs;
-      const batch = rafQueue.splice(0, rafQueue.length);
-      batch.forEach(fn => fn());
-    }
-  };
-  const parsePct = () => parseFloat(rafNodes['#onboarding-bar-fill'].style.width);
-
-  vm.runInContext(source, rafCtx);
-  rafCtx.window.renderAuthorized();
-  rafCtx.window.renderPreparation({ stage: 'allocating', status: '' });
-  const p0 = parsePct();
-  stepFrames(10, 50); // 0.5s in allocating: catches up past 14% and trickles smoothly
-  const p1 = parsePct();
-  stepFrames(10, 50); // another 0.5s waiting in allocating: keeps trickling without stalling
-  const p2 = parsePct();
-  assert.ok(p1 > p0 && p2 > p1 && p2 < 40, `expected smooth trickle in allocating, got ${p0} -> ${p1} -> ${p2}`);
-
-  // Jump to installing_session_service (floor 80%): should accelerate rapidly!
-  rafCtx.window.renderPreparation({ stage: 'installing_session_service', status: '' });
-  stepFrames(4, 50); // 0.2s burst
-  const p3 = parsePct();
-  assert.ok(p3 - p2 > 25, `expected rapid acceleration toward 80% floor, got ${p2} -> ${p3}`);
-
-  // Complete: sprints all the way to 100% before dismissing onboarding!
-  rafCtx.window.renderPreparation({ stage: 'agents_installed', status: 'ready' });
-  stepFrames(12, 30);
-  assert.equal(rafStage.hidden, true, 'onboarding dismisses after sprinting to 100%');
-}
-
-
-// 5. A returning signed-in user never sees onboarding when the popup loads, even
-// while the daemon re-prepares the runtime in the background; first-time setup
-// on this Mac still shows it.
-for (const completedBefore of [true, false]) {
-  const store = completedBefore ? { 'fennec.cloudSetupCompleted': '1' } : {};
-  const localNodes = {};
-  for (const key of Object.keys(nodes)) localNodes[key] = makeNode('div');
-  let localStage = null;
-  const localBody = makeNode('body');
-  localBody.append = el => { localStage = el; };
-  const ctx = vm.createContext({
-    lastBillingPayload: {},
-    window: { renderSignedOut() {}, renderAuthorized() {}, renderLogin() {}, renderPreparation() {}, renderPreferences() {}, renderDeveloperPreferences() {} },
-    Date,
-    setTimeout: fn => { fn(); return 1; },
-    clearTimeout() {},
-    setInterval: () => 2,
-    clearInterval() {},
-    localStorage: { getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = v; } },
-    document: { body: localBody, createElement: tag => { const n = makeNode(tag); n.querySelector = s => localNodes[s] || null; n.querySelectorAll = () => []; return n; } },
-    translate: s => s,
-    send() {}
-  });
-  vm.runInContext(source, ctx);
-  ctx.window.renderAuthorized();
-  ctx.window.renderPreparation({ stage: 'connecting', status: '' });
-  assert.equal(localStage.hidden, completedBefore, completedBefore ? 'background preparation stays out of full screen' : 'first-time setup shows onboarding');
-  assert.equal(localNodes['#onboarding-signin'].hidden === false && !localStage.hidden, false, 'sign-in splash never flashes for a signed-in user');
-  ctx.window.renderPreparation({ stage: 'agents_installed', status: 'ready' });
-  assert.equal(store['fennec.cloudSetupCompleted'], '1', 'completed setup is remembered');
-}
-
-console.log('PASS full-screen sign-in splash, peeking mascot setup stage, and fast workspace handoff');
+console.log('PASS full-screen sign-in splash and inline post-sign-in setup handoff');
 
 // 6. Existing users updating to this version: the daemon's prepared_before
 // marks setup as done before any background preparation can take over.

@@ -389,6 +389,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
 
     @objc private func toggle() {
         if popup.isVisible || popupPresentationID != nil { popupPresentationID = nil; popup.orderOut(nil); return }
+        pollState()
         if authorized { loadPlan(); resumePlanPolling() }
         refreshAgents()
         if authorized, isOnline { loadRuntimes(); loadMetrics() }
@@ -398,6 +399,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     }
 
     private func showPopupInForeground() {
+        pollState()
         if popup.isVisible {
             popup.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)

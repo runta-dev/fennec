@@ -205,6 +205,7 @@
   const markSetupCompleted = () => { try { localStorage.setItem(setupCompletedKey, '1'); } catch (_) {} };
   let signedInTransition = false;
   let setupDismissedForSession = false;
+  let previewSetup = false;
   let loginMessage = '';
   let loginBusy = false;
   let loginCancellable = false;
@@ -475,6 +476,16 @@
       return;
     }
 
+    if (!previewSetup) {
+      setupDismissedForSession = true;
+      signedInTransition = false;
+      if (finishTimer) { clearTimeout(finishTimer); finishTimer = null; }
+      if (asyncHandoffTimer) { clearTimeout(asyncHandoffTimer); asyncHandoffTimer = null; }
+      if (delayedSetupTimer) { clearTimeout(delayedSetupTimer); delayedSetupTimer = null; }
+      resetProgressBar();
+      stage.classList.remove('is-finishing');
+    }
+
     const billingBlocked = prepState.stage !== 'offline' && !lastBillingPayload?.offline &&
       ['manual', 'payment_failed', 'exhausted', 'plan_exhausted'].includes(lastBillingPayload?.billing_notice);
     if (billingBlocked) {
@@ -687,6 +698,7 @@
     authKnown = true;
     sawSignedOut = true;
     isAuthorized = false;
+    previewSetup = false;
     signedInTransition = false;
     setupDismissedForSession = false;
     prepState = {};
@@ -702,11 +714,11 @@
     authKnown = true;
     sawSignedOut = false;
     isAuthorized = true;
+    previewSetup = false;
     loginCancellable = false;
-    if (wasSignedOut) {
-      signedInTransition = true;
-      setupDismissedForSession = false;
-    }
+    signedInTransition = false;
+    setupDismissedForSession = true;
+    if (wasSignedOut) window.openAgentsTab?.();
     renderOnboarding();
   };
 
@@ -753,16 +765,19 @@
     resetProgressBar();
     if (mode === 'signin') {
       isAuthorized = false;
+      previewSetup = false;
       setupDismissedForSession = false;
       renderOnboarding();
     } else if (mode === 'setup') {
       isAuthorized = true;
+      previewSetup = true;
       signedInTransition = true;
       setupDismissedForSession = false;
       prepState = { stage: 'connecting', status: '' };
       renderOnboarding();
     } else if (mode === 'failed' || mode === 'billing') {
       isAuthorized = true;
+      previewSetup = true;
       signedInTransition = true;
       setupDismissedForSession = false;
       prepState = { stage: 'failed', status: mode === 'billing' ? 'billing_restricted' : 'runtime_preparation_failed' };

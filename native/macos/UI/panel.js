@@ -662,8 +662,9 @@ window.renderAgents = agents => {
       const route = routeResults.get(configAgent);
       const toggle = detail.querySelector('.switch');
       const enabled = selectedAgents.has(agent.id);
+      const cloudReady = window.fennecCloudSetupReady === true;
       toggle.setAttribute('aria-checked', String(enabled));
-      toggle.disabled = takeoverChanging || (!fenbase && !takeoverSelectionKnown && !enabled) || !agent.cloudSupported || (agent.id === 'codex-desktop' && !enabled && !agent.installed);
+      toggle.disabled = takeoverChanging || (!fenbase && !cloudReady) || (!fenbase && !takeoverSelectionKnown && !enabled) || !agent.cloudSupported || (agent.id === 'codex-desktop' && !enabled && !agent.installed);
       toggle.onclick = () => { if (fenbase) { toggle.disabled = true; send('fenbase-agent-location:' + JSON.stringify({agent:agent.id,location:enabled?'local':'cloud'})); } else window.toggleAgentRunInCloud(agent); };
       if (enabled) {
         state.textContent = "[[i18n:ui.cloud_computer]]";
@@ -1177,6 +1178,7 @@ window.renderSignedOut = () => {
   document.querySelector('#app-footer').hidden = true;
   window.resetAgentLogin?.();
   authorized = false;
+  window.fennecCloudSetupReady = false;
   window.syncTelemetryID?.();
   window.renderPairingAvailable?.(false);
   sessionListConnecting = true;
@@ -1409,7 +1411,13 @@ window.renderPreparation = state => {
   const previousStage = window.fennecPreparationStage || '';
   window.fennecPreparationStage = state.stage || '';
   if (lastBillingPayload) window.renderCreditNotice?.(lastBillingPayload);
-  const sessionServiceReady = state.session_service_ready === 'true';
+  const sessionServiceReady = state.session_service_ready === 'true' || state.session_service_ready === true;
+  const prepFailed = ['failed', 'offline', 'disabled', 'credentials_required', 'unreachable'].includes(state.stage)
+    || state.status === 'agents_need_attention';
+  const nextCloudReady = !prepFailed && !['allocating', 'starting'].includes(state.stage) && sessionServiceReady;
+  const prevCloudReady = window.fennecCloudSetupReady === true;
+  window.fennecCloudSetupReady = nextCloudReady;
+  if (nextCloudReady !== prevCloudReady && typeof window.renderAgents === 'function') window.renderAgents(detectedAgents);
   sessionListConnecting = !sessionServiceReady && !['agents_installed', 'disabled'].includes(state.stage);
   document.querySelector('#runtime-panel').hidden = !authorized || state.stage === 'disabled' || (sessionListConnecting && visibleSessionCount === 0);
   const panel = document.querySelector('#preparation');
