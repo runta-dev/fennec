@@ -494,7 +494,11 @@ func (h *fenbaseControl) call(ctx context.Context, raw json.RawMessage) (any, er
 	callCtx, cancel := h.operationContext(ctx, runCtx, 65*time.Second)
 	defer cancel()
 	if params.Operation == "magpie.providers" {
-		return h.providers(callCtx, runCtx, link, params.Params)
+		result, err := h.providers(callCtx, runCtx, link, params.Params)
+		if err != nil {
+			return nil, providerFault(err)
+		}
+		return result, nil
 	}
 	var result json.RawMessage
 	if err := link.Call(callCtx, params.Operation, params.Session, input, &result); err != nil {

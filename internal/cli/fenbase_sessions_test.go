@@ -147,6 +147,14 @@ func TestFenbaseControlSessionsRoundTrip(t *testing.T) {
 	h.reload()
 	defer h.replace(nil, "")
 
+	// Fenbase provider failures must use the same visible fault as the
+	// resident Providers flow, rather than the generic control fallback.
+	_, providerErr := h.call(ctx, json.RawMessage(`{"op":"magpie.providers","params":{"method":"GET","path":"/api/signin/export"}}`))
+	var providerFailure *control.Fault
+	if !asControlFault(providerErr, &providerFailure) || providerFailure.Code != "provider_failed" || providerFailure.Message != "unsupported provider operation" {
+		t.Fatalf("provider fault: %v", providerErr)
+	}
+
 	// Without explicit backend:"fenbase", Fenbase handlers return handled=false
 	// so normal sessions stay on the legacy Runta backend.
 	if _, handled, err := h.handleSession(ctx, "list", json.RawMessage(`{}`)); handled || err != nil {
