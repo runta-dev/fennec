@@ -476,9 +476,9 @@ func cardState(t *testing.T, r wrapped.Report) string {
 	return notesState(r)
 }
 
-// The optional consent: only y or yes asks; n, Enter, end of input, no
-// terminal, --yes alone and --json never ask, never start an agent and
-// omit the greeting card from the deck.
+// The optional consent: Enter, y or yes asks; n, no, anything else, end
+// of input, no terminal, --yes alone and --json never ask, never start an
+// agent and omit the greeting card from the deck.
 func TestWrappedAskConsentPaths(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
@@ -490,8 +490,9 @@ func TestWrappedAskConsentPaths(t *testing.T) {
 	}{
 		{"y", nil, "y\ny\n", true, true, true},
 		{"yes after Enter", nil, "\nYES\n", true, true, true},
+		{"Enter", nil, "y\n\n", true, true, true},
 		{"n", nil, "y\nn\n", true, false, true},
-		{"Enter", nil, "y\n\n", true, false, true},
+		{"no", nil, "y\nno\n", true, false, true},
 		{"end of input", nil, "y\n", true, false, true},
 		{"anything else", nil, "y\nsure\n", true, false, true},
 		{"--yes alone in a terminal", []string{"--yes"}, "y\n", true, false, false},
@@ -544,7 +545,7 @@ func TestWrappedAskConsentPaths(t *testing.T) {
 
 // The optional question prints the panel's exact lines from the one copy
 // source, after the required item's. The AskPrompt is display-quoted and
-// the [y/N] question is last.
+// the [Y/n] question is last.
 func TestWrappedAskConsentCopy(t *testing.T) {
 	f := newAskFake(t, "y\nn\n", true)
 	if err := runWrapped([]string{"--no-open"}, f.io); err != nil {
@@ -559,8 +560,11 @@ func TestWrappedAskConsentCopy(t *testing.T) {
 	if !strings.HasPrefix(f.stderr.String(), want) {
 		t.Fatalf("consent =\n%s\nwant prefix\n%s", f.stderr.String(), want)
 	}
-	if got := strings.Count(f.stderr.String(), "[y/N]"); got != 1 {
-		t.Fatalf("[y/N] shown %d times, want once:\n%s", got, f.stderr.String())
+	if got := strings.Count(f.stderr.String(), "[Y/n]"); got != 2 {
+		t.Fatalf("[Y/n] shown %d times, want twice:\n%s", got, f.stderr.String())
+	}
+	if strings.Contains(f.stderr.String(), "[y/N]") {
+		t.Fatalf("stale [y/N] shown:\n%s", f.stderr.String())
 	}
 	for _, line := range []string{wrapped.AskCost} {
 		if !strings.Contains(f.stderr.String(), line+"\n") {
@@ -570,7 +574,7 @@ func TestWrappedAskConsentCopy(t *testing.T) {
 }
 
 // TestWrappedAskConsentOrderAndQuotedPrompt asserts the CLI prints the
-// explanation before the [y/N] question, wraps AskPrompt in display-only
+// explanation before the [Y/n] question, wraps AskPrompt in display-only
 // double quotes, and leaves the prompt sent to agents unquoted.
 func TestWrappedAskConsentOrderAndQuotedPrompt(t *testing.T) {
 	var buf bytes.Buffer
@@ -777,7 +781,7 @@ func TestWrappedAskSkipReasons(t *testing.T) {
 }
 
 // TestWrappedAskSkipsQuestionWithoutAskableCLI: with no askable CLI the
-// [y/N] question is omitted and the greeting card is dropped (no install hint).
+// [Y/n] question is omitted and the greeting card is dropped (no install hint).
 func TestWrappedAskSkipsQuestionWithoutAskableCLI(t *testing.T) {
 	f := newAskFake(t, "y\ny\n", true)
 	f.io.resolveAgent = func(string) bool { return false }
@@ -804,7 +808,7 @@ func TestWrappedAskSkipsQuestionWithoutAskableCLI(t *testing.T) {
 	}
 }
 
-// TestWrappedAskQuestionsWhenOneAskableCLIPresent keeps the [y/N] question
+// TestWrappedAskQuestionsWhenOneAskableCLIPresent keeps the [Y/n] question
 // when at least one askable CLI resolves.
 func TestWrappedAskQuestionsWhenOneAskableCLIPresent(t *testing.T) {
 	f := newAskFake(t, "y\nn\n", true)

@@ -5,7 +5,7 @@
 // collapsed Details disclosure holding the stats paragraph and the per-agent
 // paths). Every state keeps its action buttons in a footer outside the
 // scrolling body, so they stay visible when a disclosure expands. The optional ask item
-// starts unchecked every time and exists only while an askable CLI is present
+// starts checked when askable and exists only while an askable CLI is present
 // (otherwise the dialog says nothing about asking). Its prompt hides behind a
 // "See the prompt" disclosure. Opening keeps the dialog in a loading state
 // (stage copy plus a Step line) until the page opens or an error lands.
@@ -94,7 +94,7 @@
             '</details></div>' +
         '</div>' +
         '<div class="wrapped-item" data-item="ask">' +
-          '<input type="checkbox" class="wrapped-ask" id="wrapped-ask">' +
+          '<input type="checkbox" class="wrapped-ask" id="wrapped-ask" checked>' +
           '<span class="wrapped-lines">' +
             '<label class="wrapped-ask-label" for="wrapped-ask"></label>' +
             '<span class="wrapped-ask-sub"></span>' +
@@ -143,6 +143,7 @@
   const errorPane = dialog.querySelector('[data-pane="error"]');
   const askItem = dialog.querySelector('[data-item="ask"]');
   const askBox = dialog.querySelector('.wrapped-ask');
+  askBox.checked = askable;
   const openBtn = dialog.querySelector('.wrapped-open');
   const laterBtn = dialog.querySelector('.wrapped-later');
   const errorLaterBtn = dialog.querySelector('.wrapped-error-later');
@@ -229,11 +230,14 @@
   // The whole ask block exists only when an askable CLI is here; otherwise
   // nothing about asking shows, and Open sends ask_agents:false.
   function drawAsk() {
+    const wasDisabled = askBox.disabled;
     askItem.hidden = !askable;
     askBox.disabled = !askable;
     if (!askable) {
       askBox.checked = false;
       setPromptOpen(false);
+    } else if (wasDisabled) {
+      askBox.checked = true;
     }
   }
 
@@ -345,7 +349,7 @@
       if (!dialog.open && typeof dialog.showModal === 'function') dialog.showModal();
       return;
     }
-    askBox.checked = false;
+    askBox.checked = askable;
     setPromptOpen(false);
     setDetailsOpen(false);
     regenerating = false;
@@ -426,14 +430,14 @@
   openBtn.onclick = beginOpen;
   laterBtn.onclick = () => {
     if (opening) return;
-    askBox.checked = false;
+    askBox.checked = askable;
     forgetRegenerated();
     dialog.close();
   };
   if (typeof dialog.addEventListener === 'function') dialog.addEventListener('close', forgetRegenerated);
   errorLaterBtn.onclick = () => {
     opening = false;
-    askBox.checked = false;
+    askBox.checked = askable;
     setDialogState('consent');
     dialog.close();
   };
@@ -465,7 +469,7 @@
     ready = null;
     regenerating = true;
     refreshing = true;
-    askBox.checked = false;
+    askBox.checked = askable;
     setPromptOpen(false);
     setDetailsOpen(false);
     drawAsk();
@@ -474,7 +478,7 @@
   };
   closeBtn.onclick = () => {
     reopening = false;
-    askBox.checked = false;
+    askBox.checked = askable;
     setDialogState(ready ? 'success' : 'consent');
     if (dialog.open) dialog.close();
   };
@@ -532,7 +536,7 @@
     if (status.state === 'done') {
       opening = false;
       stopWit();
-      askBox.checked = false;
+      askBox.checked = askable;
       ready = (status.result && status.result.path) ? { path: status.result.path, generated_at: new Date().toISOString() } : { path: '', generated_at: '' };
       regenerating = false;
       regeneratedPath = '';

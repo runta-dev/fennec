@@ -50,7 +50,7 @@ func TestCopyScriptMatches(t *testing.T) {
 	}
 	// The desktop dialog never carries the terminal's question or cost line,
 	// removed ready-dialog keys, or an em-dash in its strings.
-	for _, s := range []string{AskQuestion, AskCost, "[y/N]", "askable", "ask_unavailable", `"open_again"`, `"done"`, "—"} {
+	for _, s := range []string{AskQuestion, AskCost, "[y/N]", "[Y/n]", "askable", "ask_unavailable", `"open_again"`, `"done"`, "—"} {
 		if strings.Contains(string(want), s) {
 			t.Errorf("copy file carries disallowed text %q", s)
 		}
