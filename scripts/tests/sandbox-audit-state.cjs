@@ -202,3 +202,70 @@ assert.ok(allowedRow.children[0].children[1].children[2].children[0].textContent
 context.window.renderAuditLog({ summary: { total_7d: 1, blocked_7d: 0, retention_days: 7 }, entries: [{ id: 'u1', kind: 'exec', command: 'git push --force', decision: 'user_allowed', blocked: false }] });
 assert.ok(nodes['#audit-list'].children[0].children[0].children[1].children[1].children[0].textContent.startsWith('audit_decision_user_allowed'));
 console.log('PASS escalation reasons and Allow after auto-review refusal');
+
+// Grouped consecutive repeats show count + time range and expand to list individual times.
+const day1Start = new Date(2026, 11, 8, 6, 17, 4).getTime();
+const day1Mid = new Date(2026, 11, 8, 7, 22, 18).getTime();
+const day1End = new Date(2026, 11, 8, 9, 3, 42).getTime();
+const multiStart = new Date(2026, 11, 7, 23, 50, 10).getTime();
+const multiEnd = new Date(2026, 11, 8, 0, 15, 22).getTime();
+context.window.renderAuditLog({
+  summary: { total_7d: 25, today_count: 0, blocked_7d: 0, retention_days: 7 },
+  entries: [
+    {
+      id: 'g1',
+      timestamp_ms: day1End,
+      first_timestamp_ms: day1Start,
+      timestamps_ms: [day1End, day1Mid, day1Start],
+      count: 20,
+      kind: 'exec',
+      command: 'ChatGPT desktop tool node_repl',
+      sandbox_mode: 'full',
+      decision: 'chatgpt_cloud',
+      blocked: false
+    },
+    {
+      id: 'g2',
+      timestamp_ms: multiEnd,
+      first_timestamp_ms: multiStart,
+      timestamps_ms: [multiEnd, multiStart],
+      count: 2,
+      kind: 'exec',
+      command: 'git status',
+      sandbox_mode: 'workspace',
+      decision: 'auto_sandbox',
+      blocked: false
+    }
+  ]
+});
+const groupedRow = nodes['#audit-list'].children[0];
+const groupedHead = groupedRow.children[0];
+assert.equal(groupedHead.tag, 'button', 'grouped row is expandable even when command is short');
+assert.equal(groupedHead.getAttribute('aria-expanded'), 'false');
+const groupedTop = groupedHead.children[1].children[0];
+const timing = groupedTop.children[1];
+assert.equal(timing.className, 'audit-entry-timing');
+assert.equal(timing.children[0].textContent, '\u00d720');
+assert.equal(timing.children[1].textContent, '\u00b7');
+assert.equal(timing.children[2].textContent, '12-08 06:17\u201309:03');
+
+// Multi-day range shows both dates.
+const multiTiming = nodes['#audit-list'].children[1].children[0].children[1].children[0].children[1];
+assert.equal(multiTiming.children[0].textContent, '\u00d72');
+assert.equal(multiTiming.children[2].textContent, '12-07 23:50\u201312-08 00:15');
+
+// Clicking the grouped row expands individual occurrence timestamps plus overflow count.
+groupedHead.onclick();
+const openedRow = nodes['#audit-list'].children[0];
+assert.equal(openedRow.children[0].getAttribute('aria-expanded'), 'true');
+const openedBody = openedRow.children[0].children[1];
+const details = openedBody.children[2];
+assert.equal(details.className, 'audit-occurrences');
+assert.deepEqual(details.children[0].children.map(n => n.textContent), ['09:03:42', '07:22:18', '06:17:04']);
+assert.equal(details.children[1].className, 'audit-occurrences-more');
+assert.ok(details.children[1].textContent.includes('17') || details.children[1].textContent === 'audit_group_more');
+
+// Clicking again collapses it.
+openedRow.children[0].onclick();
+assert.equal(nodes['#audit-list'].children[0].children[0].children[1].children.length, 2);
+console.log('PASS grouped audit rows time range and expandable occurrences');

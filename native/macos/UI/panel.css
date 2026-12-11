@@ -591,6 +591,8 @@ nav button{padding:3px 7px}
 .audit-entry-head{width:100%;display:flex;align-items:flex-start;gap:9px;padding:9px 0;border:0;border-radius:0;background:transparent;text-align:left}
 .audit-entry-head.is-expandable{cursor:pointer}
 .audit-entry-head.is-expandable:hover{background:transparent;filter:none}
+.audit-entry-head.is-expandable:hover .audit-chevron{color:var(--text)}
+.audit-entry-head.is-expandable:active{opacity:.76}
 .audit-status-icon{width:16px;height:16px;flex:0 0 16px;margin-top:1px;color:#4f9a65}
 .audit-status-icon.is-blocked{color:#d26b27}
 :root[data-theme=dark] .audit-status-icon{color:#6dbe84}
@@ -601,8 +603,19 @@ nav button{padding:3px 7px}
 .audit-command{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:11.5px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--text)}
 .audit-command.is-expanded{white-space:pre-wrap;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;line-height:1.45}
 .audit-action-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;font-weight:500;color:var(--text)}
+.audit-entry-timing{flex:none;display:inline-flex;align-items:center;gap:4px}
 .audit-time{flex:none;font-size:10.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.audit-time-sep{flex:none;font-size:10.5px;color:var(--muted);opacity:.7}
 .audit-repeat{flex:none;font-size:10.5px;font-weight:500;color:var(--muted);font-variant-numeric:tabular-nums}
+.audit-chevron{flex:none;display:inline-flex;align-items:center;justify-content:center;width:12px;height:12px;margin-left:1px;color:var(--muted);transition:transform .18s ease,color .12s ease}
+.audit-chevron svg{display:block;width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.audit-chevron.is-open{transform:rotate(90deg)}
+@media(prefers-reduced-motion:reduce){.audit-chevron{transition:none}}
+.audit-occurrences{margin-top:6px;padding-top:6px;border-top:1px solid var(--line)}
+.audit-occurrence-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(62px,1fr));gap:4px 8px;max-height:132px;overflow-y:auto}
+.audit-occurrence-list.is-multiday{grid-template-columns:repeat(auto-fill,minmax(102px,1fr))}
+.audit-occurrence-time{font:10.5px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.audit-occurrences-more{margin-top:5px;font-size:10.5px;color:var(--muted)}
 .audit-entry-meta{display:flex;align-items:center;gap:6px;min-width:0}
 .audit-meta-text{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;color:var(--muted)}
 .audit-entry.is-blocked .audit-meta-text{color:#b06014}

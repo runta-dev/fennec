@@ -4819,6 +4819,14 @@
       "zh-CN": "完全访问模式下已拦截",
       "zh-TW": "完全存取模式下已攔截"
     },
+    "ui.audit_group_more": {
+      "en-GB": "+{count} earlier",
+      "en-US": "+{count} earlier",
+      "ja": "ほか {count} 件（以前）",
+      "ko": "이전 기록 {count}건 더",
+      "zh-CN": "另有 {count} 条更早记录",
+      "zh-TW": "另有 {count} 筆較早記錄"
+    },
     "ui.permission_menu_title": {
       "en-GB": "How should agent actions be approved?",
       "en-US": "How should agent actions be approved?",

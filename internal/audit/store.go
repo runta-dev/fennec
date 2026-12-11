@@ -19,10 +19,11 @@ import (
 )
 
 const (
-	RetentionDays   = 7
-	MaxDailyBytes   = 32 << 20 // 32 MiB per daily shard cap
-	DefaultPageSize = 100
-	MaxPageSize     = 500
+	RetentionDays      = 7
+	MaxDailyBytes      = 32 << 20 // 32 MiB per daily shard cap
+	DefaultPageSize    = 100
+	MaxPageSize        = 500
+	MaxGroupTimestamps = 50
 )
 
 // Entry represents one audited edge action executed or blocked on this Mac.
@@ -48,8 +49,13 @@ type Entry struct {
 	Grant     string   `json:"grant,omitempty"`
 	GrantKeys []string `json:"grant_keys,omitempty"`
 	Allowed   bool     `json:"allowed,omitempty"`
-	// Count is set on query results when repeats were grouped into this row.
+	// Count is set on query results when adjacent repeats were grouped into this row.
 	Count int `json:"count,omitempty"`
+	// FirstTimestampMS is the earliest timestamp in a grouped row (Count > 1).
+	FirstTimestampMS int64 `json:"first_timestamp_ms,omitempty"`
+	// TimestampsMS holds individual occurrence timestamps (newest first, capped at
+	// MaxGroupTimestamps) for a grouped row so the UI can expand and list them.
+	TimestampsMS []int64 `json:"timestamps_ms,omitempty"`
 }
 
 // connectivityProbe reports a successful no-op command such as `true`,
@@ -66,11 +72,9 @@ func connectivityProbe(e Entry) bool {
 	return false
 }
 
-// RepeatWindow groups back-to-back identical activity (for example ChatGPT
-// starting the same desktop tool for each conversation) into one row. The
-// log itself keeps every entry.
-const RepeatWindow = 10 * time.Minute
-
+// sameActivity reports whether two adjacent audit entries represent the same
+// action, target, permission mode, and outcome so Query can fold consecutive
+// repeats into one display row without altering the underlying JSONL log.
 func sameActivity(a, b Entry) bool {
 	return a.Kind == b.Kind && a.Command == b.Command && a.Workdir == b.Workdir && a.SandboxMode == b.SandboxMode && a.Decision == b.Decision && a.Blocked == b.Blocked && a.Reason == b.Reason && a.Grant == b.Grant
 }
@@ -252,6 +256,9 @@ func (s *Store) Record(e Entry) error {
 	e.Detail = Redact(e.Detail, 384)
 	e.Reason = Redact(e.Reason, 384)
 	e.Allowed = false
+	e.Count = 0
+	e.FirstTimestampMS = 0
+	e.TimestampsMS = nil
 	if e.Decision == "user_denied" || e.Decision == "sandbox_blocked" {
 		e.Blocked = true
 	}
@@ -368,8 +375,9 @@ func (s *Store) Query(opts QueryOptions) (QueryResult, error) {
 		}
 	}
 	sort.Sort(sort.Reverse(sort.StringSlice(shards)))
-	// oldest[i] is the earliest timestamp folded into res.Entries[i].
-	var oldest []int64
+	// closedLast becomes true once limit rows are filled and a non-matching
+	// entry follows the last row, so older shards cannot fold into it.
+	closedLast := false
 
 	if s.shards == nil {
 		s.shards = map[string]shardStats{}
@@ -385,12 +393,9 @@ func (s *Store) Query(opts QueryOptions) (QueryResult, error) {
 		}
 		stats, cached := s.shards[name]
 		cached = cached && stats.size == info.Size() && stats.mtime == info.ModTime().UnixNano()
-		// Entries are needed while rows are missing, or while this day's
-		// newest entry could still fold into the last row.
-		needEntries := !opts.SummaryOnly && len(res.Entries) < limit
-		if n := len(res.Entries); !opts.SummaryOnly && !needEntries && n > 0 && (!cached || oldest[n-1]-stats.latestMS <= RepeatWindow.Milliseconds()) {
-			needEntries = true
-		}
+		// Entries are needed while rows are missing, or while an older shard
+		// could still fold consecutive repeats into the last row.
+		needEntries := !opts.SummaryOnly && (len(res.Entries) < limit || (len(res.Entries) > 0 && !closedLast))
 		var dayEntries []Entry
 		grown := !cached && !needEntries && stats.file != nil && os.SameFile(stats.file, info) && info.Size() > stats.read
 		if grown {
@@ -427,18 +432,33 @@ func (s *Store) Query(opts QueryOptions) (QueryResult, error) {
 			if !matchFilter(e, filter) {
 				continue
 			}
-			// Newest first: fold an older repeat into the row above it.
-			if n := len(res.Entries); n > 0 && sameActivity(res.Entries[n-1], e) && oldest[n-1]-e.TimestampMS <= RepeatWindow.Milliseconds() {
-				res.Entries[n-1].Count++
-				oldest[n-1] = e.TimestampMS
+			// Newest first: fold an adjacent older repeat into the row above it.
+			if n := len(res.Entries); n > 0 && sameActivity(res.Entries[n-1], e) {
+				top := &res.Entries[n-1]
+				if top.Count == 1 {
+					top.FirstTimestampMS = top.TimestampMS
+					top.TimestampsMS = []int64{top.TimestampMS}
+				}
+				top.Count++
+				if e.TimestampMS > 0 && (top.FirstTimestampMS == 0 || e.TimestampMS < top.FirstTimestampMS) {
+					top.FirstTimestampMS = e.TimestampMS
+				}
+				if e.TimestampMS > top.TimestampMS {
+					top.TimestampMS = e.TimestampMS
+				}
+				if len(top.TimestampsMS) < MaxGroupTimestamps {
+					top.TimestampsMS = append(top.TimestampsMS, e.TimestampMS)
+				}
 				continue
 			}
 			if len(res.Entries) >= limit {
+				closedLast = true
 				break
 			}
 			e.Count = 1
+			e.FirstTimestampMS = 0
+			e.TimestampsMS = nil
 			res.Entries = append(res.Entries, e)
-			oldest = append(oldest, e.TimestampMS)
 		}
 	}
 	for name := range s.shards {

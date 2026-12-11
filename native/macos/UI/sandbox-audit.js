@@ -28,6 +28,27 @@
     return value;
   }
 
+  function pad2(n) {
+    return String(n).padStart(2, '0');
+  }
+
+  function sameLocalDay(aMs, bMs) {
+    const a = new Date(aMs);
+    const b = new Date(bMs);
+    return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+  }
+
+  function formatClock(ms, withSeconds = false) {
+    const d = new Date(ms);
+    const base = pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+    return withSeconds ? base + ':' + pad2(d.getSeconds()) : base;
+  }
+
+  function formatDateClock(ms, withSeconds = false) {
+    const d = new Date(ms);
+    return pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) + ' ' + formatClock(ms, withSeconds);
+  }
+
   function formatTimestamp(ms) {
     const ts = Number(ms || 0);
     if (!ts) return '';
@@ -36,12 +57,36 @@
     if (diffSec < 60) return diffSec <= 5 ? 'now' : diffSec + 's';
     if (diffSec < 3600) return Math.floor(diffSec / 60) + 'm';
     if (diffSec < 86400) return Math.floor(diffSec / 3600) + 'h';
-    const d = new Date(ts);
-    const mm = String(d.getMonth() + 1).padStart(2, '0');
-    const dd = String(d.getDate()).padStart(2, '0');
-    const hh = String(d.getHours()).padStart(2, '0');
-    const min = String(d.getMinutes()).padStart(2, '0');
-    return mm + '-' + dd + ' ' + hh + ':' + min;
+    return formatDateClock(ts);
+  }
+
+  function formatEntryTime(entry, repeats) {
+    const lastMs = Number(entry.timestamp_ms || 0);
+    if (!lastMs) return '';
+    const firstMs = Number(entry.first_timestamp_ms || 0);
+    if (repeats <= 1 || !firstMs || firstMs >= lastMs) {
+      return formatTimestamp(lastMs);
+    }
+    const now = Date.now();
+    if (sameLocalDay(firstMs, lastMs)) {
+      const startClock = formatClock(firstMs);
+      const endClock = formatClock(lastMs);
+      if (startClock === endClock) return formatTimestamp(lastMs);
+      if (sameLocalDay(lastMs, now)) return startClock + '\u2013' + endClock;
+      const d = new Date(lastMs);
+      return pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) + ' ' + startClock + '\u2013' + endClock;
+    }
+    return formatDateClock(firstMs) + '\u2013' + formatDateClock(lastMs);
+  }
+
+  function occurrenceTimestamps(entry) {
+    if (Array.isArray(entry.timestamps_ms) && entry.timestamps_ms.length > 0) {
+      return entry.timestamps_ms.map(v => Number(v || 0)).filter(Boolean);
+    }
+    const lastMs = Number(entry.timestamp_ms || 0);
+    const firstMs = Number(entry.first_timestamp_ms || 0);
+    if (lastMs && firstMs && firstMs !== lastMs) return [lastMs, firstMs];
+    return lastMs ? [lastMs] : [];
   }
 
   function cleanCommandDisplay(entry) {
@@ -166,7 +211,9 @@
       const blocked = !overruled && Boolean(entry.blocked || entry.decision === 'sandbox_blocked' || entry.decision === 'user_denied');
       const titleInfo = cleanCommandDisplay(entry);
       const reasonText = String(entry.reason || '').replace(/\[REDACTED\]/g, '••••').trim();
-      const canExpand = (titleInfo.code && titleInfo.text.length > 44) || reasonText.length > 56;
+      const repeats = Number(entry.count || 1);
+      const hasGroup = repeats > 1;
+      const canExpand = hasGroup || (titleInfo.code && titleInfo.text.length > 44) || reasonText.length > 56;
       const isExpanded = canExpand && expandedIds.has(id);
 
       const item = document.createElement('div');
@@ -196,17 +243,32 @@
       cmd.textContent = titleInfo.text;
       const timeEl = document.createElement('span');
       timeEl.className = 'audit-time';
-      timeEl.textContent = formatTimestamp(entry.timestamp_ms);
+      timeEl.textContent = formatEntryTime(entry, repeats);
       top.append(cmd);
-      // Back-to-back repeats arrive grouped from the store; show how many as quiet metadata.
-      const repeats = Number(entry.count || 1);
-      if (repeats > 1) {
+      // Adjacent identical events arrive grouped from the store; show count and time range.
+      if (hasGroup) {
+        const timing = document.createElement('span');
+        timing.className = 'audit-entry-timing';
         const countEl = document.createElement('span');
         countEl.className = 'audit-repeat';
         countEl.textContent = '\u00d7' + repeats;
-        top.append(countEl);
+        timing.append(countEl);
+        if (timeEl.textContent) {
+          const sep = document.createElement('span');
+          sep.className = 'audit-time-sep';
+          sep.setAttribute('aria-hidden', 'true');
+          sep.textContent = '\u00b7';
+          timing.append(sep, timeEl);
+        }
+        const chevron = document.createElement('span');
+        chevron.className = 'audit-chevron' + (isExpanded ? ' is-open' : '');
+        chevron.setAttribute('aria-hidden', 'true');
+        chevron.innerHTML = '<svg viewBox="0 0 14 14"><path d="M5.2 3.6 8.8 7 5.2 10.4"/></svg>';
+        timing.append(chevron);
+        top.append(timing);
+      } else {
+        top.append(timeEl);
       }
-      top.append(timeEl);
 
       const meta = document.createElement('div');
       meta.className = 'audit-entry-meta';
@@ -240,6 +302,31 @@
         body.append(reasonRow);
       }
       body.append(meta);
+      if (isExpanded && hasGroup) {
+        const times = occurrenceTimestamps(entry);
+        if (times.length > 0) {
+          const spanDays = times.some(ts => !sameLocalDay(ts, times[0]));
+          const details = document.createElement('div');
+          details.className = 'audit-occurrences';
+          const list = document.createElement('div');
+          list.className = 'audit-occurrence-list' + (spanDays ? ' is-multiday' : '');
+          for (const ts of times) {
+            const stamp = document.createElement('span');
+            stamp.className = 'audit-occurrence-time';
+            stamp.textContent = spanDays ? formatDateClock(ts, true) : formatClock(ts, true);
+            list.append(stamp);
+          }
+          details.append(list);
+          const extra = repeats - times.length;
+          if (extra > 0) {
+            const more = document.createElement('div');
+            more.className = 'audit-occurrences-more';
+            more.textContent = t('[[i18n:ui.audit_group_more]]').replace('{count}', String(extra));
+            details.append(more);
+          }
+          body.append(details);
+        }
+      }
       head.append(statusIcon, body);
       if (canExpand) {
         head.onclick = () => {

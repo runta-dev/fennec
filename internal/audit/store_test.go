@@ -85,10 +85,12 @@ func TestStoreRolling7DayRetentionRedactionAndFiltering(t *testing.T) {
 	}
 }
 
-// ChatGPT starts the same desktop tool for every conversation; back-to-back
-// repeats show as one row with a count, while the log keeps every entry.
+// ChatGPT starts the same desktop tool for every conversation; adjacent
+// identical events fold into one row with total count, time range, and
+// occurrence timestamps regardless of gap, while interleaved events stay
+// separate and the JSONL log keeps every raw entry unchanged.
 func TestQueryGroupsRepeatedActivity(t *testing.T) {
-	base := time.Date(2026, 11, 13, 10, 0, 0, 0, time.UTC)
+	base := time.Date(2026, 11, 13, 6, 17, 0, 0, time.UTC)
 	now := base
 	store := NewStore(t.TempDir())
 	store.Now = func() time.Time { return now }
@@ -102,10 +104,10 @@ func TestQueryGroupsRepeatedActivity(t *testing.T) {
 	}
 	record(0, tool)
 	record(time.Minute, tool)
-	record(2*time.Minute, tool)
-	record(3*time.Minute, Entry{Kind: "sftp", Command: "sftp", SandboxMode: "workspace", Decision: "auto_sandbox"})
-	record(4*time.Minute, tool)
-	record(30*time.Minute, tool) // beyond the repeat window
+	record(45*time.Minute, tool)
+	record(46*time.Minute, Entry{Kind: "sftp", Command: "sftp", SandboxMode: "workspace", Decision: "auto_sandbox"})
+	record(50*time.Minute, tool)
+	record(3*time.Hour, tool) // hours later, still adjacent to the previous tool entry
 	result, err := store.Query(QueryOptions{})
 	if err != nil {
 		t.Fatal(err)
@@ -114,21 +116,94 @@ func TestQueryGroupsRepeatedActivity(t *testing.T) {
 	for _, e := range result.Entries {
 		counts = append(counts, e.Count)
 	}
-	if len(counts) != 4 || counts[0] != 1 || counts[1] != 1 || counts[2] != 1 || counts[3] != 3 {
-		t.Fatalf("rows %v, want [1 1 1 3]", counts)
+	if len(counts) != 3 || counts[0] != 2 || counts[1] != 1 || counts[2] != 3 {
+		t.Fatalf("rows %v, want [2 1 3]", counts)
 	}
-	if result.Entries[3].TimestampMS != base.Add(2*time.Minute).UnixMilli() {
-		t.Fatal("grouped row must show the latest time")
+	// Newest group: 50m and 3h merged across a >2h gap.
+	if result.Entries[0].TimestampMS != base.Add(3*time.Hour).UnixMilli() {
+		t.Fatal("newest grouped row must show the latest time")
+	}
+	if result.Entries[0].FirstTimestampMS != base.Add(50*time.Minute).UnixMilli() {
+		t.Fatalf("newest grouped row first_timestamp_ms %d, want %d", result.Entries[0].FirstTimestampMS, base.Add(50*time.Minute).UnixMilli())
+	}
+	wantNewestTimes := []int64{base.Add(3 * time.Hour).UnixMilli(), base.Add(50 * time.Minute).UnixMilli()}
+	if !reflect.DeepEqual(result.Entries[0].TimestampsMS, wantNewestTimes) {
+		t.Fatalf("newest grouped row timestamps_ms %v, want %v", result.Entries[0].TimestampsMS, wantNewestTimes)
+	}
+	// Interleaved sftp row is ungrouped.
+	if result.Entries[1].FirstTimestampMS != 0 || len(result.Entries[1].TimestampsMS) != 0 {
+		t.Fatalf("single row must omit group timestamps: %+v", result.Entries[1])
+	}
+	// Older group: 0m, 1m, 45m merged without merging across sftp.
+	if result.Entries[2].TimestampMS != base.Add(45*time.Minute).UnixMilli() || result.Entries[2].FirstTimestampMS != base.UnixMilli() {
+		t.Fatalf("older grouped row range %d..%d, want %d..%d", result.Entries[2].FirstTimestampMS, result.Entries[2].TimestampMS, base.UnixMilli(), base.Add(45*time.Minute).UnixMilli())
 	}
 	if result.Summary.Total7d != 6 {
 		t.Fatalf("summary counts every entry, got %d", result.Summary.Total7d)
 	}
-	if result.Summary.LatestMS != base.Add(30*time.Minute).UnixMilli() {
+	if result.Summary.LatestMS != base.Add(3*time.Hour).UnixMilli() {
 		t.Fatalf("summary latest_ms %d, want the newest entry", result.Summary.LatestMS)
 	}
 	page, _ := store.Query(QueryOptions{Limit: 2})
-	if len(page.Entries) != 2 {
-		t.Fatalf("limit applies to rows, got %d", len(page.Entries))
+	if len(page.Entries) != 2 || page.Entries[0].Count != 2 || page.Entries[1].Count != 1 {
+		t.Fatalf("limit applies to rows, got %+v", page.Entries)
+	}
+	// Underlying JSONL keeps every raw line without query-only aggregation fields.
+	raw, err := os.ReadFile(filepath.Join(store.Directory, "2026-11-13.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	if len(lines) != 6 {
+		t.Fatalf("expected 6 raw JSONL lines, got %d", len(lines))
+	}
+	if strings.Contains(string(raw), `"first_timestamp_ms"`) || strings.Contains(string(raw), `"timestamps_ms"`) || strings.Contains(string(raw), `"count"`) {
+		t.Fatalf("raw JSONL must not persist query-only grouping fields: %s", string(raw))
+	}
+}
+
+func TestQueryGroupTimestampsCapAndBoundaryDistinction(t *testing.T) {
+	base := time.Date(2026, 11, 13, 8, 0, 0, 0, time.UTC)
+	now := base
+	store := NewStore(t.TempDir())
+	store.Now = func() time.Time { return now }
+	toolFull := Entry{Kind: "exec", Command: "ChatGPT desktop tool node_repl", SandboxMode: "full", Decision: "chatgpt_cloud"}
+	toolWorkspace := Entry{Kind: "exec", Command: "ChatGPT desktop tool node_repl", SandboxMode: "workspace", Decision: "chatgpt_cloud"}
+	total := MaxGroupTimestamps + 12
+	for i := 0; i < total; i++ {
+		now = base.Add(time.Duration(i) * time.Minute)
+		e := toolFull
+		e.TimestampMS = now.UnixMilli()
+		if err := store.Record(e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Same command under a different permission mode must NOT merge.
+	now = base.Add(time.Duration(total) * time.Minute)
+	toolWorkspace.TimestampMS = now.UnixMilli()
+	if err := store.Record(toolWorkspace); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := store.Query(QueryOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Entries) != 2 {
+		t.Fatalf("got %d rows, want 2 (different sandbox_mode must not merge)", len(res.Entries))
+	}
+	if res.Entries[0].Count != 1 || res.Entries[0].SandboxMode != "workspace" {
+		t.Fatalf("unexpected newest row: %+v", res.Entries[0])
+	}
+	grouped := res.Entries[1]
+	if grouped.Count != total {
+		t.Fatalf("grouped count %d, want %d", grouped.Count, total)
+	}
+	if grouped.FirstTimestampMS != base.UnixMilli() {
+		t.Fatalf("grouped first_timestamp_ms %d, want %d", grouped.FirstTimestampMS, base.UnixMilli())
+	}
+	if len(grouped.TimestampsMS) != MaxGroupTimestamps {
+		t.Fatalf("timestamps_ms len %d, want cap %d", len(grouped.TimestampsMS), MaxGroupTimestamps)
 	}
 }
 
