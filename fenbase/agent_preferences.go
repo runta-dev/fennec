@@ -8,6 +8,7 @@ import (
 	"fennec/internal/agentservice"
 	"fennec/internal/setup"
 	"path/filepath"
+	"strings"
 )
 
 func (server *Server) agentPreferences(workspace string) map[string]AgentPreference {
@@ -112,7 +113,25 @@ func (server *Server) modelState(ctx context.Context, service agentservice.Servi
 	result := map[string]any{}
 	_ = json.Unmarshal(payload(state), &result)
 	choices, profile := server.gatewayChoices(ctx, service, id)
-	result["gateway_models"] = choices
+	// Preserve the provider catalog's display metadata for native choices too.
+	// The client uses the same grouped model menu for either backend.
+	routed := []setup.GatewayModelItem{}
+	models, _ := result["models"].([]any)
+	for _, choice := range choices {
+		provider, model, _ := strings.Cut(choice.ID, "/")
+		if provider != gatewayOwnProvider[id] {
+			routed = append(routed, choice)
+			continue
+		}
+		for _, value := range models {
+			entry, ok := value.(map[string]any)
+			if ok && entry["id"] == model {
+				entry["name"], entry["provider"] = choice.Name, choice.Provider
+				entry["group"], entry["account"] = choice.Group, choice.Account
+			}
+		}
+	}
+	result["gateway_models"] = routed
 	result["route_mode"] = profile.Mode
 	if scopedGatewayProfile(profile) {
 		result["route_model"] = profile.Model

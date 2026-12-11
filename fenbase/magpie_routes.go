@@ -216,7 +216,7 @@ func (server *Server) gatewayChoices(ctx context.Context, service agentservice.S
 		return choices, profile
 	}
 	for _, item := range catalog {
-		if provider, _, _ := strings.Cut(item.ID, "/"); provider != gatewayOwnProvider[id] && len(choices) < 512 {
+		if len(choices) < 512 {
 			choices = append(choices, item)
 		}
 	}
