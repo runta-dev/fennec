@@ -184,6 +184,15 @@ func writeSSHConfig(p paths, list []Computer) error {
 }
 
 func sshOptions(p paths) []string {
+	controlPath := filepath.Join(p.sshDir(), "tailnet-cm-%C")
+	// OpenSSH expands %C to 40 characters; long scoped homes otherwise make
+	// successful SSH authentication fail while creating the control socket.
+	if len(controlPath)+38 >= 104 {
+		controlPath = filepath.Join(p.home, ".ssh-%C")
+	}
+	if len(controlPath)+38 >= 104 {
+		controlPath = "none"
+	}
 	return []string{
 		"IdentityFile=" + p.key(),
 		"IdentitiesOnly=yes",
@@ -191,7 +200,7 @@ func sshOptions(p paths) []string {
 		"UserKnownHostsFile=" + p.knownHosts(),
 		"StrictHostKeyChecking=accept-new",
 		"ControlMaster=auto",
-		"ControlPath=" + filepath.Join(p.sshDir(), "tailnet-cm-%C"),
+		"ControlPath=" + controlPath,
 		"ControlPersist=5m",
 		"ServerAliveInterval=15",
 		"ServerAliveCountMax=3",

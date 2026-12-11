@@ -2,6 +2,7 @@ package tailnet
 
 import (
 	"context"
+	"strings"
 	"testing"
 )
 
@@ -24,5 +25,14 @@ func TestWorkspaceServiceAndMetricsIsolation(t *testing.T) {
 	attachComputers(context.Background(), second, &b, false, false)
 	if a.Devices[0].Computer.Metrics == nil || b.Devices[0].Computer.Metrics != nil {
 		t.Fatal("workspace metrics crossed scopes")
+	}
+}
+
+func TestScopedSSHControlSocketFits(t *testing.T) {
+	p := paths{"/srv/fenbase/workers/0123456789abcdef0123456789abcdef"}
+	for _, option := range sshOptions(p) {
+		if value, ok := strings.CutPrefix(option, "ControlPath="); ok && len(strings.ReplaceAll(value, "%C", strings.Repeat("a", 40))) >= 104 {
+			t.Fatal("SSH control socket path is too long")
+		}
 	}
 }

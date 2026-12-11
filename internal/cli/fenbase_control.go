@@ -182,6 +182,13 @@ func (h *fenbaseControl) replace(link *fenbaselink.Link, stamp string) {
 		}
 	}
 	h.mu.Unlock()
+	h.panelMu.Lock()
+	if h.panel != nil {
+		h.panel.Close()
+		h.panel = nil
+		h.panelLink = nil
+	}
+	h.panelMu.Unlock()
 	if changed != nil {
 		close(changed)
 	}

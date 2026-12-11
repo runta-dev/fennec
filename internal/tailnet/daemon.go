@@ -226,6 +226,9 @@ func StartLoginCommand(ctx context.Context, home, binary string, args ...string)
 	defer log.Close()
 	command := exec.Command(binary, args...)
 	command.Env = []string{"HOME=" + home, "PATH=/usr/local/bin:/usr/bin:/bin"}
+	if actual, err := os.UserHomeDir(); err == nil && filepath.Clean(actual) == filepath.Clean(home) {
+		command.Env = os.Environ()
+	}
 	command.Stdout, command.Stderr = log, log
 	command.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err = command.Start(); err != nil {
