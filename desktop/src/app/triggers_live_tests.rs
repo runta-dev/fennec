@@ -1,4 +1,4 @@
-//! FEN-926: Wakeups tab replaces Monitors in the project right pane.
+//! FEN-926: the Wakeups (Activities) tab in the project right pane.
 
 use super::request_attachments::main_draft;
 use super::{FennecWindow, Route, SideTab};
@@ -9,7 +9,7 @@ use serde_json::json;
 const PROJECT: &str = "fen926-wakeups";
 
 #[gpui::test]
-fn wakeups_tab_renders_heatmap_and_timeline_without_monitors(cx: &mut TestAppContext) {
+fn wakeups_tab_renders_heatmap_and_timeline(cx: &mut TestAppContext) {
     cx.update(gpui_base::init);
     let feed: WakeupsFeed = serde_json::from_value(json!({
         "days": 7,
@@ -80,14 +80,15 @@ fn wakeups_tab_renders_heatmap_and_timeline_without_monitors(cx: &mut TestAppCon
     cx.run_until_parked();
 
     assert!(cx.debug_bounds("tab-wakeups").is_some(), "Wakeups tab is visible");
-    assert!(cx.debug_bounds("tab-ingestions").is_none(), "Monitors tab is removed");
+    assert!(cx.debug_bounds("tab-monitors").is_some(), "Monitors is a tab of its own (FEN-1322)");
+    assert!(cx.debug_bounds("monitors").is_none(), "no monitors under Activities");
     assert!(cx.debug_bounds("wakeups-heatmap").is_some(), "Wakeups heatmap renders");
     assert!(cx.debug_bounds("wakeups-timeline").is_some(), "Wakeups timeline renders");
     assert!(cx.debug_bounds("wake-cell-0-5").is_some(), "Four-hour heatmap cells render");
 }
 
 #[gpui::test]
-fn wakeups_tab_empty_state_matches_threads_and_roadmap(cx: &mut TestAppContext) {
+fn wakeups_tab_empty_state(cx: &mut TestAppContext) {
     cx.update(gpui_base::init);
     let feed: WakeupsFeed = serde_json::from_value(json!({
         "days": 30,

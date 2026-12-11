@@ -66,33 +66,6 @@ pub fn day(at: &str) -> String {
     format_in(at, &Local, "%Y-%m-%d")
 }
 
-/// FEN-492 (#667, #847): how long ago, in the local zone: "just now", "5
-/// min ago", "3 hr ago" (the same day), "Yesterday", "3 days ago", then
-/// months and years; never a date. Both are ms since the epoch; `now_ms` is
-/// the caller's clock (`sessions::now_ms`), so one view uses one now.
-pub fn relative(at_ms: u64, now_ms: u64) -> String {
-    let at = |ms: u64| Local.timestamp_millis_opt(ms as i64).single();
-    match (at(at_ms), at(now_ms)) {
-        (Some(t), Some(now)) => ago(&t, &now, crate::i18n::language()),
-        _ => String::new(),
-    }
-}
-
-fn ago<Tz: TimeZone>(t: &DateTime<Tz>, now: &DateTime<Tz>, language: &str) -> String {
-    let n = |key: &str, v: i64| crate::i18n::text_in(key, language).replace("{n}", &v.to_string());
-    let seconds = (now.clone() - t.clone()).num_seconds();
-    let days = (now.date_naive() - t.date_naive()).num_days();
-    match () {
-        _ if seconds < 60 => crate::i18n::text_in("ago_now", language),
-        _ if seconds < 3600 => n("ago_minutes", seconds / 60),
-        _ if days <= 0 => n("ago_hours", seconds / 3600),
-        _ if days == 1 => crate::i18n::text_in("ago_yesterday", language),
-        _ if days < 30 => n("ago_days", days),
-        _ if days < 365 => n("ago_months", days / 30),
-        _ => n("ago_years", days / 365),
-    }
-}
-
 /// FEN-300: in the main channel, a time shows between two messages this many
 /// minutes apart (or on different days), like a chat app, not on each one.
 const CHAT_GAP_MINUTES: i64 = 10;
@@ -148,29 +121,6 @@ mod tests {
 
     fn sgt() -> FixedOffset {
         FixedOffset::east_opt(8 * 3600).unwrap()
-    }
-
-    /// FEN-492: relative times count back from now in the local zone and
-    /// never fall back to a date.
-    #[test]
-    fn relative_times_count_back_from_now_in_the_local_zone() {
-        // 2026-12-01 10:00 in Singapore.
-        let now = sgt().with_ymd_and_hms(2026, 12, 1, 10, 0, 0).unwrap();
-        let ago_in = |at: &str, language: &str| ago(&parse(at, &sgt()).unwrap(), &now, language);
-        let ago = |at: &str| ago_in(at, "en-US");
-        assert_eq!(ago("2026-12-01T01:59:30Z"), "just now");
-        assert_eq!(ago("2026-12-01T01:55:00Z"), "5 min ago");
-        assert_eq!(ago("2026-11-30T23:00:00Z"), "3 hr ago"); // 07:00 local, today
-        assert_eq!(ago("2026-11-30T15:00:00Z"), "Yesterday"); // 23:00 local, yesterday
-        assert_eq!(ago("2026-11-28T02:00:00Z"), "3 days ago");
-        assert_eq!(ago("2026-09-01T02:00:00Z"), "3 mo ago");
-        assert_eq!(ago("2024-11-20T02:00:00Z"), "2 yr ago");
-        let zh = |at: &str| ago_in(at, "zh-CN");
-        // Other languages take the catalog's words, with the number in.
-        let catalog = |key: &str| crate::i18n::text_in(key, "zh-CN");
-        assert_eq!(zh("2026-12-01T01:55:00Z"), catalog("ago_minutes").replace("{n}", "5"));
-        assert_ne!(zh("2026-12-01T01:55:00Z"), "5 min ago");
-        assert_eq!(zh("2026-11-30T15:00:00Z"), catalog("ago_yesterday"));
     }
 
     #[test]

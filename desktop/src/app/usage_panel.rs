@@ -1,6 +1,6 @@
 //! FEN-472: what is left of the subscriptions the agents run on (Claude,
 //! Codex, ...): the right pane's Usages tab (#699: its own tab beside
-//! Agenda, Sessions and Triggers). Styled after the PRISM+ TV launcher's AI
+//! Activities and Monitors). Styled after the PRISM+ TV launcher's AI
 //! usage card (#743; prismplus-tv `AiUsageWidget.java`): per account its
 //! logo, name and plan (dimmer), then at most two windows, each its name
 //! and "N% left" on one line, the menu bar's meter of what is left (#753), and when it
@@ -363,10 +363,10 @@ impl FennecWindow {
         }));
     }
 
-    /// The renewals read as time from now (#755), as do the agenda's rows
-    /// (FEN-492), so while either tab is the one shown it is drawn again
-    /// once a minute, and not otherwise: the loop ends when another tab
-    /// opens or the pane closes.
+    /// The renewals read as time from now (#755), and the monitors' rows
+    /// say when each last checked (FEN-1322), so while either tab is the
+    /// one shown it is drawn again once a minute, and not otherwise: the
+    /// loop ends when another tab opens or the pane closes.
     pub(super) fn side_tick(&mut self, cx: &mut Context<Self>) {
         if self.side_ticking {
             return;
@@ -381,8 +381,9 @@ impl FennecWindow {
         }));
     }
 
-    /// One tick: draws the side panel again while Usages or Roadmap is
-    /// shown, and says whether to keep ticking. FEN-658: only the list
+    /// One tick: draws the side panel again while Usages or Monitors is
+    /// shown (Monitors is read again first), and says whether to keep
+    /// ticking. FEN-658: only the list
     /// pane, where the side panel is; notifying the window built the
     /// channel's list and every message's text (~300 on a real account)
     /// once a minute while the window sat idle.
@@ -391,7 +392,12 @@ impl FennecWindow {
         let sessions = matches!(self.side_tab, SideTab::Wakeups) && self.project_id()
             .and_then(|project| self.requests.get(&project))
             .is_some_and(|requests| requests.iter().any(|request| request.status == "working" || request.status == "queued"));
-        let shown = (matches!(self.side_tab, SideTab::Usage | SideTab::Agenda) || sessions) && !self.side_hidden;
+        let shown = (matches!(self.side_tab, SideTab::Usage | SideTab::Monitors) || sessions) && !self.side_hidden;
+        if shown && self.side_tab == SideTab::Monitors {
+            if let Some(project) = self.channel_project().map(str::to_owned) {
+                self.fetch_monitors(project, cx);
+            }
+        }
         if shown {
             self.notify_list_pane(cx);
         } else {

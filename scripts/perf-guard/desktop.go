@@ -255,7 +255,7 @@ func desktop(args []string) error {
 	for i := 0; want("send") && i < *count; i++ {
 		step(fmt.Sprintf("measure-interaction:send:perf-guard sample %d/%d", i+1, *count), true)
 	}
-	tabs := []string{"agenda", "ingestions", "sessions", "usage"}
+	tabs := []string{"monitors", "ingestions", "sessions", "usage"}
 	tabSamples := max(6, *count/2)
 	for i := 0; want("tabs") && i < tabSamples*len(tabs); i++ {
 		step("measure-interaction:tab:"+tabs[i%len(tabs)], true)

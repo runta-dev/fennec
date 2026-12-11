@@ -148,38 +148,6 @@ impl Project {
     }
 }
 
-/// An OKF concept from the project's knowledge bundle: the agenda (AGENDA.md)
-/// the Agenda tab shows.
-#[derive(Clone, Debug, Default, Deserialize)]
-#[serde(default)]
-pub struct Concept {
-    pub body: String,
-    pub id: String,
-    #[serde(rename = "type")]
-    pub kind: String,
-    pub title: String,
-    pub description: String,
-    pub tags: Vec<String>,
-    pub sources: Vec<String>,
-    pub status: String,
-    pub generated_by: String,
-    pub generated_at: String,
-    /// FEN-492: when each item line of the agenda last changed (RFC 3339),
-    /// keyed by the item's words as `agenda::blocks` reads them; on the
-    /// agenda's read only.
-    pub line_times: std::collections::HashMap<String, String>,
-    /// FEN-528: parsed agenda sections with their canonical role.
-    pub sections: Vec<AgendaSection>,
-}
-
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
-#[serde(default)]
-pub struct AgendaSection {
-    pub title: String,
-    pub role: String,
-    pub body: String,
-}
-
 /// The project colors new projects take in turn (the mockup's).
 pub const COLORS: &[&str] = &[
     "#f38d25", "#d97b6f", "#c9a23d", "#5fb08a", "#4fa3b5", "#6f8fd9", "#9a7bd1", "#8a8f98",
@@ -1020,12 +988,6 @@ pub fn update_project(id: &str, change: Value) -> Result<Project> {
     )?)?)
 }
 
-/// FEN-470: the project's agenda (AGENDA.md) with its newest edits, newest
-/// first.
-pub fn agenda(project: &str) -> Result<Concept> {
-    Ok(serde_json::from_value(call("GET", &format!("/v1/projects/{project}/agenda"), None)?)?)
-}
-
 // What the window asks the Mac daemon besides the board.
 
 /// Starts a session on the cloud computer (no Mac folder); its name.
@@ -1612,14 +1574,11 @@ pub fn main_page(project: &str, before: u64, limit: u64) -> Result<MainChannel> 
 /// agent.
 /// Images go as their attachment records; the daemon uploads their files to
 /// the cloud computer before it forwards the post (FEN-294).
-/// FEN-366 / FEN-728: `quote` is the id of the message it replies to (0 for none);
-/// when `quote == 0` and `quote_text` is non-empty, quotes external text (e.g. a Roadmap item).
-pub fn post_main(project: &str, author: &str, body: &str, images: &[Attachment], quote: u64, quote_text: &str, client_message_id: &str) -> Result<MainMessage> {
+/// FEN-366: `quote` is the id of the message it replies to (0 for none).
+pub fn post_main(project: &str, author: &str, body: &str, images: &[Attachment], quote: u64, client_message_id: &str) -> Result<MainMessage> {
     let mut payload = json!({"author": author, "body": body.trim(), "attachments": images, "client_message_id": client_message_id});
     if quote > 0 {
         payload["quote"] = json!(quote);
-    } else if !quote_text.trim().is_empty() {
-        payload["quote_text"] = json!(quote_text.trim());
     }
     let message: MainMessage = serde_json::from_value(call("POST", &format!("/v1/projects/{project}/main/messages"), Some(payload))?)?;
     if let Some(trace) = &message.trace { crate::telemetry::sent(trace); }
@@ -1702,6 +1661,69 @@ pub fn wakeups(project: &str, tz_offset: i32, before: Option<&str>, limit: usize
         path.push_str(&format!("&before={cursor}&heatmap=0"));
     }
     Ok(serde_json::from_value(call("GET", &path, None)?)?)
+}
+
+/// FEN-1322: a project's monitors as the Monitors tab lists them: each
+/// one's health and last check as the cloud's supervisor stored them, with
+/// what the owner agent declared about it (`faces`) and when it last woke
+/// Fennec (`ledger`), both by name.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct MonitorFeed {
+    #[serde(rename = "ingestions")]
+    pub monitors: Vec<MonitorStatus>,
+    pub ledger: std::collections::BTreeMap<String, MonitorLedger>,
+    pub faces: std::collections::BTreeMap<String, MonitorFace>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct MonitorStatus {
+    pub name: String,
+    pub title: String,
+    /// starting, ok, degraded, down or suspicious.
+    pub health: String,
+    /// Why it is not ok, in a few words.
+    pub reason: String,
+    /// How often it checks (Go's duration: nanoseconds).
+    pub cadence: u64,
+    pub last: Option<MonitorBeat>,
+}
+
+/// A monitor's latest check.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct MonitorBeat {
+    pub at: String,
+    pub ok: bool,
+    pub error: String,
+}
+
+/// What the owner agent declared: what it watches, and its state (only an
+/// `active` one is running). Built-in routines have none.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct MonitorFace {
+    pub what: String,
+    pub state: String,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct MonitorLedger {
+    /// When it last woke Fennec (RFC 3339; empty: never).
+    pub last_fired: String,
+}
+
+pub fn monitors(project: &str) -> Result<MonitorFeed> {
+    Ok(serde_json::from_value(call("GET", &format!("/v1/projects/{project}/ingestions"), None)?)?)
+}
+
+/// Stops a monitor for good: the cloud retires it at once, so it leaves the
+/// list and the owner agent does not start the same one again.
+pub fn delete_monitor(project: &str, name: &str, author: &str) -> Result<()> {
+    call("POST", &format!("/v1/projects/{project}/ingestions/{name}/stop"), Some(json!({"author": author})))?;
+    Ok(())
 }
 
 /// The agents that can start on the cloud computer (`/v1/agents`, the

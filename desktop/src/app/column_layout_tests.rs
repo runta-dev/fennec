@@ -479,7 +479,7 @@ fn the_offline_badge_does_not_move_the_tabs(cx: &mut TestAppContext) {
 }
 
 /// FEN-472 (#699): what is left of the subscriptions is a tab of its own,
-/// Usages, last after Roadmap (FEN-926 replaced Triggers with Activities):
+/// Usages, last after Monitors (FEN-926 replaced Triggers with Activities):
 /// bars until its first read, then a row per readable account; the other
 /// tabs don't show it.
 #[gpui::test]
@@ -487,9 +487,9 @@ fn subscription_usage_is_a_tab_of_its_own(cx: &mut TestAppContext) {
     use super::usage_panel::{ProviderUsage, Usage, UsageWindow};
     let (app, cx) = window(cx);
     assert!(cx.debug_bounds("usage").is_none(), "not under Sessions");
-    let roadmap = cx.debug_bounds("tab-agenda").expect("Roadmap tab");
+    let monitors = cx.debug_bounds("tab-monitors").expect("Monitors tab");
     let tab = cx.debug_bounds("tab-usage").expect("Usages tab");
-    assert!(roadmap.right() <= tab.left() && (roadmap.top() - tab.top()).abs() < px(1.0), "after Roadmap, in the same row");
+    assert!(monitors.right() <= tab.left() && (monitors.top() - tab.top()).abs() < px(1.0), "after Monitors, in the same row");
     cx.simulate_click(tab.center(), Modifiers::default());
     cx.run_until_parked();
     cx.update(|_, cx| assert_eq!(app.read(cx).side_tab, super::SideTab::Usage));
@@ -547,21 +547,23 @@ fn subscription_usage_is_a_tab_of_its_own(cx: &mut TestAppContext) {
     let sign_in = cx.debug_bounds("usage-sign-in").expect("points to signing in an agent");
     assert!(sign_in.top() >= empty.top() && sign_in.bottom() <= empty.bottom());
 
-    // Back on Roadmap it is gone.
-    cx.simulate_click(roadmap.center(), Modifiers::default());
+    // Back on Monitors it is gone.
+    cx.simulate_click(monitors.center(), Modifiers::default());
     cx.run_until_parked();
     assert!(cx.debug_bounds("usage").is_none());
 }
 
-/// FEN-926 (#4317): the tabs read Activities, Roadmap, Usages, in one row,
+/// FEN-926 (#4317), FEN-1322: the tabs read Activities, Monitors, Usages, in
+/// one row (no Roadmap tab),
 /// and the pane opens on Activities.
 #[gpui::test]
 fn the_pane_opens_on_activities_first_of_its_tabs(cx: &mut TestAppContext) {
     let (app, cx) = window(cx);
     cx.update(|_, cx| assert_eq!(app.read(cx).side_tab, super::SideTab::Wakeups));
-    assert!(cx.debug_bounds("agenda").is_none(), "not the agenda");
+    assert!(cx.debug_bounds("monitors").is_none(), "not Monitors");
+    assert!(cx.debug_bounds("tab-agenda").is_none(), "no Roadmap tab");
     assert!(cx.debug_bounds("tab-sessions").is_none());
-    let tabs = ["tab-wakeups", "tab-agenda", "tab-usage"].map(|id| cx.debug_bounds(id).expect(id));
+    let tabs = ["tab-wakeups", "tab-monitors", "tab-usage"].map(|id| cx.debug_bounds(id).expect(id));
     for pair in tabs.windows(2) {
         assert!(pair[0].right() <= pair[1].left() && (pair[0].top() - pair[1].top()).abs() < px(1.0), "in order, in one row");
         assert!((pair[1].left() - pair[0].right() - px(super::project_panel::SIDE_TAB_GAP)).abs() < px(1.0), "tab gap preserved");
@@ -616,7 +618,11 @@ fn a_saved_pick_from_before_opens_on_activities_once() {
     assert_eq!(old.side_tab, SideTab::Wakeups);
     let threads: Saved = serde_json::from_str(r#"{"side_pane_v2": "sessions"}"#).unwrap();
     assert_eq!(threads.side_tab, SideTab::Wakeups);
-    let picked = Saved { side_tab: SideTab::Agenda, ..Default::default() };
+    let picked = Saved { side_tab: SideTab::Monitors, ..Default::default() };
     let again: Saved = serde_json::from_str(&serde_json::to_string(&picked).unwrap()).unwrap();
-    assert_eq!(again.side_tab, SideTab::Agenda);
+    assert_eq!(again.side_tab, SideTab::Monitors);
+    // FEN-1322: Monitors took Roadmap's place; a window saved on Roadmap
+    // (with its folded items) still loads, and opens on Monitors.
+    let roadmap: Saved = serde_json::from_str(r#"{"side_pane_v2": "agenda", "agenda_open": {"fennec": ["Working/a"]}}"#).unwrap();
+    assert_eq!(roadmap.side_tab, SideTab::Monitors);
 }

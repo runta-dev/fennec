@@ -11,7 +11,7 @@ use super::super::{FennecWindow, Route};
 use crate::board::{MainChannel, MainMessage, Project, Scope};
 use gpui::{size, px, Bounds, Entity, Pixels, TestAppContext, VisualTestContext};
 
-const SKELETONS: [&str; 5] = ["rail-skeleton", "main-skeleton", "sessions-skeleton", "agenda-skeleton", "usage-skeleton"];
+const SKELETONS: [&str; 5] = ["rail-skeleton", "main-skeleton", "sessions-skeleton", "monitors-skeleton", "usage-skeleton"];
 
 fn message(id: u64) -> MainMessage {
     let agent = id % 2 == 0;

@@ -119,7 +119,7 @@ impl FennecWindow {
 
     /// FEN-658: draws the list pane again without notifying the window:
     /// for a change only the project's side panel shows (the relative times
-    /// on Usages and Roadmap). A notify of the window would also build the
+    /// on Usages and Monitors). A notify of the window would also build the
     /// channel's list and every message's text afresh.
     pub(super) fn notify_list_pane(&mut self, cx: &mut Context<Self>) {
         let pane = self.panes(cx).list.clone();

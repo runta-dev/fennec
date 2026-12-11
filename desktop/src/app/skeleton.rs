@@ -144,7 +144,7 @@ pub(crate) fn line(font: f32, width: impl Into<DefiniteLength>) -> Div {
 pub(crate) const FAILED_AFTER: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// The lists whose reads are failing, by key ("requests:<project>",
-/// "agenda:<project>"...), each with when it started failing.
+/// "monitors:<project>"...), each with when it started failing.
 #[derive(Default)]
 pub(crate) struct Failures(std::collections::HashMap<String, std::time::Instant>);
 

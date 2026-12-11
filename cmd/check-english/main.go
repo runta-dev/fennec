@@ -27,7 +27,6 @@ var fixtures = map[string]string{
 	"ios/FennecUITests/MessageFormUITests.swift":           "localized form placeholder assertions (FEN-556)",
 	"ios/FennecUITests/NewWorkspaceUITests.swift":          "localized new workspace menu assertions (FEN-622)",
 	"ios/FennecUITests/WorkspaceHomeSupport.swift":         "localized Account and Sign out labels in the shared sign-out step (FEN-828)",
-	"desktop/src/app/agenda_live_tests.rs":                 "multilingual agenda wrapping fixtures",
 	"desktop/src/app/preview_focus_tests.rs":               "CJK text typed into the composer after previews close (FEN-867)",
 	"ios/FennecUITests/UsagesUITests.swift":                "localized Usages and project menu assertions (FEN-940)",
 	"desktop/src/terminal/drag_paths.rs":                   "upstream herdr-app multilingual path fixtures",
