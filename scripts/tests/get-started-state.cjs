@@ -140,6 +140,28 @@ t('whatever its route status, a chip shows only the agent and a click opens the 
   }
 });
 
+t('after Confirm, step 2 shows the sync in progress with the current stage until the agent is active', () => {
+  const s = load(); s.ctx.detectedAgents = [codex, claude]; s.prefs({});
+  s.ctx.fennecPreparationStage = 'agents_installed'; s.ctx.renderPreparation({ stage: 'agents_installed', runtime_id: 'A', session_service_ready: 'true' });
+  const step2 = () => s.card.byClass('gs-step')[1];
+  const progress = () => step2().byClass('loading-shimmer').map(n => n.textContent);
+  assert.deepEqual(progress(), [], 'nothing in progress before a pick');
+  s.ctx.renderAgentEnableResult({ agent: 'codex', status: 'pending' });
+  assert.deepEqual(progress(), ['[[i18n:ui.configuring_agent_models]]']);
+  // The enable reply arrives while the preparation pass it started keeps going.
+  s.ctx.takeoverAgents = new Set(['codex']); s.ctx.renderTakeover();
+  s.ctx.renderAgentEnableResult({ agent: 'codex', status: 'configured' });
+  assert.deepEqual(progress(), ['[[i18n:ui.configuring_agent_models]]'], 'configured but not active is still syncing');
+  for (const [stage, note] of [['allocating', '[[i18n:ui.configuring_agent_models]]'], ['installing_codex', '[[i18n:ui.installing_codex]]'], ['configuring_routes', '[[i18n:ui.finishing_cloud_computer_setup]]'], ['agents_installed', '[[i18n:ui.configuring_agent_models]]']]) {
+    s.ctx.fennecPreparationStage = stage; s.ctx.renderPreparation({ stage, runtime_id: 'A', session_service_ready: 'true' });
+    assert.equal(s.card.byClass('gs-count')[0].textContent, '1 / 3', stage);
+    assert.deepEqual(progress(), [note], stage);
+  }
+  s.ctx.activeTakeoverAgents = new Set(['codex']); s.ctx.renderTakeover();
+  assert.equal(s.card.byClass('gs-count')[0].textContent, '2 / 3');
+  assert.deepEqual(progress(), []);
+});
+
 t('a selected agent with a configured route keeps step 2 open until it is active', () => {
   const s = load(); s.ctx.openAgentDetail = () => {};
   s.ctx.detectedAgents = [codex]; s.ctx.fennecPreparationStage = 'agents_installed'; s.ctx.renderPreparation({ stage: 'agents_installed', session_service_ready: 'true' });

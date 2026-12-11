@@ -133,7 +133,7 @@
   }
 
   function trackWait(reason) {
-    const stage = reason === 'cloud' ? window.fennecPreparationStage || '' : '';
+    const stage = reason === 'cloud' || reason === 'configuration' ? window.fennecPreparationStage || '' : '';
     if (reason === waitingFor && stage === waitStage) return;
     if (waitTimer) clearTimeout(waitTimer);
     if (reason !== waitingFor) waitStarted = Date.now();
@@ -266,7 +266,10 @@
       const problem = failed || waitExpired;
       const message = waiting === 'configuration' && typeof failed === 'string' ? agentProblem(failed) : waitExpired && !failed ? '[[i18n:ui.gs_wait_timed_out]]'
         : waiting === 'agents' ? (failed ? '[[i18n:ui.gs_agents_failed]]' : '[[i18n:ui.gs_detecting_agents]]')
-        : waiting === 'configuration' ? (failed ? '[[i18n:ui.model_configuration_failed]]' : '[[i18n:ui.configuring_agent_models]]')
+        : waiting === 'configuration' ? (failed ? '[[i18n:ui.model_configuration_failed]]'
+          // The preparation pass an enable starts names what it is doing;
+          // its opening allocating says nothing about this computer.
+          : ['', 'agents_installed', 'allocating'].includes(window.fennecPreparationStage || '') ? '[[i18n:ui.configuring_agent_models]]' : preparationNote())
         : waiting === 'selection' ? '[[i18n:ui.gs_loading_selection]]' : preparationNote();
       if (waiting === 'cloud' && !problem) {
         body.append(el('p', 'gs-setup-muted', '[[i18n:ui.gs_nothing_synced_yet]]'));
@@ -526,7 +529,10 @@
     const doneCount = [ready, running, started].filter(Boolean).length;
     // A saved location is not an operation the person just started. Until
     // Confirm, step 2 offers agent choices while background restoration runs.
-    const pendingAgent = candidates().find(agent => agent.id === enableResult?.agent && enableResult.status !== 'configured');
+    // The agent just confirmed here keeps syncing until the cloud reports it
+    // active: the enable reply comes back while its preparation pass may still run.
+    const pendingAgent = candidates().find(agent => agent.id === enableResult?.agent && (enableResult.status !== 'configured'
+      || (ready && takeoverAgents.has(agent.id) && !activeTakeoverAgents.has(agent.id))));
     const waiting = !ready ? 'cloud' : running ? ''
       : !candidates().length && discovery !== 'loaded' ? 'agents'
       : !selectionKnown ? 'selection' : pendingAgent ? 'configuration' : '';
@@ -550,7 +556,7 @@
     const coverageShown = !coverage ? null : coverage.error ? 'error'
       : [active.map(a => coverage.agents?.[a.id]?.coverage || ''), coverage.snippet || ''];
     const key = JSON.stringify({
-      terminalLaunch: [terminalLaunch.agent, terminalLaunch.state], ready, doneCount, waiting, failed, waitExpired, stage: waiting === 'cloud' ? stage : '', prepStatus: waiting === 'cloud' ? preparationStatus : '', prepFailure: waiting === 'cloud' ? preparationFailureStep : '', queuedAgent, year: window.isAgentsWrappedAvailable?.() === true, finishing: !!finishing, checking: checking && !coverage, fixing, coverage: coverageShown,
+      terminalLaunch: [terminalLaunch.agent, terminalLaunch.state], ready, doneCount, waiting, failed, waitExpired, stage: waiting === 'cloud' || waiting === 'configuration' ? stage : '', prepStatus: waiting === 'cloud' ? preparationStatus : '', prepFailure: waiting === 'cloud' ? preparationFailureStep : '', queuedAgent, year: window.isAgentsWrappedAvailable?.() === true, finishing: !!finishing, checking: checking && !coverage, fixing, coverage: coverageShown,
       active: active.map(a => a.id),
       changing: takeoverChanging, known: selectionKnown, noModels: !!window.cloudModelsMissing?.(),
       agents: candidates().map(a => [a.id, a.name, a.icon, takeoverAgents.has(a.id), routeResults.get(a.id)?.status || '']),
