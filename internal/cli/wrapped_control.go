@@ -364,6 +364,7 @@ func (r *wrappedRunner) runOpen(job *wrappedJob, askAgents bool) {
 		askStart := r.clock()
 		stop = make(chan struct{})
 		go r.pulse(job, stop)
+		runIO.onSkip = r.appendSkipLog
 		askLocalAgents(&report, runIO, func(index, total int, agent string) {
 			r.setStage(job, wrapped.StageAsk, index, total, agent)
 			log.Printf("wrapped.open asking agent=%s %d/%d", agent, index, total)
@@ -429,6 +430,7 @@ func (r *wrappedRunner) ask(ctx context.Context, _ json.RawMessage) (any, error)
 	if r.runIO != nil {
 		io = *r.runIO
 	}
+	io.onSkip = r.appendSkipLog
 	askLocalAgents(r.report, io, nil)
 	return r.write(ctx)
 }
@@ -631,6 +633,45 @@ func (r *wrappedRunner) appendLaunchLog(job *wrappedJob, ask bool, code, message
 	}
 	if p := job.paths; p != nil {
 		rec.PathSource, rec.ResolvedAgents, rec.NotFound = p.Source, p.Found, p.NotFound
+	}
+	line, err := json.Marshal(rec)
+	if err != nil {
+		return
+	}
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
+	if err != nil {
+		log.Printf("wrapped launch log open: %v", err)
+		return
+	}
+	defer f.Close()
+	if _, err := f.Write(append(line, '\n')); err != nil {
+		log.Printf("wrapped launch log write: %v", err)
+	}
+}
+
+type wrappedSkipRecord struct {
+	Time   string `json:"time"`
+	Event  string `json:"event"`
+	Agent  string `json:"agent"`
+	Reason string `json:"reason"`
+	Detail string `json:"detail"`
+}
+
+func (r *wrappedRunner) appendSkipLog(agent, reason, detail string) {
+	path := r.logPath
+	if path == "" {
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		log.Printf("wrapped launch log mkdir: %v", err)
+		return
+	}
+	rec := wrappedSkipRecord{
+		Time:   r.clock().UTC().Format(time.RFC3339Nano),
+		Event:  "ask_skip",
+		Agent:  agent,
+		Reason: reason,
+		Detail: redactAskLine(detail),
 	}
 	line, err := json.Marshal(rec)
 	if err != nil {

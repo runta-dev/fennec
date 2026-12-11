@@ -214,7 +214,7 @@ func TestQuoteFromReply(t *testing.T) {
 }
 
 func TestSkipFootnoteIsFriendly(t *testing.T) {
-	skips := []AskSkip{{"cursor", SkipNotSignedIn}, {"codex", SkipTimeout}}
+	skips := []AskSkip{{Agent: "cursor", Reason: SkipNotSignedIn}, {Agent: "codex", Reason: SkipTimeout}}
 	want := "Cursor isn't signed in, try `cursor-agent login` \u00b7 Codex timed out, rerun. " + skipRerunHint
 	got := SkipFootnote(skips)
 	if got != want {
@@ -243,29 +243,36 @@ func TestSkipDesktopHintNeverSendsThePersonToTheCLI(t *testing.T) {
 		t.Fatalf("desktop hint %q", SkipDesktopHint)
 	}
 	// The terminal footnote keeps the rerun line.
-	if got := SkipFootnote([]AskSkip{{"cursor", SkipNotSignedIn}}); !strings.HasSuffix(got, "Then rerun `fen year`.") {
+	if got := SkipFootnote([]AskSkip{{Agent: "cursor", Reason: SkipNotSignedIn}}); !strings.HasSuffix(got, "Then rerun `fen year`.") {
 		t.Fatalf("CLI footnote %q", got)
 	}
 }
 
 func TestSkipHintRowsReasonTable(t *testing.T) {
 	cases := []struct {
-		agent, reason, err, action string
-		chip                       bool
+		agent, reason, detail, err, action string
+		chip                               bool
 	}{
-		{"claude", SkipNotSignedIn, "Not signed in", "claude auth login --claudeai", true},
-		{"cursor", SkipNotSignedIn, "Not signed in", "cursor-agent login", true},
-		{"codex", SkipNotSignedIn, "Not signed in", "codex login --device-auth", true},
-		{"pi", SkipNotSignedIn, "Not signed in", "sign in", false},
-		{"claude", SkipTimeout, "Timed out", "rerun", false},
-		{"claude", SkipNotFound, "CLI not found", "rerun", false},
-		{"claude", SkipEmpty, "Nothing to say", "rerun", false},
-		{"claude", SkipRejected, "Note didn't fit", "rerun", false},
-		{"claude", SkipFailed, "Couldn't answer", "rerun", false},
-		{"claude", "other", "Couldn't answer", "rerun", false},
+		{"claude", SkipNotSignedIn, "", "Not signed in", "claude auth login --claudeai", true},
+		{"cursor", SkipNotSignedIn, "", "Not signed in", "cursor-agent login", true},
+		{"codex", SkipNotSignedIn, "", "Not signed in", "codex login --device-auth", true},
+		{"pi", SkipNotSignedIn, "", "Not signed in", "sign in", false},
+		{"codex", SkipBrokenInstall, "", "Codex install is broken, reinstall it", "", false},
+		{"claude", SkipBrokenInstall, "", "Claude install is broken, reinstall it", "", false},
+		{"claude", SkipRateLimited, "", "Rate limited or out of quota", "rerun", false},
+		{"claude", SkipModelUnavailable, "", "Model unavailable", "rerun", false},
+		{"claude", SkipNetwork, "", "Network error", "rerun", false},
+		{"claude", SkipTimeout, "", "Timed out", "rerun", false},
+		{"claude", SkipCLITooOld, "", "CLI too old, update it", "", false},
+		{"claude", SkipNotFound, "", "CLI not found", "rerun", false},
+		{"claude", SkipEmpty, "", "Nothing to say", "rerun", false},
+		{"claude", SkipRejected, "", "Note didn't fit", "rerun", false},
+		{"claude", SkipFailed, "", "Couldn't answer", "rerun", false},
+		{"claude", SkipFailed, "Error: sandbox failed to start", "Error: sandbox failed to start", "rerun", false},
+		{"claude", "other", "", "Couldn't answer", "rerun", false},
 	}
 	for _, tc := range cases {
-		rows := SkipHintRows([]AskSkip{{Agent: tc.agent, Reason: tc.reason}})
+		rows := SkipHintRows([]AskSkip{{Agent: tc.agent, Reason: tc.reason, Detail: tc.detail}})
 		if len(rows) != 1 {
 			t.Fatalf("%s/%s: len=%d", tc.agent, tc.reason, len(rows))
 		}
@@ -273,10 +280,10 @@ func TestSkipHintRowsReasonTable(t *testing.T) {
 		if r.Agent != tc.agent || r.Error != tc.err || r.Action != tc.action || r.Chip != tc.chip {
 			t.Fatalf("%s/%s: %+v", tc.agent, tc.reason, r)
 		}
-		if SkipErrorLabel(tc.reason) != tc.err {
+		if tc.reason != SkipBrokenInstall && tc.detail == "" && SkipErrorLabel(tc.reason) != tc.err {
 			t.Fatalf("label %s: %q", tc.reason, SkipErrorLabel(tc.reason))
 		}
-		action, chip := SkipAction(AskSkip{Agent: tc.agent, Reason: tc.reason})
+		action, chip := SkipAction(AskSkip{Agent: tc.agent, Reason: tc.reason, Detail: tc.detail})
 		if action != tc.action || chip != tc.chip {
 			t.Fatalf("action %s/%s: %q chip=%v", tc.agent, tc.reason, action, chip)
 		}
@@ -374,9 +381,9 @@ func TestGreetingCardStates(t *testing.T) {
 	base := len(r.Cards)
 
 	all := askReport()
-	all.ApplyAskResults(nil, []AskSkip{{"claude", SkipNotSignedIn}, {"codex", SkipTimeout}})
+	all.ApplyAskResults(nil, []AskSkip{{Agent: "claude", Reason: SkipNotSignedIn}, {Agent: "codex", Reason: SkipTimeout}})
 	c := notesOf(t, all)
-	wantFoot := SkipFootnote([]AskSkip{{"claude", SkipNotSignedIn}, {"codex", SkipTimeout}})
+	wantFoot := SkipFootnote([]AskSkip{{Agent: "claude", Reason: SkipNotSignedIn}, {Agent: "codex", Reason: SkipTimeout}})
 	if c.Vars["state"] != "skipped" || c.Lines[0] != AllSkippedHeadline || c.Lines[1] != AllSkippedSubline || c.Footnote != wantFoot {
 		t.Fatalf("all-skipped card %+v", c)
 	}
@@ -391,10 +398,10 @@ func TestGreetingCardStates(t *testing.T) {
 	}
 
 	part := askReport()
-	part.ApplyAskResults([]AgentQuote{{"claude", "You keep things calm."}}, []AskSkip{{"codex", SkipTimeout}})
+	part.ApplyAskResults([]AgentQuote{{"claude", "You keep things calm."}}, []AskSkip{{Agent: "codex", Reason: SkipTimeout}})
 	c = notesOf(t, part)
 	notes, _ := c.Vars["notes"].([]NoteLayout)
-	wantPart := SkipFootnote([]AskSkip{{"codex", SkipTimeout}})
+	wantPart := SkipFootnote([]AskSkip{{Agent: "codex", Reason: SkipTimeout}})
 	if c.Vars["state"] != "notes" || len(notes) != 1 || notes[0].Line != "You keep things calm." || c.Footnote != wantPart {
 		t.Fatalf("partial card %+v", c)
 	}
