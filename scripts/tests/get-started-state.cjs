@@ -163,10 +163,11 @@ t('after Confirm, step 2 shows the sync in progress with the current stage until
 });
 
 t('after a configured reply, a stale or interim missing-model route does not flash Import from this Mac while the pass runs', () => {
-  for (const status of ['consent_required', 'model_selection_required', 'model_unavailable']) {
+  for (const status of ['consent_required', 'model_selection_required', 'model_unavailable', 'credentials_required']) {
     const s = load(); s.ctx.detectedAgents = [codex]; s.prefs({});
     s.ctx.fennecPreparationStage = 'agents_installed'; s.ctx.renderPreparation({ stage: 'agents_installed', runtime_id: 'A', session_service_ready: 'true' });
-    const importShown = () => s.card.byClass('gs-fix').some(b => b.textContent === '[[i18n:ui.import_from_this_mac]]');
+    const importShown = () => s.card.byClass('gs-fix').some(b => b.textContent === '[[i18n:ui.import_from_this_mac]]')
+      || s.card.textContent.includes('[[i18n:ui.sign_in_to_the_agents_you_want_to_use_on_your_mac_then_retry]]');
     const note = () => s.card.byClass('gs-step')[1].byClass('loading-shimmer').map(n => n.textContent);
     s.ctx.routeResults.set('codex', { agent: 'codex', status }); // from the pass before Confirm
     s.ctx.renderAgentEnableResult({ agent: 'codex', status: 'pending' });

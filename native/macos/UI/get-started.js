@@ -547,7 +547,7 @@
     const syncing = enableResult?.status === 'configured' && pendingAgent?.id === enableResult.agent;
     if (syncing && !['', 'agents_installed'].includes(stage) && !preparationFailed) enablePassSeen = true;
     const passSettled = enablePassSeen && (stage === 'agents_installed' || preparationFailed);
-    const interim = syncing && !passSettled && !waitExpired && ['model_unavailable', 'model_selection_required', 'consent_required'].includes(routeStatus);
+    const interim = syncing && !passSettled && !waitExpired && ['model_unavailable', 'model_selection_required', 'consent_required', 'credentials_required'].includes(routeStatus);
     const failed = waiting === 'agents' ? discovery === 'failed'
       : waiting === 'configuration' ? (routeStatus && !interim && !['pending', 'configured', 'configuring'].includes(routeStatus) ? routeStatus : false)
       : waiting === 'cloud' && preparationFailed;
