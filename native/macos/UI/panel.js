@@ -1413,8 +1413,10 @@ window.renderPreparation = state => {
   if (lastBillingPayload) window.renderCreditNotice?.(lastBillingPayload);
   const sessionServiceReady = state.session_service_ready === 'true' || state.session_service_ready === true;
   const prepFailed = ['failed', 'offline', 'disabled', 'credentials_required', 'unreachable'].includes(state.stage);
-  const nextCloudReady = !prepFailed && !['allocating', 'starting'].includes(state.stage) && sessionServiceReady;
   const prevCloudReady = window.fennecCloudSetupReady === true;
+  // A pass opens with allocating (also the one enabling an agent starts); that
+  // says nothing about a computer that is already ready, so keep its switches.
+  const nextCloudReady = !prepFailed && state.stage !== 'starting' && (state.stage !== 'allocating' || prevCloudReady) && sessionServiceReady;
   window.fennecCloudSetupReady = nextCloudReady;
   if (nextCloudReady !== prevCloudReady && typeof window.renderAgents === 'function') window.renderAgents(detectedAgents);
   sessionListConnecting = !sessionServiceReady && !['agents_installed', 'disabled'].includes(state.stage);

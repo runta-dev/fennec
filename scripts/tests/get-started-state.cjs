@@ -305,6 +305,31 @@ t('a cloud computer prepared before shows the agents at once while it is checked
   assert.equal(s.card.byClass('gs-count')[0].textContent, '0 / 3', 'a failed check must still undo step 1');
 });
 
+t('enabling an agent starts a preparation pass that opens with allocating; a ready step 1 does not flash back to creating', () => {
+  const s = load(); s.ctx.detectedAgents = [codex]; s.prefs({});
+  const ready = { stage: 'agents_installed', status: 'agents_installed', runtime_id: 'A', session_service_ready: 'true' };
+  s.ctx.fennecPreparationStage = ready.stage; s.ctx.renderPreparation(ready);
+  assert.equal(s.card.byClass('gs-count')[0].textContent, '1 / 3');
+  // Reconcile restarts preparation: runtime_progress allocating (the same runtime id, session service still up), then connecting.
+  for (const stage of ['allocating', 'connecting', 'installing_session_service']) {
+    s.ctx.fennecPreparationStage = stage; s.ctx.renderPreparation({ stage, runtime_id: 'A', session_service_ready: 'true' });
+    assert.equal(s.card.byClass('gs-count')[0].textContent, '1 / 3', stage);
+    assert.equal(s.card.textContent.includes('[[i18n:ui.allocating_cloud_computer]]'), false, stage + ' showed the creating note');
+    assert.equal(s.card.byClass('gs-setup-progress').length, 0, stage + ' showed the setup progress bar');
+  }
+  // Real changes still undo it: a failure at once, another computer at once, and an allocating that never ends.
+  s.ctx.fennecPreparationStage = 'failed'; s.ctx.renderPreparation({ stage: 'failed', status: 'runtime_preparation_failed', runtime_id: 'A', session_service_ready: 'true' });
+  assert.equal(s.card.byClass('gs-count')[0].textContent, '0 / 3');
+  s.ctx.fennecPreparationStage = 'agents_installed'; s.ctx.renderPreparation(ready);
+  s.ctx.fennecPreparationStage = 'allocating'; s.ctx.renderPreparation({ stage: 'allocating', runtime_id: 'B', session_service_ready: 'true' });
+  assert.equal(s.card.byClass('gs-count')[0].textContent, '0 / 3', 'a different computer is not done');
+  s.ctx.fennecPreparationStage = 'agents_installed'; s.ctx.renderPreparation({ ...ready, runtime_id: 'B' });
+  s.ctx.fennecPreparationStage = 'allocating'; s.ctx.renderPreparation({ stage: 'allocating', runtime_id: 'B', session_service_ready: 'true' });
+  assert.equal(s.card.byClass('gs-count')[0].textContent, '1 / 3');
+  s.clock.now += 16_000; s.render();
+  assert.equal(s.card.byClass('gs-count')[0].textContent, '0 / 3', 'allocating that lasts is a real setup');
+});
+
 t('a cloud computer still being created is not ready even if one was prepared before', () => {
   const s = load(); const picked = [];
   s.ctx.toggleAgentRunInCloud = (agent, options) => { picked.push([agent.id, options.confirm]); };

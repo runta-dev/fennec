@@ -182,6 +182,12 @@ test('per-agent Run in cloud toggle stays disabled until cloud setup completes',
   assert.equal(s.document.querySelector('#detail-cursor .switch').disabled, true);
   s.window.renderPreparation({ stage: 'agents_installed', status: 'ready', session_service_ready: 'true' });
   assert.equal(s.document.querySelector('#detail-cursor .switch').disabled, false);
+  // Enabling an agent starts a pass that opens with allocating; the switch stays usable for a ready computer.
+  s.window.renderPreparation({ stage: 'allocating', status: '', runtime_id: 'A', session_service_ready: 'true' });
+  assert.equal(s.document.querySelector('#detail-cursor .switch').disabled, false);
+  s.window.renderPreparation({ stage: 'starting', status: 'stopped', runtime_id: 'A', session_service_ready: 'true' });
+  assert.equal(s.document.querySelector('#detail-cursor .switch').disabled, true);
+  s.window.renderPreparation({ stage: 'agents_installed', status: 'ready', session_service_ready: 'true' });
   // Routes needing attention are fixed per agent, so the toggle stays usable.
   s.window.renderPreparation({ stage: 'agents_installed', status: 'agents_need_attention', session_service_ready: 'true' });
   assert.equal(s.document.querySelector('#detail-cursor .switch').disabled, false);

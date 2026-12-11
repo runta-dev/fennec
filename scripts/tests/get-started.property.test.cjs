@@ -74,13 +74,17 @@ test('property: Get started never shows the cloud computer ready while Runta is 
 test('property: cloud readiness requires current session service evidence, never a saved checkpoint', () => {
   property(60, r => {
     const s = load(r);
+    // A pass opens with allocating, so it only keeps a tick step 1 earned in the last 15 s.
+    let lastDone = -Infinity;
     for (let i = 0; i < 1 + r.int(10); i++) {
       s.clock.now += r.pick([0, 2000, 16_000, 40_000]);
       const ready = r.bool();
       const stage = r.pick(ALL_STAGES);
       s.prepare(stage, ready, r.bool());
-      const expected = ready && !['allocating', 'starting', ...PROBLEM_STAGES].includes(stage);
-      assert.equal(s.stepDone(1), expected, `stage ${stage}, session_service_ready ${ready}`);
+      const current = ready && !['allocating', 'starting', ...PROBLEM_STAGES].includes(stage);
+      const kept = ready && stage === 'allocating' && s.clock.now - lastDone < 15_000;
+      if (current) lastDone = s.clock.now; else if (!kept) lastDone = -Infinity;
+      assert.equal(s.stepDone(1), current || kept, `stage ${stage}, session_service_ready ${ready}`);
     }
   });
 });

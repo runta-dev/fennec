@@ -489,8 +489,12 @@
     // agents_need_attention is a finished runtime with some agent routes still
     // to configure; step 2 owns those per-agent problems.
     const preparationFailed = ['failed', 'offline', 'disabled', 'credentials_required', 'unreachable'].includes(stage);
-    const ready = !preparationFailed && !['allocating', 'starting'].includes(stage)
-      && sessionServiceReady;
+    // Every preparation pass, including the one enabling an agent starts,
+    // opens with allocating before it looks at the computer. For a computer
+    // already ready that says nothing, so step 1 keeps its tick for HOLD;
+    // starting (the computer is really coming up) and failures undo it at once.
+    const ready = held('ready', !preparationFailed && !['allocating', 'starting'].includes(stage) && sessionServiceReady,
+      !preparationFailed && stage === 'allocating' && sessionServiceReady);
     if (!ready && !autoOpenedAgentsTab && typeof window.openAgentsTab === 'function') {
       autoOpenedAgentsTab = true;
       window.openAgentsTab();
@@ -592,10 +596,14 @@
   };
   for (const name of ['renderAgents', 'renderTakeover', 'renderHerdrSessions', 'renderRouteResults', 'renderAuthorized', 'renderSignedOut']) after(name);
   const preparation = window.renderPreparation;
+  let preparedRuntime = '';
   if (typeof preparation === 'function') {
     window.renderPreparation = state => {
       const out = preparation(state);
       sessionServiceReady = state?.session_service_ready === 'true' || state?.session_service_ready === true;
+      const runtimeId = state?.runtime_id || '';
+      if (runtimeId && preparedRuntime && runtimeId !== preparedRuntime) delete lastTrue.ready;
+      if (runtimeId) preparedRuntime = runtimeId;
       preparationStatus = state?.status || '';
       preparationFailureStep = state?.failure_step || '';
       render();
