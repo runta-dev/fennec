@@ -35,6 +35,9 @@ const SECRET: PersonaTile = { id: "secret", name: "Secret", line: "One more is o
 const art = (id: string) => "/year/personas/" + id + ".webp";
 const article = (name: string) => (/^[aeiou]/i.test(name) ? "an" : "a");
 
+// How long the fan takes to deal out, stagger included (year.css .year-cards-dealing).
+const DEAL_MS = 1600;
+
 // Persona lineup plus the sample recap it drives. All eight personas stand in
 // one row with one in the spotlight; its name and line show in a fixed slot
 // below. The spotlight walks the row. When the visitor hovers, focuses or taps
@@ -48,6 +51,25 @@ export default function YearPersonas({ personas, cards, have }: { personas: Pers
   const inside = useRef(false);
   const visible = useRef(true);
   const row = useRef<HTMLUListElement>(null);
+  // The sample fan starts as one stack and deals out the first time it comes
+  // into view: "stack" until then, "deal" while the cards fly out, "done" after.
+  const fan = useRef<HTMLUListElement>(null);
+  const [deal, setDeal] = useState<"stack" | "deal" | "done">("stack");
+
+  useEffect(() => {
+    const el = fan.current;
+    if (!el || typeof IntersectionObserver === "undefined" || window.matchMedia("(prefers-reduced-motion: reduce)").matches) { setDeal("done"); return; }
+    let timer = 0;
+    const io = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) return;
+      io.disconnect();
+      // One frame in the stack first, so the browser has a start to animate from.
+      requestAnimationFrame(() => requestAnimationFrame(() => setDeal("deal")));
+      timer = window.setTimeout(() => setDeal("done"), DEAL_MS);
+    }, { threshold: 0.35 });
+    io.observe(el);
+    return () => { io.disconnect(); window.clearTimeout(timer); };
+  }, []);
 
   useEffect(() => {
     const el = row.current;
@@ -99,7 +121,7 @@ export default function YearPersonas({ personas, cards, have }: { personas: Pers
   };
 
   return <>
-    <p className="year-personas-lead">Your recap gives you a title. Which one are you?</p>
+    <p className="year-personas-lead">Your agents have a title for you. Which one are you?</p>
     <section className="year-lineup" aria-label="Titles in Your Year with Agents" {...hold}>
       <ul ref={row}>
         {tiles.map((p) => (
@@ -122,7 +144,7 @@ export default function YearPersonas({ personas, cards, have }: { personas: Pers
 
     <section className="year-recap" {...hold}>
       <p className="year-recap-sub">{secret ? "No sample for this one. You have to unlock it." : "A sample year from " + article(shown.name) + " " + shown.name + ". Demo numbers, not a real person."}</p>
-      <ul className={secret ? "year-cards year-cards-locked" : "year-cards"} style={{ "--n": cards.length } as CSSProperties}>
+      <ul ref={fan} className={"year-cards" + (secret ? " year-cards-locked" : "") + (deal === "stack" ? " year-cards-stacked" : deal === "deal" ? " year-cards-dealing" : "")} style={{ "--n": cards.length } as CSSProperties}>
         {cards.map((card, i) => (
           <li key={card.id} style={{ "--i": i } as CSSProperties}>
             {card.id === "persona" && shown.id !== SAMPLE_PERSONA && !own(card) ? (

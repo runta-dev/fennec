@@ -1,5 +1,4 @@
 import { ArrowDown, ArrowUpRight } from 'lucide-react';
-import { YEAR_LIVE } from './yearLive';
 export const runta = 'https://runta.com/';
 export const repo = 'https://github.com/runta-dev/fennec';
 export const discord = 'https://discord.gg/62d4bkaTnS';
@@ -12,11 +11,11 @@ export type Brand = { name: string; sub?: string; logo: string; home: string; na
 
 // Links are absolute ("/self-hosted/") so they work from every page. Fennec's
 // header shows the wordmark and Download; its footer links
-// Pricing, Self-hosted, Year with Agents (once yearLive.ts says it is live),
+// Pricing, Self-hosted, Year with Agents,
 // GitHub, Discord, Runta and Privacy.
 export const fennecBrand: Brand = {
   name: 'Fennec', logo: '/fennec.svg', home: '/',
-  nav: [{ label: 'Pricing', href: '/pricing/' }, { label: 'Self-hosted', href: '/self-hosted/' }, ...(YEAR_LIVE ? [{ label: 'Year with Agents', href: '/year/' }] : [])],
+  nav: [{ label: 'Pricing', href: '/pricing/' }, { label: 'Self-hosted', href: '/self-hosted/' }, { label: 'Year with Agents', href: '/year/' }],
 };
 
 function Wordmark({ brand, size }: { brand: Brand; size: number }) {

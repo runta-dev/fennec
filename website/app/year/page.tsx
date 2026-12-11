@@ -6,15 +6,12 @@ import { SiteHeader, SiteFooter } from '../../components/SiteChrome';
 import YearPersonas from '../../components/YearPersonas';
 import TextGenerate from '../../components/TextGenerate';
 import HeroGlow from '../../components/HeroGlow';
-import { YEAR_LIVE } from '../../components/yearLive';
 import './year.css';
 
 const title = 'Your Year with Agents | Fennec';
 const description = 'See how you worked with Codex, Claude Code, Cursor and more in 2026, all in one recap. Generated on your Mac from local agent history.';
 
-// Until launch (components/yearLive.ts) the page carries no title, preview or
-// description of its own and asks search engines to leave it out.
-export const metadata = !YEAR_LIVE ? { title: 'Fennec', robots: { index: false, follow: false } } : {
+export const metadata = {
   alternates: { canonical: '/year/' },
   title,
   description,
@@ -72,28 +69,13 @@ const sampleDir = (id: string) => join(process.cwd(), 'public/year', id);
 const have = personas.flatMap((p) => existsSync(sampleDir(p.id)) ? readdirSync(sampleDir(p.id)).map((f) => p.id + '/' + f) : []);
 
 export default function Page() {
-  if (YEAR_LIVE) return <YearWithAgents/>;
-  return <>
-    <SiteHeader/>
-    <main className="year-page">
-      <HeroGlow/>
-      <section className="hero year-hero year-closed">
-        <h1>Nothing here yet.</h1>
-        <p><a href="/">Back to Fennec</a></p>
-      </section>
-    </main>
-    <SiteFooter/>
-  </>;
-}
-
-function YearWithAgents() {
   return <>
     <SiteHeader cta={null}/>
     <main className="year-page">
       <HeroGlow/>
       <section className="hero year-hero">
         <h1><TextGenerate text="Your Year with Agents." step={90}/></h1>
-        <p>{description}</p>
+        <p>Codex, Claude Code, Cursor and more, in one recap of your 2026. Generated on your Mac from local agent history.</p>
       </section>
 
       <YearPersonas personas={personas} cards={recapCards} have={have}/>
@@ -122,7 +104,7 @@ function YearWithAgents() {
         <ol>
           <li><Download size={16} strokeWidth={2} aria-hidden/>Download</li>
           <li><AppWindow size={16} strokeWidth={2} aria-hidden/>Open Fennec</li>
-          <li>Click 🎁</li>
+          <li><span className="year-how-gift" aria-hidden>🎁</span>Click the gift</li>
         </ol>
         {/* A drawn copy of the Fennec header, so it follows the site theme. */}
         <div className="year-how-bar" role="img" aria-label="The gift icon is at the top of Fennec, next to the bell">
@@ -132,6 +114,7 @@ function YearWithAgents() {
         <div className="year-how-cta">
           <a className="button primary" href={download}><Download size={17}/>Download</a>
           <span className="platform-note">macOS · Apple Silicon · Free</span>
+          <span className="year-how-local"><Lock size={13} aria-hidden/>Your data stays on your Mac</span>
         </div>
       </section>
 
@@ -148,7 +131,7 @@ function YearWithAgents() {
         </div>
         <div>
           <h2><Lock size={18} aria-hidden/>Stays on your Mac.</h2>
-          <p>Your Year with Agents is built on your computer and makes no network requests of its own. It counts sessions, messages and tokens. Your words are never kept or uploaded. Optional: you can let your agents write you a short note. They get only a fixed, generic question, never your usage history. Skip it and nothing is sent.</p>
+          <p>Built on your computer, with no network requests of its own. It counts sessions, messages and tokens, never your words. If your agents sign your card, they get only a fixed, generic question, never your usage history.</p>
         </div>
         <div className="year-keep-wide">
           <h2>Your real year was bigger.</h2>
@@ -157,8 +140,8 @@ function YearWithAgents() {
       </section>
 
       <section className="year-made">
-        <h2>Your Year with Agents is made by Fennec, the always-on home for your agents.</h2>
-        <p>Fennec runs Codex, Claude Code, and Antigravity on a cloud computer that stays on.</p>
+        <h2>Your Year with Agents is made by <span className="year-made-fennec">Fennec</span>, an always-on home for your agents.</h2>
+        <p>Run Claude Code, Codex, Pi, and more all together, in our cloud or on hardware you own.</p>
         <a className="button secondary" href="/">Learn more</a>
       </section>
 

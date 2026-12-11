@@ -311,6 +311,7 @@ html.motion-enabled .benefit-row-tools[data-revealed="true"] .supported-agents-g
 
 /* Slim link to the Your Year with Agents page, centered under the hero. */
 .year-banner { display:flex; align-items:center; gap:6px; width:fit-content; max-width:calc(100% - 40px); margin:0 auto 32px; padding:6px 14px; border:1px solid var(--border); border-radius:999px; background:var(--surface); font-size:13px; }
-.year-banner b { font-weight:500; color:color-mix(in srgb, var(--amber) 55%, var(--text)); }
+/* The gift, as on the app's 🎁 button that opens the recap. */
+.year-banner-gift { font-size:14px; line-height:1; }
 .year-banner svg { flex-shrink:0; color:var(--muted); }
 .year-banner:hover { border-color:var(--border-strong); background:var(--surface-hover); }

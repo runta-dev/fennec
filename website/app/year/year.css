@@ -13,8 +13,6 @@
 :root .year-hero { padding-top:72px; padding-bottom:28px; }
 :root .year-page .year-hero h1 { font-family:var(--font-display); font-weight:500; font-size:clamp(34px, 4vw + 20px, 64px); letter-spacing:-0.045em; line-height:1.02; margin-bottom:20px; white-space:normal; text-wrap:balance; }
 :root .year-page .year-hero > p { font-size:clamp(17px, 0.6vw + 13px, 20px); line-height:1.5; max-width:760px; text-wrap:pretty; color:color-mix(in srgb, var(--text) 85%, transparent); }
-:root .year-closed { min-height:46vh; padding-top:120px; }
-:root .year-closed a { color:inherit; }
 :root .year-hero > p { margin-bottom:0; }
 .year-personas-lead { margin:0 auto 14px; padding-inline:var(--site-gutter); text-align:center; color:var(--text); font-size:16px; }
 
@@ -34,7 +32,7 @@
 
 .year-recap-lead { margin:0 auto 6px; text-align:center; color:var(--text); font-size:16px; }
 /* The sample note is a caption for the cards below it, set apart from the persona's own line above: smaller, muted, with room between. */
-.year-recap-sub { margin:14px auto 14px; text-align:center; color:var(--muted); font-size:13px; }
+.year-recap-sub { margin:14px auto 14px; text-align:center; color:color-mix(in srgb, var(--text) 62%, transparent); font-size:14px; }
 /* Desktop: static fan of 9:16 cards, same size, each tucked under the next. No auto-scroll. */
 /* Count-driven from --n and --i (page.tsx); side padding keeps the tilted corners on the site width. */
 .year-cards { --n:7; --overlap:64px; display:flex; justify-content:center; align-items:flex-end; list-style:none; margin:0 0 64px; padding:28px 52px 36px; }
@@ -51,8 +49,11 @@
 .year-how ol { display:flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:8px 0; list-style:none; margin:0; padding:0; }
 .year-how li { display:flex; align-items:center; gap:8px; font-size:15px; font-weight:500; white-space:nowrap; color:var(--text); }
 .year-how li svg { flex-shrink:0; color:var(--muted); }
+/* The last step's icon is the gift itself, sized like the other steps' icons so the three labels line up. */
+.year-how-gift { display:inline-block; width:16px; font-size:15px; line-height:16px; text-align:center; }
 .year-how li + li::before { content:""; width:22px; height:1px; margin:0 14px; background:var(--border); flex-shrink:0; }
 .year-how-cta { display:flex; flex-direction:column; align-items:center; }
+.year-how-local { display:inline-flex; align-items:center; gap:6px; margin-top:6px; font-size:13px; color:var(--muted); }
 .year-how-bar { display:flex; align-items:center; justify-content:space-between; gap:28px; width:340px; max-width:100%; margin-top:-6px; padding:6px 14px; border:1px solid var(--border); border-radius:12px; background:var(--card); color:var(--muted); }
 .year-how-bar-side { display:flex; align-items:center; gap:12px; }
 .year-how-bar-brand { display:flex; align-items:center; gap:7px; color:var(--text); font-size:14px; font-weight:600; }
@@ -72,6 +73,9 @@
 .year-made { border-top:1px solid var(--border); }
 .year-made { padding:72px 0 72px; text-align:center; }
 .year-made h2 { max-width:760px; margin:0 auto; font-family:var(--font-display); font-size:clamp(28px, 3vw + 14px, 40px); font-weight:500; line-height:1.1; letter-spacing:-.03em; }
+/* Fennec in the fox's orange (public/fennec.svg); darker on the light theme so it keeps its contrast. */
+.year-made-fennec { color:#d9661c; }
+:root[data-theme='dark'] .year-made-fennec { color:#ffa83f; }
 .year-made p { max-width:520px; margin:16px auto 24px; color:var(--muted); }
 
 @media (max-width:760px) {
@@ -97,6 +101,7 @@
   .year-how li { flex-direction:column; justify-content:flex-start; gap:8px; font-size:14px; text-align:center; white-space:normal; }
   .year-how li + li::before { display:none; }
   .year-how li svg { width:20px; height:20px; }
+  .year-how-gift { width:20px; font-size:18px; line-height:20px; }
   .year-keep { grid-template-columns:1fr; gap:28px; padding-block:36px 40px; }
   .year-made { padding-block:48px 56px; }
 }
@@ -201,8 +206,8 @@
 
 @media (max-width:760px) {
   .year-lineup { margin-bottom:4px; }
-  .year-lineup ul { grid-template-columns:repeat(4, minmax(0, 1fr)); gap:16px 4px; padding-top:24px; }
-  .year-lineup-secret { grid-column:1 / -1; }
+  /* 3 x 3: the secret takes the last cell, like the final box. */
+  .year-lineup ul { grid-template-columns:repeat(3, minmax(0, 1fr)); gap:14px 8px; padding-top:24px; }
   .year-lineup-name { font-size:12.5px; }
   .year-lineup-art { max-width:104px; }
   .year-lineup button[aria-pressed="true"] .year-lineup-art img { transform:translateY(-2px) scale(1.14); }
@@ -214,4 +219,48 @@
   .year-yours-art img, .year-yours-axes u, .year-yours-axes em { animation:none; }
   .year-yours-axes u { left:calc(50% - 1.45cqw); }
   .year-yours-art img:first-child { opacity:.2; }
+}
+
+/* Dark theme: the sample cards are white paper (as the app renders them), so
+   on the near-black page they need a lit table to sit on. A warm glow behind
+   the fan and the undealt card, echoing the hero glow, plus a drop shadow and
+   slightly warmer, dimmer paper so they do not glare. */
+:root[data-theme='dark'] .year-recap, :root[data-theme='dark'] .year-how { position:relative; }
+:root[data-theme='dark'] .year-recap::before, :root[data-theme='dark'] .year-how::before { content:""; position:absolute; z-index:-1; left:50%; transform:translate(-50%, -50%); filter:blur(20px); pointer-events:none; }
+:root[data-theme='dark'] .year-recap::before { top:46%; width:min(1200px, 110%); height:560px; background:radial-gradient(closest-side, rgba(232,116,28,.22), rgba(232,116,28,.08) 55%, transparent); }
+:root[data-theme='dark'] .year-how::before { top:200px; width:520px; height:420px; background:radial-gradient(closest-side, rgba(232,116,28,.18), transparent); }
+:root[data-theme='dark'] .year-cards li { filter:brightness(.93); }
+:root[data-theme='dark'] .year-cards li::before { background:#f4f1ec; box-shadow:0 24px 50px -12px rgba(0,0,0,.75), 0 0 0 1px rgba(255,255,255,.06); }
+/* The 1px edge round each sample shows the image's own background through it; on the page's dark surface that read as a black rim, so it is paper here. */
+:root[data-theme='dark'] .year-cards img { border-color:transparent; background:#f4f1ec; }
+:root[data-theme='dark'] .year-card-standin:not(.year-card-secret) { border-color:rgba(255,255,255,.12); }
+:root[data-theme='dark'] .year-yours { filter:brightness(.93); box-shadow:0 24px 50px -12px rgba(0,0,0,.75); }
+
+/* Motion, once each (all off under prefers-reduced-motion below).
+   1. The sample fan deals out of one stack the first time it scrolls into
+      view (components/YearPersonas.tsx). Desktop only: on a phone it is a
+      swipe strip. Each card starts on the middle of the fan, fanned a
+      little, then flies to its place, the top (rightmost) card first. */
+@media (min-width:761px) {
+  .year-cards-stacked li, .year-cards-dealing li { --from:calc((var(--n) - 1) / 2 - var(--i)); }
+  .year-cards-stacked li { transform:translateX(calc(var(--from) * (100% - var(--overlap)))) translateY(40px) rotate(calc(var(--from) * -1.4deg)); opacity:0; }
+  .year-cards-dealing li { transition:transform .9s cubic-bezier(.2, .85, .25, 1.05) calc((var(--n) - 1 - var(--i)) * 60ms), opacity .3s ease calc((var(--n) - 1 - var(--i)) * 60ms); }
+}
+/* 2. Picking the secret: the gold seal stamps on and catches the light, and
+      a few stars on the dark card twinkle. The card remounts on each pick,
+      so this plays every time it is picked. */
+.year-card-secret { position:relative; }
+.year-card-secret::after { content:""; position:absolute; inset:0; margin:0; pointer-events:none; background:radial-gradient(2.4px 2.4px at 12% 18%, #fff 50%, transparent 51%), radial-gradient(2px 2px at 86% 24%, #fff 50%, transparent 51%), radial-gradient(2.4px 2.4px at 22% 64%, #fff 50%, transparent 51%), radial-gradient(2px 2px at 78% 70%, #fff 50%, transparent 51%), radial-gradient(2.4px 2.4px at 62% 9%, #fff 50%, transparent 51%); opacity:0; animation:year-secret-twinkle 1.8s ease-in-out .35s 2; }
+@keyframes year-secret-twinkle { 0%, 100% { opacity:0; } 40% { opacity:1; } 70% { opacity:.35; } }
+.year-card-secret-seal { overflow:hidden; animation:year-secret-stamp .45s cubic-bezier(.3, 1.5, .5, 1) .15s both; }
+.year-card-secret-seal::after { content:""; position:absolute; inset:0; background:linear-gradient(105deg, transparent 30%, rgba(255,255,255,.95) 50%, transparent 70%); transform:translateX(-130%); animation:year-secret-glint .9s ease-out .6s 2; }
+@keyframes year-secret-stamp { from { opacity:0; transform:translateY(-50%) rotate(-14deg) scale(1.6); } to { opacity:1; transform:translateY(-50%) rotate(-4deg) scale(1); } }
+@keyframes year-secret-glint { to { transform:translateX(130%); } }
+/* 3. The gift in the drawn Fennec header gives a small shake now and then,
+      pointing at the step it stands for. */
+.year-how-bar b { display:inline-block; transform-origin:50% 90%; animation:year-gift-shake 4.5s ease-in-out 2s infinite; }
+@keyframes year-gift-shake { 0%, 84%, 100% { transform:none; } 87% { transform:rotate(-14deg); } 90% { transform:rotate(11deg); } 93% { transform:rotate(-7deg); } 96% { transform:rotate(3deg); } }
+@media (prefers-reduced-motion:reduce) {
+  .year-card-secret::after, .year-card-secret-seal, .year-card-secret-seal::after, .year-how-bar b { animation:none; }
+  .year-card-secret-seal::after { display:none; }
 }
