@@ -48,14 +48,15 @@ const cloudLoginAgents = new Set(['codex','claude','pi','kimi','zcode','cursor',
 window.cloudAgentCanSignIn = agent => cloudLoginAgents.has(agent);
 // The cloud computer has no model to offer: picking one is impossible until an
 // agent is signed in or a provider added. Undecided while the list is loading.
-window.cloudModelsMissing = () => gatewayModels.length === 0 && (gatewayCatalogState !== 'pending' || ['failed','offline'].includes(window.fennecPreparationStage));
+window.cloudModelsMissing = () => gatewayModels.length === 0 && (gatewayCatalogState !== 'pending' || (!window.isFenbaseServiceActive?.() && ['failed','offline'].includes(window.fennecPreparationStage)));
 function cloudModelNotice(configAgent, name, agent) {
-  const failed = gatewayCatalogState === 'error' || (gatewayCatalogState === 'pending' && ['failed','offline'].includes(window.fennecPreparationStage));
+  const fenbase = window.isFenbaseServiceActive?.() === true;
+  const failed = gatewayCatalogState === 'error' || (gatewayCatalogState === 'pending' && !fenbase && ['failed','offline'].includes(window.fennecPreparationStage));
   const canSignIn = cloudLoginAgents.has(configAgent) && typeof window.startAgentLogin === 'function';
   // Run in cloud is on but this cloud computer has none of the Mac's sign-in:
   // the consent belongs to one cloud computer, so a replacement computer
   // (or an import that failed) needs the same Confirm again (FEN-1264).
-  const canImport = !failed && !!agent && takeoverAgents.has(agent.id);
+  const canImport = !failed && !fenbase && !!agent && takeoverAgents.has(agent.id);
   const box = document.createElement('div'); box.className = 'agent-model-empty'; box.setAttribute('role', 'status');
   const text = document.createElement('p'); text.className = 'agent-model-empty-text';
   const message = failed ? "[[i18n:ui.cloud_models_failed]]" : canImport ? "[[i18n:ui.cloud_models_empty_import]]" : canSignIn ? "[[i18n:ui.cloud_models_empty_sign_in]]" : "[[i18n:ui.cloud_models_empty]]";
@@ -64,7 +65,7 @@ function cloudModelNotice(configAgent, name, agent) {
   const actions = document.createElement('div'); actions.className = 'agent-model-empty-actions';
   const button = (label, onclick, primary) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'agent-model-empty-action' + (primary ? ' is-primary' : ''); b.textContent = label; b.onclick = event => { event.stopPropagation(); onclick(b); }; actions.append(b); return b; };
   if (failed) {
-    button("[[i18n:ui.retry]]", b => { b.disabled = true; send('retry-runtime'); }, true);
+    button("[[i18n:ui.retry]]", b => { b.disabled = true; send(fenbase ? 'service-fenbase-refresh' : 'retry-runtime'); }, true);
   } else {
     if (canImport) button("[[i18n:ui.import_from_this_mac]]", () => window.toggleAgentRunInCloud(agent, {confirm: true}), true);
     if (canSignIn) {
@@ -613,11 +614,10 @@ window.renderAgents = agents => {
     // reverse proxy of Google's Gemini service, which can get the account suspended.
     const nativeOnly = configAgent === 'cursor' || configAgent === 'agy';
     const nativeModelPicker = !['cursor','grok','opencode','agy'].includes(configAgent);
-    const magpieAvailable = !fenbase && magpieEnabled && !nativeOnly;
-    const agentMagpie = magpieAvailable && !magpieOffAgents.has(configAgent);
-    // Both services use the provider-managed presentation. Transport and model
-    // persistence remain scoped to the selected backend.
-    const providerManaged = agentMagpie || (fenbase && !nativeOnly);
+    const magpieAvailable = (fenbase || magpieEnabled) && !nativeOnly;
+    const agentMagpie = magpieAvailable && (fenbase || !magpieOffAgents.has(configAgent));
+    // Both services use the provider-managed presentation and workspace gateway catalog.
+    const providerManaged = agentMagpie;
     const detail = document.createElement('div');
     detail.className = 'detail';
     detail.id = `detail-${agent.id}`;
@@ -2033,6 +2033,12 @@ window.updateComputerCount = () => {
 };
 window.resetServiceData = () => {
  window.resetNativeAccountViews();
+ routeResults.clear();
+ gatewayModels = [];
+ gatewayCatalogState = 'pending';
+ gatewayCatalogError = '';
+ gatewayCatalogByID.clear();
+ modelListRefreshedAt = 0;
  resetProviderManagement();
  window.resetLocalProviderImports?.();
  window.resetTailnetService?.();

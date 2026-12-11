@@ -1381,8 +1381,11 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             switch result {
             case .success(let agents):
                 self.render("renderAgents", [agents])
-                if self.activeServiceContext != nil, let rows = agents as? [[String:Any]], rows.contains(where: { ($0["installing"] as? Bool) == true }) {
-                    self.pollFenbaseInstall(generation: self.fenbaseDataGeneration)
+                if self.activeServiceContext != nil {
+                    self.loadFenbaseGateway()
+                    if let rows = agents as? [[String:Any]], rows.contains(where: { ($0["installing"] as? Bool) == true }) {
+                        self.pollFenbaseInstall(generation: self.fenbaseDataGeneration)
+                    }
                 }
                 self.render("renderAgentDiscovery", ["loaded"])
             case .failure:
@@ -2073,9 +2076,11 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         if target.isEmpty {
             activeServiceContext = nil
             lastSessionsData = nil
+            lastState = nil
             loadingRuntimes = false
             render("renderServiceState", [["enabled": fenbaseEnabled, "mode": "fennec"]])
             render("resetSessionList")
+            pollState()
             loadRuntimes()
             if visibleRefreshTab == "computers" {
                 loadMetrics()
@@ -2150,7 +2155,30 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             self.refreshAgents()
         }
     }
-    private func loadFenbaseAgents() { refreshAgents() }
+    private func loadFenbaseGateway() {
+        guard fenbaseEnabled, activeServiceContext != nil else { return }
+        serviceCall("magpie.gateway") { [weak self] result in
+            guard let self, self.activeServiceContext != nil else { return }
+            switch result {
+            case .success(let value):
+                guard let panel = value as? [String:Any] else { return }
+                if let models = panel["models"] {
+                    if let catalog = panel["catalog"] {
+                        self.render("renderModelCatalog", [models, catalog])
+                    } else {
+                        self.render("renderModelCatalog", [models])
+                    }
+                }
+                if let routes = panel["routes"] {
+                    self.render("renderRouteResults", [routes])
+                }
+            case .failure(let error):
+                let message = error.localizedDescription.trimmingCharacters(in: .whitespacesAndNewlines)
+                self.render("renderModelCatalogError", [message.isEmpty ? "unavailable" : message])
+            }
+        }
+    }
+    private func loadFenbaseAgents() { refreshAgents(); loadFenbaseGateway() }
     private func loadFenbaseProviders() { loadProviders() }
     private func loadFenbaseMachines() { loadMetrics(); loadHostMetrics(); loadTailnet(probe: true) }
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {

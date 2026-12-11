@@ -21,13 +21,27 @@ import (
 // as routed through the workspace's own gateway rather than an operator one.
 const scopedGatewayToken = "magpie"
 
-// gatewayAgents are the agents whose gateway configuration the server writes
-// itself, each proven by a real session. The others keep their own account.
-var gatewayAgents = map[string]bool{"codex": true, "claude": true}
+// gatewayAgents are the provider-managed agents whose gateway configuration
+// the server writes itself. Cursor and agy keep their own native accounts.
+var gatewayAgents = map[string]bool{
+	"codex":    true,
+	"claude":   true,
+	"pi":       true,
+	"kimi":     true,
+	"zcode":    true,
+	"opencode": true,
+	"grok":     true,
+}
 
 // gatewayOwnProvider is the gateway prefix of an agent's own account. Those
 // models are already in its native list.
-var gatewayOwnProvider = map[string]string{"codex": "codex", "claude": "claude"}
+var gatewayOwnProvider = map[string]string{
+	"codex":  "codex",
+	"claude": "claude",
+	"kimi":   "kimi-code",
+	"zcode":  "zai",
+	"grok":   "grok",
+}
 
 func (server *Server) scopedMagpie(service agentservice.Service) (*magpieweb.Cloud, error) {
 	if server.Config.MagpieBinary == "" {
@@ -62,13 +76,18 @@ func scopedGatewayProfile(profile agentservice.Profile) bool {
 // gatewayConfiguration is what Magpie writes when it connects an agent: the
 // agent's own settings file pointing at the gateway with one model selected.
 func gatewayConfiguration(id, gateway, model string) (map[string]string, error) {
-	var name string
-	var data []byte
+	files := map[string]string{}
+	add := func(name string, data []byte, err error) error {
+		if err != nil {
+			return err
+		}
+		files[name] = base64.StdEncoding.EncodeToString(data)
+		return nil
+	}
 	var err error
 	switch id {
 	case "codex":
-		name = "codex/config.toml"
-		data, err = toml.Marshal(map[string]any{
+		data, marshalErr := toml.Marshal(map[string]any{
 			"model":          model,
 			"model_provider": "magpie",
 			"model_providers": map[string]any{"magpie": map[string]any{
@@ -77,19 +96,121 @@ func gatewayConfiguration(id, gateway, model string) (map[string]string, error) 
 				"http_headers":              map[string]any{"x-openai-actor-authorization": scopedGatewayToken},
 			}},
 		})
+		err = add("codex/config.toml", data, marshalErr)
 	case "claude":
-		name = "claude/settings.json"
-		data, err = json.Marshal(map[string]any{"model": model, "env": map[string]any{
+		data, marshalErr := json.Marshal(map[string]any{"model": model, "env": map[string]any{
 			"ANTHROPIC_BASE_URL": gateway, "ANTHROPIC_AUTH_TOKEN": scopedGatewayToken, "ANTHROPIC_MODEL": model,
 			"ANTHROPIC_DEFAULT_OPUS_MODEL": model, "ANTHROPIC_DEFAULT_SONNET_MODEL": model, "ANTHROPIC_DEFAULT_HAIKU_MODEL": model,
 		}})
+		err = add("claude/settings.json", data, marshalErr)
+	case "pi":
+		settings, marshalErr := json.Marshal(map[string]any{
+			"defaultProvider": "magpie",
+			"defaultModel":    model,
+		})
+		err = add("pi/settings.json", settings, marshalErr)
+		if err == nil {
+			models, modelsErr := json.Marshal(map[string]any{
+				"providers": map[string]any{
+					"magpie": map[string]any{
+						"baseUrl": gateway + "/v1",
+						"apiKey":  scopedGatewayToken,
+						"api":     "openai-completions",
+						"models": []any{
+							map[string]any{"id": model, "name": model},
+						},
+					},
+				},
+			})
+			err = add("pi/models.json", models, modelsErr)
+		}
+	case "kimi":
+		data, marshalErr := toml.Marshal(map[string]any{
+			"default_model": "magpie/" + model,
+			"providers": map[string]any{
+				"magpie": map[string]any{
+					"type":     "openai_legacy",
+					"base_url": gateway + "/v1",
+					"api_key":  scopedGatewayToken,
+				},
+			},
+			"models": map[string]any{
+				"magpie/" + model: map[string]any{
+					"provider":         "magpie",
+					"model":            model,
+					"max_context_size": 200000,
+				},
+			},
+		})
+		err = add("kimi/config.toml", data, marshalErr)
+	case "grok":
+		data, marshalErr := toml.Marshal(map[string]any{
+			"models": map[string]any{
+				"default": "magpie/" + model,
+			},
+			"model": map[string]any{
+				"magpie/" + model: map[string]any{
+					"model":    model,
+					"base_url": gateway + "/v1",
+					"api_key":  scopedGatewayToken,
+				},
+			},
+			"features": map[string]any{
+				"campaigns": false,
+			},
+		})
+		err = add("grok/config.toml", data, marshalErr)
+	case "opencode":
+		data, marshalErr := json.Marshal(map[string]any{
+			"model": "magpie/" + model,
+			"provider": map[string]any{
+				"magpie": map[string]any{
+					"npm":  "@ai-sdk/openai-compatible",
+					"name": "magpie",
+					"options": map[string]any{
+						"baseURL": gateway + "/v1",
+						"apiKey":  scopedGatewayToken,
+					},
+					"models": map[string]any{
+						model: map[string]any{"name": model},
+					},
+				},
+			},
+		})
+		err = add("opencode/config/opencode/opencode.json", data, marshalErr)
+	case "zcode":
+		data, marshalErr := json.Marshal(map[string]any{
+			"schemaVersion": 1,
+			"config": map[string]any{
+				"defaultModelSelection": map[string]any{
+					"providerId": "magpie",
+					"modelId":    model,
+				},
+				"providerConfigRules": map[string]any{
+					"providerRules": []any{
+						map[string]any{
+							"providerId": "magpie",
+							"enabled":    true,
+							"config": map[string]any{
+								"api": map[string]any{
+									"baseUrl": gateway,
+									"apiKey":  scopedGatewayToken,
+								},
+								"personalModelIds": []any{model},
+							},
+						},
+					},
+				},
+			},
+		})
+		err = add("zcode/.zcode/v2/provider_config.json", data, marshalErr)
 	default:
-		return nil, errors.New("not_supported: this agent uses its own account; cross-provider routing is available for Codex and Claude Code")
+		return nil, errors.New("not_supported: this agent uses its own native account")
 	}
 	if err != nil {
 		return nil, err
 	}
-	return map[string]string{name: base64.StdEncoding.EncodeToString(data)}, nil
+	return files, nil
 }
 
 // gatewayRoute builds the profile that sends one agent's requests through the
@@ -97,7 +218,7 @@ func gatewayConfiguration(id, gateway, model string) (map[string]string, error) 
 func (server *Server) gatewayRoute(ctx context.Context, service agentservice.Service, id, model string) (agentservice.Profile, error) {
 	id = agent.ConfigID(id)
 	if !gatewayAgents[id] {
-		return agentservice.Profile{}, errors.New("not_supported: this agent uses its own account; cross-provider routing is available for Codex and Claude Code")
+		return agentservice.Profile{}, errors.New("not_supported: this agent uses its own native account")
 	}
 	gateway, err := server.scopedGateway(ctx, service)
 	if err != nil {
@@ -154,21 +275,52 @@ func (server *Server) currentGatewayProfile(ctx context.Context, service agentse
 	return server.setGatewayRoute(ctx, service, profile.Agent, profile.Model)
 }
 
+type gatewayRouteEntry struct {
+	Agent  string `json:"agent"`
+	Mode   string `json:"mode"`
+	Model  string `json:"model,omitempty"`
+	Status string `json:"status"`
+}
+
+func (server *Server) gatewayRoutes(ctx context.Context, service agentservice.Service, models []string) []gatewayRouteEntry {
+	routes := []gatewayRouteEntry{}
+	for id := range gatewayAgents {
+		profile, err := service.Profile(id)
+		if err != nil {
+			continue
+		}
+		entry := gatewayRouteEntry{Agent: id, Mode: profile.Mode, Status: "configured"}
+		if profile.Mode == "magpie" {
+			entry.Model = profile.Model
+			if models != nil && !slices.Contains(models, profile.Model) {
+				entry.Status = "model_unavailable"
+			}
+		} else if profile.Model != "" {
+			if models == nil || slices.Contains(models, profile.Model) {
+				entry.Model = profile.Model
+			} else if own := gatewayOwnProvider[id]; own != "" && slices.Contains(models, own+"/"+profile.Model) {
+				entry.Model = own + "/" + profile.Model
+			}
+		} else if own := gatewayOwnProvider[id]; own != "" && models != nil {
+			if state, err := service.NativeModels(ctx, id, false); err == nil && state.Model != "" && slices.Contains(models, own+"/"+state.Model) {
+				entry.Model = own + "/" + state.Model
+			}
+		}
+		routes = append(routes, entry)
+	}
+	slices.SortFunc(routes, func(a, b gatewayRouteEntry) int { return strings.Compare(a.Agent, b.Agent) })
+	return routes
+}
+
 // gatewayPanel answers magpie.gateway: the models the workspace's providers
 // offer, and how each agent is routed.
 func (server *Server) gatewayPanel(ctx context.Context, service agentservice.Service) (any, error) {
-	type route struct {
-		Agent  string `json:"agent"`
-		Mode   string `json:"mode"`
-		Model  string `json:"model,omitempty"`
-		Status string `json:"status"`
-	}
 	result := struct {
 		Models  []string                 `json:"models"`
 		Catalog []setup.GatewayModelItem `json:"catalog"`
 		Agents  []string                 `json:"agents"`
-		Routes  []route                  `json:"routes"`
-	}{Models: []string{}, Catalog: []setup.GatewayModelItem{}, Agents: []string{}, Routes: []route{}}
+		Routes  []gatewayRouteEntry      `json:"routes"`
+	}{Models: []string{}, Catalog: []setup.GatewayModelItem{}, Agents: []string{}, Routes: []gatewayRouteEntry{}}
 	gateway, err := server.scopedGateway(ctx, service)
 	if err != nil {
 		return nil, err
@@ -181,21 +333,9 @@ func (server *Server) gatewayPanel(ctx context.Context, service agentservice.Ser
 	}
 	for id := range gatewayAgents {
 		result.Agents = append(result.Agents, id)
-		profile, err := service.Profile(id)
-		if err != nil {
-			continue
-		}
-		entry := route{Agent: id, Mode: profile.Mode, Status: "configured"}
-		if profile.Mode == "magpie" {
-			entry.Model = profile.Model
-			if !slices.Contains(result.Models, profile.Model) {
-				entry.Status = "model_unavailable"
-			}
-		}
-		result.Routes = append(result.Routes, entry)
 	}
 	slices.Sort(result.Agents)
-	slices.SortFunc(result.Routes, func(a, b route) int { return strings.Compare(a.Agent, b.Agent) })
+	result.Routes = server.gatewayRoutes(ctx, service, result.Models)
 	return result, nil
 }
 

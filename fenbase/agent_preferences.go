@@ -60,7 +60,10 @@ func (server *Server) agentPanelOperation(ctx context.Context, connection *peer,
 	case "model.get":
 		state, err := service.NativeModels(ctx, id, false)
 		if err != nil {
-			return nil, err
+			if !gatewayAgents[id] {
+				return nil, err
+			}
+			state = setup.NativeModelState{Agent: id, Models: []setup.NativeModelChoice{}}
 		}
 		return server.modelState(ctx, service, id, state), nil
 	case "model.set":
@@ -72,14 +75,17 @@ func (server *Server) agentPanelOperation(ctx context.Context, connection *peer,
 			}
 			state, err := service.NativeModels(ctx, id, false)
 			if err != nil {
-				return nil, err
+				state = setup.NativeModelState{Agent: id, Models: []setup.NativeModelChoice{}}
 			}
 			return server.modelState(ctx, service, id, state), nil
 		}
 		choice := setup.NativeModelSelection{Agent: id, Model: input.Model, Effort: input.Effort}
 		result, err := service.SetNativeModel(ctx, choice)
 		if err != nil {
-			return nil, err
+			if !gatewayAgents[id] || input.Model != "" {
+				return nil, err
+			}
+			result = setup.NativeModelState{Agent: id, Models: []setup.NativeModelChoice{}}
 		}
 		profile, err := service.Profile(id)
 		if err != nil {
@@ -135,6 +141,13 @@ func (server *Server) modelState(ctx context.Context, service agentservice.Servi
 	result["route_mode"] = profile.Mode
 	if scopedGatewayProfile(profile) {
 		result["route_model"] = profile.Model
+	}
+	if gatewayAgents[id] {
+		models := make([]string, 0, len(choices))
+		for _, choice := range choices {
+			models = append(models, choice.ID)
+		}
+		result["routes"] = server.gatewayRoutes(ctx, service, models)
 	}
 	return result
 }

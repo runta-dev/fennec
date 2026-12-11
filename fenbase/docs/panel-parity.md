@@ -178,7 +178,28 @@ is a client capability, not a second CLI on the Fenbase server.
 
 Removed the stale Fenbase CSS rule hiding the shared This Mac metrics card.
 Provider/session counts, machine status and available models remain real data
-from each service; they need not have identical values. Fenbase still lacks
-gateway configuration for Pi, Kimi, ZCode, Grok and OpenCode; the existing
-native model capabilities remain in use, so their model choices cannot yet
-match Fennec's cross-provider catalog. Do not claim full behavioral parity.
+from each service; they need not have identical values.
+
+## Full Agents model rows and Providers disable controls (FEN-1342)
+
+Gateway configuration (`fenbase/magpie_routes.go`) now covers all seven
+provider-managed CLI agents (`codex`, `claude`, `pi`, `kimi`, `zcode`,
+`opencode`, `grok`), matching `internal/agentconfig.Gateway` and leaving
+native-only `agy` and `cursor` on their native accounts. `magpie.gateway`
+returns the workspace gateway model catalog and all seven agent routes;
+`model.get` and `model.set` handle agents without native model files (`zcode`,
+`opencode`, `grok`) and return updated `routes`.
+
+Menubar (`native/macos/Fennec.swift` and `native/macos/UI/panel.js`) now feeds
+Fenbase `magpie.gateway` directly into the shared `renderModelCatalog` and
+`renderRouteResults` flow, so all nine agents render the same expanded controls
+as Fennec (Run in cloud + gateway Model picker for the seven provider-managed
+agents, Run in cloud + native account card for `agy` and `cursor`). Switching
+between Fennec and Fenbase clears and reloads gateway models and routes without
+cross-service leakage.
+
+Providers disable controls (`/api/provider/off`, `/api/provider/on`,
+`/api/login/off`, `/api/login/on`) share the same Magpie allowlist and UI
+(`providers.js`). The per-account power button appears whenever a provider has
+multiple accounts or a disabled account (`logins.length > 1 || !login.on`), and
+the provider-level Disconnect/Connect button is always available.
