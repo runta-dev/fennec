@@ -115,12 +115,7 @@ function providerRowIdentity(provider, fallbackName) {
     const lapsed = active.length > 0 && active.every(login => login.lapsed);
     parts.push(providerText(lapsed ? 'provider_signed_out_as' : 'provider_signed_in_as').replace('{account}', provider.account.user));
   } else if (!provider?.account && provider?.host) parts.push(provider.host);
-  if (Array.isArray(provider?.models)) {
-    const count = provider.models.filter(model => model.on).length;
-    if (count === 0 && provider.noModels) parts.push(providerText('provider_usage_only'));
-    else if (count === 0 && provider.draws > 0) parts.push(providerText('provider_image_models').replace('{count}', provider.draws));
-    else parts.push(providerText(count === 1 ? 'provider_model' : 'provider_models').replace('{count}', count));
-  }
+  // The row names the provider and its account, never a count of its models.
   if (parts.length) {
     const subtitle = document.createElement('span');
     subtitle.className = 'provider-subtitle';

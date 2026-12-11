@@ -88,6 +88,36 @@ test('property: the Providers tab never shows usage rows for removed providers',
 
 // Cancel at any step (choosing a method, any prompt, the API key, the browser
 // wait) leaves no sign-in behind, so the plugin's tile starts a new one.
+// A provider row's subtitle says who is signed in, or the host of a key
+// provider, and never how many models the provider has.
+test('property: provider rows never show a model count', async () => {
+  const host = { usage: [] };
+  const s = providersTab(host);
+  await propertyAsync(100, async r => {
+    const ids = r.subset(['claude', 'codex', 'openai', 'deepseek', 'zcode', 'kimi', 'grok', 'acme']);
+    const providers = ids.map(id => {
+      const provider = { id, name: id.toUpperCase(), models: Array.from({ length: r.int(20) }, (_, i) => ({ id: id + '/m' + i, name: 'm' + i, on: r.bool() })) };
+      if (r.bool()) provider.account = { user: id + '@example.com', logins: [{ on: true }] };
+      else if (r.bool()) provider.host = 'api.' + id + '.example';
+      if (r.bool()) provider.noModels = true;
+      if (r.bool()) provider.draws = 1 + r.int(5);
+      return provider;
+    });
+    host.catalog = { providers, presets: [], plugins: [] };
+    host.usage = ids.map(id => ({ provider: id, name: id, account: '', windows: [] }));
+    await s.open();
+    const heads = s.list.querySelectorAll('.provider-head:not(.provider-add-head)');
+    assert.equal(heads.length, ids.length);
+    for (const head of heads) {
+      const subtitle = head.querySelector('.provider-subtitle')?.textContent || '';
+      const shown = 'row ' + head.dataset.provider + ' subtitle ' + JSON.stringify(subtitle);
+      assert.doesNotMatch(subtitle, /model|usage/i, shown);
+      const provider = providers.find(item => item.id === head.dataset.provider);
+      if (!provider.account && !provider.host) assert.equal(subtitle, '', shown);
+    }
+  });
+});
+
 test('property: cancelling any step of a plugin sign-in lets sign-in start again', async () => {
   await propertyAsync(60, async r => {
     const prompts = r.int(4);
