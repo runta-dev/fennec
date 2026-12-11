@@ -595,6 +595,9 @@ func (server *Server) dispatch(connection *peer, message Message) (any, error) {
 		}
 		return sessions, nil
 	case "session.create":
+		if server.agentPreferences(workspace.ID)[input.Harness].Location == "local" {
+			return nil, errors.New("local agent sessions must be started through the Mac daemon's sessions.start with backend fenbase")
+		}
 		if strings.TrimSpace(input.Model) != "" {
 			return nil, errors.New("not_supported: model selection is not supported on Fenbase yet")
 		}

@@ -68,3 +68,18 @@ builder accepts models/effort only for agents supported by Fennec's shared
 threadrunner; unsupported choices fail instead of silently choosing another model.
 Codex Desktop remains a cloud harness; local desktop-app launch is not a local
 CLI session. No new Menubar New Session control is added (neither backend had one).
+
+The experimental service selector is not a global CLI interception selector.
+Existing ordinary `codex`/other shims and unqualified Fennec operations keep
+Fennec routing; use the explicit Fenbase daemon session API or attach command.
+Raw server `session.create` cannot host a process on the caller's Mac and rejects
+a local default rather than silently launching it in the cloud. Global shim
+switching needs an explicit daemon-owned active-service protocol (a saved context
+or the experimental feature flag must not redirect existing Fennec operations).
+
+Verified on fenbase-dev and the installed Mac build: cloud `snowy-barley` returned
+`FEN1340_CLOUD_OK`; local `tomato-cookie` returned `FEN1340_LOCAL_OK`, both listed
+and stopped. The signed-in Codex provider supplies nine native choices including
+GPT-6 Astra. `light-butter` retained its GPT-6.2 Sol runtime after model/location
+changes and returned `FEN1340_MODEL_OK`; newly created `reef-food` used GPT-6
+Astra. Original defaults were restored. Location survived a server restart.
