@@ -218,6 +218,7 @@ func NetworkProxyMain() bool {
 		}
 		upstream, err := dial(destination)
 		if err != nil {
+			fmt.Fprintf(os.Stderr, "network proxy: %s: %v\n", destination, err)
 			http.Error(writer, "model destination denied or unavailable", http.StatusBadGateway)
 			return
 		}

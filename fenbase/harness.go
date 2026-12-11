@@ -202,6 +202,9 @@ func (server *Server) startHost(connection *peer, session Session) (any, error) 
 		if prepared.Configuration.SessionModel != nil {
 			config.SessionModel = prepared.Configuration.SessionModel
 		}
+		if session.Harness == "kimi" && profile.Mode == "native" {
+			ensureKimiDefaultModel(home)
+		}
 	}
 	command, err = wireHarnessToolsEnvironment(session.Harness, home, mcpURL, token, command, environment)
 	if err != nil {

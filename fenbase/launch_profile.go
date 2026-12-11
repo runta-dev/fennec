@@ -10,7 +10,10 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"sort"
 	"strings"
+
+	"github.com/pelletier/go-toml/v2"
 )
 
 // installedLaunch describes how Fenbase starts an agent that its own
@@ -53,6 +56,9 @@ var installedLaunches = map[string]installedLaunch{
 		arguments: []string{"acp"},
 		network: []string{
 			"oauth2.googleapis.com:443",
+			"aiplatform.googleapis.com:443",
+			"global-aiplatform.googleapis.com:443",
+			"us-central1-aiplatform.googleapis.com:443",
 			"cloudcode-pa.googleapis.com:443",
 			"daily-cloudcode-pa.sandbox.googleapis.com:443",
 			"antigravity-pa.googleapis.com:443",
@@ -88,9 +94,15 @@ var installedLaunches = map[string]installedLaunch{
 			"api4.cursor.sh:443",
 			"agent.api5.cursor.sh:443",
 			"agentn.api5.cursor.sh:443",
+			"agent.global.api5.cursor.sh:443",
+			"agentn.global.api5.cursor.sh:443",
+			"global.api5.cursor.sh:443",
 			"us-only.gcpp.cursor.sh:443",
+			"repo42.cursor.sh:443",
 			"cursor.sh:443",
 			"api.cursor.com:443",
+			"api.origin.cursor.com:443",
+			"www.cursor.com:443",
 			"authenticator.cursor.sh:443",
 		},
 	},
@@ -373,4 +385,47 @@ func truthyField(value any) bool {
 	default:
 		return false
 	}
+}
+
+// ensureKimiDefaultModel fills in default_model in the session's private Kimi
+// config.toml when native credential sync stripped a Magpie-only default_model,
+// leaving Kimi ACP with no default model selected.
+func ensureKimiDefaultModel(home string) {
+	rel := ".local/fennec/native/kimi/config.toml"
+	data, err := os.ReadFile(filepath.Join(home, rel))
+	if err != nil {
+		return
+	}
+	var doc map[string]any
+	if toml.Unmarshal(data, &doc) != nil || doc == nil {
+		return
+	}
+	if current, _ := doc["default_model"].(string); strings.TrimSpace(current) != "" {
+		return
+	}
+	models, _ := doc["models"].(map[string]any)
+	if len(models) == 0 {
+		return
+	}
+	chosen := ""
+	for _, preferred := range []string{"kimi-code/k3.1-pro", "kimi-code/k3", "kimi-code/kimi-for-coding"} {
+		if _, ok := models[preferred]; ok {
+			chosen = preferred
+			break
+		}
+	}
+	if chosen == "" {
+		keys := make([]string, 0, len(models))
+		for k := range models {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		chosen = keys[0]
+	}
+	doc["default_model"] = chosen
+	encoded, err := toml.Marshal(doc)
+	if err != nil {
+		return
+	}
+	_ = privateConfig(home, rel, encoded)
 }
