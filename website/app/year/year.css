@@ -38,7 +38,10 @@
 /* Desktop: static fan of 9:16 cards, same size, each tucked under the next. No auto-scroll. */
 /* Count-driven from --n and --i (page.tsx); side padding keeps the tilted corners on the site width. */
 .year-cards { --n:7; --overlap:64px; display:flex; justify-content:center; align-items:flex-end; list-style:none; margin:0 0 64px; padding:28px 52px 36px; }
-.year-cards li { --i:0; --t:calc((2 * var(--i) - var(--n) + 1) / max(var(--n) - 1, 1)); --tilt:calc(var(--t) * 7deg); --drop:calc(var(--t) * var(--t) * 22px); position:relative; flex:0 0 calc((100% + (var(--n) - 1) * var(--overlap)) / var(--n)); margin-inline-start:calc(-1 * var(--overlap)); z-index:calc(var(--i) + 1); transform-origin:50% 100%; transform:translateY(var(--drop)) rotate(var(--tilt)); transition:transform .2s ease, z-index 0s; }
+.year-cards li { --i:0; --t:calc((2 * var(--i) - var(--n) + 1) / max(var(--n) - 1, 1)); --tilt:calc(var(--t) * 7deg); --drop:calc(var(--t) * var(--t) * 22px); position:relative; flex:0 0 calc((100% + (var(--n) - 1) * var(--overlap)) / var(--n)); margin-inline-start:calc(-1 * var(--overlap)); z-index:calc(var(--i) + 1); transform-origin:50% 100%; transform:translateY(var(--drop)) rotate(var(--tilt)); transition:transform .2s ease, z-index 0s, filter .6s ease; }
+/* White card paper behind each card, so a card that fades in on a swap fades from paper, not from the page. */
+.year-cards li::before { content:""; position:absolute; inset:0; border-radius:18px; background:#fff; }
+.year-cards li > * { position:relative; }
 .year-cards li:first-child { margin-inline-start:0; }
 .year-cards li:hover, .year-cards li:focus-within { z-index:calc(var(--n) + 1); transform:translateY(calc(var(--drop) - 12px)) rotate(var(--tilt)); }
 .year-cards img { display:block; width:100%; height:auto; aspect-ratio:9 / 16; border-radius:18px; border:1px solid var(--border-strong); background:var(--surface-subtle); pointer-events:none; }
@@ -132,9 +135,9 @@
 @keyframes year-lineup-detail-in { from { opacity:0; transform:translateY(4px); } to { opacity:1; transform:none; } }
 
 /* Persona card stand-in in the recap fan: sized in cqw so it scales with the card. */
-.year-card-standin { container-type:inline-size; display:block; aspect-ratio:9 / 16; border-radius:18px; border:1px solid var(--border-strong); background:#fff; color:#17171a; overflow:hidden; animation:year-card-swap-in .35s ease both; }
-.year-card-swap { animation:year-card-swap-in .35s ease both; }
-@keyframes year-card-swap-in { from { opacity:.6; transform:scale(.975); } to { opacity:1; transform:none; } }
+.year-card-standin { container-type:inline-size; display:block; aspect-ratio:9 / 16; border-radius:18px; border:1px solid var(--border-strong); background:#fff; color:#17171a; overflow:hidden; animation:year-card-swap-in .5s ease both; }
+.year-card-swap { animation:year-card-swap-in .5s ease both; }
+@keyframes year-card-swap-in { from { opacity:0; } to { opacity:1; } }
 .year-card-standin > * { display:block; margin-inline:9cqw; }
 .year-card-standin-label { margin-top:22cqw; font-size:3.6cqw; letter-spacing:.14em; color:#55555c; }
 .year-card-standin-label i { font-style:normal; color:#b8530c; }
@@ -145,8 +148,8 @@
 .year-card-standin-line { margin-top:4cqw; font-size:5.4cqw; line-height:1.3; color:#17171a; }
 /* With the secret persona picked, the other sample cards step back: they are
    an ordinary year's, and this one has no sample to show. */
-.year-cards-locked li > img { filter:saturate(.2) contrast(.38) brightness(1.32); transition:filter .3s ease; }
-:root[data-theme='dark'] .year-cards-locked li > img { filter:saturate(.2) contrast(.5) brightness(.55); }
+.year-cards-locked li:not(:has(.year-card-secret)) { filter:saturate(.2) contrast(.38) brightness(1.32); }
+:root[data-theme='dark'] .year-cards-locked li:not(:has(.year-card-secret)) { filter:saturate(.2) contrast(.5) brightness(.55); }
 /* The secret persona's locked card: dark like the real one, with nothing of it shown. */
 .year-card-secret { background:radial-gradient(1.6px 1.6px at 7% 6%, rgba(255,255,255,0.9) 50%, transparent 51%), radial-gradient(1.2px 1.2px at 18% 13%, rgba(255,255,255,0.6) 50%, transparent 51%), radial-gradient(1.2px 1.2px at 31% 4%, rgba(255,255,255,0.7) 50%, transparent 51%), radial-gradient(1.6px 1.6px at 44% 10%, rgba(255,255,255,0.5) 50%, transparent 51%), radial-gradient(1.2px 1.2px at 58% 5%, rgba(255,255,255,0.8) 50%, transparent 51%), radial-gradient(1.6px 1.6px at 69% 14%, rgba(255,255,255,0.6) 50%, transparent 51%), radial-gradient(1.2px 1.2px at 83% 7%, rgba(255,255,255,0.9) 50%, transparent 51%), radial-gradient(1.6px 1.6px at 93% 16%, rgba(255,255,255,0.5) 50%, transparent 51%), radial-gradient(1.2px 1.2px at 4% 27%, rgba(255,255,255,0.5) 50%, transparent 51%), radial-gradient(1.2px 1.2px at 95% 33%, rgba(255,255,255,0.7) 50%, transparent 51%), radial-gradient(1.6px 1.6px at 9% 52%, rgba(255,255,255,0.4) 50%, transparent 51%), radial-gradient(1.2px 1.2px at 91% 58%, rgba(255,255,255,0.5) 50%, transparent 51%), radial-gradient(1.2px 1.2px at 5% 78%, rgba(255,255,255,0.5) 50%, transparent 51%), radial-gradient(1.6px 1.6px at 96% 84%, rgba(255,255,255,0.4) 50%, transparent 51%), radial-gradient(1.2px 1.2px at 52% 97%, rgba(255,255,255,0.4) 50%, transparent 51%), radial-gradient(1.2px 1.2px at 24% 93%, rgba(255,255,255,0.5) 50%, transparent 51%), radial-gradient(1.6px 1.6px at 78% 95%, rgba(255,255,255,0.5) 50%, transparent 51%), linear-gradient(180deg, #0b0c17, #14152a); color:#f4f4f8; border-color:#2a2d40; }
 .year-card-secret .year-card-standin-label, .year-card-secret .year-card-standin-you { color:#8a8ea0; }
