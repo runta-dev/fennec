@@ -179,11 +179,7 @@ var codexDesktopApps = []string{"ChatGPT.app", "Codex.app"}
 // CodexDesktopAppRoots returns the standard macOS application folders searched
 // for ChatGPT.app and Codex.app.
 func CodexDesktopAppRoots(home string) []string {
-	roots := []string{"/Applications"}
-	if filepath.IsAbs(home) {
-		roots = append(roots, filepath.Join(home, "Applications"))
-	}
-	return roots
+	return []string{"/Applications", filepath.Join(home, "Applications")}
 }
 
 // CodexDesktopCLIDirs returns the Contents/Resources/codex-cli directories
@@ -191,11 +187,8 @@ func CodexDesktopAppRoots(home string) []string {
 func CodexDesktopCLIDirs(roots []string) []string {
 	dirs := make([]string, 0, len(roots)*len(codexDesktopApps))
 	for _, root := range roots {
-		if root == "" {
-			continue
-		}
 		for _, name := range codexDesktopApps {
-			dirs = append(dirs, filepath.Join(root, name, "Contents", "Resources", "codex-cli"))
+			dirs = append(dirs, filepath.Join(root, name, "Contents/Resources/codex-cli"))
 		}
 	}
 	return dirs

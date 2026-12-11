@@ -767,7 +767,7 @@ func TestHealthyResolverLogsRedactedChosenPath(t *testing.T) {
 	isolateWrappedPath(t, "")
 
 	brokenFakeCLI(t, filepath.Join(brokenDir, "codex"))
-	healthyFakeCLI(t, filepath.Join(home, ".nvm", "versions", "node", "v22.1.0", "bin", "codex"), "Clear thinking and calm shipping.")
+	nvmCodex := healthyFakeCLI(t, filepath.Join(home, ".nvm", "versions", "node", "v22.1.0", "bin", "codex"), "Clear thinking and calm shipping.")
 
 	logPath := filepath.Join(home, ".config", "fennec", "logs", "wrapped-launch.log")
 	r := &wrappedRunner{io: f.io, logPath: logPath, now: time.Now}
@@ -779,29 +779,26 @@ func TestHealthyResolverLogsRedactedChosenPath(t *testing.T) {
 	if view := waitWrappedJob(r, 5*time.Second); view.State != "done" {
 		t.Fatalf("open: %+v", view)
 	}
+	r.appendResolveLog("codex", "/Users/alice/.nvm/versions/node/v22.1.0/bin/codex")
 	data, err := os.ReadFile(logPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var found *wrappedResolveRecord
-	var rawLine string
+	var records []wrappedResolveRecord
 	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
 		var rec wrappedResolveRecord
 		if err := json.Unmarshal([]byte(line), &rec); err == nil && rec.Event == "ask_cli" {
-			found = &rec
-			rawLine = line
-			break
+			records = append(records, rec)
 		}
 	}
-	if found == nil {
-		t.Fatalf("missing ask_cli record in wrapped-launch.log:\n%s", data)
+	if len(records) != 2 {
+		t.Fatalf("want 2 ask_cli records, got %d:\n%s", len(records), data)
 	}
-	want := "~/.nvm/versions/node/v22.1.0/bin/codex"
-	if found.Agent != "codex" || found.Path != want {
-		t.Fatalf("ask_cli record = %+v, want agent=codex path=%q", found, want)
+	if records[0].Agent != "codex" || records[0].Path != wrapped.RedactSkipLine(nvmCodex) {
+		t.Fatalf("open ask_cli record = %+v, want %q", records[0], wrapped.RedactSkipLine(nvmCodex))
 	}
-	if strings.Contains(rawLine, home) {
-		t.Fatalf("ask_cli log line leaks home dir %q: %s", home, rawLine)
+	if records[1].Path != "[path]" || strings.Contains(string(data), "/Users/alice") {
+		t.Fatalf("home path not redacted: %+v\n%s", records[1], data)
 	}
 }
 

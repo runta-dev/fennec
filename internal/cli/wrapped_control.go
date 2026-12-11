@@ -670,7 +670,7 @@ func (r *wrappedRunner) appendResolveLog(agent, path string) {
 		Time:  r.clock().UTC().Format(time.RFC3339Nano),
 		Event: "ask_cli",
 		Agent: agent,
-		Path:  redactHomePath(path, r.io.home),
+		Path:  wrapped.RedactSkipLine(path),
 	})
 }
 
