@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"fennec/internal/localization"
 )
 
 // copyScript is the panel's copy file, generated from this package.
@@ -57,6 +59,9 @@ func TestCopyScriptMatches(t *testing.T) {
 
 // TestLoadingCopyIsExact pins the approved loading copy and the step names.
 func TestLoadingCopyIsExact(t *testing.T) {
+	if GeneratingTitle != "Generating locally…" || ConsentCopy().Generating != "Generating locally…" {
+		t.Fatalf("generating title = %q / %q", GeneratingTitle, ConsentCopy().Generating)
+	}
 	want := map[string][]string{
 		StageDetect:  {"Sniffing around for your agent history…", "Counting every \"just one more fix\"…"},
 		StageCollect: {"Tallying tokens. This may take a while, you were busy.", "Figuring out which agent you secretly like best…"},
@@ -83,6 +88,46 @@ func TestLoadingCopyIsExact(t *testing.T) {
 		if LoadingSteps[stage] != name {
 			t.Errorf("step name %s = %q", stage, LoadingSteps[stage])
 		}
+	}
+}
+
+func validateGeneratingLocaleRow(row map[string]string) string {
+	for _, loc := range []string{"en-US", "en-GB", "zh-CN", "zh-TW", "ja", "ko"} {
+		v := strings.TrimSpace(row[loc])
+		if v == "" {
+			return "missing " + loc
+		}
+		if !strings.HasSuffix(v, "…") || strings.HasSuffix(v, "...") || strings.HasSuffix(v, ".") || strings.HasSuffix(v, "。") || strings.HasSuffix(v, "．") {
+			return "bad ellipsis/period in " + loc
+		}
+	}
+	return ""
+}
+
+// TestGeneratingLocallyTranslations pins ui.wrapped_generating across all 6 locales.
+func TestGeneratingLocallyTranslations(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "native", "macos", "UI", "translations.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	catalog, err := localization.Decode(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := catalog.Messages["ui.wrapped_generating"]
+	if msg := validateGeneratingLocaleRow(row); msg != "" {
+		t.Fatalf("ui.wrapped_generating: %s (%v)", msg, row)
+	}
+	if row["en-US"] != GeneratingTitle || row["en-GB"] != GeneratingTitle || row["zh-CN"] != "正在本地生成…" {
+		t.Fatalf("unexpected ui.wrapped_generating values: %v", row)
+	}
+	// Key failure cases: missing locale and non-Unicode ellipsis.
+	if msg := validateGeneratingLocaleRow(map[string]string{"en-US": GeneratingTitle}); !strings.HasPrefix(msg, "missing ") {
+		t.Fatalf("expected missing-locale failure, got %q", msg)
+	}
+	bad := map[string]string{"en-US": "Generating locally...", "en-GB": GeneratingTitle, "zh-CN": "正在本地生成…", "zh-TW": row["zh-TW"], "ja": row["ja"], "ko": row["ko"]}
+	if msg := validateGeneratingLocaleRow(bad); msg == "" {
+		t.Fatal("expected ASCII ellipsis failure")
 	}
 }
 

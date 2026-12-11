@@ -107,7 +107,7 @@
     '</div>' +
     '<div class="wrapped-pane" data-pane="loading" hidden>' +
       '<div class="wrapped-body">' +
-        '<div class="wrapped-head"><strong class="wrapped-generating"></strong></div>' +
+        '<div class="wrapped-head"><strong class="wrapped-generating" data-i18n="ui.wrapped_generating"></strong></div>' +
         '<div class="wrapped-loading"><span class="wrapped-spinner" aria-hidden="true"></span>' +
           '<span class="wrapped-loading-text"><p class="wrapped-wit"></p><p class="wrapped-step"></p></span></div>' +
       '</div>' +
@@ -164,7 +164,9 @@
 
   dialog.querySelector('#wrapped-dialog-title').textContent = copy.title;
   dialog.querySelector('.wrapped-sub').textContent = copy.subtitle;
-  dialog.querySelector('.wrapped-generating').textContent = copy.generating;
+  const generatingNode = dialog.querySelector('.wrapped-generating');
+  generatingNode.setAttribute('data-i18n', 'ui.wrapped_generating');
+  generatingNode.textContent = copy.generating;
   dialog.querySelector('.wrapped-intro-1 strong').textContent = copy.intro_line1;
   dialog.querySelector('.wrapped-intro-text').textContent = copy.intro_line2;
   dialog.querySelector('.wrapped-details-text').textContent = copy.details;
@@ -200,7 +202,7 @@
   const stageKey = value => (value === 'open' ? 'render' : value);
   const stageLines = value => {
     const lines = copy.loading_lines && copy.loading_lines[stageKey(value)];
-    return Array.isArray(lines) && lines.length ? lines : [copy.generating];
+    return Array.isArray(lines) && lines.length ? lines : [typeof translate === 'function' ? translate('[[i18n:ui.wrapped_generating]]') : copy.generating];
   };
 
   // Header gift button: name · 🎁 · 🔔 · ⚙️. Self-contained for the season.

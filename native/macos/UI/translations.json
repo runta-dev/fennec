@@ -5457,7 +5457,8 @@
     "desktop.cloud_state_paused": {"en-US": "Paused", "en-GB": "Paused", "zh-CN": "已暂停", "zh-TW": "已暫停", "ja": "一時停止中", "ko": "일시 중지됨"},
     "desktop.cloud_new_failed": {"en-US": "Could not create the cloud computer", "en-GB": "Could not create the cloud computer", "zh-CN": "暂时无法创建云电脑", "zh-TW": "暫時無法建立雲端電腦", "ja": "クラウドコンピュータを作成できませんでした", "ko": "클라우드 컴퓨터를 만들 수 없습니다"},
     "desktop.cloud_remove_failed": {"en-US": "Could not delete the cloud computer", "en-GB": "Could not delete the cloud computer", "zh-CN": "暂时无法删除云电脑", "zh-TW": "暫時無法刪除雲端電腦", "ja": "クラウドコンピュータを削除できませんでした", "ko": "클라우드 컴퓨터를 삭제할 수 없습니다"},
-    "desktop.cloud_billing_restricted": {"en-US": "Choose a plan or add credits to create a cloud computer", "en-GB": "Choose a plan or add credits to create a cloud computer", "zh-CN": "选择套餐或充值后即可创建云电脑", "zh-TW": "選擇方案或儲值後即可建立雲端電腦", "ja": "クラウドコンピュータを作成するにはプランを選ぶかクレジットを追加してください", "ko": "클라우드 컴퓨터를 만들려면 플랜을 선택하거나 크레딧을 충전하세요"}
+    "desktop.cloud_billing_restricted": {"en-US": "Choose a plan or add credits to create a cloud computer", "en-GB": "Choose a plan or add credits to create a cloud computer", "zh-CN": "选择套餐或充值后即可创建云电脑", "zh-TW": "選擇方案或儲值後即可建立雲端電腦", "ja": "クラウドコンピュータを作成するにはプランを選ぶかクレジットを追加してください", "ko": "클라우드 컴퓨터를 만들려면 플랜을 선택하거나 크레딧을 충전하세요"},
+    "ui.wrapped_generating": {"en-US": "Generating locally…", "en-GB": "Generating locally…", "zh-CN": "正在本地生成…", "zh-TW": "正在本機產生…", "ja": "ローカルで生成中…", "ko": "로컬에서 생성 중…"}
   },
   "version": 1
 }

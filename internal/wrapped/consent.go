@@ -52,7 +52,7 @@ const (
 	AskButton = "Ask my agents"
 
 	// GeneratingTitle is the loading-state heading.
-	GeneratingTitle = "Generating…"
+	GeneratingTitle = "Generating locally…"
 	// SuccessTitle is the success state's headline; ReopenButton reopens the
 	// same page without a new run.
 	SuccessTitle = "Your Year with Agents is ready. Opened in your browser."
