@@ -172,7 +172,13 @@ setting (off by default; the same one `fen settings fenbase on|off` writes).
 Desktop's panel (`desktop/src/app/developer.rs`, `app/fenbase.rs`) also lists
 the contexts (Use / Log out) and logs in with a connection string when none is
 current, but only while the switch is on. The menu bar's dialog
-(`native/macos/UI/developer.js`) has the switch alone. Turning the switch off
+(`native/macos/UI/developer.js`, FEN-1332) also lists contexts with Use / Log out,
+and always offers a masked connection-string field while enabled. Paste
+`fennec://user:password@host/workspace` and click Connect; Refresh rereads
+contexts changed by another client. Both clients use the same daemon RPCs.
+The menu bar clears input and status on close or disable, ignores late replies,
+and treats `fenbase_disabled` from another client as a disabled switch.
+Turning the switch off
 closes the daemon's connection and drops any Fenbase session list Desktop
 holds, so the list returns to its existing source; saved contexts, credentials
 and remote sessions are left alone. The earlier Account-card design in

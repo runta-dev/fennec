@@ -56,7 +56,15 @@
     '<div class="developer-toggle-row" id="developer-fenbase-row">' +
     '<span id="developer-fenbase-label">Fenbase (experimental)</span>' +
     '<button type="button" class="switch" id="developer-fenbase" role="switch" aria-checked="false" aria-labelledby="developer-fenbase-label"></button>' +
-    '</div>';
+    '</div>' +
+    '<section id="developer-fenbase-manager" hidden>' +
+    '<div id="developer-fenbase-contexts"></div>' +
+    '<form id="developer-fenbase-form" class="developer-custom-form">' +
+    '<input id="developer-fenbase-uri" class="developer-custom-input" type="password" placeholder="fennec://user:password@host/workspace" autocomplete="off" spellcheck="false">' +
+    '<button type="submit" class="developer-custom-apply" id="developer-fenbase-connect"></button>' +
+    '</form>' +
+    '<div class="developer-fenbase-footer"><span id="developer-fenbase-message" role="status"></span><button type="button" id="developer-fenbase-refresh"></button></div>' +
+    '</section>';
   document.body?.append(dialog);
 
   const titleEl = dialog.querySelector('#developer-dialog-title');
@@ -76,6 +84,98 @@
   const desktopBtn = dialog.querySelector('#fennec-desktop');
   const fenbaseLabel = dialog.querySelector('#developer-fenbase-label');
   const fenbaseBtn = dialog.querySelector('#developer-fenbase');
+
+  const fenbaseManager = dialog.querySelector('#developer-fenbase-manager');
+  const fenbaseContexts = dialog.querySelector('#developer-fenbase-contexts');
+  const fenbaseForm = dialog.querySelector('#developer-fenbase-form');
+  const fenbaseInput = dialog.querySelector('#developer-fenbase-uri');
+  const fenbaseConnect = dialog.querySelector('#developer-fenbase-connect');
+  const fenbaseRefresh = dialog.querySelector('#developer-fenbase-refresh');
+  const fenbaseMessage = dialog.querySelector('#developer-fenbase-message');
+  let fenbaseStatus = null;
+  let fenbasePending = null;
+  let fenbaseSequence = 0;
+  let fenbaseError = '';
+  const ft = key => t('[[i18n:ui.fenbase_' + key + ']]');
+
+  function clearFenbase() {
+    fenbasePending = null;
+    fenbaseStatus = null;
+    fenbaseError = '';
+    fenbaseInput.value = '';
+  }
+
+  function requestFenbase(method, params = {}) {
+    if (!dialog.open || !state.fenbase || fenbasePending) return;
+    const id = String(++fenbaseSequence);
+    fenbasePending = { id, method };
+    fenbaseError = '';
+    send('developer-fenbase:' + JSON.stringify({ id, method, params }));
+    drawFenbase();
+  }
+
+  function drawFenbase() {
+    fenbaseManager.hidden = !state.fenbase;
+    fenbaseContexts.replaceChildren();
+    if (!state.fenbase) return;
+    const busy = !!fenbasePending;
+    fenbaseInput.setAttribute('aria-label', ft('connection_string'));
+    fenbaseInput.disabled = busy;
+    fenbaseConnect.textContent = ft('connect');
+    fenbaseConnect.disabled = busy || !fenbaseInput.value.trim();
+    fenbaseRefresh.textContent = ft('refresh');
+    fenbaseRefresh.disabled = busy;
+    fenbaseMessage.textContent = fenbaseError ? ft(fenbaseError) : busy ? ft('working') : '';
+    const contexts = fenbaseStatus?.contexts || [];
+    if (fenbaseStatus && !contexts.length) {
+      const empty = document.createElement('p');
+      empty.textContent = ft('empty');
+      fenbaseContexts.append(empty);
+    }
+    for (const context of contexts) {
+      const row = document.createElement('div');
+      row.className = 'developer-fenbase-context';
+      const info = document.createElement('div');
+      const name = document.createElement('div');
+      name.textContent = context.name;
+      const detail = document.createElement('p');
+      const connectionState = fenbaseStatus?.status?.state;
+      const label = connectionState === 'connected' ? 'connected' : connectionState === 'connecting' ? 'connecting' : 'offline';
+      detail.textContent = (context.server || '') + (context.current ? ' · ' + ft('current') + ' · ' + ft(label) : '');
+      info.append(name, detail);
+      const action = document.createElement('button');
+      action.type = 'button';
+      action.disabled = busy;
+      action.textContent = ft(context.current ? 'logout' : 'use');
+      action.onclick = () => requestFenbase(context.current ? 'fenbase.logout' : 'fenbase.use', { name: context.name });
+      row.append(info, action);
+      fenbaseContexts.append(row);
+    }
+  }
+
+  window.renderDeveloperFenbase = (id, value, code) => {
+    if (!state.fenbase || fenbasePending?.id !== id) return;
+    const method = fenbasePending.method;
+    fenbasePending = null;
+    if (code === 'fenbase_disabled') {
+      state.fenbase = false;
+      clearFenbase();
+    } else if (code) {
+      fenbaseError = code === 'authentication_failed' ? 'rejected' : ['invalid_uri', 'invalid_params'].includes(code) ? 'invalid' : 'failed';
+    } else {
+      fenbaseStatus = value;
+      if (method === 'fenbase.connect') fenbaseInput.value = '';
+    }
+    draw();
+  };
+  fenbaseForm.onsubmit = event => {
+    event.preventDefault();
+    const uri = fenbaseInput.value.trim();
+    if (uri) requestFenbase('fenbase.connect', { uri });
+  };
+  fenbaseInput.oninput = () => { fenbaseConnect.disabled = !!fenbasePending || !fenbaseInput.value.trim(); };
+  fenbaseRefresh.onclick = () => requestFenbase('fenbase.status');
+  dialog.addEventListener('close', () => { clearFenbase(); drawFenbase(); });
 
   let customExpanded = false;
 
@@ -136,6 +236,7 @@
     sshValue.textContent = state.ssh_host || 'ssh.runta.com';
     nodelayBtn.setAttribute('aria-checked', String(state.ssh_nodelay !== false));
     fenbaseBtn.setAttribute('aria-checked', String(state.fenbase === true));
+    drawFenbase();
 
     if (badge) {
       const nonProd = state.environment && state.environment !== 'production';
@@ -156,6 +257,7 @@
     }
     const activeBtn = modeOf(state.environment) === 'integration' ? intBtn : modeOf(state.environment) === 'custom' ? customBtn : prodBtn;
     activeBtn?.focus?.();
+    requestFenbase('fenbase.status');
   }
 
   closeBtn.onclick = () => dialog.close();
@@ -191,7 +293,8 @@
   // Off closes the daemon's Fenbase connection; saved contexts stay.
   fenbaseBtn.onclick = () => {
     const next = state.fenbase !== true;
-    state = { ...state, fenbase: next };
+    // Wait for the saved setting before sending any Fenbase request.
+    if (!next) { state.fenbase = false; clearFenbase(); }
     draw();
     send('settings:' + JSON.stringify({ fenbase: next }));
   };
@@ -232,6 +335,7 @@
 
   window.renderDeveloperPreferences = prefs => {
     if (!prefs || typeof prefs !== 'object') return;
+    const wasEnabled = state.fenbase;
     const envName = prefs.environment || 'production';
     const derived = derivePreviewEndpoints(envName);
     state = {
@@ -242,7 +346,9 @@
       ssh_nodelay: prefs.ssh_nodelay !== undefined ? prefs.ssh_nodelay !== false : prefs.no_ssh_nodelay !== true,
       fenbase: prefs.fenbase === true
     };
+    if (!state.fenbase) clearFenbase();
     draw();
+    if (state.fenbase && !wasEnabled) requestFenbase('fenbase.status');
   };
   window.openDeveloperOptions = openDeveloperDialog;
   window.rerenderDeveloper = draw;

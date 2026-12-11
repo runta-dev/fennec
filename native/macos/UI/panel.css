@@ -994,3 +994,11 @@ nav button{padding:3px 7px}
 @keyframes takeover-spin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.takeover-spinner{animation-duration:2.4s}}
 @media(prefers-color-scheme:dark){.takeover-busy.is-error{color:#f08a7a}}
+
+/* Fenbase stays inside the existing developer dialog. */
+.developer-dialog{max-height:calc(100vh - 28px);overflow-y:auto}
+.developer-fenbase-context{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line);font-size:12px}
+.developer-fenbase-context>div{flex:1;min-width:0;overflow-wrap:anywhere}
+.developer-fenbase-context p{font-size:11px;line-height:1.4}
+.developer-fenbase-context button,.developer-fenbase-footer button{font-size:11px;padding:4px 8px;white-space:nowrap;font-weight:400}
+.developer-fenbase-footer{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px;font-size:11px;color:var(--muted)}

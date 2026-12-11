@@ -1907,6 +1907,34 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         }
         NSWorkspace.shared.activateFileViewerSelecting([path])
     }
+    // Developer-only bridge. Recheck the shared gate before every Fenbase RPC;
+    // never log the connection string or return raw server errors to JavaScript.
+    private func developerFenbase(_ request: [String:Any]) {
+        guard let id = request["id"] as? String,
+              let method = request["method"] as? String,
+              ["fenbase.status", "fenbase.connect", "fenbase.use", "fenbase.logout"].contains(method) else { return }
+        let params = request["params"] as? [String:Any] ?? [:]
+        control.call("settings.get") { [weak self] result in
+            guard let self else { return }
+            guard case .success(let value) = result, let prefs = value as? [String:Any] else {
+                self.render("renderDeveloperFenbase", [id, NSNull(), "unavailable"])
+                return
+            }
+            guard prefs["fenbase"] as? Bool == true else {
+                self.render("renderDeveloperFenbase", [id, NSNull(), "fenbase_disabled"])
+                return
+            }
+            self.control.call(method, params) { [weak self] result in
+                guard let self else { return }
+                switch result {
+                case .success(let value): self.render("renderDeveloperFenbase", [id, value, ""])
+                case .failure(let error):
+                    let code = (error as NSError).userInfo["FennecCode"] as? String ?? "unavailable"
+                    self.render("renderDeveloperFenbase", [id, NSNull(), code.isEmpty ? "unavailable" : code])
+                }
+            }
+        }
+    }
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.frameInfo.isMainFrame, message.frameInfo.request.url?.isFileURL == true, let action = message.body as? String else { return }
         if action.hasPrefix("plan-purchase:"), let data = String(action.dropFirst(14)).data(using: .utf8),
@@ -1919,6 +1947,8 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             if let data = action.data(using:.utf8),let value = (try? JSONSerialization.jsonObject(with:data)) as? [String:Any] { handleTerminal(value) }
             return
         }
+        if action.hasPrefix("developer-fenbase:"), let data = String(action.dropFirst(17)).data(using: .utf8),
+           let request = (try? JSONSerialization.jsonObject(with: data)) as? [String:Any] { developerFenbase(request); return }
         if action.hasPrefix("archive-") { archiveAction(action); return }
         if action.hasPrefix("native-language:") {nativeLanguage=String(action.dropFirst(16));return}
         if action.hasPrefix("open-license:") { licenseViewer.open(String(action.dropFirst(13)), language: nativeLanguage); return }
