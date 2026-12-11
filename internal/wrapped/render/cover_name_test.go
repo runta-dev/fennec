@@ -318,7 +318,7 @@ func TestPersonaKickerName(t *testing.T) {
 }
 
 // Only the persona card's Save and Share carry the kicker box, and the
-// story page links runfennec.com/year in a new tab while exports keep plain text.
+// story page links runfennec.com in a new tab while exports keep plain text.
 func TestStoryKickerBoxAndSiteLink(t *testing.T) {
 	r := report(t)
 	pngs := map[string][]byte{}
@@ -339,7 +339,7 @@ func TestStoryKickerBoxAndSiteLink(t *testing.T) {
 		t.Error("kicker box not on the persona card")
 	}
 	if !strings.Contains(page, siteLink) {
-		t.Error("story page has no runfennec.com/year link")
+		t.Error("story page has no runfennec.com link")
 	}
 	if strings.Contains(page, "Save all images") || !strings.Contains(page, ">Save all</button>") {
 		t.Error("Save all label")
@@ -348,7 +348,7 @@ func TestStoryKickerBoxAndSiteLink(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(c), `<a class="site"`) || !strings.Contains(string(c), `<div class="site">runfennec.com/year</div>`) {
-		t.Error("export card links runfennec.com/year")
+	if strings.Contains(string(c), `<a class="site"`) || !strings.Contains(string(c), `<div class="site">runfennec.com</div>`) {
+		t.Error("export card links runfennec.com")
 	}
 }

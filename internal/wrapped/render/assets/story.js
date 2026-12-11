@@ -297,7 +297,7 @@
         if(can){navigator.share({files:[file],text:text}).catch(function(err){if(err&&err.name==='AbortError')return;copyAndPost(blob,text);});return;}
       }
       copyAndPost(blob,text);}).catch(exportError);});});
-  // runfennec.com/year under the logo: opens in a new tab and never advances the story.
+  // runfennec.com under the logo: opens in a new tab and never advances the story.
   [].forEach.call(document.querySelectorAll('a.site'),function(a){a.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();
     window.open(a.href,'_blank','noopener');});});
   var edit=document.getElementById('edit');
