@@ -18,11 +18,13 @@ type agentInstall struct {
 	mu      sync.Mutex
 	Running bool
 	Error   string
+	Stage   string
 }
 type installedAgent struct {
 	agent.Agent
 	Installing   bool   `json:"installing"`
 	InstallError string `json:"install_error,omitempty"`
+	InstallStage string `json:"install_stage,omitempty"`
 }
 
 func installedBinary(home, id string) string {
@@ -51,7 +53,7 @@ func (server *Server) installedAgents(home string) []installedAgent {
 		if value, ok := server.agentInstalls.Load(home + "/" + item.ID); ok {
 			job := value.(*agentInstall)
 			job.mu.Lock()
-			row.Installing, row.InstallError = job.Running, job.Error
+			row.Installing, row.InstallError, row.InstallStage = job.Running, job.Error, job.Stage
 			job.mu.Unlock()
 		}
 		result = append(result, row)
@@ -77,7 +79,7 @@ func (server *Server) installPanelAgent(home string, raw json.RawMessage) (any, 
 		job.mu.Unlock()
 		return map[string]bool{"installing": true}, nil
 	}
-	job.Running, job.Error = true, ""
+	job.Running, job.Error, job.Stage = true, "", "installing_node"
 	job.mu.Unlock()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
@@ -88,12 +90,25 @@ func (server *Server) installPanelAgent(home string, raw json.RawMessage) (any, 
 			// Do not inherit the operator's provider keys, npm config or HOME.
 			cmd.Env = []string{"HOME=" + home, "PATH=/usr/local/bin:/usr/bin:/bin", "XDG_CONFIG_HOME=" + filepath.Join(home, ".config"), "XDG_CACHE_HOME=" + filepath.Join(home, ".cache")}
 			cmd.Stdin = strings.NewReader(script)
+			logDir := filepath.Join(home, ".local/fennec/install-logs")
+			if err := os.MkdirAll(logDir, 0700); err != nil {
+				return err
+			}
+			output, err := os.OpenFile(filepath.Join(logDir, input.Agent+".log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
+			if err != nil {
+				return err
+			}
+			defer output.Close()
+			cmd.Stdout, cmd.Stderr = output, output
 			return cmd.Run()
 		}
 		var installErr error
 		if installedBinary(home, input.Agent) == "" {
 			installErr = run(setup.NodeSetupScript)
 			if installErr == nil {
+				job.mu.Lock()
+				job.Stage = "installing_agent"
+				job.mu.Unlock()
 				installErr = run(script)
 			}
 		}

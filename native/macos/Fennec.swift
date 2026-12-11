@@ -185,6 +185,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     private var fenbaseEnabled = false
     private var activeServiceContext: String? = nil
     private var fenbaseDataGeneration = 0
+    private var fenbaseInstallPollScheduled = false
     private var activeAuditFilter = "all"
     private var rendererRecoveryTimes: [Date] = []
     private var lastLoginMessage = ""
@@ -1374,6 +1375,9 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             switch result {
             case .success(let agents):
                 self.render("renderAgents", [agents])
+                if self.activeServiceContext != nil, let rows = agents as? [[String:Any]], rows.contains(where: { ($0["installing"] as? Bool) == true }) {
+                    self.pollFenbaseInstall(generation: self.fenbaseDataGeneration)
+                }
                 self.render("renderAgentDiscovery", ["loaded"])
             case .failure:
                 self.render("renderAgentDiscovery", ["failed"])
@@ -2046,6 +2050,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     private func switchService(context: String?) {
         let target = context?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         fenbaseDataGeneration += 1
+        fenbaseInstallPollScheduled = false
         let switchGeneration = fenbaseDataGeneration
         loadingMetrics = false; tailnetLoading = false; loadingProviders = false; discoveringAgents = false
         tailnetLoginUntil = nil; tailnetAuthURL = nil; openedTailnetURL = ""
@@ -2120,18 +2125,13 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             control.call(method, params, timeout: timeout, completion: receive)
         }
     }
-    private func pollFenbaseInstall(_ id: String, generation: Int) {
+    private func pollFenbaseInstall(generation: Int) {
+        guard !fenbaseInstallPollScheduled else { return }
+        fenbaseInstallPollScheduled = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
             guard let self, self.fenbaseDataGeneration == generation, self.activeServiceContext != nil else { return }
-            self.serviceCall("agents.list") { [weak self] result in
-                guard let self, self.fenbaseDataGeneration == generation else { return }
-                if case .success(let value) = result, let rows = value as? [[String:Any]] {
-                    self.render("renderAgents", [rows])
-                    if rows.contains(where: { ($0["id"] as? String) == id && ($0["installing"] as? Bool) == true }) {
-                        self.pollFenbaseInstall(id, generation: generation)
-                    }
-                }
-            }
+            self.fenbaseInstallPollScheduled = false
+            self.refreshAgents()
         }
     }
     private func loadFenbaseAgents() { refreshAgents() }
@@ -2181,7 +2181,6 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
                 guard let self else { return }
                 if case .failure(let error) = result { self.render("showError", [error.localizedDescription]) }
                 self.refreshAgents()
-                self.pollFenbaseInstall(id, generation: self.fenbaseDataGeneration)
             }
             return
         }

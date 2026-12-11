@@ -607,7 +607,7 @@ window.renderAgents = agents => {
       state.textContent = agent.installed ? '[[i18n:ui.cloud_computer]]' : '[[i18n:ui.not_installed]]';
       arrow.remove();
       head.disabled = agent.installed || agent.installing || !agent.cloudSupported || agent.id === 'codex-desktop';
-      if (agent.installing) state.textContent = '[[i18n:ui.installing]]';
+      if (agent.installing) state.textContent = agent.install_stage === 'installing_node' ? '[[i18n:ui.installing_runtime_tools]]' : '[[i18n:ui.installing]]';
       else if (agent.install_error) state.textContent = agent.install_error;
       else if (!head.disabled) state.textContent = '[[i18n:ui.install]]';
       head.onclick = () => { head.disabled = true; state.textContent = '[[i18n:ui.installing]]'; send('agent-install:' + agent.id); };
