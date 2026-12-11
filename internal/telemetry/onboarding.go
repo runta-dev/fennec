@@ -37,6 +37,7 @@ func BeginOnboarding(step, agent string) func(error) {
 		if err != nil {
 			action = "failed"
 			fields["error"] = ErrorKind(err)
+			AddRPCCode(fields, err)
 			if fields["error"] == "canceled" {
 				action = "cancel"
 			}

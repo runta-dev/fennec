@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fennec/internal/cloudops"
 	"fennec/internal/launchprofile"
 	cloudruntime "fennec/internal/runtime"
@@ -82,13 +81,13 @@ func (t *Transport) operate(ctx context.Context, operation cloudops.Operation, m
 		metrics["response_wait"] = float64(time.Since(waitStarted).Microseconds()) / 1000
 	}
 	if err != nil {
-		return nil, fmt.Errorf("operation outcome unknown; inspect before retrying: %w", err)
+		return nil, &operationError{code: "operation_outcome_unknown", message: "operation outcome unknown; inspect before retrying: " + err.Error(), cause: err}
 	}
 	if frame.Type != "result" || !json.Valid(frame.Result) {
 		if frame.Type == "error" && frame.Message != "" {
-			return nil, errors.New(frame.Message)
+			return nil, &remoteOperationError{operationError{code: "operation_failed", message: frame.Message}, frame.ErrorCode}
 		}
-		return nil, fmt.Errorf("operation not confirmed; inspect before retrying")
+		return nil, &operationError{code: "operation_not_confirmed", message: "operation not confirmed; inspect before retrying"}
 	}
 	launchprofile.Record("operation."+operation.Kind+".roundtrip", started, time.Since(started))
 	if elapsed, ok := frame.Timings["operation"]; ok {
@@ -99,3 +98,27 @@ func (t *Transport) operate(ctx context.Context, operation cloudops.Operation, m
 	}
 	return frame.Result, nil
 }
+
+// operationError is a cloud operation that ended without a result. Its text
+// is unchanged from before FEN-1319; code is the fixed word telemetry sends
+// as rpc_code, so the text itself never leaves the device.
+type operationError struct {
+	code    string
+	message string
+	cause   error
+}
+
+func (e *operationError) Error() string         { return e.message }
+func (e *operationError) Unwrap() error         { return e.cause }
+func (e *operationError) TelemetryCode() string { return e.code }
+
+// remoteOperationError is an operation the cloud computer answered with an
+// error. kind is the error kind the cloud computer classified its own
+// failure as (the frame's error_code); telemetry.ErrorKind keeps it only
+// when it is one of the schema's values.
+type remoteOperationError struct {
+	operationError
+	kind string
+}
+
+func (e *remoteOperationError) TelemetryKind() string { return e.kind }

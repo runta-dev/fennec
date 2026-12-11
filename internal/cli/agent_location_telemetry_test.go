@@ -31,6 +31,19 @@ func TestAgentLocationTelemetry(t *testing.T) {
 	if e := events[1]; e["step"] != "local" || e["outcome"] == "ok" {
 		t.Fatalf("failed switch = %v", e)
 	}
+	// FEN-1319: the fault's code decides the kind and is sent as a fixed word.
+	if e := events[1]; e["error"] != "unavailable" || e["rpc_code"] != "not_ready" {
+		t.Fatalf("failed switch code = %v", e)
+	}
+	recordAgentLocation(json.RawMessage(`{"agent":"pi","enabled":true}`), time.Now(), &control.Fault{Code: "credentials_required", Message: "Sign in to the agent first"})
+	recordAgentLocation(json.RawMessage(`{"agent":"codex","enabled":true}`), time.Now(), &control.Fault{Code: "model_unavailable", Message: "Sign-in imported, but the cloud computer has not listed its models yet. Try again in a minute"})
+	coded := r.Take()
+	if len(coded) != 2 || coded[0]["error"] != "auth" || coded[0]["rpc_code"] != "credentials_required" || coded[1]["error"] != "model" || coded[1]["rpc_code"] != "model_unavailable" {
+		t.Fatalf("coded failures = %v", coded)
+	}
+	if raw, _ := json.Marshal(coded); strings.Contains(string(raw), "Sign") || strings.Contains(string(raw), `"pi"`) {
+		t.Fatalf("message or agent sent: %s", raw)
+	}
 	for _, e := range events {
 		if raw, _ := json.Marshal(e); strings.Contains(string(raw), "claude") || strings.Contains(string(raw), "codex") {
 			t.Fatalf("agent name sent: %s", raw)

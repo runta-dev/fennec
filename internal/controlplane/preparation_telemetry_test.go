@@ -2,11 +2,13 @@ package controlplane
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"regexp"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -281,3 +283,34 @@ func TestPreparationFailedDurationMS(t *testing.T) {
 		t.Fatalf("total duration_ms=%v, want >= 4000", totalMS)
 	}
 }
+
+// FEN-1319: a failed pass carries the fixed code of the fault or cloud
+// operation failure behind it, never its text.
+func TestPreparationFailedRPCCode(t *testing.T) {
+	r := telemetrytest.Start(t)
+	c := &Controller{}
+	c.beginPreparationLocked(1)
+	c.preparation.failed(&setup.StepError{Step: "sync_accounts", Err: codedPreparationFailure{}}, nil, true)
+	c.beginPreparationLocked(1)
+	c.preparation.failed(&setup.StepError{Step: "sync_accounts", Err: errors.New("model accounts sync failed")}, nil, true)
+	events := r.Take()
+	if len(events) != 2 {
+		t.Fatalf("events: %v", events)
+	}
+	if e := events[0]; e["event"] != "preparation_failed" || e["step"] != "sync_accounts" || e["rpc_code"] != "operation_failed" {
+		t.Fatalf("coded failure: %v", e)
+	}
+	if e := events[1]; e["step"] != "sync_accounts" || e["rpc_code"] != nil {
+		t.Fatalf("failure without a code: %v", e)
+	}
+	if raw, _ := json.Marshal(events); strings.Contains(string(raw), "alice") {
+		t.Fatalf("free text sent: %s", raw)
+	}
+}
+
+type codedPreparationFailure struct{}
+
+func (codedPreparationFailure) Error() string {
+	return "operation not confirmed; inspect before retrying: /Users/alice/.codex/auth.json"
+}
+func (codedPreparationFailure) TelemetryCode() string { return "operation_failed" }

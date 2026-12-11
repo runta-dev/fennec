@@ -11,6 +11,7 @@ import (
 	"fennec/internal/cloudops"
 	"fennec/internal/hookbridge"
 	cloudruntime "fennec/internal/runtime"
+	"fennec/internal/telemetry"
 	"fmt"
 	"io"
 	"net"
@@ -332,7 +333,8 @@ func serveWithIdleTimeout(ctx context.Context, input io.Reader, output io.Writer
 				if frame.Type == "operation" {
 					result, err := operate(session.ctx, *frame.Operation)
 					if err != nil || len(result) > 4<<20 {
-						emit(Frame{Type: "error", ID: frame.ID, Message: operationFailure(err)})
+						// error_code is only the kind of failure, for telemetry on the requesting device (FEN-1319).
+						emit(Frame{Type: "error", ID: frame.ID, ErrorCode: telemetry.ErrorKind(err), Message: operationFailure(err)})
 					} else {
 						emit(Frame{Type: "result", ID: frame.ID, Result: result, Timings: map[string]float64{"operation": float64(time.Since(opened).Microseconds()) / 1000}})
 					}

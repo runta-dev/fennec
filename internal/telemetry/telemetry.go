@@ -132,6 +132,7 @@ func Operation(op string, started time.Time, err error, extra Fields) {
 	default:
 		fields["outcome"], fields["error"] = "failed", kind
 	}
+	AddRPCCode(fields, err)
 	Record("operation_finished", fields)
 }
 

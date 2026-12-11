@@ -239,6 +239,7 @@ func (p *preparationTiming) failed(err, ctxErr error, retrying bool) {
 		fields["duration_ms"] = resolve.Elapsed.Milliseconds()
 		fields["runtime_state"] = runtimeStateCode(resolve.Last)
 	}
+	telemetry.AddRPCCode(fields, err)
 	telemetry.Onboarding(fields["step"].(string), "failed", "", fields)
 	telemetry.Record("preparation_failed", fields)
 	if retrying {

@@ -36,6 +36,44 @@ func recordCredentialImport(started time.Time, err error, native setup.ModelAcco
 	fields := telemetry.Fields{}
 	if err == nil {
 		fields = credentialImportFields(native, magpieStores, result)
+	} else {
+		// FEN-1319: which failure it was, and whether this device had a
+		// sign-in to give at all. Fixed words only.
+		telemetry.AddRPCCode(fields, err)
+		fields["credential_state"] = preparationCredentialState(native, magpieStores)
 	}
 	telemetry.Lifecycle("credential_import", started, err, fields)
+}
+
+// preparationCredentialState is the credential_state of a failed preparation
+// import: signed_in when this device gathered any agent sign-in or Magpie
+// store to send, unknown when it found none but could not read some agent's
+// credentials, and not_signed_in otherwise.
+func preparationCredentialState(native setup.ModelAccountsRequest, magpieStores int) string {
+	if magpieStores > 0 {
+		return "signed_in"
+	}
+	for name := range native.Files {
+		if name != "env.json" && strings.Contains(name, "/") {
+			return "signed_in"
+		}
+	}
+	if len(native.NativeProblems) > 0 {
+		return "unknown"
+	}
+	return "not_signed_in"
+}
+
+// agentCredentialState is the credential_state of one agent's failed import
+// when Run in cloud is confirmed: what this device recognised of the agent's
+// own sign-in. unknown means the sign-in could not be read (unreadable),
+// which is not the same as signed out.
+func agentCredentialState(status string, unreadable bool) string {
+	switch {
+	case status == "signed_in":
+		return "signed_in"
+	case unreadable:
+		return "unknown"
+	}
+	return "not_signed_in"
 }

@@ -484,7 +484,7 @@ func (s *daemonServices) importAgentProviderOnDemand(ctx context.Context, epoch 
 			if nativeErr != nil {
 				kind = telemetry.ErrorKind(nativeErr)
 			}
-			telemetry.Onboarding("credential_import", "failed", configAgent, telemetry.Fields{"error": kind})
+			telemetry.Onboarding("credential_import", "failed", configAgent, telemetry.Fields{"error": kind, "rpc_code": "credentials_required", "credential_state": agentCredentialState(view.Status, nativeErr != nil || nativeSource.NativeProblems[configAgent] != "")})
 			return &control.Fault{Code: "credentials_required", Message: "Sign in to the agent first"}
 		}
 		s.resendNativeSignIn(configAgent)
@@ -540,14 +540,14 @@ func (s *daemonServices) importAgentProviderOnDemand(ctx context.Context, epoch 
 		}
 		s.resendNativeSignIn(configAgent)
 	} else if view.Status == "signed_in" {
-		telemetry.Onboarding("credential_import", "failed", configAgent, telemetry.Fields{"error": "provider"})
+		telemetry.Onboarding("credential_import", "failed", configAgent, telemetry.Fields{"error": "provider", "rpc_code": "provider_import_unsupported", "credential_state": "signed_in"})
 		return &control.Fault{Code: "provider_import_unsupported", Message: "Couldn't import this sign-in automatically. Add the provider in Providers"}
 	} else {
 		kind := "auth"
 		if nativeErr != nil {
 			kind = telemetry.ErrorKind(nativeErr)
 		}
-		telemetry.Onboarding("credential_import", "failed", configAgent, telemetry.Fields{"error": kind})
+		telemetry.Onboarding("credential_import", "failed", configAgent, telemetry.Fields{"error": kind, "rpc_code": "credentials_required", "credential_state": agentCredentialState(view.Status, nativeErr != nil || nativeSource.NativeProblems[configAgent] != "")})
 		return &control.Fault{Code: "credentials_required", Message: "Sign in to the agent first"}
 	}
 	_ = os.Remove(checkpointPath(s.home))

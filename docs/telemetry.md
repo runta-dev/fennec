@@ -127,7 +127,8 @@ Analytics Engine dataset, and analysis-sharing switch described here.
 | `op` | Which operation | see below |
 | `outcome` | How it ended | `ok`, `failed`, `timeout`, `canceled` |
 | `duration_ms` | How long it took, in milliseconds | number |
-| `error` | Kind of error, when it did not work | `timeout`, `network`, `canceled`, `auth`, `billing`, `rate_limited`, `http_4xx`, `http_5xx`, `remote_command`, `disk`, `not_found`, `conflict`, `quota`, `provider`, `no_model`, `decode` (an answer that could not be read), `unavailable` (the cloud computer could not be reached, not a timeout or network error), `invalid` (the request was refused before it was sent), `unknown` |
+| `error` | Kind of error, when it did not work | `timeout`, `network`, `canceled`, `auth`, `billing`, `rate_limited`, `http_4xx`, `http_5xx`, `remote_command`, `disk`, `not_found`, `conflict`, `quota`, `provider`, `no_model`, `decode` (an answer that could not be read), `unavailable` (the cloud computer could not be reached, not a timeout or network error), `invalid` (the request was refused before it was sent), `model` (the sign-in is there, but no model could be chosen or the cloud computer does not list one yet), `unknown` |
+| `rpc_code` | Which failure it was, when the error carried a code | see [Failure codes](#failure-codes-rpc_code-and-credential_state) |
 | `status` | HTTP status code, when the operation is a single request | number |
 | `route` | Kind of request, for `op` = `request` | `sign_in`, `account`, `runtime`, `projects`, `threads`, `messages`, `send`, `computer` |
 | `first` | For `project_create`: whether this was the first project created on this install; for `owner_reply_persisted`: whether this was the run's first saved reply | `true`, `false` |
@@ -347,6 +348,7 @@ computer; only these fields are sent:
 | `attempts` | Which pass this was | number |
 | `duration_ms` | How long the failed pass ran (or, for resolve failures, how long the failed phase ran) | number |
 | `runtime_state` | Resolve failures only: the last state of the cloud computer that Fennec read | number, see below |
+| `rpc_code` | Which failure it was, when the error carried a code; for `sync_accounts` usually one of the three `operation_*` codes | see [Failure codes](#failure-codes-rpc_code-and-credential_state) |
 
 Finding and connecting to the cloud computer (resolve) has four phases, sent
 as the step: `resolve_discover` (finding or creating it), `resolve_start`
@@ -438,6 +440,8 @@ account name, an email or a credential:
 | `step` | Whether any sign-in reached the cloud computer | `imported`, `no_credentials` |
 | `accounts` | How many agents are signed in on the cloud computer afterwards | number |
 | `magpie` | Whether a local Magpie's accounts were included | `true`, `false` |
+| `rpc_code` | Failures only: which failure it was, when the error carried a code | see [Failure codes](#failure-codes-rpc_code-and-credential_state) |
+| `credential_state` | Failures only: whether this device had any agent sign-in or Magpie store to give | `signed_in`, `not_signed_in`, `unknown` (none found, and some agent's credentials could not be read) |
 | `outcome`, `error`, `duration_ms` | as above | |
 
 `no_credentials` with `accounts` = 0 means no agent can answer on the cloud
@@ -627,6 +631,60 @@ days at most; it is not stored in Analytics Engine. Later versions no longer
 send it; they send the `preparation_failed` event instead, and the
 detailed reason stays in the logs on your device and your cloud computer.
 
+### Failure codes: `rpc_code` and `credential_state`
+
+Added by FEN-1319. A failure inside Fennec's own service is a control fault: a
+fixed code plus a sentence for the screen. Only the sentence used to reach the
+error classifier, so enabling an agent without a sign-in, or before the cloud
+computer listed its models, was sent as `error` = `unknown`. The code now
+decides `error` (`credentials_required`, `login_required`, `not_signed_in` →
+`auth`; `model_unavailable`, `model_selection_required` → `model`;
+`provider_import_unsupported` → `provider`; `billing_restricted` → `billing`;
+`not_ready`, `runtime_unavailable`, `unavailable`, `cloud_disabled` →
+`unavailable`; `consent_required`, `invalid_params` → `invalid`; `not_found`;
+`conflict`). A timeout or cancellation still wins, and a code without a kind
+stays `unknown`.
+
+`rpc_code` sends the code itself, as one of the values below, on failed
+`operation_finished` (including `op` = `agent_location`), failed
+`onboarding_action` (`agent_enable`, `credential_import`, `sync_accounts` and
+the failed preparation step), `preparation_failed` and failed
+`credential_import`. It is left out when the error carried no code. The
+sentence, paths, commands and credentials are never sent; a code that is not in
+the list is sent as `other`.
+
+| `rpc_code` | Meaning |
+| --- | --- |
+| `credentials_required` | The agent is not signed in on this device, or its sign-in was not recognised |
+| `provider_import_unsupported` | The agent is signed in, but this kind of sign-in cannot be imported automatically |
+| `provider_remove_failed` | The agent was turned off, but its credentials stayed on the cloud computer |
+| `model_unavailable` | The sign-in was imported, but the cloud computer did not list a model for it in time |
+| `model_selection_required` | A model has to be chosen first |
+| `consent_required` | Synchronizing the provider was not confirmed |
+| `configuration_failed`, `verification_failed` | The cloud computer could not configure or confirm the agent's model |
+| `local_gateway_not_found`, `unsupported_agent`, `local_provider_unavailable`, `local_credential_command`, `unsupported_operation` | The local setup cannot be carried to the cloud computer as it is |
+| `not_ready`, `runtime_unavailable`, `unavailable`, `cloud_disabled`, `busy` | The cloud computer or the service was not ready for the request |
+| `login_required`, `not_signed_in`, `not_installed`, `account_changed`, `billing_restricted` | Account or installation state refused the request |
+| `invalid_params`, `not_found`, `conflict`, `internal` | The request itself |
+| `operation_outcome_unknown` | A cloud operation (such as account synchronization) lost its connection before answering |
+| `operation_failed` | The cloud computer answered the operation with an error; `error` is then the kind the cloud computer gave its own failure, when it sent one |
+| `operation_not_confirmed` | The cloud computer's answer was not a result |
+| `other` | A code outside this list |
+
+`credential_state` is sent with a failed `credential_import` and says what this
+device recognised, never which account: `signed_in`, `not_signed_in`, or
+`unknown` (credentials were found but could not be read, which is not the same
+as signed out). On `onboarding_action` it describes the one agent being
+enabled; on the `credential_import` event it describes the whole preparation.
+
+Both reuse existing columns on these events only, because all 20 text columns
+are taken: `rpc_code` is stored in `blob14` (elsewhere `surface`) and
+`credential_state` in `blob13` (elsewhere `route`; `operation_finished` keeps
+`route` there and has no `credential_state`). The schema version stays 2.
+Availability: the first Mac and cloud build containing this change, and only
+after the receiver has the matching schema; an older receiver keeps the event
+but drops these two fields and the new `error` value `model`.
+
 ## Rules for changing telemetry
 
 These keep the data comparable over time and keep this page true.
@@ -764,9 +822,9 @@ The receiver requires an account, a valid `step`, and a valid `action`.
 | `agent_list` | List discovery start/success/failed; actual visible nonempty list shown/close | failure `unavailable`, visible dwell |
 | `agent_detail` | Actual user click vs expanded detail shown/close (auto-expand is shown only) | `agent`, visible dwell |
 | `agent_consent` | Enable modal shown, confirm submit, cancel (including dismissal through its cancel callback) | `agent`, modal duration |
-| `agent_enable` | Toggle click; `takeover.set` start/success/failed/cancel | `agent`, duration, safe error; success means request completed, not usable route |
-| `credential_import` | Cloud Magpie import start and actual response success/failed/cancel; missing local credentials fail with `auth`, unavailable transport with `unavailable` | `agent` for native/agent-scoped imports; bulk Magpie import has no single agent; duration, safe error |
-| `sync_accounts` | Existing preparation account synchronization transport start/success/failed/cancel | duration, safe error; distinct from explicit provider import |
+| `agent_enable` | Toggle click; `takeover.set` start/success/failed/cancel | `agent`, duration, safe error, `rpc_code` on failure; success means request completed, not usable route |
+| `credential_import` | Cloud Magpie import start and actual response success/failed/cancel; missing local credentials fail with `auth`, unavailable transport with `unavailable` | `agent` for native/agent-scoped imports; bulk Magpie import has no single agent; duration, safe error, `rpc_code` on failure, and `credential_state` when the agent's own sign-in decided the failure |
+| `sync_accounts` | Existing preparation account synchronization transport start/success/failed/cancel | duration, safe error, `rpc_code` on failure; distinct from explicit provider import |
 | `agent_enabled` | Observed transition to active usable cloud agent success; current checklist step shown/click/close | `agent` for success, visible dwell |
 | `session_create` / `session_harness` | Desktop New session click; selector shown/click/submit/close | selected `agent`; shell selections are not agent sessions |
 | `session_request` | Desktop control request or CLI launch-broker request/plan start/success/failed/cancel, including failures before reaching cloud | `agent`, duration, safe error; plan success is not terminal creation |
