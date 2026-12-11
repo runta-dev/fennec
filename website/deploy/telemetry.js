@@ -132,8 +132,8 @@ export function dataPoint(event) {
     // A fresh index per event: Analytics Engine samples writes that share an
     // index, which would drop some of one install's events.
     indexes: [crypto.randomUUID()],
-    blobs: columns.blobs.map(field => event[schema.events[event.event]?.columns?.[field] ?? field] ?? ''),
-    doubles: columns.doubles.map(field => double(event[field])),
+    blobs: columns.blobs.map(field => event[schema.events[event.event]?.columns?.[field] ?? field] ?? event[field] ?? ''),
+    doubles: columns.doubles.map(field => double(event[schema.events[event.event]?.columns?.[field] ?? field] ?? event[field])),
   };
 }
 

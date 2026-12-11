@@ -385,10 +385,12 @@ func (s *Service) Download(ctx context.Context) Snapshot {
 
 func (s *Service) stageRelease(ctx context.Context, rel *Release, bundle, arch string) Snapshot {
 	started := time.Now()
+	metrics := &downloadMetrics{}
 	step := StepDownload
-	telemetry.Record("update_state", telemetry.Fields{"step": step})
+	telemetry.Record("update_state", metrics.fields(step))
 	s.closePrepared()
 	staged, err := StageBundle(ctx, s.cfg.Transport, rel, bundle, arch, progressOptions{
+		metrics: metrics,
 		onProgress: func(done, total int64) {
 			now := time.Now()
 			s.mu.Lock()
@@ -399,7 +401,7 @@ func (s *Service) stageRelease(ctx context.Context, rel *Release, bundle, arch s
 		},
 		onStep: func(next string) {
 			if next != step {
-				telemetry.Record("update_state", telemetry.Fields{"step": next})
+				telemetry.Record("update_state", metrics.fields(next))
 				step = next
 			}
 			s.mu.Lock()
@@ -410,7 +412,7 @@ func (s *Service) stageRelease(ctx context.Context, rel *Release, bundle, arch s
 	var prepared PreparedUpdate
 	if err == nil && s.cfg.PrepareUpdate != nil {
 		step = "prepare"
-		telemetry.Record("update_state", telemetry.Fields{"step": step})
+		telemetry.Record("update_state", metrics.fields(step))
 		prepared, err = prepareStagedUpdate(ctx, staged, bundle, s.cfg.PrepareUpdate)
 		if err == nil && prepared == nil {
 			err = fmt.Errorf("installation preparation unavailable")
@@ -423,7 +425,7 @@ func (s *Service) stageRelease(ctx context.Context, rel *Release, bundle, arch s
 		prepared.Close()
 		prepared = nil
 	}
-	telemetry.Operation("update_download", started, err, telemetry.Fields{"step": step})
+	telemetry.Operation("update_download", started, err, metrics.fields(step))
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -441,7 +443,7 @@ func (s *Service) stageRelease(ctx context.Context, rel *Release, bundle, arch s
 		return s.snapshotLocked(time.Now())
 	}
 	s.state = "ready"
-	telemetry.Record("update_state", telemetry.Fields{"step": "waiting_for_install"})
+	telemetry.Record("update_state", metrics.fields("waiting_for_install"))
 	s.step = ""
 	s.staged = staged
 	s.prepared = prepared

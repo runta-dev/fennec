@@ -1005,3 +1005,25 @@ WHERE blob16 = '<account ID>' AND blob19 != ''
     OR blob1 IN ('cloud_session_started', 'agent_session_created', 'cloud_session_exited'))
 ORDER BY attempt, at_ms
 ```
+
+### Update download transfer measurements (FEN-1347)
+
+`operation_finished` with `op=update_download` and the staging `update_state`
+rows carry these optional fields. Older senders omit them (numeric columns -1).
+
+| Field | AE column | Meaning |
+|---|---|---|
+| `download_method` | blob15 | Last attempt's `parallel`, `single`, or `fallback` (single stream after a range decision or a failed parallel attempt). |
+| `fallback_reason` | blob13 | Fixed category: `range_ignored` (probe returned 200), `invalid_content_range`, `range_unsatisfiable`, `below_threshold` (probed size), `size_mismatch`, or `parallel_error` (a later attempt actually selected single after parallel failed). |
+| `download_parts` | double9 | Number of part transfers needed in the last attempt; normally 4 for parallel, 1 for single, 0 if entirely cached. Excludes the range probe and already complete part files. |
+| `download_bytes` | double10 | Response body bytes actually read across all attempts, including probes, partial failed reads and repeated bytes; excludes bytes reused from disk and HTTP/TLS overhead. |
+| `package_bytes` | double11 | Archive size from response/probe, falling back to release metadata; 0 means unknown. |
+| `download_ms` | double16 | Sum of active download attempt wall times, including request/probe latency, excluding retry backoff, SHA verification, joining parts, unpacking, signature checking and preparation. Parallel spans overlap, so their times are not added individually. |
+
+The existing `duration_ms` remains the complete staging duration. An initial
+state before asset fetching has no transfer measurements. State rows thereafter
+are cumulative snapshots. A parallel error still retries according to the
+existing policy; it does not introduce a single-stream fallback. A successful
+parallel retry reports parallel. No URL, path, response header or error text is
+sent. Event column aliases fall back to the original field for other operations
+(e.g. login method and HTTP route), preserving their historical storage.

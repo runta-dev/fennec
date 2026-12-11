@@ -41,7 +41,8 @@ func TestParallelDownloadUsesRanges(t *testing.T) {
 
 	dest := filepath.Join(t.TempDir(), "a.zip")
 	var last, lastTotal int64
-	opts := progressOptions{onProgress: func(done, total int64) { last, lastTotal = done, total }}
+	metrics := &downloadMetrics{}
+	opts := progressOptions{metrics: metrics, onProgress: func(done, total int64) { last, lastTotal = done, total }}
 	asset := Asset{Name: "a.zip", URL: srv.URL, SHA256: sum}
 	if err := downloadVerifiedAsset(context.Background(), srv.Client().Transport, asset, dest, opts); err != nil {
 		t.Fatal(err)
@@ -49,6 +50,9 @@ func TestParallelDownloadUsesRanges(t *testing.T) {
 	got, _ := os.ReadFile(dest)
 	if !bytes.Equal(got, data) {
 		t.Fatal("downloaded bytes differ")
+	}
+	if metrics.method != "parallel" || metrics.parts != 4 || metrics.bytes.Load() != int64(len(data))+1 || metrics.size != int64(len(data)) {
+		t.Fatalf("metrics: %v", metrics.fields("verify"))
 	}
 	if n := ranged.Load(); n != 5 { // probe + 4 ranges
 		t.Fatalf("ranged requests = %d, want 5", n)
@@ -92,8 +96,12 @@ func TestParallelDownloadResumesDroppedRange(t *testing.T) {
 
 	dest := filepath.Join(t.TempDir(), "a.zip")
 	asset := Asset{Name: "a.zip", URL: srv.URL, SHA256: sum}
-	if err := downloadVerifiedAsset(context.Background(), srv.Client().Transport, asset, dest, progressOptions{}); err != nil {
+	metrics := &downloadMetrics{}
+	if err := downloadVerifiedAsset(context.Background(), srv.Client().Transport, asset, dest, progressOptions{metrics: metrics}); err != nil {
 		t.Fatal(err)
+	}
+	if metrics.method != "parallel" || !metrics.parallelFailed || metrics.bytes.Load() != total+2 || metrics.size != total {
+		t.Fatalf("metrics: %v", metrics.fields("verify"))
 	}
 	got, _ := os.ReadFile(dest)
 	if !bytes.Equal(got, data) {
@@ -115,12 +123,16 @@ func TestParallelDownloadFallsBackWithoutRanges(t *testing.T) {
 
 	dest := filepath.Join(t.TempDir(), "a.zip")
 	asset := Asset{Name: "a.zip", URL: srv.URL, SHA256: sum}
-	if err := downloadVerifiedAsset(context.Background(), srv.Client().Transport, asset, dest, progressOptions{}); err != nil {
+	metrics := &downloadMetrics{}
+	if err := downloadVerifiedAsset(context.Background(), srv.Client().Transport, asset, dest, progressOptions{metrics: metrics}); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := os.ReadFile(dest)
 	if !bytes.Equal(got, data) {
 		t.Fatal("downloaded bytes differ")
+	}
+	if metrics.method != "fallback" || metrics.fallback != "range_ignored" || metrics.parts != 1 || metrics.bytes.Load() != int64(len(data)) || metrics.size != int64(len(data)) {
+		t.Fatalf("metrics: %v", metrics.fields("verify"))
 	}
 	if n := requests.Load(); n != 1 { // the probe's 200 is the download
 		t.Fatalf("requests = %d, want 1", n)

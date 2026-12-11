@@ -25,6 +25,7 @@ const (
 var stallTimeout = 45 * time.Second
 
 type progressOptions struct {
+	metrics    *downloadMetrics
 	onProgress func(done, total int64)
 	onStep     func(step string)
 }
@@ -69,6 +70,18 @@ func downloadVerifiedAsset(ctx context.Context, transport http.RoundTripper, ass
 	if transport == nil {
 		transport = http.DefaultTransport
 	}
+	if opts.metrics != nil {
+		transport = downloadTransport{base: transport, metrics: opts.metrics}
+		previous := opts.onStep
+		opts.onStep = func(step string) {
+			if step == StepVerify {
+				opts.metrics.stop()
+			}
+			if previous != nil {
+				previous(step)
+			}
+		}
+	}
 	// Like Magpie's fileClient: no total wall-clock timeout so slow moving
 	// downloads complete, while stalled connections abort via stallTimeout.
 	client := &http.Client{Transport: transport}
@@ -95,7 +108,12 @@ func downloadVerifiedAsset(ctx context.Context, transport http.RoundTripper, ass
 				case <-timer.C:
 				}
 			}
+			opts.metrics.begin(candidate.Size)
 			err := fetchAsset(ctx, client, candidate, expectedSum, dest, opts)
+			opts.metrics.stop()
+			if opts.metrics != nil && err != nil && opts.metrics.method == "parallel" {
+				opts.metrics.parallelFailed = true
+			}
 			if err == nil {
 				return nil
 			}
@@ -125,7 +143,10 @@ func fetchAssetOnce(ctx context.Context, client *http.Client, asset Asset, expec
 	if info, err := os.Stat(dest); err == nil && info.Mode().IsRegular() {
 		if asset.Size <= 0 || info.Size() < asset.Size {
 			have = info.Size()
-		} else if info.Size() == asset.Size && strings.EqualFold(fileSHA256(dest), expectedSum) {
+		} else if info.Size() == asset.Size && strings.EqualFold(opts.metrics.cachedSHA256(dest), expectedSum) {
+			if opts.metrics != nil {
+				opts.metrics.parts = 0
+			}
 			if opts.onStep != nil {
 				opts.onStep(StepVerify)
 			}
@@ -191,6 +212,11 @@ func fetchAssetOnce(ctx context.Context, client *http.Client, asset Asset, expec
 	if err != nil {
 		return err
 	}
+	if opts.metrics != nil {
+		if resp.ContentLength > 0 {
+			opts.metrics.size = have + resp.ContentLength
+		}
+	}
 	idle.Reset(stallTimeout)
 	tracked := &stallReader{r: resp.Body, idle: idle}
 	var reader io.Reader = tracked
@@ -207,7 +233,10 @@ func fetchAssetOnce(ctx context.Context, client *http.Client, asset Asset, expec
 		opts.onProgress(have, total)
 		reader = &progressReader{r: tracked, done: have, total: total, report: opts.onProgress}
 	}
-	_, copyErr := io.Copy(file, reader)
+	copied, copyErr := io.Copy(file, reader)
+	if opts.metrics != nil && copyErr == nil {
+		opts.metrics.size = copied + have
+	}
 	closeErr := file.Close()
 	if copyErr != nil {
 		if ctx.Err() == nil && (tracked.err != nil || attemptCtx.Err() != nil) {

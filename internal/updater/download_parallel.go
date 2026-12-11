@@ -28,6 +28,9 @@ func fetchAsset(ctx context.Context, client *http.Client, asset Asset, expectedS
 	if handled, err := fetchAssetParallel(ctx, client, asset, expectedSum, dest, opts); handled {
 		return err
 	}
+	if opts.metrics != nil && opts.metrics.parallelFailed && opts.metrics.fallback == "" {
+		opts.metrics.fallBack("parallel_error")
+	}
 	removeParts(dest)
 	return fetchAssetOnce(ctx, client, asset, expectedSum, dest, opts)
 }
@@ -60,10 +63,22 @@ func fetchAssetParallel(ctx context.Context, client *http.Client, asset Asset, e
 	if err != nil || full {
 		return true, err
 	}
+	if opts.metrics != nil && total > 0 {
+		opts.metrics.size = total
+	}
 	if total < parallelMinBytes || (asset.Size > 0 && total != asset.Size) {
+		if total > 0 && total < parallelMinBytes {
+			opts.metrics.fallBack("below_threshold")
+		}
+		if asset.Size > 0 && total > 0 && total != asset.Size {
+			opts.metrics.fallBack("size_mismatch")
+		}
 		return false, nil
 	}
 
+	if opts.metrics != nil {
+		opts.metrics.method, opts.metrics.parts, opts.metrics.fallback = "parallel", 0, ""
+	}
 	type span struct{ start, end int64 } // inclusive
 	spans := make([]span, parallelParts)
 	var done int64
@@ -97,6 +112,12 @@ func fetchAssetParallel(ctx context.Context, client *http.Client, asset Asset, e
 	var errOnce sync.Once
 	var wg sync.WaitGroup
 	for i, sp := range spans {
+		if opts.metrics != nil {
+			info, err := os.Stat(partPath(dest, i))
+			if err != nil || info.Size() < sp.end-sp.start+1 {
+				opts.metrics.parts++
+			}
+		}
 		wg.Add(1)
 		go func(i int, sp span) {
 			defer wg.Done()
@@ -157,16 +178,20 @@ func probeRange(ctx context.Context, client *http.Client, asset Asset, expectedS
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1024))
 		rest, ok := strings.CutPrefix(resp.Header.Get("Content-Range"), "bytes 0-0/")
 		if !ok {
+			opts.metrics.fallBack("invalid_content_range")
 			return 0, false, nil
 		}
 		n, err := strconv.ParseInt(strings.TrimSpace(rest), 10, 64)
 		if err != nil || n <= 0 {
+			opts.metrics.fallBack("invalid_content_range")
 			return 0, false, nil
 		}
 		return n, false, nil
 	case resp.StatusCode == http.StatusOK:
+		opts.metrics.fallBack("range_ignored")
 		return 0, true, saveFullBody(ctx, attemptCtx, idle, resp, asset, expectedSum, dest, opts)
 	case resp.StatusCode == http.StatusRequestedRangeNotSatisfiable:
+		opts.metrics.fallBack("range_unsatisfiable")
 		return 0, false, nil // empty object: the single stream handles it
 	case resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500:
 		return 0, false, &NetError{Err: fmt.Errorf("download %s (%s): HTTP %d", asset.Name, req.URL.Host, resp.StatusCode)}
@@ -182,6 +207,9 @@ func saveFullBody(ctx, attemptCtx context.Context, idle *time.Timer, resp *http.
 	if err != nil {
 		return err
 	}
+	if opts.metrics != nil && resp.ContentLength > 0 {
+		opts.metrics.size = resp.ContentLength
+	}
 	idle.Reset(stallTimeout)
 	tracked := &stallReader{r: resp.Body, idle: idle}
 	var reader io.Reader = tracked
@@ -196,7 +224,10 @@ func saveFullBody(ctx, attemptCtx context.Context, idle *time.Timer, resp *http.
 		opts.onProgress(0, total)
 		reader = &progressReader{r: tracked, total: total, report: opts.onProgress}
 	}
-	_, copyErr := io.Copy(file, reader)
+	copied, copyErr := io.Copy(file, reader)
+	if opts.metrics != nil && copyErr == nil {
+		opts.metrics.size = copied
+	}
 	closeErr := file.Close()
 	if copyErr != nil {
 		if ctx.Err() == nil && (tracked.err != nil || attemptCtx.Err() != nil) {

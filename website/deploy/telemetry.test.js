@@ -139,14 +139,15 @@ test('schema columns cover every event field exactly once', () => {
   for (const name of Object.keys(schema.events)) assert.match(name, /^[a-z]+(_[a-z]+)+$/, name);
   for (const [name, spec] of Object.entries(schema.events)) {
     for (const [slot, field] of Object.entries(spec.columns ?? {})) {
-      assert.ok(schema.columns.blobs.includes(slot), `${name}.${slot}`);
-      assert.ok(spec.fields[field]?.startsWith('enum:'), `${name}.${field}`);
+      assert.ok(stored.has(slot), `${name}.${slot}`);
+      assert.ok(schema.columns.doubles.includes(slot) ? ['number', 'bool', 'timestamp'].includes(spec.fields[field]) : spec.fields[field]?.startsWith('enum:'), `${name}.${field}`);
       assert.ok(!Object.hasOwn(schema.common, slot), `${name}.${slot} overrides identity`);
     }
-    const blobFields = schema.columns.blobs.map(slot => spec.columns?.[slot] ?? slot);
+    const blobFields = schema.columns.blobs.flatMap(slot => spec.columns?.[slot] ? [spec.columns[slot], slot] : [slot]);
+    const doubleFields = schema.columns.doubles.flatMap(slot => spec.columns?.[slot] ? [spec.columns[slot], slot] : [slot]);
     for (const [field, kind] of Object.entries(spec.fields)) {
-      assert.equal([...blobFields, ...schema.columns.doubles].filter(value => value === field).length, 1, `${name}.${field}`);
-      const column = schema.columns.doubles.includes(field) ? 'double' : 'blob';
+      assert.equal([...blobFields, ...doubleFields].filter(value => value === field).length, 1, `${name}.${field}`);
+      const column = doubleFields.includes(field) ? 'double' : 'blob';
       assert.equal(column, kind === 'number' || kind === 'bool' || kind === 'timestamp' ? 'double' : 'blob', `${name}.${field}`);
       if (kind.startsWith('enum:')) assert.ok(schema.enums[kind.slice(5)], kind);
     }
@@ -434,4 +435,24 @@ test('failure events keep the fixed RPC code and credential state in reused colu
   assert.equal(blob(dataPoint(free), 'surface'), '');
   // A route sent on an event that stores credential_state there is not kept.
   assert.equal(blob(dataPoint(sanitizeEvent({ ...base, event: 'credential_import', outcome: 'ok', route: 'runtime', surface: 'panel' })), 'route'), '');
+});
+
+test('update transfer fields survive ingestion without changing other operation columns', async () => {
+  for (const event of ['operation_finished', 'update_state']) {
+    const { points, env } = recorder();
+    const response = await handleTelemetry(post({ ...base, event, op: 'update_download', step: 'verify',
+      download_method: 'fallback', fallback_reason: 'range_ignored', download_parts: 1,
+      download_bytes: 12345, package_bytes: 12344, download_ms: 123, duration_ms: 456 }), env);
+    assert.deepEqual(await response.json(), { accepted: 1, dropped: 0 });
+    assert.equal(points[0].blobs[14], 'fallback');
+    assert.equal(points[0].blobs[12], 'range_ignored');
+    assert.deepEqual(points[0].doubles.slice(8, 11), [1, 12345, 12344]);
+    assert.equal(points[0].doubles[15], 123);
+  }
+  const login = dataPoint(sanitizeEvent({ ...base, event: 'operation_finished', op: 'login', method: 'apple', route: 'sign_in' }));
+  assert.equal(login.blobs[14], 'apple');
+  assert.equal(login.blobs[12], 'sign_in');
+  const invalid = sanitizeEvent({ ...base, event: 'update_state', download_method: 'https://private.example', fallback_reason: '/private/file' });
+  assert.equal(invalid.download_method, undefined);
+  assert.equal(invalid.fallback_reason, undefined);
 });
