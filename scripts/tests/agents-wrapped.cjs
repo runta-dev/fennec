@@ -856,4 +856,36 @@ assert.equal(windowObj.agentsWrappedState().stallNormalMs, 60_000);
 assert.equal(windowObj.agentsWrappedState().stallAskMs, 180_000);
 assert.equal(windowObj.agentsWrappedState().safetyCapMs, 15 * 60_000);
 
+// Off-season (default SEASON_OPEN=false): Year stays unavailable and openAgentsWrapped does nothing.
+{
+  const offSent = [];
+  const offWin = {};
+  let offDialog = null;
+  const offCard = makeNode('div');
+  offCard.querySelector = () => makeNode('span');
+  const offToggle = makeNode('button');
+  const offHeader = makeNode('header');
+  const offBell = makeNode('button');
+  offHeader.append(offBell);
+  const offDoc = {
+    body: { append(d) { offDialog = d; } },
+    querySelector: s => ({ '#agents-wrapped-card': offCard, '#agents-wrapped-toggle': offToggle, '#bell': offBell }[s] || null),
+    createElement: tag => {
+      const n = makeNode(tag);
+      n.querySelector = s => dialogParts[s] || find(n, s) || makeNode('div');
+      n.setAttribute = (k, v) => { n.attrs[k] = v; };
+      n.getAttribute = k => n.attrs[k] ?? null;
+      n.addEventListener = () => {};
+      return n;
+    }
+  };
+  const offCtx = vm.createContext({ window: offWin, JSON, document: offDoc, send: m => offSent.push(m), setInterval: () => 1, clearInterval() {} });
+  vm.runInContext(copySource, offCtx);
+  vm.runInContext(source, offCtx);
+  assert.equal(offWin.isAgentsWrappedAvailable(), false, 'off-season reports Year unavailable');
+  offWin.openAgentsWrapped();
+  assert.equal(offDialog.open, false, 'off-season openAgentsWrapped does not open dialog');
+  assert.deepEqual(offSent, [], 'off-season openAgentsWrapped sends nothing');
+}
+
 console.log('PASS Your Year with Agents honest consent, ask opt-in, loading/error states, idempotent open, out-of-date mapping, ask stage text, gift emoji/line swap');
