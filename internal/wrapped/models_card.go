@@ -446,7 +446,7 @@ func modelsCard(r Report) (Card, bool) {
 	if n > 1 {
 		tried = "You tried " + grouped(n) + " models this year."
 	}
-	foot := "Split by tokens where the logs count them per model, else by turns, replies or sessions."
+	foot := "Split by tokens where the logs count them per model, else by turns, replies or sessions. Approximate, since each agent logs and keeps history differently."
 	grain, periods, claudeNote := modelTimeFromRollup(r, rollup)
 	if claudeNote {
 		foot += " " + ClaudeCleanupNote
