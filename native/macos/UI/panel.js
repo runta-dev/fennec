@@ -1412,8 +1412,7 @@ window.renderPreparation = state => {
   window.fennecPreparationStage = state.stage || '';
   if (lastBillingPayload) window.renderCreditNotice?.(lastBillingPayload);
   const sessionServiceReady = state.session_service_ready === 'true' || state.session_service_ready === true;
-  const prepFailed = ['failed', 'offline', 'disabled', 'credentials_required', 'unreachable'].includes(state.stage)
-    || state.status === 'agents_need_attention';
+  const prepFailed = ['failed', 'offline', 'disabled', 'credentials_required', 'unreachable'].includes(state.stage);
   const nextCloudReady = !prepFailed && !['allocating', 'starting'].includes(state.stage) && sessionServiceReady;
   const prevCloudReady = window.fennecCloudSetupReady === true;
   window.fennecCloudSetupReady = nextCloudReady;

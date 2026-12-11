@@ -189,7 +189,6 @@
 
   function preparationNote() {
     if (preparationStatus === 'billing_restricted') return '[[i18n:ui.choose_plan_or_add_credits_to_create_cloud_computer]]';
-    if (preparationStatus === 'agents_need_attention') return '[[i18n:ui.some_agent_models_need_configuration]]';
     const stage = window.fennecPreparationStage;
     if (stage === 'failed' && preparationFailureStep) {
       const failureSteps = {
@@ -487,8 +486,9 @@
     // Both steps use current runtime evidence. A saved preparation checkpoint
     // cannot establish that this cloud computer can accept an agent now.
     const stage = window.fennecPreparationStage || '';
-    const preparationFailed = ['failed', 'offline', 'disabled', 'credentials_required', 'unreachable'].includes(stage)
-      || preparationStatus === 'agents_need_attention';
+    // agents_need_attention is a finished runtime with some agent routes still
+    // to configure; step 2 owns those per-agent problems.
+    const preparationFailed = ['failed', 'offline', 'disabled', 'credentials_required', 'unreachable'].includes(stage);
     const ready = !preparationFailed && !['allocating', 'starting'].includes(stage)
       && sessionServiceReady;
     if (!ready && !autoOpenedAgentsTab && typeof window.openAgentsTab === 'function') {

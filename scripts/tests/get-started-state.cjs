@@ -92,20 +92,30 @@ t('step 2 chips are visible during setup, queue a pick, and auto-proceed when re
   assert.deepEqual(picked, [['claude', true]], 'queued agent proceeds automatically once ready');
 });
 
-t('step 1 shows inline error and Retry on failure and agents_need_attention', () => {
-  for (const payload of [
-    { stage: 'failed', status: 'runtime_preparation_failed' },
-    { stage: 'agents_installed', status: 'agents_need_attention', session_service_ready: 'true' },
-  ]) {
-    const s = load(); s.ctx.detectedAgents = [codex]; s.prefs({});
-    s.ctx.fennecPreparationStage = payload.stage;
-    s.ctx.renderPreparation(payload);
-    assert.equal(s.card.byClass('gs-count')[0].textContent, '0 / 3');
-    const retry = s.card.byClass('gs-fix')[0];
-    assert.equal(retry.textContent, '[[i18n:ui.retry]]');
-    retry.click();
-    assert.equal(s.sent.pop(), 'retry-runtime');
-  }
+t('step 1 shows inline error and Retry on failure', () => {
+  const s = load(); s.ctx.detectedAgents = [codex]; s.prefs({});
+  s.ctx.fennecPreparationStage = 'failed';
+  s.ctx.renderPreparation({ stage: 'failed', status: 'runtime_preparation_failed' });
+  assert.equal(s.card.byClass('gs-count')[0].textContent, '0 / 3');
+  const retry = s.card.byClass('gs-fix')[0];
+  assert.equal(retry.textContent, '[[i18n:ui.retry]]');
+  retry.click();
+  assert.equal(s.sent.pop(), 'retry-runtime');
+});
+
+t('agents_need_attention with the session service ready finishes step 1 and leaves step 2 actionable', () => {
+  const s = load(); const picked = [];
+  s.ctx.toggleAgentRunInCloud = (agent, options) => { picked.push([agent.id, options.confirm]); };
+  s.ctx.detectedAgents = [codex, claude]; s.prefs({});
+  s.ctx.fennecPreparationStage = 'agents_installed';
+  s.ctx.renderPreparation({ stage: 'agents_installed', status: 'agents_need_attention', session_service_ready: 'true' });
+  assert.equal(s.card.byClass('gs-count')[0].textContent, '1 / 3');
+  assert.equal(s.card.byClass('gs-fix').length, 0, 'no Retry');
+  assert.equal(s.card.byClass('gs-queued-note').length, 0, 'nothing waits on the cloud computer');
+  const chips = s.card.byClass('gs-chip');
+  assert.deepEqual(chips.map(c => c.textContent), ['Codex CLI', 'Claude Code']);
+  chips[0].click();
+  assert.deepEqual(picked, [['codex', true]]);
 });
 
 t('step 2 lists the preferred installed agents, Codex first, and a click selects one', () => {
