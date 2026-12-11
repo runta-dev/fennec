@@ -368,7 +368,8 @@
     "desktop.model_order_detail": {"en-US":"Fennec replies with the first model here that has usage left. Drag to change the order.","zh-CN":"Fennec 回复时按顺序使用第一个还有额度的模型，拖动可调整顺序。"},
     "desktop.model_in_use": {"en-US":"In use","zh-CN":"正在使用"},
     "desktop.model_order_unavailable": {"en-US":"Can't load the models right now","zh-CN":"暂时无法读取模型列表"},
-    "desktop.fenbase": {"en-US":"Fenbase","zh-CN":"Fenbase"},
+    "desktop.developer_options": {"en-US":"Developer options","zh-CN":"开发者选项","zh-TW":"開發者選項"},
+    "desktop.fenbase_experimental": {"en-US":"Fenbase (experimental)","zh-CN":"Fenbase（实验）","zh-TW":"Fenbase（實驗）"},
     "desktop.fenbase_connect": {"en-US":"Connect","zh-CN":"连接"},
     "desktop.fenbase_logout": {"en-US":"Log out","zh-CN":"退出登录"},
     "desktop.fenbase_use": {"en-US":"Use","zh-CN":"使用"},
@@ -4286,6 +4287,14 @@
       "ko": "사용자 지정",
       "zh-CN": "自定义",
       "zh-TW": "自訂"
+    },
+    "ui.fenbase_experimental": {
+      "en-GB": "Fenbase (experimental)",
+      "en-US": "Fenbase (experimental)",
+      "ja": "Fenbase（試験的）",
+      "ko": "Fenbase(실험적)",
+      "zh-CN": "Fenbase（实验）",
+      "zh-TW": "Fenbase（實驗）"
     },
     "ui.developer_options": {
       "en-GB": "Developer options",

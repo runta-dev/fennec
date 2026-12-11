@@ -86,7 +86,7 @@ impl FennecWindow {
         // FEN-677: a button focused with Tab doesn't count as typing.
         let typing = self.key_taken("escape", window, cx);
         // A dialog over the page (backup, close tabs) keeps Esc to itself.
-        if typing || self.archive.is_some() || self.close_others.is_some() {
+        if typing || self.archive.is_some() || self.developer.open || self.close_others.is_some() {
             return false;
         }
         match self.route.clone() {

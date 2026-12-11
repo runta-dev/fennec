@@ -1,6 +1,30 @@
 # FEN-1170: Menubar Fenbase connection (design)
 
-Design only for the Menubar UI; it waits for approval before implementation.
+> **Superseded (FEN-1321, FEN-1327, 2026-12-11).** The public entry drawn
+> here (a Fenbase card under the account card on the Account page, the
+> primary "Create on Runta" button and the connection-string link) will not
+> be built. Fenbase must not change anything for existing users, so its only
+> entries are hidden in the developer panels:
+>
+> - Menubar: the existing developer options dialog
+>   (`native/macos/UI/developer.js`; hold Ctrl and click the avatar five times
+>   within 1.8 s) has one "Fenbase (experimental)" switch. Account, Machines,
+>   onboarding and Settings have no Fenbase entry, and Sessions keep their
+>   existing backend.
+> - Desktop: a hidden developer panel (`desktop/src/app/developer.rs`; hold
+>   Ctrl and click the avatar at the foot of the sidebar five times within
+>   1.8 s) has the same switch and, while it is on, the connection and context
+>   rows. Ordinary Settings shows nothing about Fenbase and makes no
+>   `fenbase.*` call.
+> - Both switches read and write the daemon's `fenbase` setting (off by
+>   default; also `fen settings fenbase on|off`). Turning it off closes the
+>   connection and returns session lists to their existing source; saved
+>   contexts, credentials and remote sessions are left alone.
+> - Hosted creation ("Create on Runta") stays disabled and has no entry.
+>
+> The screens below are kept as a record of the earlier direction only.
+
+Design only for the Menubar UI; it was never implemented.
 The connection layer under it is already on the `fenbase` branch
 (`internal/fenbaselink`, daemon `fenbase.*` control methods). Pages:
 `zh/index.html`, `en/index.html` (and their `index.png`).

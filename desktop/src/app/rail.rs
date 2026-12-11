@@ -583,7 +583,26 @@ impl FennecWindow {
             .flex_none()
             .px(px(14.0))
             .gap(px(10.0))
-            .child(avatar)
+            // FEN-1327: the hidden way into the developer panel, as in the
+            // menu bar: Control-click the avatar five times within 1.8 s.
+            // macOS hands a Control-click over as a right click.
+            .child(
+                div()
+                    .flex_none()
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(|this, _: &MouseDownEvent, window, cx| this.developer_click(window, cx)),
+                    )
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                            if event.modifiers.control {
+                                this.developer_click(window, cx);
+                            }
+                        }),
+                    )
+                    .child(avatar),
+            )
             .child(
                 div()
                     .flex_1()

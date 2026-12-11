@@ -40,6 +40,7 @@ mod project_panel;
 mod usage_panel;
 mod model_order;
 mod fenbase;
+mod developer;
 mod segment_slide;
 pub(crate) mod screen_motion;
 mod summary_panel;
@@ -257,7 +258,11 @@ pub struct FennecWindow {
     rail_drag: rail::RailDrag,
     /// Settings → the models Fennec replies on, in order (FEN-650).
     model_order: model_order::ModelOrder,
-    /// Settings → Fenbase, the daemon's connection (FEN-1170).
+    /// FEN-1327: the hidden developer panel (Control-click the sidebar's
+    /// avatar five times). Nothing else in the window leads to Fenbase.
+    developer: developer::Developer,
+    /// The developer panel's Fenbase connection, through the daemon
+    /// (FEN-1170); read only while the daemon's `fenbase` switch is on.
     fenbase: fenbase::Fenbase,
     /// FEN-203: the places visited, for back and forward.
     history: nav_history::History,
@@ -498,6 +503,7 @@ impl FennecWindow {
             rail_hover: Default::default(),
             rail_drag: Default::default(),
             model_order: Default::default(),
+            developer: Default::default(),
             fenbase: Default::default(),
             history: Default::default(),
             list_glide: Default::default(),
@@ -2129,7 +2135,6 @@ impl FennecWindow {
         self.go(Route::AppSettings, window, cx);
         self.load_billing(window, cx);
         self.load_model_order(window, cx);
-        self.load_fenbase(window, cx);
         self.focus.focus(window, cx);
     }
 
@@ -3190,6 +3195,9 @@ impl FennecWindow {
         if let Some(project) = &self.new_project {
             project.name.update(cx, |s, _| s.set_editor_style(style.clone()));
         }
+        if let Some(input) = &self.fenbase.input {
+            input.update(cx, |s, _| s.set_editor_style(style.clone()));
+        }
     }
 }
 
@@ -3330,6 +3338,7 @@ impl Render for FennecWindow {
         let image_viewer = self.image_viewer_view(window, cx);
         let session_modal = self.session_modal_view(window, cx);
         let archive = self.archive_dialog(cx);
+        let developer = self.developer_dialog(cx);
         let leaving = self.leaving_views(window, cx);
         let root = h_flex()
             .relative()
@@ -3445,6 +3454,11 @@ impl Render for FennecWindow {
                     this.close_new_project(window, cx);
                     return;
                 }
+                if this.developer.open && k.key == "escape" {
+                    this.close_developer(window, cx);
+                    cx.stop_propagation();
+                    return;
+                }
                 // FEN-608: Esc closes a request's detail on its Overview; on
                 // the Session tab Esc belongs to the terminal.
                 if k.key == "escape"
@@ -3541,6 +3555,7 @@ impl Render for FennecWindow {
             .when_some(dialog, |d, m| d.child(m))
             .when_some(session_modal, |d, m| d.child(m))
             .when_some(archive, |d, m| d.child(m))
+            .when_some(developer, |d, m| d.child(m))
             .when_some(image_viewer, |d, m| d.child(m))
             .when(self.prefix, |d| {
                 d.child(

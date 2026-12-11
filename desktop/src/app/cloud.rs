@@ -124,6 +124,18 @@ impl FennecWindow {
         }));
     }
 
+    /// FEN-1327: the daemon's Fenbase switch went off. A listing that came
+    /// from Fenbase is dropped with its views, and the next `sessions.wait`
+    /// (which names no backend) fills the list from the cloud computer again.
+    pub(super) fn drop_fenbase_listing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let from_fenbase = self.cloud_listing["runtime_id"]
+            .as_str()
+            .is_some_and(|runtime| runtime.starts_with("fenbase:"));
+        if from_fenbase {
+            self.set_cloud_listing(json!({"terminals":[]}), window, cx);
+        }
+    }
+
     fn set_cloud_listing(&mut self, listing: Value, window: &mut Window, cx: &mut Context<Self>) {
         let reset = self.cloud_events.is_none()
             || self.cloud_listing["runtime_id"] != listing["runtime_id"];

@@ -162,16 +162,27 @@ SSH-gateway connection string once, and logs in as the current context
 (see `docs/design/fen-1170-fenbase-menubar/runta-hosting.md`). `fenbase.status.hosting`
 reports `"available"`.
 
-Desktop: Settings › Fenbase lists the contexts (Use / Log out) and logs in
-with a connection string when none is current. While a Fenbase context is
-current, the daemon routes `sessions.list`, `sessions.wait`, `sessions.start`,
-`sessions.stop`, `sessions.send`, `sessions.read`, and `sessions.resume` over
-the shared `internal/fenbaselink` connection so Desktop's Sessions sidebar and
-session page list, create, stop, attach, stream, and auto-reconnect Fenbase
-sessions (with cursor backfill via `fen fenbase attach`) without requiring a Runta
-cloud computer; logging out of the current context restores the existing Runta
-path. Menu bar: design awaiting approval in
-`docs/design/fen-1170-fenbase-menubar/`. iOS is not connected yet.
+Desktop and the menu bar show Fenbase only in their hidden developer panels
+(FEN-1327); ordinary Settings, Account, Machines and onboarding have no entry
+and make no `fenbase.*` call. Both panels open the same way: hold Ctrl and
+click the account avatar five times within 1.8 s (Desktop: the avatar at the
+foot of the sidebar; menu bar: the avatar at the top left). Each has a
+"Fenbase (experimental)" switch that reads and writes the daemon's `fenbase`
+setting (off by default; the same one `fen settings fenbase on|off` writes).
+Desktop's panel (`desktop/src/app/developer.rs`, `app/fenbase.rs`) also lists
+the contexts (Use / Log out) and logs in with a connection string when none is
+current, but only while the switch is on. The menu bar's dialog
+(`native/macos/UI/developer.js`) has the switch alone. Turning the switch off
+closes the daemon's connection and drops any Fenbase session list Desktop
+holds, so the list returns to its existing source; saved contexts, credentials
+and remote sessions are left alone. The earlier Account-card design in
+`docs/design/fen-1170-fenbase-menubar/` is superseded.
+
+Ordinary `sessions.*` calls from Desktop and the menu bar stay on the existing
+Runta backend whatever the switch says (FEN-1325): the daemon routes a call to
+Fenbase only while the switch is on and the call names it explicitly
+(`backend: "fenbase"` or `expected_runtime_id: "fenbase:<context>"`). iOS is
+not connected.
 
 `session.start` starts the native process asynchronously. `session.runtime`
 reports `loaded` and, for a loaded runtime, `ready`; a loaded process may still
