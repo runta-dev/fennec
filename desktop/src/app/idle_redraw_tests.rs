@@ -134,7 +134,7 @@ fn a_status_swap_in_the_list_pane_leaves_the_list_alone(cx: &mut TestAppContext)
     assert_eq!(list_builds() - before, 1, "the list's own frame draws it");
 }
 
-/// FEN-658: while Usages or Roadmap is shown, their relative times are
+/// FEN-658: while Usages or Monitors is shown, their times are
 /// drawn again once a minute. That tick redraws the side panel only: when
 /// it notified the window, the idle window built the channel's list and
 /// every message's text again (~300 text views on a real account).
@@ -144,7 +144,7 @@ fn the_side_panels_minute_tick_leaves_the_list_alone(cx: &mut TestAppContext) {
     app.update(cx, |app, _| {
         app.requests.insert("alpha".into(), vec![Request { number: 1, status: "working".into(), ..Default::default() }]);
     });
-    for tab in [super::local_state::SideTab::Usage, super::local_state::SideTab::Agenda, super::local_state::SideTab::Wakeups] {
+    for tab in [super::local_state::SideTab::Usage, super::local_state::SideTab::Monitors, super::local_state::SideTab::Wakeups] {
         app.update(cx, |app, _| {
             app.side_tab = tab;
             app.side_hidden = false;

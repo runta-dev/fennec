@@ -47,18 +47,6 @@ impl FennecWindow {
         cx.notify();
     }
 
-    /// FEN-728: quote a Roadmap item into the main channel composer.
-    pub(crate) fn start_quote_text(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
-        let body = text.trim().to_owned();
-        if body.is_empty() {
-            return;
-        }
-        self.keep_bottom();
-        self.main.replying = Some(board::MainQuote { id: 0, body, ..Default::default() });
-        self.main.input.read(cx).focus_handle(cx).focus(window, cx);
-        cx.notify();
-    }
-
     /// The × on the box's quote, or Esc in the box.
     pub(crate) fn cancel_reply(&mut self, cx: &mut Context<Self>) -> bool {
         if self.main.replying.is_none() {
@@ -200,7 +188,8 @@ impl FennecWindow {
     }
 
     /// FEN-366: the quote above a reply's bubble, on its side; a click
-    /// jumps to the quoted message (or opens Roadmap for a Roadmap item quote).
+    /// jumps to the quoted message. A quote of text outside the channel
+    /// (`id` 0, on older messages) has nowhere to jump.
     pub(super) fn message_quote(&self, key: &str, q: &board::MainQuote, cx: &Context<Self>) -> AnyElement {
         let id = q.id;
         let selector = format!("main-quote-{key}");
@@ -211,10 +200,6 @@ impl FennecWindow {
             .on_click(cx.listener(move |this, _, window, cx| {
                 if id > 0 {
                     this.jump_to_quote(id, window, cx);
-                } else if this.side_tab != SideTab::Agenda {
-                    this.side_tab = SideTab::Agenda;
-                    this.agenda_tab_opened(cx);
-                    cx.notify();
                 }
             }))
             .into_any_element()
@@ -253,15 +238,7 @@ impl FennecWindow {
                         .debug_selector(|| "main-reply-quote".into())
                         .flex_1()
                         .pr(px(4.0 * 2.0 + 20.0))
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            if id > 0 {
-                                this.jump_to_quote(id, window, cx);
-                            } else if this.side_tab != SideTab::Agenda {
-                                this.side_tab = SideTab::Agenda;
-                                this.agenda_tab_opened(cx);
-                                cx.notify();
-                            }
-                        })),
+                        .on_click(cx.listener(move |this, _, window, cx| this.jump_to_quote(id, window, cx))),
                 )
                 .child(dismiss)
                 .into_any_element(),

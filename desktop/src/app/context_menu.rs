@@ -59,8 +59,6 @@ pub(super) enum Target {
     Text(String),
     /// FEN-366: a channel message (right-click, or its tray's "…").
     Message { id: u64, text: String },
-    /// FEN-728: a Roadmap item (right-click to quote into main composer or copy).
-    RoadmapItem { text: String },
     /// FEN-749: a sidebar Other Sessions row (a cloud session outside every
     /// project), by its address.
     OtherSession(String),
@@ -69,6 +67,8 @@ pub(super) enum Target {
     NewSession(Vec<String>),
     /// FEN-491: Settings' Agent button: the agents to pick from.
     Agents { project: String, current: String, agents: Vec<String> },
+    /// FEN-1322: a Monitors tab row (its "…", or a right-click).
+    Monitor { project: String, name: String, title: String },
 }
 #[derive(Clone)]
 enum Action {
@@ -86,8 +86,6 @@ enum Action {
     CopyImage(String),
     /// FEN-366: quote-reply to a channel message.
     Reply(u64),
-    /// FEN-728: quote a Roadmap item into the main channel composer.
-    QuoteText(String),
     /// FEN-491: the project's single agent, picked in Settings.
     ProjectAgent(String, String),
     /// FEN-749: starts this agent ("shell": a Terminal) on the cloud
@@ -95,10 +93,12 @@ enum Action {
     StartSession(String),
     /// FEN-749: ends a cloud session outside every project.
     StopSession(String),
+    /// FEN-1322: deletes a monitor (project, name, title), after asking.
+    DeleteMonitor(String, String, String),
 }
 impl Action {
     fn destructive(&self) -> bool {
-        matches!(self, Action::DeleteRequest(..) | Action::StopSession(_))
+        matches!(self, Action::DeleteRequest(..) | Action::StopSession(_) | Action::DeleteMonitor(..))
     }
     /// Closing, archiving and deleting sit below a divider, apart from the other items.
     fn separated(&self) -> bool {
@@ -119,7 +119,7 @@ pub(super) struct ContextMenu {
     opened: u64,
     /// FEN-366: the channel message it is for (keeps the message's tray shown).
     message: Option<u64>,
-    /// FEN-366 / FEN-728: uses Grok Bot's rounder, roomier message menu style.
+    /// FEN-366: uses Grok Bot's rounder, roomier message menu style.
     message_style: bool,
 }
 
@@ -242,33 +242,6 @@ impl FennecWindow {
         }))
     }
 
-    /// FEN-728: a Roadmap item's quote/copy menu, at `position`.
-    pub(super) fn open_roadmap_menu(
-        &mut self,
-        text: String,
-        position: Point<Pixels>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.open_context_menu(Target::RoadmapItem { text }, position, window, cx);
-    }
-
-    /// FEN-728: what a right-click or Ctrl+click on a Roadmap item does.
-    pub(super) fn roadmap_menu_handler(
-        &self,
-        text: &str,
-        cx: &Context<Self>,
-    ) -> Box<dyn Fn(&MouseDownEvent, &mut Window, &mut App)> {
-        let text = text.to_owned();
-        Box::new(cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-            if event.button != MouseButton::Right && !(event.button == MouseButton::Left && event.modifiers.control) {
-                return;
-            }
-            cx.stop_propagation();
-            this.open_roadmap_menu(text.clone(), event.position, window, cx);
-        }))
-    }
-
     pub(super) fn open_context_menu(
         &mut self,
         target: Target,
@@ -280,7 +253,7 @@ impl FennecWindow {
             Target::Message { id, .. } => Some(*id),
             _ => None,
         };
-        let message_style = matches!(target, Target::Message { .. } | Target::RoadmapItem { .. });
+        let message_style = matches!(target, Target::Message { .. });
         let selected = match &target {
             Target::Agents { current, agents, .. } => agents.iter().position(|a| a == current),
             _ => None,
@@ -307,21 +280,15 @@ impl FennecWindow {
                 }
                 items
             },
-            Target::RoadmapItem { text } => {
-                let (plain, links) = message_content(&text);
-                let mut items = vec![
-                    Item { label: "main_quote_reply", icon: "reply", action: Action::QuoteText(plain.clone()) },
-                    Item { label: "context_copy_text", icon: "copy", action: Action::CopyText(plain) },
-                ];
-                for link in links {
-                    items.push(Item { label: "context_copy_link", icon: "copy", action: Action::CopyText(link) });
-                }
-                items
-            },
             Target::Request { project, number } => vec![Item {
                 label: "delete_request",
                 icon: "trash",
                 action: Action::DeleteRequest(project, number),
+            }],
+            Target::Monitor { project, name, title } => vec![Item {
+                label: "monitor_delete",
+                icon: "trash",
+                action: Action::DeleteMonitor(project, name, title),
             }],
             Target::Text(text) => vec![Item {
                 label: "context_copy",
@@ -545,6 +512,9 @@ impl FennecWindow {
             Some(Action::DeleteRequest(project, number)) => {
                 self.delete_request(project, number, window, cx)
             }
+            Some(Action::DeleteMonitor(project, name, title)) => {
+                self.delete_monitor(project, name, title, window, cx)
+            }
             Some(Action::RenameProject(id)) => {
                 self.go(
                     Route::Settings(id, crate::project_settings::Tab::General),
@@ -585,7 +555,6 @@ impl FennecWindow {
                 self.close_tab_key(key, window, cx)
             }
             Some(Action::Reply(id)) => self.start_reply(id, window, cx),
-            Some(Action::QuoteText(text)) => self.start_quote_text(text, window, cx),
             Some(Action::ProjectAgent(project, agent)) => {
                 if self.settings.project == project {
                     self.patch_project(serde_json::json!({"dispatch": "single", "agent": agent}), window, cx);

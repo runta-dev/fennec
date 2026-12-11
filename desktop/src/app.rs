@@ -4,7 +4,6 @@
 //! terminal in the session modal (FEN-316).
 
 mod activity;
-mod agenda;
 mod card_preview;
 mod file_preview;
 mod attachment_audio;
@@ -46,6 +45,7 @@ pub(crate) mod screen_motion;
 mod summary_panel;
 mod request_list;
 mod wakeups;
+mod monitors;
 mod main_composer;
 mod nav_history;
 mod keyboard;
@@ -72,7 +72,7 @@ mod triggers_live_tests;
 #[cfg(test)]
 mod project_archive_tests;
 #[cfg(test)]
-mod agenda_live_tests;
+mod monitors_live_tests;
 #[cfg(test)]
 mod load_failure_tests;
 #[cfg(test)]
@@ -170,7 +170,7 @@ pub struct FennecWindow {
     deleted_projects: std::collections::HashSet<String>,
     pub(crate) requests: HashMap<String, Vec<Request>>,
     /// FEN-398: lists whose first read failed (`"requests:<project>"`,
-    /// `"agenda:<project>"`, usage). FEN-764: they keep the skeleton, and
+    /// `"monitors:<project>"`, usage). FEN-764: they keep the skeleton, and
     /// show `skeleton::failed` only once the reads have kept failing for
     /// `skeleton::FAILED_AFTER` (`Failures::shown`; `read_failed` redraws
     /// then), until a read succeeds.
@@ -217,11 +217,8 @@ pub struct FennecWindow {
     wakeups_toggle_gen: HashMap<String, u64>,
     /// FEN-619: whether the sidebar's Archived projects list is expanded.
     archived_projects_open: bool,
-    /// FEN-470: each project's agenda as last read.
-    agenda: HashMap<String, agenda::Agenda>,
-    /// FEN-482 (#786): per project, the agenda's top-level items opened to
-    /// show their sub-items (`agenda::fold_key`); saved.
-    agenda_open: std::collections::BTreeMap<String, std::collections::BTreeSet<String>>,
+    /// FEN-1322: each project's monitors as last read.
+    monitors: HashMap<String, monitors::Monitors>,
     /// FEN-318: the project details panel is closed (its × button).
     side_hidden: bool,
     /// FEN-318: the sidebar shows its search field (focused or holding a
@@ -482,9 +479,8 @@ impl FennecWindow {
             wakeups_errors: HashMap::new(),
             wakeups_expanded: HashSet::new(),
             wakeups_toggle_gen: HashMap::new(),
+            monitors: HashMap::new(),
             archived_projects_open: false,
-            agenda: HashMap::new(),
-            agenda_open: Default::default(),
             side_hidden: false,
             search_shown: Default::default(),
             search_pick: 0,
@@ -695,8 +691,8 @@ impl FennecWindow {
                 self.show_channel(window, cx);
                 cx.notify();
             }
-            // FEN-600: a thread's session modal, a side tab (sessions,
-            // agenda, ingestions, usage) or a scroll through the shown channel.
+            // FEN-600: a thread's session modal, a side tab (activities,
+            // monitors, usage) or a scroll through the shown channel.
             (Some("measure-interaction"), Some("thread"), Some(n)) if crate::shot::background() => {
                 if let (Some(project), Ok(n)) = (self.project_id(), n.parse::<u64>()) {
                     crate::interaction::begin_view("thread", &project, &format!("session-overview-reveal-{n}"), false);
@@ -706,8 +702,8 @@ impl FennecWindow {
             }
             (Some("measure-interaction"), Some("tab"), Some(which)) if crate::shot::background() => {
                 let (operation, marker, tab) = match which {
-                    "agenda" => ("roadmap", "agenda-reveal-", SideTab::Agenda),
                     "wakeups" | "ingestions" => ("wakeups", "wakeups-view", SideTab::Wakeups),
+                    "monitors" => ("monitors", "monitors-reveal-", SideTab::Monitors),
                     "usage" => ("usages", "usage-reveal", SideTab::Usage),
                     _ => ("wakeups", "wakeups-view", SideTab::Wakeups),
                 };
@@ -716,7 +712,7 @@ impl FennecWindow {
                     self.side_tab = tab;
                     match tab {
                         SideTab::Wakeups => self.wakeups_tab_opened(cx),
-                        SideTab::Agenda => self.agenda_tab_opened(cx),
+                        SideTab::Monitors => self.monitors_tab_opened(cx),
                         SideTab::Usage => self.usage_tab_opened(cx),
                     }
                     cx.notify();
@@ -923,18 +919,6 @@ impl FennecWindow {
                     }));
                 }
             }
-            // FEN-482 (#786): every agenda item of the shown project opened,
-            // for a shot of the whole tree. Preview only.
-            (Some("agenda-open"), Some(index), _) if crate::preview::active() => {
-                if let (Some(project), Ok(index)) = (self.project_id(), index.parse::<usize>()) {
-                    self.open_agenda_item(&project, index, cx);
-                }
-            }
-            (Some("agenda-open"), _, _) if crate::preview::active() => {
-                if let Some(project) = self.project_id() {
-                    self.open_all_agenda_items(&project, cx);
-                }
-            }
             // FEN-698 (#2433): expand a daily-summary reopen list for preview shots.
             (Some("reopen-expand"), Some(id), _) if crate::preview::active() => {
                 if let (Some(project), Ok(msg_id)) = (self.project_id(), id.parse::<u64>()) {
@@ -946,13 +930,13 @@ impl FennecWindow {
             (Some("side-tab"), Some(which), _) => {
                 self.side_tab = match which {
                     "wakeups" | "ingestions" | "builtins" | "archived" => SideTab::Wakeups,
-                    "agenda" => SideTab::Agenda,
+                    "monitors" => SideTab::Monitors,
                     "usage" => SideTab::Usage,
                     _ => SideTab::Wakeups,
                 };
                 match self.side_tab {
                     SideTab::Wakeups => self.wakeups_tab_opened(cx),
-                    SideTab::Agenda => self.agenda_tab_opened(cx),
+                    SideTab::Monitors => self.monitors_tab_opened(cx),
                     SideTab::Usage => self.usage_tab_opened(cx),
                 }
             }
@@ -963,7 +947,7 @@ impl FennecWindow {
                 }
             }
             // FEN-418 (preview only): the segment's pill held at a position
-            // between the tabs (0 Sessions, 1 Agenda, 2 Triggers, 3 Usages); `side-slide:off` lets go.
+            // between the tabs (0 Activities, 1 Monitors, 2 Usages); `side-slide:off` lets go.
             (Some("side-slide"), Some(pos), _) if crate::preview::active() => {
                 segment_slide::SIDE_PIN.with(|p| p.set(pos.parse().ok()));
             }
@@ -1102,25 +1086,6 @@ impl FennecWindow {
                 if let Some(s) = sessions::other_sessions(&self.sessions).into_iter().find(|s| s.name == name) {
                     let target = context_menu::Target::OtherSession(s.address.clone());
                     self.open_context_menu(target, at, window, cx);
-                }
-            }
-            // FEN-728: open a Roadmap item's quote/copy menu, or quote it into the composer (preview only).
-            (Some("agenda-menu"), Some(index), xy) if crate::preview::active() => {
-                let at = xy
-                    .and_then(|xy| xy.split_once(','))
-                    .and_then(|(x, y)| Some(point(px(x.parse::<f32>().ok()?), px(y.parse::<f32>().ok()?))))
-                    .unwrap_or(point(px(900.0), px(260.0)));
-                if let (Some(project), Ok(index)) = (self.channel_project().map(str::to_owned), index.parse()) {
-                    if let Some(text) = self.agenda_item_text(&project, index) {
-                        self.open_roadmap_menu(text, at, window, cx);
-                    }
-                }
-            }
-            (Some("agenda-quote"), Some(index), _) if crate::preview::active() => {
-                if let (Some(project), Ok(index)) = (self.channel_project().map(str::to_owned), index.parse()) {
-                    if let Some(text) = self.agenda_item_text(&project, index) {
-                        self.start_quote_text(text, window, cx);
-                    }
                 }
             }
             // FEN-316: a thread opens in the session modal.
@@ -2684,7 +2649,7 @@ impl FennecWindow {
             .filter(|request| !request.resolved() && (Self::can_mark_done(&request.status) || request.status == "working"))
             .map(|request| request.number).collect();
         let wakeups = self.side_tab == SideTab::Wakeups;
-        let agenda = self.side_tab == SideTab::Agenda;
+        let monitors = self.side_tab == SideTab::Monitors;
         let usage = self.side_tab == SideTab::Usage;
         if !wakeups || self.side_hidden {
             self.list_glide.borrow_mut().reset();
@@ -2739,8 +2704,8 @@ impl FennecWindow {
                             })
                     // FEN-926: owner-agent wake heatmap and activity timeline.
                     .when(wakeups, |d| d.child(self.wakeups_view(p, window, cx)))
-                    // FEN-470: the project's agenda.
-                    .when(agenda, |d| d.child(self.agenda_view(p, cx)))
+                    // FEN-1322: the project's monitors.
+                    .when(monitors, |d| d.child(self.monitors_view(p, cx)))
                     // FEN-472 (#699): the subscriptions' usage.
                     .when(usage, |d| d.child(self.usage_view(window, cx))),
                     ),

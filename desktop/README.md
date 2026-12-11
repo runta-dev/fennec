@@ -53,7 +53,7 @@ reads fixture responses and never connects to the daemon or creates terminals.
 Set `FENNEC_PREVIEW_THEME=light|dark` and `FENNEC_LANGUAGE=en-US|zh-CN` as needed.
 A fixture's `"swap_pin": 0.3` holds every in-place swap (status text, skeleton crossfade; `app/swap.rs`) at that point of its transition, and `"swap_from": {"card-status-40": "working"}` starts that swap as if its value had just changed from the given one (ids: `card-status-<n>`, `card-age-<n>`, `sense-status-<name>`, `sense-hero-sub`, `session-request-status`).
 Write `project:fennec`, `request:42`, `settings:fennec:general` (or `channels`), `channel-form:fennec:discord` (or `widget`),
-`integrations:fennec`, `main`, `main-session:41` (Main with a Sessions card's modal open), `side-tab:wakeups` (or `sessions`, `agenda`, `usage`: the tab of the column beside a channel), `side-scroll:120` (its list scrolled down), `side-slide:0.5` (preview only: the segment pill held halfway; `off` lets go), `request-status:41:review` (preview only: a Sessions card's status changed as the board would, kept across polls), `list-clock:freeze` / `list-clock:0.06` / `list-clock:off` (preview only: the Sessions list's motion clock held, then moved that many seconds past the freeze, to shoot frames of a card changing group), or `column-width:300` (preview only; `FENNEC_PREVIEW_SIZE=900x600` sets the window size) to `<output.png>.request` to capture
+`integrations:fennec`, `main`, `main-session:41` (Main with a Sessions card's modal open), `side-tab:wakeups` (or `monitors`, `usage`: the tab of the column beside a channel), `side-scroll:120` (its list scrolled down), `side-slide:0.5` (preview only: the segment pill held halfway; `off` lets go), `request-status:41:review` (preview only: a Sessions card's status changed as the board would, kept across polls), `list-clock:freeze` / `list-clock:0.06` / `list-clock:off` (preview only: the Sessions list's motion clock held, then moved that many seconds past the freeze, to shoot frames of a card changing group), or `column-width:300` (preview only; `FENNEC_PREVIEW_SIZE=900x600` sets the window size) to `<output.png>.request` to capture
 that view. Fixtures prove visual layout only, not live runtime behavior.
 
 ## Keyboard preferences
@@ -62,8 +62,7 @@ For live screenshot checks without taking focus from the person's window, launch
 a separate desktop process with `FENNEC_DESKTOP_SHOT_BACKGROUND=1` and its own
 `FENNEC_DESKTOP_SHOT` path. It uses the real daemon and board. The window opens
 behind existing windows; `hover:`, `press:` and `click:` operate only in that
-process, and `theme:` changes only its in-memory palette. `agenda-update:<id>`
-opens an event's agenda changes through the same handler as its click. Stop the
+process, and `theme:` changes only its in-memory palette. Stop the
 test process by its recorded PID after capturing the result.
 
 Background screenshot processes are silent by default. For isolated notification
@@ -117,9 +116,9 @@ restarting its process.
 ## Background motion measurement
 
 For an independent live background capture process, set
-`FENNEC_DESKTOP_BACKGROUND_FRAMES=/tmp/agenda-frames.json` together with
+`FENNEC_DESKTOP_BACKGROUND_FRAMES=/tmp/desktop-frames.json` together with
 `FENNEC_DESKTOP_SHOT` and `FENNEC_DESKTOP_SHOT_BACKGROUND=1`. Touch
-`/tmp/agenda-frames.request` to drive 600 AppKit frame callbacks at 60 Hz.
+`/tmp/desktop-frames.request` to drive 600 AppKit frame callbacks at 60 Hz.
 The JSON records callback start times and durations, including the UTC epoch.
 This exercises an occluded window without activating it. It measures manually
 paced local rendering, not physical display FPS; pair results with source,

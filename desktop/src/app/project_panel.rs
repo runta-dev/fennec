@@ -70,9 +70,8 @@ impl FennecWindow {
             .child(self.side_tabs(slide, cx))
     }
 
-    /// FEN-296: Sessions and Ingestions; FEN-470 (#659): Agenda; FEN-489:
-    /// Sessions first again, then Agenda, Triggers, Usages. The picked one
-    /// on a faint pill.
+    /// FEN-926: Activities first; FEN-1322: then Monitors (where Roadmap
+    /// was) and Usages. The picked one on a faint pill.
     /// FEN-418: the pill slides between them and the labels cross-fade
     /// (`segment_slide`).
     fn side_tabs(&self, slide: segment_slide::Frame, cx: &mut Context<Self>) -> impl IntoElement {
@@ -106,7 +105,7 @@ impl FennecWindow {
                     // is read again at once.
                     match which {
                         SideTab::Wakeups => this.wakeups_tab_opened(cx),
-                        SideTab::Agenda => this.agenda_tab_opened(cx),
+                        SideTab::Monitors => this.monitors_tab_opened(cx),
                         SideTab::Usage => this.usage_tab_opened(cx),
                     }
                     cx.notify();
@@ -157,7 +156,7 @@ impl FennecWindow {
                 .inset_0(),
             )
             .child(tab("tab-wakeups", t("wakeups"), SideTab::Wakeups))
-            .child(tab("tab-agenda", t("agenda"), SideTab::Agenda))
+            .child(tab("tab-monitors", t("ingestions"), SideTab::Monitors))
             .child(tab("tab-usage", t("usages"), SideTab::Usage))
     }
 
@@ -182,7 +181,7 @@ impl FennecWindow {
 pub(super) fn side_index(tab: SideTab) -> usize {
     match tab {
         SideTab::Wakeups => 0,
-        SideTab::Agenda => 1,
+        SideTab::Monitors => 1,
         SideTab::Usage => 2,
     }
 }

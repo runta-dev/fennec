@@ -1141,12 +1141,12 @@ impl FennecWindow {
                 self.main.reveal = Some((std::time::Instant::now(), waiting::alpha(), self.main.load_failed));
             }
         }
-        // FEN-470: the Agenda tab follows its channel: read again when
-        // another channel shows or a message comes (the agent edits the
-        // agenda as it works), not on a timer.
+        // FEN-1322: the Monitors tab follows its channel: read again when
+        // another channel shows or a message comes (the owner agent says
+        // so there when it starts or stops a monitor).
         let moved = !self.main.loaded || channel.messages.last().map(|m| m.id) != self.main.channel.messages.last().map(|m| m.id);
-        if self.side_tab == SideTab::Agenda && !self.side_hidden {
-            self.agenda_tab_opened(cx);
+        if self.side_tab == SideTab::Monitors && !self.side_hidden {
+            self.monitors_tab_opened(cx);
         }
         // FEN-472: so does Usages (the board answers from its 2-minute
         // copy of Magpie's reading).
@@ -1466,7 +1466,6 @@ impl FennecWindow {
         let client_message_id = p.client_message_id.clone();
         let text = p.body.clone();
         let quote = p.quote.as_ref().map_or(0, |q| q.id);
-        let quote_text = p.quote.as_ref().filter(|q| q.id == 0).map(|q| q.body.clone()).unwrap_or_default();
         // The board needs only the IDs; the thumbnails stay here.
         let ids: Vec<board::Attachment> =
             p.images.iter().map(|a| board::Attachment { id: a.id.clone(), ..Default::default() }).collect();
@@ -1477,7 +1476,7 @@ impl FennecWindow {
         self._tasks.push(cx.spawn_in(window, async move |this, cx| {
             let posting = project.clone();
             let sent = cx
-                .background_spawn(async move { scope.run(|| board::post_main(&posting, &me, &text, &ids, quote, &quote_text, &client_message_id)) })
+                .background_spawn(async move { scope.run(|| board::post_main(&posting, &me, &text, &ids, quote, &client_message_id)) })
                 .await;
             tracing::info!(
                 "main channel send: board answered in {} ms ({})",

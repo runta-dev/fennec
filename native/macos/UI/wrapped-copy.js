@@ -49,7 +49,7 @@ window.WRAPPED_COPY = {
   "open": "Open my Year with Agents",
   "later": "Not now",
   "ask": "Ask my agents",
-  "generating": "Generating…",
+  "generating": "Generating locally…",
   "success": "Your Year with Agents is ready. Opened in your browser.",
   "reopen": "Open",
   "regenerate": "Regenerate",

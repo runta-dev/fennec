@@ -169,7 +169,7 @@ fn tab_walks_the_window_from_the_message_box_and_back(cx: &mut TestAppContext) {
     assert!(tiers.windows(2).all(|w| w[0] <= w[1]), "in tier order: {tiers:?}");
     let count = |tier| tiers.iter().filter(|t| **t == tier).count();
     assert!(count(tab_tier::CHANNEL) >= 1, "the channel's event line: {tiers:?}");
-    // Three tabs (Activities, Agenda, Usage; FEN-1123 removed Threads), two
+    // Three tabs (Activities, Monitors, Usage; FEN-1123 removed Threads), two
     // cards, request 2's Mark done.
     assert_eq!(count(tab_tier::PANE), 6, "{tiers:?}");
     // The Projects label's + (New project), one stop per project, then the

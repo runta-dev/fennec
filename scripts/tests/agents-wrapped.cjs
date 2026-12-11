@@ -457,6 +457,10 @@ dialogParts['.wrapped-open'].onclick();
 assert.equal(sent.filter(m => m.startsWith('wrapped-open:')).length, 1, 'idempotent: one open post');
 
 // Loading copy: each stage shows only its own two lines (rotating), plus a Step line.
+assert.equal(copy.generating, 'Generating locally\u2026');
+assert.equal(dialogParts['.wrapped-generating'].textContent, 'Generating locally\u2026');
+assert.equal(dialogParts['.wrapped-generating'].getAttribute('data-i18n'), 'ui.wrapped_generating');
+assert.match(dialog._innerHTML, /<strong class="wrapped-generating" data-i18n="ui\.wrapped_generating"><\/strong>/);
 const wit = dialogParts['.wrapped-wit'];
 const step = dialogParts['.wrapped-step'];
 const witTimer = () => { const t = timers.find(x => x.ms === 3000); assert.ok(t, 'a ~3s rotation timer runs while loading'); return t; };
@@ -482,6 +486,12 @@ rotation('ask', ['Asking your agents what they really think of you\u2026', 'Curs
 rotation('ask', ['Asking your agents what they really think of you\u2026', 'Codex is choosing its words carefully\u2026'], 'Step 3/4 \u00b7 Asking agents', 'Codex');
 rotation('render', ['Wrapping it up with a bow\u2026', 'Almost there, polishing the cards\u2026'], 'Step 4/4 \u00b7 Writing your Year with Agents');
 rotation('open', ['Wrapping it up with a bow\u2026', 'Almost there, polishing the cards\u2026'], 'Step 4/4 \u00b7 Writing your Year with Agents');
+windowObj.renderWrappedProgress({ state: 'running', stage: 'unknown_stage' });
+assert.equal(wit.textContent, 'Generating locally\u2026', 'unknown stage falls back to copy.generating');
+context.translate = token => (token === '[[i18n:ui.wrapped_generating]]' ? 'Translated generating locally\u2026' : token);
+windowObj.renderWrappedProgress({ state: 'running', stage: 'other_unknown_stage' });
+assert.equal(wit.textContent, 'Translated generating locally\u2026', 'unknown stage translates when locale.js is loaded');
+delete context.translate;
 assert.equal(copy.loading_lines.ask[1], '{agent} is choosing its words carefully\u2026');
 for (const line of Object.values(copy.loading_lines).flat()) assert.ok(!line.includes('\u2026\u2026'));
 
@@ -771,6 +781,8 @@ assertLineGift(giftBtn, 'wrapped_seen:true shows line icon without a fresh click
 
 assert.match(html, /header-login[\s\S]*id="bell"/);
 assert.match(preview, /data-state="loading"/);
+assert.ok(preview.includes('<strong class="wrapped-generating">Generating locally\u2026</strong>'), 'preview shows Generating locally heading');
+assert.ok(!preview.includes('<strong class="wrapped-generating">Generating\u2026</strong>'), 'preview does not keep old bare Generating heading');
 assert.match(preview, /data-state="error"/);
 assert.match(preview, /data-state="success"/);
 assert.match(preview, /Step 3\/4 \u00b7 Asking agents/);

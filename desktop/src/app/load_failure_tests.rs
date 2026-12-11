@@ -98,21 +98,21 @@ fn a_failure_turning_long_is_drawn_without_another_change(cx: &mut TestAppContex
     assert!(cx.debug_bounds("load-failed").is_some());
 }
 
-/// Roadmap had no retry: a failed first read stayed failed until a channel
-/// message or a tab switch read it again. Now it is read again by itself.
+/// A failed first read of Monitors is read again by itself, with no channel
+/// message or tab switch to trigger it.
 #[gpui::test]
-fn roadmap_reads_a_failed_first_read_again_by_itself(cx: &mut TestAppContext) {
-    let project = "fen764-roadmap";
-    let path = format!("/v1/projects/{project}/agenda");
-    let (app, cx) = super::agenda_live_tests::window_with(cx, project, json!({"test_error": "Connecting to the cloud computer"}));
-    cx.update(|_, cx| assert!(app.read(cx).load_failed.contains(&format!("agenda:{project}"))));
-    assert!(cx.debug_bounds("agenda-skeleton").is_some(), "a failed first read keeps the skeleton");
+fn monitors_read_a_failed_first_read_again_by_themselves(cx: &mut TestAppContext) {
+    let project = "fen764-monitors";
+    let path = format!("/v1/projects/{project}/ingestions");
+    let (app, cx) = super::monitors_live_tests::window_with(cx, project, json!({"test_error": "Connecting to the cloud computer"}));
+    cx.update(|_, cx| assert!(app.read(cx).load_failed.contains(&format!("monitors:{project}"))));
+    assert!(cx.debug_bounds("monitors-skeleton").is_some(), "a failed first read keeps the skeleton");
     assert!(cx.debug_bounds("load-failed").is_none());
-    test_board::set(&path, json!({"id": "AGENDA", "body": "## Now\n\n- [ ] Keep working\n"}));
+    test_board::set(&path, json!({"ingestions": []}));
     cx.executor().advance_clock(Duration::from_secs(2));
     cx.run_until_parked();
     cx.update(|_, cx| {
-        assert!(app.read(cx).agenda[project].doc.is_some(), "read again with no other trigger");
-        assert!(!app.read(cx).load_failed.contains(&format!("agenda:{project}")));
+        assert!(app.read(cx).monitors[project].feed.is_some(), "read again with no other trigger");
+        assert!(!app.read(cx).load_failed.contains(&format!("monitors:{project}")));
     });
 }

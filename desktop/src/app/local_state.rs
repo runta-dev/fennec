@@ -7,7 +7,7 @@
 use super::{attachment_audio, FennecWindow, Route};
 use gpui::*;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 #[derive(Clone, Default, Deserialize, PartialEq, Serialize)]
@@ -22,9 +22,7 @@ pub(crate) struct Saved {
     /// under the same key.
     pub main: BTreeMap<String, String>,
     /// FEN-296: the tab last picked in the channel page's right column.
-    /// FEN-470 (#659): saved under a new key, so everyone opens on Agenda,
-    /// the pane's main view, once; the old `side_tab` key is ignored.
-    /// FEN-489: Sessions was first and default (`side_pane`).
+    /// The older `side_tab` and `side_pane` keys are ignored.
     /// FEN-926 (#4317): Activities (`Wakeups`) is first and default; saved
     /// under a new key (`side_pane_v2`) so everyone opens on Activities once,
     /// and their pick is remembered from then on.
@@ -35,9 +33,6 @@ pub(crate) struct Saved {
     /// FEN-312: per project, the newest owner-agent message the person saw
     /// in its channel (the sidebar's unread dot).
     pub main_read: BTreeMap<String, u64>,
-    /// FEN-482 (#786): per project, the agenda items opened to show their
-    /// sub-items (folded by default).
-    pub agenda_open: BTreeMap<String, BTreeSet<String>>,
 }
 
 /// FEN-296: the tabs of the column beside a project's channel.
@@ -48,8 +43,10 @@ pub(crate) enum SideTab {
     #[default]
     #[serde(alias = "ingestions", alias = "sessions", alias = "threads")]
     Wakeups,
-    /// FEN-470 (#659): the project's agenda (AGENDA.md).
-    Agenda,
+    /// FEN-1322: the project's monitors, where Roadmap was: a saved
+    /// "agenda" pick opens it.
+    #[serde(alias = "agenda")]
+    Monitors,
     /// FEN-472 (#699): what is left of the agents' subscriptions.
     Usage,
 }
@@ -98,7 +95,6 @@ impl FennecWindow {
             side_tab: self.side_tab,
             side_hidden: self.side_hidden,
             main_read: self.main.read.clone(),
-            agenda_open: self.agenda_open.clone(),
         }
     }
 
@@ -132,7 +128,6 @@ impl FennecWindow {
         self.board_scope = Some(scope.clone());
         self.side_tab = saved.side_tab;
         self.side_hidden = saved.side_hidden;
-        self.agenda_open = saved.agenda_open.clone();
         self.main.reset_unread(saved.main_read.clone());
         self.preload_main_disk_cache(scope, window, cx);
         self.projects.clear();
