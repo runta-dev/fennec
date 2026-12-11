@@ -14,6 +14,7 @@ function makeNode(tag = 'div') {
     attrs: {},
     listeners: {},
     append(...nodes) { this.children.push(...nodes); },
+    replaceChildren(...nodes) { this.children = nodes; },
     setAttribute(k, v) { this.attrs[k] = v; },
     getAttribute(k) { return this.attrs[k] ?? null; },
     addEventListener(k, fn) { this.listeners[k] = fn; },
@@ -56,11 +57,12 @@ const context = vm.createContext({
   Date,
   URL,
   document: {
-    body: { append(d) { createdDialog = d; } },
+    body: { append(d) { createdDialog = d; }, classList: { toggle() {} } },
     querySelector: s => (s === '.brand' ? brand : s === '#env-badge' ? badge : null),
     createElement: tag => {
       const n = makeNode(tag);
-      if (tag === 'dialog') n.querySelector = s => dialogNodes[s];
+      // Controls this test does not drive (the Fenbase form) get plain nodes.
+      if (tag === 'dialog') n.querySelector = s => dialogNodes[s] ??= makeNode();
       return n;
     }
   },

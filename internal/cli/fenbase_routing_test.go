@@ -367,10 +367,11 @@ func TestFenbaseWaitCancelledImmediatelyOnDisable(t *testing.T) {
 }
 
 func TestFenbaseStartForwardsShellModelProjectToSessionCreate(t *testing.T) {
-	// Against the real Fenbase server, verify shell, model, and project all reach
-	// session.create and return the server's explicit not_supported error (never
-	// hardcoded-rejected client-side for shell, and never silently dropping model
-	// or project).
+	// Against the real Fenbase server, verify shell, model, and project are
+	// never silently dropped: shell reaches session.create and returns the
+	// server's explicit not_supported error (never hardcoded-rejected
+	// client-side), a model is kept on the session, and an unknown project is
+	// refused.
 	home := t.TempDir()
 	t.Setenv(fenbaselink.EnvConfig, "")
 	t.Setenv(fenbaselink.EnvURI, "")
@@ -388,23 +389,37 @@ func TestFenbaseStartForwardsShellModelProjectToSessionCreate(t *testing.T) {
 	defer h.disableAndDisconnect()
 
 	for _, tc := range []struct {
-		name    string
-		payload string
-		wantMsg string
+		name     string
+		payload  string
+		wantCode string
+		wantMsg  string
 	}{
-		{"shell", `{"backend":"fenbase","agent":"shell"}`, "shell"},
-		{"model", `{"backend":"fenbase","agent":"codex","model":"gpt-5"}`, "model"},
-		{"project", `{"backend":"fenbase","agent":"codex","project":"proj-1"}`, "project"},
+		{"shell", `{"backend":"fenbase","agent":"shell"}`, "not_supported", "shell"},
+		// FEN-1341: the server takes a session's own model, so the start gets
+		// as far as launching (this server has no launch profile).
+		{"model", `{"backend":"fenbase","agent":"codex","model":"gpt-5"}`, "request_failed", "launch profile"},
+		// FEN-1341: a project is resolved on the workspace's board; this
+		// workspace has none.
+		{"project", `{"backend":"fenbase","agent":"codex","project":"proj-1"}`, "not_found", "project"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, handled, err := h.startSession(ctx, json.RawMessage(tc.payload))
 			var fault *control.Fault
-			if !handled || !errors.As(err, &fault) || fault.Code != "not_supported" {
-				t.Fatalf("startSession(%s) = handled:%v err:%v, want not_supported", tc.name, handled, err)
+			if !handled || !errors.As(err, &fault) || fault.Code != tc.wantCode {
+				t.Fatalf("startSession(%s) = handled:%v err:%#v, want %s", tc.name, handled, err, tc.wantCode)
 			}
 			if !strings.Contains(strings.ToLower(fault.Message), tc.wantMsg) {
 				t.Fatalf("startSession(%s) message = %q, want mention of %q", tc.name, fault.Message, tc.wantMsg)
 			}
 		})
+	}
+	// The model reached session.create: the session the failed start left
+	// behind carries it.
+	var listing fenbaseSessionListPayload
+	if err := h.current().Call(ctx, "sessions.list", "", nil, &listing); err != nil {
+		t.Fatal(err)
+	}
+	if len(listing.Sessions) != 1 || listing.Sessions[0].Model != "gpt-5" {
+		t.Fatalf("sessions after the starts = %+v, want one with model gpt-5", listing.Sessions)
 	}
 }

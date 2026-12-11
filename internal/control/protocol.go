@@ -25,6 +25,15 @@ type Fault struct {
 func (fault *Fault) Error() string { return fault.Message }
 func (fault *Fault) Unwrap() error { return fault.Cause }
 
+// FaultCode is the fault's code, for packages that classify faults without
+// importing this one (telemetry).
+func (fault *Fault) FaultCode() string {
+	if fault == nil {
+		return ""
+	}
+	return fault.Code
+}
+
 type Response struct {
 	Version int             `json:"version"`
 	ID      string          `json:"id"`

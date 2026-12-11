@@ -131,7 +131,9 @@ func boardErrorKind(err error) string {
 			if kind := telemetry.ErrorKind(fault.Cause); kind == "timeout" || kind == "canceled" || kind == "network" || kind == "decode" {
 				return kind
 			}
-			if kind := telemetry.ErrorKind(fault); kind == "timeout" || kind == "canceled" || kind == "network" || kind == "decode" {
+			// By its message alone: ErrorKind(fault) would answer from the
+			// fault's code (FEN-1319) before reading it.
+			if kind := telemetry.ErrorKind(errors.New(fault.Message)); kind == "timeout" || kind == "canceled" || kind == "network" || kind == "decode" {
 				return kind
 			}
 			return "unavailable"

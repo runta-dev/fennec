@@ -9,9 +9,11 @@ import (
 	"os"
 	"strings"
 	"syscall"
-
-	"fennec/internal/control"
 )
+
+// codedFault is a control fault (*control.Fault), named by its method so
+// this package stays a leaf the owner agent may import (FEN-828).
+type codedFault interface{ FaultCode() string }
 
 // ErrorKind reduces err to one of the schema's error values, so no error
 // message ever leaves the device. It is "" for nil.
@@ -41,9 +43,9 @@ func ErrorKind(err error) string {
 	// A control fault's Error() is only its message, so its code decides the
 	// kind (FEN-1319). A code without a kind here falls through to its cause
 	// and, last, to unknown; RPCCode still reports which code it was.
-	var fault *control.Fault
+	var fault codedFault
 	if errors.As(err, &fault) {
-		if kind := faultKinds[fault.Code]; kind != "" {
+		if kind := faultKinds[fault.FaultCode()]; kind != "" {
 			return kind
 		}
 	}
@@ -135,13 +137,13 @@ var rpcCodes = map[string]bool{
 // It is "" when err carries no code; the field is then left out.
 func RPCCode(err error) string {
 	code := ""
-	var fault *control.Fault
+	var fault codedFault
 	var coded interface{ TelemetryCode() string }
 	switch {
 	case err == nil:
 		return ""
 	case errors.As(err, &fault):
-		code = fault.Code
+		code = fault.FaultCode()
 	case errors.As(err, &coded):
 		code = coded.TelemetryCode()
 	default:

@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 )
@@ -168,20 +169,21 @@ func TestFenbaseControlSessionsRoundTrip(t *testing.T) {
 	}
 
 	// Explicit experimental start forwards shell/model/project to session.create
-	// and surfaces explicit not_supported when the server does not support them
-	// (never silently dropping model or project).
-	for _, raw := range []string{
-		`{"backend":"fenbase","agent":"shell"}`,
-		`{"backend":"fenbase","agent":"codex","model":"gpt-5"}`,
-		`{"backend":"fenbase","agent":"codex","project":"proj-1"}`,
+	// and never silently drops them: shell is not supported yet, a model is
+	// kept on the session (this server cannot launch it), and a project the
+	// workspace's board does not have is refused (FEN-1341).
+	for _, c := range []struct{ raw, code string }{
+		{`{"backend":"fenbase","agent":"shell"}`, "not_supported"},
+		{`{"backend":"fenbase","agent":"codex","model":"gpt-5"}`, "request_failed"},
+		{`{"backend":"fenbase","agent":"codex","project":"proj-1"}`, "not_found"},
 	} {
-		_, handled, err := h.startSession(ctx, json.RawMessage(raw))
+		_, handled, err := h.startSession(ctx, json.RawMessage(c.raw))
 		if !handled || err == nil {
-			t.Fatalf("startSession(%s) = handled:%v err:%v", raw, handled, err)
+			t.Fatalf("startSession(%s) = handled:%v err:%v", c.raw, handled, err)
 		}
 		var fault *control.Fault
-		if !asControlFault(err, &fault) || fault.Code != "not_supported" {
-			t.Fatalf("startSession(%s) = %v, want not_supported fault", raw, err)
+		if !asControlFault(err, &fault) || fault.Code != c.code {
+			t.Fatalf("startSession(%s) = %#v, want %s fault", c.raw, err, c.code)
 		}
 	}
 
@@ -196,7 +198,11 @@ func TestFenbaseControlSessionsRoundTrip(t *testing.T) {
 	}
 	listing := res.(map[string]any)
 	terminals := listing["terminals"].([]map[string]any)
-	if len(terminals) != 1 || terminals[0]["id"] != normalizeFenbaseSessionID(created.ID) {
+	// The model start above left its session behind (created, never
+	// launched), so the new one is listed next to it.
+	if len(terminals) != 2 || !slices.ContainsFunc(terminals, func(terminal map[string]any) bool {
+		return terminal["id"] == normalizeFenbaseSessionID(created.ID)
+	}) {
 		t.Fatalf("unexpected terminals: %+v", terminals)
 	}
 

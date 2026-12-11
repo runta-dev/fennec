@@ -5,9 +5,11 @@ const assert = require('node:assert/strict');
 const source = fs.readFileSync('native/macos/UI/panel.js', 'utf8');
 const expression = source.match(/detail\.querySelector\('\.takeover-status'\)\.textContent = (.*);/)[1];
 const status = {};
+// Without Fenbase the ready agents are the active takeover agents (FEN-1341).
+const activeTakeoverAgents = new Set();
 const context = vm.createContext({
   detail: {querySelector: () => status},
-  activeTakeoverAgents: new Set(),
+  activeTakeoverAgents, readyAgents: activeTakeoverAgents,
   entryCoverage: new Map(),
   route: {status: 'model_unavailable'},
   labels: {model_unavailable: "[[i18n:ui.selected_model_unavailable]]"},

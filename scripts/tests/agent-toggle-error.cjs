@@ -14,7 +14,7 @@ function panel() {
   const context = vm.createContext({
     window: {renderAgents() {}}, detectedAgents: [], pendingAgentRender: false,
     gatewayModels: [], gatewayCatalogState: '', gatewayCatalogError: '', gatewayCatalogByID: new Map(),
-    currentMenu: null, closeMenu() {}, activeTakeoverAgents: new Set(), Map, JSON, Array,
+    currentMenu: null, closeMenu() {}, activeTakeoverAgents: new Set(), readyAgents: new Set(), Map, JSON, Array,
   });
   vm.runInContext(toggles.replace('const agentToggles', 'var agentToggles') + catalog, context);
   return context;
