@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"fennec/internal/setup"
 	"fmt"
 	"net"
 	"net/http"
@@ -86,6 +87,7 @@ func (c *Cloud) start(ctx context.Context, home string) error {
 	if c.Isolated {
 		cmd.Env = []string{"HOME=" + home, "PATH=/usr/local/bin:/usr/bin:/bin", "XDG_CONFIG_HOME=" + filepath.Join(home, ".config"), "XDG_DATA_HOME=" + filepath.Join(home, ".local/share"), "XDG_CACHE_HOME=" + filepath.Join(home, ".cache"), "MAGPIE_WEB_KEY=" + key, "MAGPIE_ADDR=127.0.0.1:0", "DBUS_SESSION_BUS_ADDRESS=disabled:", "CODEX_HOME=" + home + "/.local/fennec/native/codex", "CLAUDE_CONFIG_DIR=" + home + "/.local/fennec/native/claude", "PI_CODING_AGENT_DIR=" + home + "/.local/fennec/native/pi", "KIMI_CODE_HOME=" + home + "/.local/fennec/native/kimi"}
 	}
+	cmd.Env = setup.SystemCertificateEnvironment(cmd.Env)
 	// Magpie prints its authenticated link; never forward its output to logs.
 	if err = cmd.Start(); err != nil {
 		cancel()

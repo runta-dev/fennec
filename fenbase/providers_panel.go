@@ -95,5 +95,8 @@ func (server *Server) importProviders(ctx context.Context, connection *peer, wor
 	if err := setup.ShowMagpieProviders(service.Scope.Home, input.ShowProviders); err != nil {
 		return nil, errors.New("could not show imported provider")
 	}
+	if err := setup.RestoreScopedCodexIdentity(ctx, service.Scope.Home, server.Config.MagpieBinary); err != nil {
+		return nil, errors.New("provider imported but its active identity could not be restored")
+	}
 	return report, nil
 }

@@ -21,12 +21,33 @@ func RestoreLocalCodexIdentity(ctx context.Context, home string) error {
 	})
 }
 
+// RestoreScopedCodexIdentity uses the same first-account restoration as Fennec
+// with an explicit binary and a tenant-only environment. Existing identities
+// and ambiguous imported accounts are left untouched.
+func RestoreScopedCodexIdentity(ctx context.Context, home, binary string) error {
+	if !filepath.IsAbs(binary) {
+		return fmt.Errorf("server provider executable is not configured")
+	}
+	codexHome := filepath.Join(home, ".local/fennec/native/codex")
+	return restoreCodexIdentity(ctx, home, filepath.Join(codexHome, "auth.json"), func(ctx context.Context, args ...string) ([]byte, error) {
+		command := exec.CommandContext(ctx, binary, args...)
+		command.Env = SystemCertificateEnvironment([]string{"HOME=" + home, "PATH=/usr/local/bin:/usr/bin:/bin", "XDG_CONFIG_HOME=" + filepath.Join(home, ".config"), "XDG_CACHE_HOME=" + filepath.Join(home, ".cache"), "CODEX_HOME=" + codexHome, "DBUS_SESSION_BUS_ADDRESS=disabled:"})
+		stderr := &boundedBuffer{limit: 64 << 10}
+		command.Stderr = stderr
+		err := command.Run()
+		return stderr.Bytes(), err
+	})
+}
+
 // Existing identities and ambiguous migrated accounts remain untouched.
 // Accounts kept access token only are not candidates: magpie serves its own
 // requests with them but refuses to sign Codex in to them, as Codex would
 // renew the sign-in, so picking one failed every preparation (FEN-502).
 func restoreLocalCodexIdentity(ctx context.Context, home string, run func(context.Context, ...string) ([]byte, error)) error {
-	auth := filepath.Join(home, ".codex/auth.json")
+	return restoreCodexIdentity(ctx, home, filepath.Join(home, ".codex/auth.json"), run)
+}
+
+func restoreCodexIdentity(ctx context.Context, home, auth string, run func(context.Context, ...string) ([]byte, error)) error {
 	if _, err := os.Lstat(auth); err == nil {
 		return nil
 	} else if !os.IsNotExist(err) {

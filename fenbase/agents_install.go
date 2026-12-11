@@ -89,6 +89,7 @@ func (server *Server) installPanelAgent(home string, raw json.RawMessage) (any, 
 			cmd.Dir = home
 			// Do not inherit the operator's provider keys, npm config or HOME.
 			cmd.Env = []string{"HOME=" + home, "PATH=/usr/local/bin:/usr/bin:/bin", "XDG_CONFIG_HOME=" + filepath.Join(home, ".config"), "XDG_CACHE_HOME=" + filepath.Join(home, ".cache")}
+			cmd.Env = setup.SystemCertificateEnvironment(cmd.Env)
 			cmd.Stdin = strings.NewReader(script)
 			logDir := filepath.Join(home, ".local/fennec/install-logs")
 			if err := os.MkdirAll(logDir, 0700); err != nil {

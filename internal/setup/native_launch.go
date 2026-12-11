@@ -163,6 +163,12 @@ func NativeAgentEnvironmentWithBase(home, agent string, inherited []string) ([]s
 	return env, nil
 }
 
+// SystemCertificateEnvironment adds the same verified host trust roots used by
+// native agents, without inheriting the server operator's credentials.
+func SystemCertificateEnvironment(env []string) []string {
+	return ensureDefaultSystemCerts(env)
+}
+
 func ensureDefaultSystemCerts(env []string) []string {
 	has := map[string]bool{}
 	for _, entry := range env {
