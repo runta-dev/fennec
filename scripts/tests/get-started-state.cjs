@@ -49,9 +49,11 @@ t('hidden until signed in and preferences are known', () => {
   s.ctx.authorized = false; s.prefs({}); assert.equal(s.card.hidden, true);
 });
 
-t('step 1 shows inline setup copy, progress, Year entry, and flips to Cloud computer ready on success', () => {
+t('step 1 shows inline setup copy, progress, season-gated Year entry, and flips to Cloud computer ready on success', () => {
   let yearOpened = 0;
+  let wrappedSeasonOpen = false;
   const s = load(); s.ctx.detectedAgents = [codex, claude];
+  s.ctx.isAgentsWrappedAvailable = () => wrappedSeasonOpen;
   s.ctx.openAgentsWrapped = () => { yearOpened++; };
   s.prefs({});
   assert.equal(s.card.hidden, false);
@@ -59,6 +61,9 @@ t('step 1 shows inline setup copy, progress, Year entry, and flips to Cloud comp
   assert.match(s.card.byClass('current')[0].textContent, /preparing_cloud_computer/);
   assert.equal(s.card.byClass('gs-setup-muted')[0].textContent, '[[i18n:ui.gs_nothing_synced_yet]]');
   assert.equal(s.card.byClass('gs-setup-progress').length, 1);
+  assert.equal(s.card.byClass('gs-year-link').length, 0, 'off-season hides Year link in step 1');
+  wrappedSeasonOpen = true;
+  s.render();
   const yearBtn = s.card.byClass('gs-year-link')[0];
   assert.equal(yearBtn.textContent, '[[i18n:ui.gs_while_waiting_year]]');
   yearBtn.click();

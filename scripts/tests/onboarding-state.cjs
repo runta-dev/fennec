@@ -119,13 +119,26 @@ assert.match(nodes['#onboarding-login-btn'].textContent, /sign_in_to_runta/);
 assert.equal(nodes['#onboarding-login-cancel'].hidden, true);
 assert.equal(nodes['#onboarding-admission'].hidden, true);
 
-// 1c. Explicit admission-rejection codes show friendly copy + Year gift entry,
-// hide the raw login hint, and opening Year never reaches signed-in state.
-for (const code of ['access_approval_required', 'approved_access_required', 'account_access_blocked']) {
+// 1c. Waiting-room codes show high-demand copy; Year entry appears only while
+// the season is open, and opening Year never reaches signed-in state.
+let wrappedSeasonOpen = false;
+context.window.isAgentsWrappedAvailable = () => wrappedSeasonOpen;
+context.window.renderLogin('raw technical admission error', false, false, 'access_approval_required');
+assert.equal(nodes['#onboarding-admission'].hidden, false);
+assert.equal(nodes['#onboarding-admission-title'].textContent, '[[i18n:ui.admission_denied_title]]');
+assert.equal(nodes['#onboarding-admission-body'].hidden, true, 'off-season hides Year prompt');
+assert.equal(nodes['#onboarding-year-btn'].hidden, true, 'off-season hides Year gift button');
+nodes['#onboarding-year-btn'].onclick();
+assert.equal(yearOpened, 0, 'off-season click does not open Year');
+
+wrappedSeasonOpen = true;
+for (const code of ['access_approval_required', 'approved_access_required']) {
   context.window.renderLogin('raw technical admission error', false, false, code);
-  assert.equal(nodes['#onboarding-admission'].hidden, false, `${code} shows admission-denied block`);
+  assert.equal(nodes['#onboarding-admission'].hidden, false, `${code} shows admission waiting block`);
   assert.equal(nodes['#onboarding-admission-title'].textContent, '[[i18n:ui.admission_denied_title]]');
+  assert.equal(nodes['#onboarding-admission-body'].hidden, false);
   assert.equal(nodes['#onboarding-admission-body'].textContent, '[[i18n:ui.admission_denied_body]]');
+  assert.equal(nodes['#onboarding-year-btn'].hidden, false);
   assert.equal(nodes['#onboarding-year-label'].textContent, '[[i18n:ui.try_year_with_agents]]');
   assert.equal(nodes['#onboarding-login-hint'].hidden, true, `${code} hides raw error hint`);
 }
@@ -138,8 +151,9 @@ assert.equal(stageEl.hidden, false, 'onboarding sign-in remains active while sig
 assert.equal(nodes['#onboarding-signin'].hidden, false);
 assert.equal(bodyEl.classList.contains('is-onboarding'), true);
 
-// 1d. Non-admission failures keep their current hint copy and hide the Year entry.
+// 1d. Blocked accounts and non-admission failures keep their original copy and hide Year.
 for (const [label, msg, code] of [
+  ['blocked account', '[[i18n:desktop.runta_admission_blocked_title]]\n\n[[i18n:desktop.runta_admission_blocked_body]]', 'account_access_blocked'],
   ['user cancel', '[[i18n:ui.authorization_cancelled]]', 'access_denied'],
   ['closed browser', '', ''],
   ['timeout', '[[i18n:ui.code_expired_sign_in_again]]', 'authorization_expired'],

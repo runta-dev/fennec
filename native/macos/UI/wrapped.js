@@ -343,7 +343,7 @@
   }
 
   function openConsent() {
-    if (!enabled) return;
+    if (!on()) return;
     markSeen();
     if (opening) {
       if (!dialog.open && typeof dialog.showModal === 'function') dialog.showModal();
@@ -366,7 +366,7 @@
 
   function beginOpen() {
     if (opening) return;
-    if (!enabled) return;
+    if (!on()) return;
     opening = true;
     regenerating = false;
     regeneratedPath = '';
@@ -494,7 +494,7 @@
     toggle.setAttribute('aria-checked', String(enabled));
     drawAsk();
     drawGift();
-    if (!enabled && dialog.open) dialog.close();
+    if (!on() && dialog.open) dialog.close();
   }
 
   window.renderAgentsWrapped = prefs => {
@@ -515,6 +515,7 @@
     state, opening, stage, reopening, ready: !!ready, readyPath: ready ? ready.path : '', refreshing, regenerating, promptOpen: promptBlock.hidden === false, detailsOpen: detailsNode.open === true, askDisabled: askBox.disabled === true,
     stallNormalMs: STALL_NORMAL_MS, stallAskMs: STALL_ASK_MS, safetyCapMs: SAFETY_CAP_MS
   });
+  window.isAgentsWrappedAvailable = on;
   window.openAgentsWrapped = openConsent;
 
   // Native posts progress and terminal faults here.

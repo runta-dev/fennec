@@ -282,10 +282,10 @@
       note.setAttribute('role', problem ? 'alert' : 'status');
       body.append(note);
       body.setAttribute('aria-busy', String(!problem));
-      if (waiting === 'cloud' && !problem) {
+      if (waiting === 'cloud' && !problem && window.isAgentsWrappedAvailable?.() === true) {
         const year = el('button', 'gs-link gs-year-link', '[[i18n:ui.gs_while_waiting_year]]');
         year.type = 'button';
-        year.onclick = () => window.openAgentsWrapped?.();
+        year.onclick = () => { if (window.isAgentsWrappedAvailable?.() === true) window.openAgentsWrapped?.(); };
         body.append(year);
       }
       if (problem) {
@@ -546,7 +546,7 @@
     const coverageShown = !coverage ? null : coverage.error ? 'error'
       : [active.map(a => coverage.agents?.[a.id]?.coverage || ''), coverage.snippet || ''];
     const key = JSON.stringify({
-      terminalLaunch: [terminalLaunch.agent, terminalLaunch.state], ready, doneCount, waiting, failed, waitExpired, stage: waiting === 'cloud' ? stage : '', prepStatus: waiting === 'cloud' ? preparationStatus : '', prepFailure: waiting === 'cloud' ? preparationFailureStep : '', queuedAgent, finishing: !!finishing, checking: checking && !coverage, fixing, coverage: coverageShown,
+      terminalLaunch: [terminalLaunch.agent, terminalLaunch.state], ready, doneCount, waiting, failed, waitExpired, stage: waiting === 'cloud' ? stage : '', prepStatus: waiting === 'cloud' ? preparationStatus : '', prepFailure: waiting === 'cloud' ? preparationFailureStep : '', queuedAgent, year: window.isAgentsWrappedAvailable?.() === true, finishing: !!finishing, checking: checking && !coverage, fixing, coverage: coverageShown,
       active: active.map(a => a.id),
       changing: takeoverChanging, known: selectionKnown, noModels: !!window.cloudModelsMissing?.(),
       agents: candidates().map(a => [a.id, a.name, a.icon, takeoverAgents.has(a.id), routeResults.get(a.id)?.status || '']),
