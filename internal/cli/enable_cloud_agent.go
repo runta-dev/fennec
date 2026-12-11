@@ -184,6 +184,7 @@ func (s *daemonServices) configureConfirmedAgent(ctx context.Context, epoch uint
 			return models, json.Unmarshal(raw, &models)
 		}
 		started := time.Now()
+		stages := newModelWait(started, providers)
 		unavailable := func(ctx context.Context) bool {
 			read := c.Additional["magpie.providers"]
 			if read == nil {
@@ -193,12 +194,14 @@ func (s *daemonServices) configureConfirmedAgent(ctx context.Context, epoch uint
 			defer stop()
 			result, err := read(probe, json.RawMessage(`{"method":"GET","path":"/api/providers"}`))
 			if err != nil {
+				stages.probed(nil)
 				return false
 			}
 			raw, ok := result.(json.RawMessage)
+			stages.probed(raw)
 			return ok && confirmedProvidersUnavailable(raw, providers, started)
 		}
-		models, err := waitForConfirmedModels(ctx, list, providers, confirmedModelWait, confirmedModelPoll, unavailable)
+		models, err := waitForConfirmedModels(ctx, stages.reading(list), providers, confirmedModelWait, confirmedModelPoll, unavailable)
 		picked := pickConfirmedModel(route, models, providers)
 		log.Printf("agent enable: agent=%s stage=model_wait elapsed_ms=%d offered=%d wanted=%q picked=%q error=%v", route.Agent, time.Since(started).Milliseconds(), len(models), route.Model, picked, err)
 		if picked == "" {
@@ -209,8 +212,11 @@ func (s *daemonServices) configureConfirmedAgent(ctx context.Context, epoch uint
 			s.mergeAndPublishRouteResult(epoch, runtimeID, c, setup.RouteResult{Agent: route.Agent, Status: status})
 			// The import itself was confirmed before this wait: say so, and
 			// what to do, instead of asking for the same import again.
-			return &control.Fault{Code: status, Message: "Sign-in imported, but the cloud computer has not listed its models yet. Try again in a minute"}
+			fault := &control.Fault{Code: status, Message: "Sign-in imported, but the cloud computer has not listed its models yet. Try again in a minute"}
+			stages.record(route.Agent, fault, err, s.nativeSignInSync(route.Agent))
+			return fault
 		}
+		stages.record(route.Agent, nil, nil, s.nativeSignInSync(route.Agent))
 		route.Model, route.Problem = picked, ""
 	}
 	if route.Problem != "" {

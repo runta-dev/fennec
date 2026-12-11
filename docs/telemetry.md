@@ -685,6 +685,88 @@ Availability: the first Mac and cloud build containing this change, and only
 after the receiver has the matching schema; an older receiver keeps the event
 but drops these two fields and the new `error` value `model`.
 
+### Model wait stages (FEN-1346)
+
+Enabling an agent on the cloud computer imports its sign-in and then waits, up
+to 30 seconds, for the cloud computer to list a model of that provider. When
+the wait ran out, `agent_enable` failed with `rpc_code` = `model_unavailable`
+and nothing said which stage held it up (FEN-1344). The wait now sends one
+`onboarding_action` with `step` = `model_wait` when it ends, whether or not a
+model came, just before the `agent_enable` result of the same request. It
+changes nothing about the wait itself. It carries counts, durations and fixed
+words only: no model, provider or account name, no error text, no credential.
+
+| Field | Meaning |
+| --- | --- |
+| `action` | `success` (a model of the provider was listed), `failed`, or `cancel` (the request was canceled) |
+| `agent` | The agent being enabled |
+| `duration_ms` | The whole wait |
+| `attempts` | Model catalog reads made (one about every 500 ms) |
+| `calls_completed` | Of those, reads the cloud computer answered without an error |
+| `calls_with_usage` | Of those, reads that listed at least one model of any provider. Above 0 on a failure means the catalog had models, but none of this provider |
+| `last_completion_ms` | Time from the start of the wait, which begins right after the import returned, until a read first listed a model of the provider. Absent when none did |
+| `error` | Failures only: `no_model` (Magpie said the provider offers no models and a fresh catalog read agreed), the kind of the last catalog read's error when that read failed, or `timeout` (reads were answered until the limit) |
+| `rpc_code` | Failures only: the code `agent_enable` fails with, `model_unavailable` or `model_selection_required` |
+| `provider_state` | What cloud Magpie's provider list last said of the provider, see below |
+| `native_sync` | How the latest push of the agent's own sign-in to the cloud computer went by the end of the wait, see below |
+
+`provider_state` is read from the same Magpie answer the wait already asks
+for. Magpie is first asked after a catalog read was answered, so it is
+`unprobed` when none was, or when this build cannot ask.
+
+| `provider_state` | Meaning |
+| --- | --- |
+| `unprobed` | Magpie was not asked |
+| `probe_failed` | Magpie did not answer, or its answer could not be read |
+| `cached` | Magpie answered with its saved list from before, not its current state |
+| `listed` | The provider is there and has models |
+| `fetching` | There without models, while Magpie is asking providers for their lists |
+| `fetch_pending` | There without models, no list fetched since the wait began and none being asked for: Magpie's next round has not come, or its last request failed and it waits to retry. Magpie does not say which |
+| `list_error` | There, and Magpie reports that its list request failed |
+| `empty` | There, and a list fetched since the wait began has no models |
+| `no_models`, `off` | There, but set to serve no models, or switched off |
+| `signed_out` | Not served: the agent is signed out where Magpie looks |
+| `excluded` | Not served: Magpie is still waiting for a credential read, or the provider was removed |
+| `file_error` | Not there, and Magpie cannot read its providers file |
+| `missing` | Not there at all: Magpie has not discovered the sign-in |
+
+With several accounts or providers, the one nearest to offering models is
+reported, in the order of the table from `listed` down.
+
+| `native_sync` | Meaning |
+| --- | --- |
+| `written` | The cloud computer stored the sign-in |
+| `skipped` | The cloud agent has its own cloud sign-in, so the Mac's was not written |
+| `in_sync` | The cloud computer already had this copy |
+| `deferred` | Both computers changed it; the next preparation decides |
+| `failed` | The push failed and stays queued |
+| `no_link` | The push is queued: no connection, or the cloud computer is too old for it |
+| `unavailable` | This device could not read the sign-in |
+| `queued` | Queued and not pushed yet |
+| `not_allowed` | Synchronizing this agent's sign-in is not turned on |
+| `empty` | This device has no sign-in file of this agent to push |
+| `idle` | Nothing was queued for this agent since the sync started |
+| `none` | The agent has no sign-in file that is synchronized this way |
+| `not_running` | The live sync is not running |
+
+All 20 text and 20 number columns are taken, so on `onboarding_action` these
+reuse columns the event did not use: `provider_state` is stored in `blob9`
+(elsewhere `op`), `native_sync` in `blob20` (elsewhere `message_kind`), and the
+counts under the number columns of the same names (`attempts` `double5`,
+`calls_completed` `double10`, `calls_with_usage` `double11`,
+`last_completion_ms` `double16`, absent stored as -1). The schema version stays
+2. Availability: the first Mac build containing this change, and only after the
+receiver has the matching schema; an older receiver drops the whole
+`model_wait` action.
+
+```sql
+SELECT blob15 AS agent, blob10 AS action, blob11 AS error, blob14 AS rpc_code,
+       blob9 AS provider_state, blob20 AS native_sync,
+       double2 AS wait_ms, double5 AS reads, double10 AS answered, double11 AS with_models, double16 AS first_model_ms
+FROM fennec_telemetry
+WHERE blob1 = 'onboarding_action' AND blob12 = 'model_wait' AND blob10 != 'success'
+```
+
 ## Rules for changing telemetry
 
 These keep the data comparable over time and keep this page true.
@@ -824,6 +906,7 @@ The receiver requires an account, a valid `step`, and a valid `action`.
 | `agent_consent` | Enable modal shown, confirm submit, cancel (including dismissal through its cancel callback) | `agent`, modal duration |
 | `agent_enable` | Toggle click; `takeover.set` start/success/failed/cancel | `agent`, duration, safe error, `rpc_code` on failure; success means request completed, not usable route |
 | `credential_import` | Cloud Magpie import start and actual response success/failed/cancel; missing local credentials fail with `auth`, unavailable transport with `unavailable` | `agent` for native/agent-scoped imports; bulk Magpie import has no single agent; duration, safe error, `rpc_code` on failure, and `credential_state` when the agent's own sign-in decided the failure |
+| `model_wait` | After a sign-in was imported, the bounded wait for the cloud computer to list a model of that provider: success/failed/cancel, sent only when the wait ran | `agent`, duration and the stage fields under [Model wait stages](#model-wait-stages-fen-1346); `rpc_code` and `error` on failure |
 | `sync_accounts` | Existing preparation account synchronization transport start/success/failed/cancel | duration, safe error, `rpc_code` on failure; distinct from explicit provider import |
 | `agent_enabled` | Observed transition to active usable cloud agent success; current checklist step shown/click/close | `agent` for success, visible dwell |
 | `session_create` / `session_harness` | Desktop New session click; selector shown/click/submit/close | selected `agent`; shell selections are not agent sessions |

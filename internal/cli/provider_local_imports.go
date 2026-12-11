@@ -634,6 +634,18 @@ func (s *daemonServices) resendNativeSignIn(agent string) {
 	}
 }
 
+// nativeSignInSync is how the live sync's latest push of agent's own sign-in
+// went, as the schema's native_sync word (FEN-1346).
+func (s *daemonServices) nativeSignInSync(agent string) string {
+	s.mu.Lock()
+	live := s.liveCredentials
+	s.mu.Unlock()
+	if live == nil {
+		return "not_running"
+	}
+	return live.outcome(agent)
+}
+
 // agentCredentialProviders are the consent providers (canonical) that carry
 // an agent's sign-ins: its own, what consent recorded it uses, and what its
 // sign-in on this Mac names.

@@ -358,6 +358,50 @@ test('relay outage correlation and per-round setup steps keep only schema fields
   assert.equal(p.doubles[schema.columns.doubles.indexOf('calls_started')], 8);
 });
 
+test('the model wait keeps its stage words and counts in reused columns (FEN-1346)', () => {
+  const user = '0192f3a4-5b6c-7d8e-9f01-23456789abcd';
+  const blob = (point, slot) => point.blobs[schema.columns.blobs.indexOf(slot)];
+  const double = (point, slot) => point.doubles[schema.columns.doubles.indexOf(slot)];
+  const failed = sanitizeEvent({ ...base, user_id: user, event: 'onboarding_action', step: 'model_wait', action: 'failed', agent: 'codex', error: 'timeout', rpc_code: 'model_unavailable', duration_ms: 30001, attempts: 60, calls_completed: 58, calls_with_usage: 0, provider_state: 'fetch_pending', native_sync: 'written', model: 'codex/gpt-test', account: 'alice@example.com' });
+  assert.equal(failed.model, undefined);
+  assert.equal(failed.account, undefined);
+  const point = dataPoint(failed);
+  assert.equal(blob(point, 'step'), 'model_wait');
+  assert.equal(blob(point, 'outcome'), 'failed');
+  assert.equal(blob(point, 'method'), 'codex');
+  assert.equal(blob(point, 'error'), 'timeout');
+  assert.equal(blob(point, 'surface'), 'model_unavailable');
+  assert.equal(blob(point, 'op'), 'fetch_pending');
+  assert.equal(blob(point, 'message_kind'), 'written');
+  assert.equal(double(point, 'duration_ms'), 30001);
+  assert.equal(double(point, 'attempts'), 60);
+  assert.equal(double(point, 'calls_completed'), 58);
+  assert.equal(double(point, 'calls_with_usage'), 0);
+  assert.equal(double(point, 'last_completion_ms'), -1);
+
+  const listed = dataPoint(sanitizeEvent({ ...base, user_id: user, event: 'onboarding_action', step: 'model_wait', action: 'success', agent: 'codex', duration_ms: 2100, attempts: 5, calls_completed: 5, calls_with_usage: 1, last_completion_ms: 2100, provider_state: 'listed', native_sync: 'queued' }));
+  assert.equal(double(listed, 'last_completion_ms'), 2100);
+  assert.equal(blob(listed, 'op'), 'listed');
+  assert.equal(blob(listed, 'surface'), '');
+
+  // Every word the sender can use is in the schema, and nothing else is kept.
+  for (const state of ['unprobed', 'probe_failed', 'cached', 'listed', 'fetching', 'fetch_pending', 'list_error', 'empty', 'no_models', 'off', 'signed_out', 'excluded', 'file_error', 'missing']) {
+    assert.equal(sanitizeEvent({ ...base, user_id: user, event: 'onboarding_action', step: 'model_wait', action: 'failed', provider_state: state }).provider_state, state);
+  }
+  for (const sync of ['written', 'skipped', 'in_sync', 'deferred', 'failed', 'no_link', 'unavailable', 'queued', 'not_allowed', 'empty', 'idle', 'none', 'not_running']) {
+    assert.equal(sanitizeEvent({ ...base, user_id: user, event: 'onboarding_action', step: 'model_wait', action: 'failed', native_sync: sync }).native_sync, sync);
+  }
+  const free = sanitizeEvent({ ...base, user_id: user, event: 'onboarding_action', step: 'model_wait', action: 'failed', provider_state: 'chatgpt alice@example.com', native_sync: '/Users/alice/.codex/auth.json' });
+  assert.equal(free.provider_state, undefined);
+  assert.equal(free.native_sync, undefined);
+  assert.equal(blob(dataPoint(free), 'op'), '');
+  assert.equal(blob(dataPoint(free), 'message_kind'), '');
+  // An op or message kind sent on this event is not stored in the reused columns.
+  const other = dataPoint(sanitizeEvent({ ...base, user_id: user, event: 'onboarding_action', step: 'agent_enable', action: 'failed', op: 'login', message_kind: 'session' }));
+  assert.equal(blob(other, 'op'), '');
+  assert.equal(blob(other, 'message_kind'), '');
+});
+
 test('failure events keep the fixed RPC code and credential state in reused columns (FEN-1319)', () => {
   const user = '0192f3a4-5b6c-7d8e-9f01-23456789abcd';
   const blob = (point, slot) => point.blobs[schema.columns.blobs.indexOf(slot)];

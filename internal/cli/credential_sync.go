@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -56,8 +57,11 @@ type credentialSync struct {
 	state   setup.NativeCredentialSyncState
 	pending map[string]bool
 	denied  map[string]bool // Keychain items macOS refused to update; never retried
-	kick    chan struct{}
-	apply   sync.Mutex // one Mac read-decide-write or push at a time
+	// outcomes is how the latest push of each credential file went, in
+	// fixed words, for telemetry only (FEN-1346). It never steers the sync.
+	outcomes map[string]string
+	kick     chan struct{}
+	apply    sync.Mutex // one Mac read-decide-write or push at a time
 }
 
 func newCredentialSync(mac credentialMac, link func() credentialLink, changes <-chan []string, state setup.NativeCredentialSyncState) *credentialSync {
@@ -67,7 +71,7 @@ func newCredentialSync(mac credentialMac, link func() credentialLink, changes <-
 	if state.Cloud == nil {
 		state.Cloud = map[string]string{}
 	}
-	return &credentialSync{mac: mac, link: link, changes: changes, state: state, pending: map[string]bool{}, denied: map[string]bool{}, kick: make(chan struct{}, 1), retry: 2 * time.Second, wait: 10 * time.Minute, save: func(setup.NativeCredentialSyncState) {}, record: func(string, string) {}}
+	return &credentialSync{mac: mac, link: link, changes: changes, state: state, pending: map[string]bool{}, denied: map[string]bool{}, outcomes: map[string]string{}, kick: make(chan struct{}, 1), retry: 2 * time.Second, wait: 10 * time.Minute, save: func(setup.NativeCredentialSyncState) {}, record: func(string, string) {}}
 }
 
 func (c *credentialSync) run(ctx context.Context) {
@@ -86,9 +90,11 @@ func (c *credentialSync) queue(names ...string) {
 			continue
 		}
 		if c.allowPush != nil && !c.allowPush(agent) {
+			c.outcomes[name] = "not_allowed"
 			continue
 		}
 		c.pending[name] = true
+		c.outcomes[name] = "queued"
 	}
 	c.mu.Unlock()
 	select {
@@ -157,12 +163,14 @@ func (c *credentialSync) flush(ctx context.Context) {
 	}
 	link := c.link()
 	if link == nil {
+		c.note("no_link", names...)
 		return
 	}
 	sort.Strings(names)
 	for _, name := range names {
 		if err := c.push(ctx, link, name); err != nil {
 			c.record("push_failed", name)
+			c.note("failed", name)
 			return
 		}
 		c.mu.Lock()
@@ -176,6 +184,7 @@ func (c *credentialSync) push(ctx context.Context, link credentialLink, name str
 	defer c.apply.Unlock()
 	if agent := setup.NativeCredentialAgent(name); c.allowPush != nil && (agent == "" || !c.allowPush(agent)) {
 		c.record("push_skipped", name)
+		c.note("not_allowed", name)
 		return nil
 	}
 	data, err := c.mac.Gather(ctx, name)
@@ -183,9 +192,11 @@ func (c *credentialSync) push(ctx context.Context, link credentialLink, name str
 		// Unreadable now (Keychain access not granted, invalid file): the next
 		// change or preparation sync tries again. Never a prompt or a retry loop.
 		c.record("push_unavailable", name)
+		c.note("unavailable", name)
 		return nil
 	}
 	if len(data) == 0 {
+		c.note("empty", name)
 		return nil
 	}
 	digest := setup.NativeCredentialDigest(data)
@@ -193,6 +204,7 @@ func (c *credentialSync) push(ctx context.Context, link credentialLink, name str
 	unchanged := c.state.Mac[name] == digest
 	c.mu.Unlock()
 	if unchanged {
+		c.note("in_sync", name)
 		return nil
 	}
 	started := time.Now()
@@ -206,11 +218,16 @@ func (c *credentialSync) push(ctx context.Context, link credentialLink, name str
 		// Changed on both computers and neither copy confirmed: each keeps its
 		// own and the next preparation sync decides (same rule as 68cd158).
 		c.record("push_deferred", name)
+		c.note("deferred", name)
 		return nil
 	case result.Skipped:
 		c.record("push_skipped", name)
+		c.note("skipped", name)
 	case result.Written:
 		c.record("push_written", name)
+		c.note("written", name)
+	default:
+		c.note("in_sync", name)
 	}
 	c.mu.Lock()
 	c.state.Mac[name] = digest
@@ -332,6 +349,41 @@ func (c *credentialSync) pull(ctx context.Context, name string, cloud []byte) {
 	delete(c.state.Mac, name)
 	c.mu.Unlock()
 	c.queue(name)
+}
+
+func (c *credentialSync) note(outcome string, names ...string) {
+	c.mu.Lock()
+	for _, name := range names {
+		c.outcomes[name] = outcome
+	}
+	c.mu.Unlock()
+}
+
+// nativeSyncOutcomes are the schema's native_sync values a push can end
+// with, the most telling first, for an agent with more than one credential
+// file.
+var nativeSyncOutcomes = []string{"written", "skipped", "in_sync", "deferred", "failed", "no_link", "unavailable", "queued", "not_allowed", "empty"}
+
+// outcome is how the latest push of agent's sign-in to the cloud computer
+// went (FEN-1346): one of nativeSyncOutcomes, "idle" when none was queued
+// since this sync started, or "none" for an agent without native credential
+// files. It names no file, account or value.
+func (c *credentialSync) outcome(agent string) string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	result, rank := "none", len(nativeSyncOutcomes)
+	for _, name := range setup.NativeCredentialNames() {
+		if setup.NativeCredentialAgent(name) != agent {
+			continue
+		}
+		if result == "none" {
+			result = "idle"
+		}
+		if at := slices.Index(nativeSyncOutcomes, c.outcomes[name]); at >= 0 && at < rank {
+			result, rank = c.outcomes[name], at
+		}
+	}
+	return result
 }
 
 func (c *credentialSync) snapshotLocked() setup.NativeCredentialSyncState {
