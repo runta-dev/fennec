@@ -72,9 +72,17 @@ func (server *Server) panelOperation(connection *peer, workspace Workspace, mess
 	case "tailnet.logout":
 		return tailnet.Logout(ctx, home)
 	case "tailnet.add":
-		return tailnet.Add(ctx, home, request)
+		result, err := tailnet.Add(ctx, home, request)
+		if err == nil {
+			err = server.refreshMachineSessions(ctx, workspace.ID)
+		}
+		return result, err
 	case "tailnet.remove":
-		return tailnet.Remove(ctx, home, request)
+		result, err := tailnet.Remove(ctx, home, request)
+		if err == nil {
+			err = server.refreshMachineSessions(ctx, workspace.ID)
+		}
+		return result, err
 	case "tailnet.primary":
 		return tailnet.SetPrimary(ctx, home, request)
 	case "tailnet.this_mac":
@@ -112,4 +120,18 @@ func (server *Server) workerHome(user, workspace string) (string, error) {
 		return "", err
 	}
 	return home, nil
+}
+
+// Update live session SSH aliases after enrollment or removal. Starting a new
+// session is not required to use a computer that was just added.
+func (server *Server) refreshMachineSessions(ctx context.Context, workspace string) error {
+	for _, session := range server.Store.Snapshot().Sessions {
+		if session.Workspace != workspace || session.State != "running" {
+			continue
+		}
+		if err := server.writeSSHConfig(ctx, session); err != nil {
+			return errors.New("worker updated; session SSH configuration could not be refreshed")
+		}
+	}
+	return nil
 }

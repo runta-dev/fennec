@@ -3,6 +3,9 @@ package fenbase
 import (
 	"encoding/json"
 	"fennec/internal/tailnet"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -28,5 +31,25 @@ func TestPanelWorkspaceOwnerAndMetrics(t *testing.T) {
 	}
 	if _, err := server.dispatch(owner, Message{Type: "magpie.providers", Data: json.RawMessage(`{"method":"GET","path":"/api/signin/export"}`)}); err == nil {
 		t.Fatal("credential export accepted")
+	}
+}
+
+func TestWorkerChangesRefreshLiveSessionSSH(t *testing.T) {
+	fixture := newMachineFixture(t)
+	if err := fixture.server.refreshMachineSessions(t.Context(), fixture.workspace.ID); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(fixture.home, ".ssh", "config")
+	before, err := os.ReadFile(path)
+	if err != nil || !strings.Contains(string(before), "Host box\n") {
+		t.Fatal("registered machine missing from live session")
+	}
+	fixture.server.Config.SSHHosts = nil
+	if err := fixture.server.refreshMachineSessions(t.Context(), fixture.workspace.ID); err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.ReadFile(path)
+	if err != nil || strings.Contains(string(after), "Host box\n") {
+		t.Fatal("removed machine remains in live session")
 	}
 }
