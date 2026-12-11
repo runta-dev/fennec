@@ -22,8 +22,8 @@ const (
 		"Plain text, one line, no quotes or markdown. Say \"agent\", never \"AI\"."
 
 	// AskQuestion is the optional item's question line in the terminal (`fen
-	// wrapped`), with the [y/N] default itself. The desktop dialog uses AskLabel.
-	AskQuestion = "Ask your agents to write you a note? Uses your installed agent CLIs and makes model calls. [y/N]"
+	// wrapped`), with the [Y/n] default itself. The desktop dialog uses AskLabel.
+	AskQuestion = "Ask your agents to write you a note? Uses your installed agent CLIs and makes model calls. [Y/n]"
 	// AskCost is the last line of the terminal's optional item.
 	AskCost = "Each agent uses a small amount of its own quota (a few thousand tokens)."
 	// AskLabel, AskSub, PromptClosed and PromptOpen are the desktop dialog's

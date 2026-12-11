@@ -148,7 +148,7 @@ func writeWrappedConsent(w io.Writer, goos string) {
 }
 
 // writeAskConsent prints the optional consent explanation, then the
-// [y/N] question last so it sits immediately above the input. The
+// [Y/n] question last so it sits immediately above the input. The
 // AskPrompt block is wrapped in double quotes for display only; the
 // prompt sent to agents stays unquoted.
 func writeAskConsent(w io.Writer) {
@@ -173,13 +173,16 @@ func writeAskConsent(w io.Writer) {
 	fmt.Fprintln(w, wrapped.AskQuestion)
 }
 
-// confirmAskAgents asks the optional question. Only y or yes agrees;
-// Enter, anything else or end of input is no.
+// confirmAskAgents asks the optional question. Enter, y or yes agrees;
+// n, no, anything else or end of input with no answer is no.
 func confirmAskAgents(in *bufio.Reader, w io.Writer) bool {
 	writeAskConsent(w)
-	answer, _ := in.ReadString('\n')
+	answer, err := in.ReadString('\n')
 	a := strings.ToLower(strings.TrimSpace(answer))
-	return a == "y" || a == "yes"
+	if err != nil && a == "" {
+		return false
+	}
+	return a == "" || a == "y" || a == "yes"
 }
 
 func runWrapped(arguments []string, w wrappedIO) error {

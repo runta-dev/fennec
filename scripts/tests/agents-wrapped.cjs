@@ -410,15 +410,15 @@ assert.equal(promptBlock.hidden, true, 'collapses again');
 assert.equal(promptToggle.textContent, '\u25b8 See the prompt');
 // No terminal-only text in the desktop dialog or its copy.
 assert.equal('ask_question' in copy || 'ask_cost' in copy || 'ask_intro' in copy, false);
-assert.ok(!/\[y\/N\]/.test(copySource + source), 'no [y/N] line in the desktop dialog');
+assert.ok(!/\[[yY]\/[nN]\]/.test(copySource + source), 'no [Y/n] or [y/N] line in the desktop dialog');
 assert.ok(!/installed agent CLIs/.test(copySource), 'no CLI-style question in desktop copy');
 const everyShownText = [];
 (function collect(n) { if (n.textContent) everyShownText.push(n.textContent); n.children.forEach(collect); })(consentPane);
-assert.ok(!everyShownText.some(t => t.includes('[y/N]')), 'no [y/N] text shown in the consent page');
-assert.equal(askBox.checked, false, 'ask starts unchecked');
-askBox.checked = true;
-assert.equal(askBox.checked, true, 'ask is a real toggle');
+assert.ok(!everyShownText.some(t => /\[[yY]\/[nN]\]/.test(t)), 'no [Y/n] or [y/N] text shown in the consent page');
+assert.equal(askBox.checked, true, 'ask starts checked when askable');
 askBox.checked = false;
+assert.equal(askBox.checked, false, 'ask is a real toggle');
+askBox.checked = true;
 
 // Gift icon: unseen = colored emoji, no dot anywhere.
 windowObj.renderAgentsWrapped({ askable_agents: true });
@@ -445,7 +445,7 @@ assert.equal(detailsNode.open, false, 'Details collapses again every time the di
 assert.equal(detailsSummary.textContent, '\u25b8 Details');
 
 // Open keeps dialog open in loading; two rapid clicks start one run.
-askBox.checked = true;
+assert.equal(askBox.checked, true, 'dialog open starts ask checked when askable');
 dialogParts['.wrapped-open'].onclick();
 assert.equal(dialog.open, true, 'dialog stays open while generating');
 assert.equal(dialog.getAttribute('data-state'), 'loading');
@@ -611,7 +611,7 @@ windowObj.renderWrappedRefresh({ askable_agents: true, ready: null });
 assert.equal(dialog.getAttribute('data-state'), 'consent', 'missing file falls back to the initial screen');
 assert.equal(windowObj.agentsWrappedState().ready, false);
 assert.equal(consentPane.hidden, false);
-assert.equal(askBox.checked, false);
+assert.equal(askBox.checked, true);
 dialog.close();
 // After an app restart the settings view carries the record (only while the file exists).
 windowObj.renderAgentsWrapped({ askable_agents: true, wrapped_seen: true, wrapped_ready: { path: '/tmp/x/index.html', generated_at: '2026-12-03T09:00:00Z' } });
@@ -642,6 +642,7 @@ assert.equal(windowObj.agentsWrappedState().askable, false);
 
 // Not askable: no ask block, no hint, no ask text at all; Open sends ask_agents:false.
 assert.equal(askItem.hidden, true, 'ask block hidden without an askable CLI');
+assert.equal(askBox.disabled, true, 'ask checkbox disabled without an askable CLI');
 assert.equal(askBox.checked, false);
 assert.ok(!/ask/i.test(visibleText(consentPane)), 'no ask text anywhere in the consent page: ' + visibleText(consentPane));
 assert.ok(!/ask-unavailable|ask_unavailable|askable agent/i.test(source + copySource), 'no hint element or copy for the missing CLI');
@@ -751,20 +752,23 @@ windowObj.renderWrappedRefresh({ askable_agents: true, ready: readyY });
 entry.onclick();
 closeBtn.onclick();
 
-// Askable again: the block is back, unchecked, with the exact copy.
+// Askable again: the block is back, checked by default, with the exact copy.
 
+windowObj.setAgentsWrappedAskable(false);
 entry.onclick();
 regenerate.onclick();
 windowObj.renderWrappedRefresh({ askable_agents: true, ready: { path: '/tmp/y/index.html' } });
 assert.equal(askItem.hidden, false, 'ask block shows when a CLI is askable');
-assert.equal(askBox.checked, false, 'unchecked by default');
+assert.equal(askBox.checked, true, 'checked by default when askable');
 assert.equal(askBox.disabled, false);
 assert.equal(askLabelNode.textContent, 'Ask up to 3 of your agents for a short note about you');
 assert.equal(askSubNode.textContent, 'Uses their own quota (a few thousand tokens).');
 assert.equal(promptBlock.hidden, true);
-assert.ok(!visibleText(consentPane).includes('[y/N]'));
+assert.ok(!/\[[yY]\/[nN]\]/.test(visibleText(consentPane)));
 
-// Error surfaces Retry + fallback chip + show log.
+// Error surfaces Retry + fallback chip + show log; Retry restores lastParams.
+sent.length = 0;
+askBox.checked = false;
 dialogParts['.wrapped-open'].onclick();
 windowObj.renderWrappedFault('timeout', 'Timed out while Reading your agent history');
 assert.equal(dialog.getAttribute('data-state'), 'error');
@@ -772,6 +776,23 @@ assert.match(dialogParts['.wrapped-error-title'].textContent, /Timed out/i);
 assert.equal(dialogParts['.wrapped-fallback-chip'].textContent, 'fen year');
 assert.equal(dialogParts['.wrapped-retry'].textContent, copy.retry);
 assert.equal(dialogParts['.wrapped-show-log'].textContent, copy.show_log);
+dialogParts['.wrapped-retry'].onclick();
+assert.deepEqual(sent.filter(m => m.startsWith('wrapped-open:')), [
+  'wrapped-open:{"read_consent":true,"ask_agents":false}',
+  'wrapped-open:{"read_consent":true,"ask_agents":false}'
+], 'Retry restores unchecked ask choice from lastParams');
+windowObj.renderWrappedFault('timeout', 'Timed out again');
+dialogParts['.wrapped-error-later'].onclick();
+assert.equal(askBox.checked, true, 'error Not now resets ask checkbox to askable');
+sent.length = 0;
+windowObj.openAgentsWrapped();
+dialogParts['.wrapped-open'].onclick();
+windowObj.renderWrappedFault('timeout', 'Timed out with ask on');
+dialogParts['.wrapped-retry'].onclick();
+assert.deepEqual(sent.filter(m => m.startsWith('wrapped-open:')), [
+  'wrapped-open:{"read_consent":true,"ask_agents":true}',
+  'wrapped-open:{"read_consent":true,"ask_agents":true}'
+], 'Retry restores checked ask choice from lastParams');
 
 const outOfDate = windowObj.wrappedMapFault('method_not_found', 'unsupported');
 assert.match(outOfDate.title, /out of date/i);
@@ -848,6 +869,8 @@ assert.match(panelCss, /\.wrapped-dialog\{width:min\(420px,calc\(100vw - 28px\)\
 // Preview states for the intro, Details, and the footer.
 assert.ok(preview.includes('<details class="wrapped-details" open><summary>\u25be Details</summary>'), 'preview shows Details expanded');
 assert.ok(preview.includes('<details class="wrapped-details"><summary>\u25b8 Details</summary>'), 'preview shows Details collapsed');
+assert.ok(preview.includes('id="ask-1" checked'), 'preview default consent shot has ask checked');
+assert.ok(preview.includes('consent: ask unchecked') && preview.includes('id="ask-3">'), 'preview shows ask unchecked state');
 assert.ok(preview.includes(copy.intro_line1) && preview.includes(copy.intro_line2) && preview.includes(copy.details));
 assert.ok(/loading: detect/.test(preview) && /loading: ask/.test(preview) && /ready \/ success/.test(preview));
 assert.ok(!new RegExp('this ' + 'Mac|coding ' + 'agents').test(preview));
