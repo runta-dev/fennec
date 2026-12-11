@@ -145,5 +145,16 @@ the person's consent in a browser, so it was not completed. A local session
 record accepted its events, reported a cursor conflict, refused a foreign
 event kind and refused server-side start and input.
 
+Checked on the MacBook with the installed build 0.3.12112023-dev (58e88517):
+`sessions.browser` returned a loopback URL for a cloud session started with
+its own model and project; the page loaded and the socket carried metadata,
+receipt, data and input credit, showed the reply and answered a typed prompt.
+A local session with its own model and project was recorded on the server
+with its host and three events, opened in the browser terminal, was readable
+from the server after it stopped, resumed under the same ID and recalled its
+earlier reply (six events). A Pi sign-in started from the daemon showed its
+prompt in the browser terminal and was canceled; the other accounts stayed
+signed in. Test sessions were deleted and the agent location restored.
+
 Not changed: ordinary `codex` and other shims still do not follow the selected
 service, and worker computers are still not agent hosts.
