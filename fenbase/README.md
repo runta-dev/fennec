@@ -154,6 +154,18 @@ work are documented in [reuse-gap.md](docs/reuse-gap.md#fen-1146-implementation-
 | `session_model`, `thought_level` | ZCode native model selection when needed. |
 | `version` | Pinned installation/version identity, included in the runtime compatibility key. |
 
+An agent installed through `agents.install` needs no entry here. When
+`harnesses` has no command for a session's agent, Fenbase starts the
+executable its installer put in that user's workspace service home, with the
+same confinement: the native platform binary only (no node runtime), its
+package directory read-only, and the provider's sign-in and model hosts as
+`network_allow`. Codex is covered (`launch_profile.go`); other agents keep
+returning `harness launch profile not configured` until their native launch is
+checked against a real session. An operator entry always wins. A session also
+enables the native provider profile of an account that was imported with
+`providers.import`, so it receives that account's credentials in its private
+session home.
+
 Fenbase supplies session-scoped HTTP MCP configuration. Native file and shell
 tools stay on: the workspace is a writable (noexec) bind mount and the shell
 is the central subset (see Agent machines). ACP clients advertise no terminal

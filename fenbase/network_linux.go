@@ -65,7 +65,16 @@ func startNetworkProxy(profile *sandboxProfile) error {
 	interfaceRequest.SetUint16(unix.IFF_UP | unix.IFF_LOOPBACK | unix.IFF_RUNNING)
 	err = unix.IoctlIfreq(fd, unix.SIOCSIFFLAGS, interfaceRequest)
 	unix.Close(fd)
-	return err
+	if err != nil {
+		return err
+	}
+	// The proxy forwards each allowed model host on its real port (443 for
+	// HTTPS providers) on a loopback address of this private namespace, and it
+	// starts after the sandbox dropped its capabilities. The namespace has no
+	// other interface, so no privileged port is worth protecting here. A
+	// kernel that refuses the write still serves destinations on high ports.
+	os.WriteFile("/proc/sys/net/ipv4/ip_unprivileged_port_start", []byte("0"), 0)
+	return nil
 }
 
 func launchNetworkProxy(profile *sandboxProfile) error {

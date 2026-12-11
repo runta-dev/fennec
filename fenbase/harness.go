@@ -119,9 +119,9 @@ func (server *Server) startHost(connection *peer, session Session) (any, error) 
 	if !exists || !canAccess(owner, state.Workspaces[session.Workspace]) {
 		return nil, errors.New("session owner's workspace access revoked")
 	}
-	config, exists := server.Config.Harnesses[session.Harness]
-	if !exists || len(config.Command) == 0 {
-		return nil, errors.New("harness launch profile not configured")
+	config, err := server.launchProfile(service.Scope.Home, session.Harness)
+	if err != nil {
+		return nil, err
 	}
 	if !config.RemoteToolsOnly {
 		return nil, errors.New("harness native tools must be disabled or explicitly routed remotely; profile is not certified")
@@ -177,7 +177,7 @@ func (server *Server) startHost(connection *peer, session Session) (any, error) 
 		}
 		environment = append(environment, key+"="+render.Replace(value))
 	}
-	profile, err := service.Profile(session.Harness)
+	profile, err := activeProfile(service, session.Harness)
 	if err != nil {
 		return nil, err
 	}

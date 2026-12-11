@@ -747,8 +747,12 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         }
         if type == "terminal-open" {
             guard UUID(uuidString: generation) != nil else { return }
-            guard authorized, let runtimeID = preparationState["runtime_id"],
-                  message["address"] is String, let sessionID = message["session_id"] as? String,
+            // A Fenbase session opens the same terminal on `fen fenbase attach`,
+            // which needs neither the Runta sign-in nor a cloud computer.
+            let fenbaseContext = activeServiceContext
+            let runtimeID = fenbaseContext == nil ? (authorized ? preparationState["runtime_id"] ?? "" : "") : "fenbase"
+            guard message["address"] is String, let sessionID = message["session_id"] as? String,
+                  fenbaseContext == nil || sessionID.range(of: "^(?:[a-z]{3,12}-[a-z]{3,12}|[a-f0-9]{32})$", options: .regularExpression) != nil,
                   let cols = message["cols"] as? Int, let rows = message["rows"] as? Int,
                   !runtimeID.isEmpty, (1...500).contains(cols), (1...300).contains(rows) else {
                 let payload = try! JSONSerialization.data(withJSONObject: [generation,true] as [Any])
@@ -762,7 +766,8 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             terminalTransport = transport; terminalGeneration = generation
             let executable = URL(fileURLWithPath:installedApplicationPath).appendingPathComponent("Contents/MacOS/fen")
             do {
-                try transport.start(executable: executable, arguments: ["fen","attach",sessionID], cols: UInt16(cols), rows: UInt16(rows), output: { [weak self] bytes in
+                let attach = fenbaseContext.map { ["fen","fenbase","attach","--context",$0,sessionID] } ?? ["fen","attach",sessionID]
+                try transport.start(executable: executable, arguments: attach, cols: UInt16(cols), rows: UInt16(rows), output: { [weak self] bytes in
                     for offset in stride(from: 0, to: bytes.count, by: 16384) {
                         let chunk = bytes.subdata(in: offset..<min(offset + 16384, bytes.count))
                         guard outputWindow.reserve(chunk.count) else { return }

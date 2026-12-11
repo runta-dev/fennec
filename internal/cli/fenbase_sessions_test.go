@@ -208,6 +208,20 @@ func TestFenbaseControlSessionsRoundTrip(t *testing.T) {
 		t.Fatal("waitSessions did not return stamp")
 	}
 
+	// Reading answers in the session view's shape (terminal state and screen
+	// text), not as a page of raw events.
+	read, handled, err := h.handleSession(ctx, "read", json.RawMessage(`{"backend":"fenbase","session_id":"`+normalizeFenbaseSessionID(created.ID)+`"}`))
+	if !handled || err != nil {
+		t.Fatalf("read = handled:%v err:%v", handled, err)
+	}
+	view := read.(map[string]any)
+	if terminal := view["terminal"].(map[string]any); terminal["state"] != "live" || terminal["agent"] != "codex" {
+		t.Fatalf("read terminal = %+v", terminal)
+	}
+	if screen := view["screen"].(map[string]any); screen["text"] != "" || screen["complete"] != true {
+		t.Fatalf("read screen = %+v", screen)
+	}
+
 	// Stopping via handleSession succeeds (bound by session ownership even without backend:"fenbase").
 	if _, handled, err := h.handleSession(ctx, "stop", json.RawMessage(`{"session_id":"`+normalizeFenbaseSessionID(created.ID)+`"}`)); !handled || err != nil {
 		t.Fatalf("stop = handled:%v err:%v", handled, err)

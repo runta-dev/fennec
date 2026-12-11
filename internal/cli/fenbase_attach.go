@@ -47,11 +47,11 @@ func fenbaseAttach(arguments []string, input io.Reader, output io.Writer) error 
 	if err != nil || len(positional) != 1 {
 		return errors.New("usage: fen fenbase attach [--context NAME] [--after sequence] [--json] <session-id>")
 	}
-	identity, err := uuid.Parse(positional[0])
+	// Sessions carry Fennec's two-word IDs; older ones are UUIDs.
+	session, err := canonicalFenbaseSessionID(positional[0])
 	if err != nil {
 		return errors.New("invalid Fenbase session ID")
 	}
-	session := identity.String()
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return err

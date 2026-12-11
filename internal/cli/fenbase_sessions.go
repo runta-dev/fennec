@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -480,8 +481,8 @@ func (h *fenbaseControl) handleSession(ctx context.Context, operation string, ra
 		}
 		callCtx, cancel := h.operationContext(ctx, runCtx, 25*time.Second)
 		defer cancel()
-		var result json.RawMessage
-		if err := link.Call(callCtx, "trajectory.export", id, map[string]any{"after": 0}, &result); err != nil {
+		result, err := readFenbaseSession(callCtx, link, id)
+		if err != nil {
 			if !h.isEnabled() {
 				return nil, true, fenbaseDisabledFault()
 			}
@@ -613,4 +614,82 @@ func (h *fenbaseControl) startSession(ctx context.Context, raw json.RawMessage) 
 		"session_id": normalizeFenbaseSessionID(created.ID),
 		"runtime_id": runtimeID,
 	}, true, nil
+}
+
+const (
+	fenbaseReadPages = 400
+	fenbaseReadBytes = 256 << 10
+)
+
+// readFenbaseSession answers sessions.read in the shape the clients' session
+// views already use for the cloud computer: the terminal's state and the
+// screen text. A Fenbase session has no terminal screen, so the text is its
+// conversation, written the way `fen fenbase attach` replays it. Long
+// sessions keep the latest text and report the screen as incomplete.
+func readFenbaseSession(ctx context.Context, link *fenbaselink.Link, id string) (map[string]any, error) {
+	var listing fenbaseSessionListPayload
+	if err := link.Call(ctx, "sessions.list", "", nil, &listing); err != nil {
+		return nil, err
+	}
+	state, harness, found := "live", "", false
+	for _, session := range listing.Sessions {
+		if normalizeFenbaseSessionID(session.ID) != normalizeFenbaseSessionID(id) {
+			continue
+		}
+		found, harness = true, session.Harness
+		if session.State == "stopped" || session.State == "failed" || session.State == "archived" {
+			state = "exited"
+		}
+	}
+	if !found {
+		return nil, &control.Fault{Code: "session_not_found", Message: "Session not found"}
+	}
+	var text bytes.Buffer
+	displayed := map[string]string{}
+	complete := true
+	after := uint64(0)
+	for page := 0; ; page++ {
+		if page == fenbaseReadPages {
+			complete = false
+			break
+		}
+		var events []agentservice.SessionEvent
+		if err := link.Call(ctx, "trajectory.export", id, map[string]any{"after": after}, &events); err != nil {
+			return nil, err
+		}
+		if len(events) == 0 {
+			break
+		}
+		for _, event := range events {
+			after = event.Sequence
+			if event.Kind == "turn.completed" {
+				clear(displayed)
+				text.WriteString("\n\n")
+				continue
+			}
+			if err := printFenbaseEventAt(&text, event, false, displayed, true); err != nil {
+				return nil, err
+			}
+		}
+		if text.Len() > 2*fenbaseReadBytes {
+			complete = false
+			text.Next(text.Len() - fenbaseReadBytes)
+		}
+	}
+	screen := text.String()
+	if len(screen) > fenbaseReadBytes {
+		complete = false
+		screen = screen[len(screen)-fenbaseReadBytes:]
+	}
+	if !complete {
+		// Start at a line, never inside a multi-byte character.
+		if cut := strings.IndexByte(screen, '\n'); cut >= 0 {
+			screen = screen[cut+1:]
+		}
+	}
+	short := normalizeFenbaseSessionID(id)
+	return map[string]any{
+		"terminal": map[string]any{"id": short, "agent": harness, "state": state, "labels": map[string]string{"fennec.session": short, "fennec.agent": harness, "fennec.source": "fenbase"}},
+		"screen":   map[string]any{"text": strings.TrimRight(screen, "\n"), "complete": complete},
+	}, nil
 }
