@@ -338,7 +338,7 @@ window.renderProviders = value => {
     list.setAttribute('aria-busy', 'false');
     status.hidden = false;
     status.className = 'runtime-note';
-    status.textContent = translate('[[i18n:ui.providers_unavailable]]');
+    status.textContent = typeof providerManagementError === 'string' ? providerManagementError : translate('[[i18n:ui.providers_unavailable]]');
     if (providerManagementError) status.append(' ', providerButton('retry', () => loadProviderManagement()));
   } else if (groups.size === 0 && (!providerManagement || !providerUsage || providerManagementLoading)) {
     isProvidersLoading = true;

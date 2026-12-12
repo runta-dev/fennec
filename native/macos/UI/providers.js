@@ -27,8 +27,12 @@ window.providerResponse = (id, value) => {
   if (!pending) return;
   clearTimeout(pending.timer);
   providerRequests.delete(id);
-  if (value?.error) pending.reject(new Error(typeof value.error === 'string' && value.error.trim() ? value.error.trim() : providerText('provider_action_failed')));
-  else pending.resolve(value);
+  if (value?.error) {
+    const message = value.error === 'Providers aren’t available on self-hosted computers. Agents use their own sign-in.'
+      ? '[[i18n:ui.providers_self_hosted_unavailable]]'
+      : typeof value.error === 'string' && value.error.trim() ? value.error.trim() : providerText('provider_action_failed');
+    pending.reject(new Error(message));
+  } else pending.resolve(value);
 };
 
 function resetProviderManagement() {
@@ -174,9 +178,9 @@ async function loadProviderManagement() {
     for (const [key, editor] of providerEditors) {
       if (!editor.dataset.editing) providerEditors.delete(key);
     }
-  } catch {
+  } catch (error) {
     if (generation !== providerManagementGeneration) return;
-    providerManagementError = true;
+    providerManagementError = error.message === '[[i18n:ui.providers_self_hosted_unavailable]]' ? error.message : true;
   } finally {
     if (generation === providerManagementGeneration) {
       providerManagementLoading = false;
