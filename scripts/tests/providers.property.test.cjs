@@ -76,7 +76,7 @@ test('property: the Providers tab never shows usage rows for removed providers',
     });
     // Some model ids are offered by more than one provider; the tab counts each once.
     const models = id => Array.from({ length: r.int(5) }, (_, i) => ({ id: (r.bool() ? 'shared' : id) + '/m' + i, name: 'm' + i, on: r.bool() }));
-    const catalog = configured.map(id => ({ id, name: id.toUpperCase(), models: models(id) }));
+    const catalog = configured.map(id => ({ id, name: id.toUpperCase(), models: models(id), off: r.int(4) === 0 }));
     if (known) Object.assign(knownHost, { catalog: { providers: catalog, presets: [], plugins: [] }, usage });
     else unknownHost.usage = usage;
     const s = known ? tabs.known : tabs.unknown;
@@ -84,8 +84,8 @@ test('property: the Providers tab never shows usage rows for removed providers',
     const rows = s.list.querySelectorAll('.provider-head:not(.provider-add-head)').map(head => head.dataset.provider);
     const expected = known ? configured : [...new Set(usage.map(u => u.provider))];
     assert.deepEqual(rows.sort(), [...expected].sort(), `configured ${known ? JSON.stringify(configured) : 'unknown'} usage ${JSON.stringify(usage.map(u => u.provider))}`);
-    // The Models tab counts distinct switched-on models once the accounts are known, and stays empty until then.
-    const distinct = new Set(catalog.flatMap(provider => provider.models.filter(model => model.on).map(model => model.id)));
+    // The Models tab counts distinct switched-on models of connected providers once the accounts are known, and stays empty until then.
+    const distinct = new Set(catalog.filter(provider => !provider.off).flatMap(provider => provider.models.filter(model => model.on).map(model => model.id)));
     assert.equal(String(s.document.querySelector('#provider-count').textContent), known ? String(distinct.size) : '');
   });
 });
@@ -98,6 +98,21 @@ test('the Models tab badge counts a model two providers offer once', async () =>
     { id: 'codex', name: 'CODEX', models: [shared, { id: 'codex/a', name: 'a', on: true }, { id: 'codex/off', name: 'off', on: false }] },
     { id: 'acme', name: 'ACME', models: [{ ...shared }] },
     { id: 'grok', name: 'GROK', models: [{ id: 'grok/off', name: 'off', on: false }] },
+  ] } };
+  const s = providersTab(host);
+  await s.open();
+  assert.equal(String(s.document.querySelector('#provider-count').textContent), '2');
+});
+
+// A disconnected provider's switched-on models are not usable: the badge
+// leaves them out, and a model it shares with a connected provider still
+// counts once.
+test('the Models tab badge leaves out disconnected providers', async () => {
+  const shared = { id: 'shared/m', name: 'm', on: true };
+  const host = { usage: [], catalog: { presets: [], plugins: [], providers: [
+    { id: 'codex', name: 'CODEX', models: [shared, { id: 'codex/a', name: 'a', on: true }] },
+    { id: 'acme', name: 'ACME', off: true, models: [{ ...shared }, { id: 'acme/x', name: 'x', on: true }, { id: 'acme/y', name: 'y', on: true }] },
+    { id: 'grok', name: 'GROK', off: true, models: [{ id: 'grok/z', name: 'z', on: true }] },
   ] } };
   const s = providersTab(host);
   await s.open();
