@@ -192,6 +192,39 @@ curl -fsSL https://runfennec.com/install.sh | sh
 
 No sudo needed. Then run `fen login` to sign in.
 
+<details>
+<summary>Previewing or manually undoing <code>fen takeover</code></summary>
+
+Before enabling takeover for an agent, you can preview which files will be replaced without modifying anything:
+
+```sh
+fen takeover <agent> on --dry-run
+```
+
+To turn takeover off normally, run `fen takeover <agent> off`. If you need to undo takeover manually (for example after removing `fen`), these are the files `fen takeover` writes and where originals are stored:
+
+- **Takeover config:** `~/.config/fennec/takeover.json`
+- **Per-user shims &amp; shell integration:** `~/.local/share/fennec/shims/`, `~/.local/share/fennec/shell-init.sh` (and `env-init.sh` for zsh), plus a `# >>> Fennec CLI integration >>>` ... `# <<< Fennec CLI integration <<<` block in your shell startup files (`~/.bashrc` / `~/.bash_profile` / `~/.profile`, `~/.zshenv` / `~/.zshrc`, or `~/.config/fish/conf.d/fennec.fish`).
+- **Wrapped PATH entry (only when inside `$HOME` and not self-updating):**
+  - If the entry (for example `~/.local/bin/codex`) was a regular executable, the original binary is kept alongside it as `.<name>.fennec-original` (e.g. `~/.local/bin/.codex.fennec-original`) and its metadata is written to `<name>.fennec-original.json` (e.g. `~/.local/bin/codex.fennec-original.json`).
+  - If the entry was a symlink inside `$HOME`, its target stays in place and the original link target is recorded in `<name>.fennec-original.json` under `"link"`. Entries accessed through symlinks outside `$HOME` (such as `/usr/local/bin` or `/usr/bin`) are left untouched and handled by per-user shims instead.
+
+To restore a wrapped entry manually:
+
+```sh
+# If the original was a regular executable (.<name>.fennec-original exists):
+mv ~/.local/bin/.codex.fennec-original ~/.local/bin/codex
+rm -f ~/.local/bin/codex.fennec-original.json ~/.local/bin/codex.fennec-lock
+
+# If the original was a symlink (check "link" in <path>.fennec-original.json):
+ln -sfn <original-link-target> <entry-path>
+rm -f <entry-path>.fennec-original.json <entry-path>.fennec-lock
+```
+
+Then remove the `# >>> Fennec CLI integration >>>` block from your shell startup files, delete `~/.local/share/fennec/shims`, `~/.local/share/fennec/shell-init.sh`, `~/.local/share/fennec/env-init.sh`, and `~/.config/fennec/takeover.json`, and open a new shell (or run `hash -r`).
+
+</details>
+
 ### For Agent (Grok Bot, Muse, Dots &amp; other personal agents)
 
 Send the prompt below to your personal agent (Grok Bot, Muse, Dots) or any agent that can run shell commands. It installs `fen` and sends you a sign-in link to approve.

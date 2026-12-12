@@ -18,6 +18,11 @@ func installManagedEntryAt(ctx context.Context, executable, id string) (string, 
 		return "new_shells", err
 	}
 	if home, err := os.UserHomeDir(); err == nil {
+		if _, statErr := os.Lstat(entry + ".fennec-original.json"); os.IsNotExist(statErr) {
+			if _, _, outside := launcher.OutsideHomeSymlink(entry, home, os.Getenv("PATH")); outside {
+				return "new_shells", launcher.ErrOutsideHomeSymlink
+			}
+		}
 		executable = launcherDispatcher(home, executable)
 	}
 	if err := launcher.ReconcileEntry(entry, executable, id); err != nil {

@@ -28,13 +28,17 @@ Three layers route a local command to the cloud computer:
    the shims directory to `PATH` once, when the shell starts. Touched files are
    recorded in `shell-files.json`.
 2. **Entry wrappers.** `launcher.InstallEntry` replaces the agent's own
-   executable symlink with a marked wrapper that runs
-   `fen dispatch-entry <agent> <original>`. The original link is kept in a
-   `<path>.fennec-original.json` sidecar. The entry is the first match in
-   `agent.EntryPath`'s search list: the daemon's `PATH`, then a fixed list
-   (`~/.local/bin`, `~/.bun/bin`, `~/.npm-global/bin`, `~/.volta/bin`,
-   `/opt/homebrew/bin`, `/usr/local/bin`, nvm and fnm installs). Only symlinks
-   are wrapped.
+   executable entry with a marked wrapper that runs
+   `fen dispatch-entry <agent> <original>`. For symlinks, the original link is
+   kept in a `<path>.fennec-original.json` sidecar; for regular executables,
+   the original binary is hard-linked beside the entry as
+   `.<name>.fennec-original` alongside `<path>.fennec-original.json`. The entry
+   is the first match in `agent.EntryPath`'s search list: the daemon's `PATH`,
+   then a fixed list (`~/.local/bin`, `~/.bun/bin`, `~/.npm-global/bin`,
+   `~/.volta/bin`, `/opt/homebrew/bin`, `/usr/local/bin`, nvm and fnm
+   installs). Entries accessed through a symlink outside `$HOME` (such as
+   `/usr/local/bin` or `/usr/bin`) and self-updating version stores are left
+   untouched and covered by per-user shims and shell integration instead.
 3. **Dispatch and passthrough.** All three interception layers (PATH shims via
    `dispatch-agent`, entry wrappers via `dispatch-entry`, and shell functions /
    stable dispatcher via `dispatch-stable`) evaluate `launcher.ShouldPassthrough`

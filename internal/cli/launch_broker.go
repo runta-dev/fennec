@@ -313,11 +313,18 @@ func serveLaunchBroker(ctx context.Context, home string, configuration func() br
 			entry, err := agent.EntryPath(id)
 			coverage := "unavailable"
 			if err == nil {
-				if err = launcher.InstallEntry(entry, executable, id); err == nil {
-					coverage = "entry_and_new_shells"
-				} else if original, resolveErr := launcher.OriginalEntry(entry); resolveErr == nil {
-					if _, versionErr := agent.VersionAt(ctx, original); versionErr == nil {
+				if _, statErr := os.Lstat(entry + ".fennec-original.json"); os.IsNotExist(statErr) {
+					if _, _, outside := launcher.OutsideHomeSymlink(entry, home, os.Getenv("PATH")); outside {
 						coverage = "new_shells"
+					}
+				}
+				if coverage == "unavailable" {
+					if err = launcher.InstallEntry(entry, executable, id); err == nil {
+						coverage = "entry_and_new_shells"
+					} else if original, resolveErr := launcher.OriginalEntry(entry); resolveErr == nil {
+						if _, versionErr := agent.VersionAt(ctx, original); versionErr == nil {
+							coverage = "new_shells"
+						}
 					}
 				}
 			}

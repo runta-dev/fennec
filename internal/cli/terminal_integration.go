@@ -155,6 +155,12 @@ func reconcileTerminalIntegration(ctx context.Context, home, executable string) 
 			report.Entries[id] = "no_entry"
 			continue
 		}
+		if _, statErr := os.Lstat(entry + ".fennec-original.json"); os.IsNotExist(statErr) {
+			if _, _, outside := launcher.OutsideHomeSymlink(entry, home, os.Getenv("PATH")); outside {
+				report.Entries[id] = launcher.ErrOutsideHomeSymlink.Error()
+				continue
+			}
+		}
 		if err := launcher.ReconcileEntry(entry, report.Dispatcher, id); err != nil {
 			report.Entries[id] = err.Error()
 			continue

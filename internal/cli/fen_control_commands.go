@@ -32,7 +32,9 @@ func fenControlCommand(arguments []string, output io.Writer) (bool, error) {
 		return true, computer.Command(context.Background(), home, arguments[1:], output)
 	}
 	args := append([]string{}, arguments...)
+	jsonOutput := false
 	if len(args) > 1 && args[len(args)-1] == "--json" && args[0] != "launch" && args[0] != "send" {
+		jsonOutput = true
 		args = args[:len(args)-1]
 	}
 	if len(args) == 0 {
@@ -197,19 +199,7 @@ func fenControlCommand(arguments []string, output io.Writer) (bool, error) {
 		method = "chatgpt.set"
 		params = map[string]any{"enabled": args[1] == "on"}
 	case "takeover":
-		if len(args) == 1 {
-			method = "takeover.get"
-			break
-		}
-		if len(args) == 2 && args[1] == "routing" {
-			method = "takeover.routing"
-			break
-		}
-		if len(args) != 3 || (args[2] != "on" && args[2] != "off") {
-			return true, fmt.Errorf("usage: fen takeover [agent on|off | routing]")
-		}
-		method = "takeover.set"
-		params = map[string]any{"agent": args[1], "enabled": args[2] == "on"}
+		return true, fenTakeoverCommand(args[1:], jsonOutput, output, os.Stderr)
 	case "model":
 		if len(args) < 2 || len(args) > 4 {
 			return true, fmt.Errorf("usage: fen model <agent> [model|default] [effort]")
@@ -423,7 +413,7 @@ Usage: fen [attach [session-id]]
   fen session create|steer|status|output|answer|stop|retry|done [--json]
     Run fen session --help for flags, stdin input and exit codes.
   fen runtime status|ensure|retry|start
-  fen takeover [agent on|off | routing]
+  fen takeover [agent on [--dry-run] | agent off | routing]
   fen chatgpt [status|on|off|open]  (run ChatGPT.app's codex app-server in the cloud)
   fen model <agent> [model|default] [effort]  (Cursor: the effort is part of the model id, pass none)
   fen agent login <agent> [session-id] [--json]
