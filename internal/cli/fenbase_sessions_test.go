@@ -254,3 +254,18 @@ func asControlFault(err error, target **control.Fault) bool {
 	}
 	return ok
 }
+
+func TestFenbaseListingPreservesSharedRowMetadata(t *testing.T) {
+	parent := "tfenbaseparent-session"
+	listing, _ := buildFenbaseListing(fenbaselink.Status{Context: "test"}, fenbaseSessionListPayload{
+		Terminals: []cloudruntime.LocalTerminal{{
+			ID: "child-session", Agent: "codex", State: "live", Title: "Fix the parser", Parent: &parent,
+			Status: json.RawMessage(`{"state":"blocked"}`),
+			Labels: map[string]string{"fennec.background": "true"},
+		}},
+	})
+	row := listing["terminals"].([]map[string]any)[0]
+	if row["title"] != "Fix the parser" || row["parent"] != parent || row["status"].(map[string]string)["state"] != "blocked" || row["labels"].(map[string]string)["fennec.background"] != "true" {
+		t.Fatalf("shared row metadata lost: %#v", row)
+	}
+}

@@ -40,6 +40,8 @@ const fenbaseContextHelp = `Fenbase contexts (like kubectl contexts)
   fen fenbase context rename NAME NEW-NAME
   fen fenbase context delete NAME            same as fen fenbase logout NAME
   fen fenbase logout NAME                    forget a context and its password (fen logout signs out of Runta)
+  fen fenbase sessions [--context NAME]      list sessions in this context
+  fen sessions --context NAME                explicitly list a Fenbase context
   fen fenbase attach [--context NAME] [--after N] [--json] <session-id>
   fen fenbase call [--context NAME] [--session ID] OPERATION [JSON | -]
   fen fenbase admin status|sessions|workspaces|dashboard [--json]   server administrators; see fen fenbase admin --help
@@ -393,7 +395,8 @@ func fenbaseDispatch(arguments []string, output io.Writer) (bool, error) {
 	}
 	hidden := arguments[0] == "fenbase"
 	explicitAttach := arguments[0] == "attach" && fenbaseAttachWanted("", arguments[1:])
-	if !hidden && !explicitAttach {
+	explicitSessions := arguments[0] == "sessions" && fenbaseAttachWanted("", arguments[1:])
+	if !hidden && !explicitAttach && !explicitSessions {
 		return false, nil
 	}
 	home, err := os.UserHomeDir()
@@ -402,6 +405,9 @@ func fenbaseDispatch(arguments []string, output io.Writer) (bool, error) {
 			return true, errors.New("fenbase_disabled")
 		}
 		return false, nil
+	}
+	if explicitSessions {
+		return true, fenbaseListCommand(arguments[1:], output)
 	}
 	if explicitAttach {
 		return true, fenbaseAttach(arguments[1:], os.Stdin, output)
@@ -425,8 +431,31 @@ func fenbaseDispatch(arguments []string, output io.Writer) (bool, error) {
 		return true, fenCallCommand(arguments[1:], os.Stdin, output)
 	case "admin":
 		return true, fenAdminCommand(arguments[1:], output)
+	case "sessions":
+		return true, fenbaseListCommand(arguments[1:], output)
 	case "attach":
 		return true, fenbaseAttach(arguments[1:], os.Stdin, output)
 	}
 	return true, fmt.Errorf("unknown fen fenbase command %q; run fen fenbase --help", arguments[0])
+}
+
+// Listing, like attach, opts in explicitly; a saved context never reroutes fen.
+func fenbaseListCommand(arguments []string, output io.Writer) error {
+	flags := flag.NewFlagSet("fen fenbase sessions", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	name := flags.String("context", "", "Fenbase context for this command")
+	insecure := flags.Bool("insecure-loopback", false, "allow a loopback server without TLS")
+	flags.Bool("json", false, "emit JSON (the default)")
+	positional, err := parseInterspersed(flags, arguments)
+	if err != nil || len(positional) != 0 {
+		return errors.New("usage: fen fenbase sessions [--context NAME] [--json]")
+	}
+	args := []string{"sessions.list"}
+	if *name != "" {
+		args = append(args, "--context", *name)
+	}
+	if *insecure {
+		args = append(args, "--insecure-loopback")
+	}
+	return fenCallCommand(args, strings.NewReader(""), output)
 }

@@ -203,3 +203,41 @@ Providers disable controls (`/api/provider/off`, `/api/provider/on`,
 (`providers.js`). The per-account power button appears whenever a provider has
 multiple accounts or a disabled account (`logins.length > 1 || !login.on`), and
 the provider-level Disconnect/Connect button is always available.
+
+## Remaining Menubar audit (FEN-1359)
+
+The normal UI continues to use the same row renderers. No new visual system or
+ordinary CLI-shim routing is introduced.
+
+| Area | Fennec versus Fenbase before this change | Result / review path |
+| --- | --- | --- |
+| Session titles | Fenbase omitted its existing first-prompt title; the adapter discarded local terminal titles | Return the existing trajectory title and preserve terminal title; Sessions rows |
+| Session state | Working/blocked/idle/error already share the renderer; archived server records were marked live | Mark archived records exited, like stopped records; Sessions excludes exited rows |
+| Session hierarchy/background | Adapter dropped terminal parent and background labels | Preserve both and map stored parent IDs; shared Sessions tree/filter |
+| Session open/attach | Same inline terminal, copy command and browser terminal; explicit context attach already exists | Retained; expand a Sessions row, copy attach or open browser |
+| Stop and refresh | Old service replies could overwrite a new list or stop a same-ID row; an unchanged successful reply after failure did not clear the error | Guard list/stop replies by service generation, invalidate read replies and failed-list cache |
+| CLI list | Only low-level `fen fenbase call sessions.list`; ordinary list has no context selector | Add `fen fenbase sessions [--context NAME]` and explicit `fen sessions --context NAME`; JSON output, like ordinary list |
+| Running location | Fenbase records local host/location; neither Menubar renderer displays a location column | No new column: product decision below |
+| Account | Avatar/name opens the shared Account page, still showing the signed-in Runta account and its billing | Billing ownership is undecided; retained without invented Fenbase plan/quota |
+| Settings | Theme, language, startup, notification sound, privacy, terminal choice and import are local app preferences; worker/Tailscale operations already use serviceCall | Shared settings retained; Settings from footer |
+| Resource card/stats | Cloud CPU/memory/disk/network uses the shared metrics collector and renderer; This Mac was sampled only on tab entry; failed remote refresh kept old values | Sample This Mac while Machines is visible; show existing unavailable state on failed cloud metrics |
+| Notifications/activity | Local device approvals/audit and local notification settings remain local; server operations.audit and canonical notifications exist separately | Keep device activity scope; remote push registration and aggregation are decisions below |
+| Automatic/manual refresh | Sessions polls every 2 seconds; machine metrics every second; worker state every 5 seconds; provider usage every 120 seconds while visible | Preserve cadence and shared controls; fix recovery and cross-service stale responses above |
+
+### Decisions still needed
+
+- Define Fenbase identity versus the Runta profile, plan, payment methods, usage
+  and quota ownership before changing Account or its billing actions.
+- Decide whether both services should gain a running-location field in Sessions;
+  neither currently renders it. Worker-hosted agent execution is a separate
+  backend capability, not a different label for cloud sessions.
+- Decide client `/v1` migration and notification/push credential ownership.
+  Local Mac security activity must not be silently replaced by server execution
+  audit; a combined remote activity feed needs an explicit scope decision.
+- Decide whether plain `codex` and other terminal shims should follow the selected
+  service. This change only adds explicit Fenbase list commands.
+
+Validation follows the project delivery policy: no feature-thread compilation
+or test suite gate. Regression coverage for metadata preservation is committed
+for nightly. Shared build/delivery and development-server deployment are recorded
+in the request report.

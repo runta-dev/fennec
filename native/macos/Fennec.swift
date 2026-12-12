@@ -1140,6 +1140,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         if popup.isVisible { loadIOSUsage() }
         if activeServiceContext != nil {
             if popup.isVisible, visibleRefreshTab == "computers", Date().timeIntervalSince(lastMetricsPoll) >= 1 { loadMetrics() }
+            if popup.isVisible, visibleRefreshTab == "computers", Date().timeIntervalSince(lastHostPoll) >= 1 { loadHostMetrics() }
             let signingIn = tailnetLoginUntil.map { Date() < $0 } ?? false
             if (popup.isVisible && ["computers", "tailscale"].contains(visibleRefreshTab)) || signingIn {
                 if Date().timeIntervalSince(lastTailnetPoll) >= (signingIn ? 2 : 5) { loadTailnet(probe: visibleRefreshTab == "computers") }
@@ -1404,8 +1405,8 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             let generation = fenbaseDataGeneration
             control.call("sessions.list", ["backend": "fenbase"]) { [weak self] result in
                 guard let self else { return }
-                self.loadingRuntimes = false
                 guard self.fenbaseDataGeneration == generation, self.activeServiceContext != nil else { return }
+                self.loadingRuntimes = false
                 switch result {
                 case .success(let value):
                     guard let listing = value as? [String:Any] else { return }
@@ -1422,6 +1423,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
                         self.switchService(context: nil)
                         return
                     }
+                    self.lastSessionsData = nil
                     self.render("renderFenbaseSessionsError", [code.isEmpty ? "unavailable" : code])
                 }
             }
@@ -1432,12 +1434,13 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         lastSessionsPoll = Date()
         render("renderSessionListLoading", [true])
         let epoch = accountEpoch
+        let generation = fenbaseDataGeneration
         // A cache snapshot schedules a coalesced background refresh without waiting
         // for cloud I/O. The next independent poll receives the confirmed list.
         control.call("sessions.list") { [weak self] result in
             guard let self else { return }
+            guard self.accountEpoch == epoch, self.fenbaseDataGeneration == generation else { return }
             self.loadingRuntimes = false
-            guard self.accountEpoch == epoch else { return }
             guard case .success(let value) = result, let listing = value as? [String:Any] else { return }
             guard listing["loaded"] as? Bool != false, let rows = listing["terminals"] as? [[String:Any]] else { return }
             self.render("renderSessionListLoading", [false])
@@ -1736,8 +1739,11 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         serviceCall("runtime.metrics") { [weak self] result in
             guard let self else { return }
             self.loadingMetrics = false
-            guard self.accountEpoch == epoch, case .success(let value) = result else { return }
-            self.render("renderRuntimeMetrics", [value])
+            guard self.accountEpoch == epoch else { return }
+            switch result {
+            case .success(let value): self.render("renderRuntimeMetrics", [value])
+            case .failure: self.render("renderRuntimeMetrics", [["ready": false, "status": "unavailable"]])
+            }
         }
     }
     private func loadHostMetrics() {
@@ -2071,9 +2077,11 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     private func switchService(context: String?) {
         let target = context?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         fenbaseDataGeneration += 1
+        sessionReadRevision += 1
         fenbaseInstallPollScheduled = false
         let switchGeneration = fenbaseDataGeneration
         loadingMetrics = false; tailnetLoading = false; loadingProviders = false; discoveringAgents = false
+        loadingRuntimes = false
         tailnetLoginUntil = nil; tailnetAuthURL = nil; openedTailnetURL = ""
         if target.isEmpty {
             activeServiceContext = nil
@@ -2581,9 +2589,13 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
                 if activeServiceContext != nil { browserParams["backend"] = "fenbase" }
                 openBrowserSession(browserParams)
             case "stop-session:":
+                let generation = fenbaseDataGeneration
                 var stopParams = params
                 if activeServiceContext != nil { stopParams["backend"] = "fenbase" }
-                mutate("sessions.stop",stopParams) { [weak self] success,_ in self?.render(success ? "renderSessionStopped" : "renderSessionActionError",success ? [id] : []) }
+                mutate("sessions.stop",stopParams) { [weak self] success,_ in
+                    guard let self, self.fenbaseDataGeneration == generation else { return }
+                    self.render(success ? "renderSessionStopped" : "renderSessionActionError",success ? [id] : [])
+                }
             case "send-session:":
                 var sendParams = params
                 if activeServiceContext != nil { sendParams["backend"] = "fenbase" }

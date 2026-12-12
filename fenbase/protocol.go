@@ -76,7 +76,7 @@ func (server *Server) clientSessionListing(sessions []Session) any {
 			id = strings.ReplaceAll(parsed.String(), "-", "")
 		}
 		state := "live"
-		if session.State == "stopped" || session.State == "failed" {
+		if session.State == "stopped" || session.State == "failed" || session.State == "archived" {
 			state = "exited"
 		}
 		status := "idle"
@@ -98,7 +98,7 @@ func (server *Server) clientSessionListing(sessions []Session) any {
 			}
 			host.mu.Unlock()
 		}
-		terminals = append(terminals, cloudruntime.LocalTerminal{ID: id, Address: "tfenbase" + id, Name: session.Harness, Agent: session.Harness, State: state, Status: payload(map[string]string{"state": status}), Labels: map[string]string{"fennec.session": id, "fennec.agent": session.Harness, "fennec.workspace": session.Workspace}})
+		terminals = append(terminals, cloudruntime.LocalTerminal{ID: id, Address: "tfenbase" + id, Name: session.Harness, Title: server.adminState().title(server.Store, session), Agent: session.Harness, State: state, Status: payload(map[string]string{"state": status}), Labels: map[string]string{"fennec.session": id, "fennec.agent": session.Harness, "fennec.workspace": session.Workspace}})
 	}
 	return map[string]any{"terminals": terminals, "sessions": sessions}
 }

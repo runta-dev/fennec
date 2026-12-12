@@ -213,6 +213,15 @@ func buildFenbaseListing(status fenbaselink.Status, payload fenbaseSessionListPa
 			address = "tfenbase" + id
 		}
 		row := buildFenbaseTerminalRow(id, address, harness, state, statusState, session, hasSession)
+		if terminal.Title != "" {
+			row["title"] = terminal.Title
+		}
+		if terminal.Parent != nil {
+			row["parent"] = *terminal.Parent
+		}
+		if terminal.Labels["fennec.background"] != "" {
+			row["labels"].(map[string]string)["fennec.background"] = terminal.Labels["fennec.background"]
+		}
 		if terminal.Labels["fennec.location"] == "local" {
 			row["location"] = "local"
 		}
@@ -276,6 +285,9 @@ func buildFenbaseTerminalRow(id, address, harness, state, statusState string, se
 		},
 	}
 	if hasSession {
+		if session.ParentID != "" {
+			row["parent"] = "tfenbase" + normalizeFenbaseSessionID(session.ParentID)
+		}
 		// What this session was started with, for every client that lists it.
 		if session.Location == "local" {
 			row["location"], row["host"] = "local", session.Host
