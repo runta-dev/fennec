@@ -999,6 +999,25 @@ pub fn start_session(agent: &str) -> Result<String> {
     Ok(r["session_id"].as_str().unwrap_or_default().to_owned())
 }
 
+/// FEN-1363: builds the explicit Fenbase `sessions.start` payload.
+fn start_fenbase_session_params(agent: &str, context: &str) -> Value {
+    json!({
+        "backend": "fenbase",
+        "expected_runtime_id": format!("fenbase:{context}"),
+        "agent": agent,
+        "project": "",
+        "model": "",
+        "message": ""
+    })
+}
+
+/// FEN-1363: starts a session on the selected Fenbase context; its name.
+/// The daemon honors Fenbase's per-agent cloud/local location preference.
+pub fn start_fenbase_session(agent: &str, context: &str) -> Result<String> {
+    let r = crate::control::call("sessions.start", start_fenbase_session_params(agent, context))?;
+    Ok(r["session_id"].as_str().unwrap_or_default().to_owned())
+}
+
 /// The working directory for an agent session started on this Mac: a folder
 /// Fennec made and Claude Code trusts, so it doesn't stop at "Quick safety
 /// check" (it never remembers trust for the home folder). None keeps the home
@@ -1737,4 +1756,66 @@ pub fn ready_agents() -> Result<Vec<String>> {
         .as_array()
         .map(|a| a.iter().filter_map(|x| x["agent"].as_str().map(str::to_owned)).collect())
         .unwrap_or_default())
+}
+
+/// FEN-1363: extracts launchable agent IDs from Fenbase `agents.list`
+/// (installed on the server or configured to run locally; falls back to all
+/// listed CLI agents when none are ready yet).
+fn parse_fenbase_agents(value: &Value) -> Vec<String> {
+    let Some(rows) = value.as_array() else {
+        return Vec::new();
+    };
+    let ready: Vec<String> = rows
+        .iter()
+        .filter(|row| row["installed"] == true || row["location"].as_str() == Some("local"))
+        .filter_map(|row| row["id"].as_str().filter(|id| !id.is_empty()).map(str::to_owned))
+        .collect();
+    if !ready.is_empty() {
+        return ready;
+    }
+    rows.iter()
+        .filter_map(|row| row["id"].as_str().filter(|id| !id.is_empty()).map(str::to_owned))
+        .collect()
+}
+
+/// FEN-1363: reads launchable agents from the active Fenbase context.
+pub fn fenbase_agents() -> Result<Vec<String>> {
+    let value = crate::control::call("fenbase.call", json!({"op": "agents.list", "params": {}}))?;
+    Ok(parse_fenbase_agents(&value))
+}
+
+#[cfg(test)]
+mod fenbase_board_tests {
+    use serde_json::json;
+
+    #[test]
+    fn start_fenbase_session_params_bind_backend_and_runtime() {
+        assert_eq!(
+            super::start_fenbase_session_params("codex", "fenbase-dev"),
+            json!({
+                "backend": "fenbase",
+                "expected_runtime_id": "fenbase:fenbase-dev",
+                "agent": "codex",
+                "project": "",
+                "model": "",
+                "message": ""
+            })
+        );
+    }
+
+    #[test]
+    fn parse_fenbase_agents_prefers_installed_or_local_and_falls_back() {
+        let mixed = json!([
+            {"id": "codex", "installed": true, "location": "cloud"},
+            {"id": "claude", "installed": false, "location": "local"},
+            {"id": "pi", "installed": false, "location": "cloud"}
+        ]);
+        assert_eq!(super::parse_fenbase_agents(&mixed), vec!["codex", "claude"]);
+
+        let none_ready = json!([
+            {"id": "codex", "installed": false, "location": "cloud"},
+            {"id": "claude", "installed": false, "location": "cloud"}
+        ]);
+        assert_eq!(super::parse_fenbase_agents(&none_ready), vec!["codex", "claude"]);
+    }
 }

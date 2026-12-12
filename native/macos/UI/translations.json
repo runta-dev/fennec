@@ -410,6 +410,8 @@
     "desktop.fenbase_connect": {"en-US":"Connect","zh-CN":"连接"},
     "desktop.fenbase_logout": {"en-US":"Log out","zh-CN":"退出登录"},
     "desktop.fenbase_use": {"en-US":"Use","zh-CN":"使用"},
+    "desktop.fenbase_service_default": {"en-US":"Default","en-GB":"Default","zh-CN":"默认","zh-TW":"預設","ja":"デフォルト","ko":"기본값"},
+    "desktop.fenbase_service_active": {"en-US":"Active","en-GB":"Active","zh-CN":"当前使用","zh-TW":"目前使用","ja":"使用中","ko":"사용 중"},
     "desktop.fenbase_connected": {"en-US":"Connected","zh-CN":"已连接"},
     "desktop.fenbase_connecting": {"en-US":"Connecting","zh-CN":"正在连接"},
     "desktop.fenbase_offline": {"en-US":"Reconnecting","zh-CN":"正在重连"},

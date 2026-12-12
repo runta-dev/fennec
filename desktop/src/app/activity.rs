@@ -17,8 +17,12 @@ impl FennecWindow {
                     let writes = result["seen"].as_object().cloned().unwrap_or_default();
                     for (addr, turn) in writes {
                         let failed = if let Some(address) = addr.strip_prefix("cloud:") {
-                            let session = records.as_array().into_iter().flatten().find(|r| r["address"] == addr).map(|r| r["labels"]["fennec.session"].clone()).unwrap_or_default();
-                            crate::control::call("desktop.session.seen", json!({"address":address,"turn":turn,"session_id":session,"expected_runtime_id":runtime})).is_err()
+                            if runtime.as_str().is_some_and(|r| r.starts_with("fenbase:")) {
+                                false
+                            } else {
+                                let session = records.as_array().into_iter().flatten().find(|r| r["address"] == addr).map(|r| r["labels"]["fennec.session"].clone()).unwrap_or_default();
+                                crate::control::call("desktop.session.seen", json!({"address":address,"turn":turn,"session_id":session,"expected_runtime_id":runtime})).is_err()
+                            }
                         } else {
                             core.as_ref().is_none_or(|source| source.call("terminal.label", json!({"terminal":addr,"labels":{"herdr.seen":turn.to_string()}})).is_err())
                         };

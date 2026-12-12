@@ -17,6 +17,11 @@ use gpui_base::input::{Input, InputState};
 pub(crate) struct Fenbase {
     /// The last `fenbase.status` reply; None before the first answer.
     pub(crate) status: Option<Value>,
+    /// FEN-1363: explicit Fenbase context selected for Desktop Sessions;
+    /// None keeps the default Fennec cloud backend.
+    pub(crate) active_context: Option<String>,
+    /// FEN-1363: cached agents from Fenbase `agents.list` for `Sessions +`.
+    pub(crate) agents: Option<Vec<String>>,
     pub(crate) inputs: Vec<Entity<InputState>>,
     pub(crate) busy: bool,
     /// Why the last connect was refused, shown under the field.
@@ -24,6 +29,40 @@ pub(crate) struct Fenbase {
 }
 
 impl FennecWindow {
+    /// FEN-1363: returns the active Fenbase context only when the developer
+    /// switch is on and the user explicitly selected a Fenbase context.
+    pub(super) fn fenbase_active_context(&self) -> Option<&str> {
+        if self.developer.fenbase_on == Some(true) {
+            self.fenbase.active_context.as_deref()
+        } else {
+            None
+        }
+    }
+
+    /// FEN-1363: switches Desktop's Sessions backend between Fennec (`None`)
+    /// and a saved Fenbase context (`Some(name)`), clearing stale views and
+    /// immediately restarting `follow_cloud`.
+    pub(super) fn switch_fenbase_context(
+        &mut self,
+        context: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let target = context.filter(|name| !name.is_empty());
+        if target.is_some() && self.developer.fenbase_on != Some(true) {
+            return;
+        }
+        if self.fenbase.active_context == target {
+            return;
+        }
+        self.fenbase.active_context = target;
+        self.fenbase.agents = None;
+        self.starting = None;
+        self.set_cloud_listing(json!({"terminals": []}), window, cx);
+        self.follow_cloud(window, cx);
+        cx.notify();
+    }
+
     /// Reads the connection when the developer panel shows it: the panel
     /// opened with the switch on, or the switch was just turned on.
     pub(crate) fn load_fenbase(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -46,7 +85,17 @@ impl FennecWindow {
                 match result {
                     // The switch went off since it was read; nothing to show.
                     Ok(_) if this.developer.fenbase_on != Some(true) => {}
-                    Ok(status) => this.fenbase.status = Some(status),
+                    Ok(status) => {
+                        let missing = this.fenbase.active_context.as_deref().is_some_and(|active| {
+                            !status["contexts"]
+                                .as_array()
+                                .is_some_and(|list| list.iter().any(|item| item["name"].as_str() == Some(active)))
+                        });
+                        this.fenbase.status = Some(status);
+                        if missing {
+                            this.switch_fenbase_context(None, window, cx);
+                        }
+                    }
                     Err(error) if crate::control::fault_code(&error) == "fenbase_disabled" => {
                         this.fenbase_went_off(window, cx)
                     }
@@ -82,9 +131,17 @@ impl FennecWindow {
                 if this.developer.fenbase_on != Some(true) || !this.developer.open { return; }
                 match result {
                     Ok(status) => {
+                        let next = status["contexts"]
+                            .as_array()
+                            .and_then(|list| list.iter().find(|item| item["current"] == true))
+                            .and_then(|item| item["name"].as_str())
+                            .map(str::to_owned);
                         this.fenbase.status = Some(status);
                         for input in &this.fenbase.inputs {
                             input.update(cx, |s, cx| s.set_value("", window, cx));
+                        }
+                        if next.is_some() {
+                            this.switch_fenbase_context(next, window, cx);
                         }
                     }
                     Err(error) if crate::control::fault_code(&error) == "fenbase_disabled" => {
@@ -105,7 +162,14 @@ impl FennecWindow {
 
     /// Runs a context action (`fenbase.use` or `fenbase.logout`) and shows
     /// the daemon's new status.
-    fn fenbase_action(&mut self, method: &'static str, params: Value, window: &mut Window, cx: &mut Context<Self>) {
+    fn fenbase_action(
+        &mut self,
+        method: &'static str,
+        params: Value,
+        activate: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.developer.fenbase_on != Some(true) || self.fenbase.busy {
             return;
         }
@@ -119,7 +183,19 @@ impl FennecWindow {
                 this.fenbase.busy = false;
                 if this.developer.fenbase_on != Some(true) || !this.developer.open { return; }
                 match result {
-                    Ok(status) => this.fenbase.status = Some(status),
+                    Ok(status) => {
+                        let missing = this.fenbase.active_context.as_deref().is_some_and(|active| {
+                            !status["contexts"]
+                                .as_array()
+                                .is_some_and(|list| list.iter().any(|item| item["name"].as_str() == Some(active)))
+                        });
+                        this.fenbase.status = Some(status);
+                        if let Some(target) = activate {
+                            this.switch_fenbase_context(Some(target), window, cx);
+                        } else if missing {
+                            this.switch_fenbase_context(None, window, cx);
+                        }
+                    }
                     Err(error) if crate::control::fault_code(&error) == "fenbase_disabled" => {
                         this.fenbase_went_off(window, cx)
                     }
@@ -136,32 +212,71 @@ impl FennecWindow {
     /// Fenbase goes back to the cloud computer's. The daemon closed the
     /// connection itself; saved contexts and remote sessions stay as they are.
     pub(super) fn fenbase_went_off(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let was_active = self.fenbase.active_context.take().is_some();
         self.developer.fenbase_on = Some(false);
         self.fenbase.status = None;
+        self.fenbase.agents = None;
         self.fenbase.error = None;
         self.fenbase.busy = false;
         for input in &self.fenbase.inputs {
             input.update(cx, |s, cx| s.set_value("", window, cx));
         }
         self.drop_fenbase_listing(window, cx);
+        if was_active {
+            self.starting = None;
+            self.follow_cloud(window, cx);
+        }
         cx.notify();
     }
 
     /// The developer panel's rows while the switch is on, flat under
-    /// hairlines. Each saved context is a row (the same list as
-    /// `fen fenbase context list`): the current one shows its state and Log
-    /// out, the others a Use button. Below the contexts the
-    /// connection form and Connect follow.
+    /// hairlines. Fennec is listed first so Desktop can switch back to the
+    /// default backend without deleting saved contexts. Each saved context
+    /// follows (the same list as `fen fenbase context list`). Below the
+    /// contexts the connection form and Connect follow.
     pub(super) fn fenbase_rows(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let mut rows: Vec<AnyElement> = Vec::new();
         let busy = self.fenbase.busy;
+        let active = self.fenbase_active_context();
         let empty = Vec::new();
         let status = self.fenbase.status.as_ref();
         let contexts = status.and_then(|s| s["contexts"].as_array()).unwrap_or(&empty);
+        let default_row = h_flex()
+            .min_h(px(48.0))
+            .gap(px(14.0))
+            .sep_t()
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .child(div().text_size(px(13.0)).truncate().child("Fennec"))
+                    .child(
+                        div()
+                            .text_size(px(12.0))
+                            .text_color(c("f_muted"))
+                            .truncate()
+                            .child(if active.is_none() {
+                                t("fenbase_service_active")
+                            } else {
+                                t("fenbase_service_default")
+                            }),
+                    ),
+            )
+            .when(active.is_some(), |row| {
+                row.child(
+                    secondary_button("fenbase-use-default", t("fenbase_use"), false)
+                        .opacity(if busy { 0.55 } else { 1.0 })
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.switch_fenbase_context(None, window, cx)
+                        })),
+                )
+            });
+        rows.push(default_row.into_any_element());
         for (index, item) in contexts.iter().enumerate() {
             let name = item["name"].as_str().unwrap_or_default().to_owned();
             let server = item["server"].as_str().unwrap_or_default().to_owned();
             let current = item["current"] == true;
+            let selected = active == Some(name.as_str());
             let detail = if current {
                 let state = match status.and_then(|s| s["status"]["state"].as_str()) {
                     Some("connected") => t("fenbase_connected"),
@@ -169,23 +284,53 @@ impl FennecWindow {
                     Some("connecting") => t("fenbase_connecting"),
                     _ => t("fenbase_offline"),
                 };
-                format!("{server} · {state}")
+                if selected {
+                    format!("{server} · {state} · {}", t("fenbase_service_active"))
+                } else {
+                    format!("{server} · {state}")
+                }
             } else {
                 server
             };
-            let button = if current {
-                secondary_button(("fenbase-logout", index), t("fenbase_logout"), false)
-                    .opacity(if busy { 0.55 } else { 1.0 })
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.fenbase_action("fenbase.logout", json!({}), window, cx)
-                    }))
+            let actions = if current {
+                let target = name.clone();
+                h_flex()
+                    .gap(px(6.0))
+                    .when(!selected, |d| {
+                        d.child(
+                            secondary_button(("fenbase-use", index), t("fenbase_use"), false)
+                                .opacity(if busy { 0.55 } else { 1.0 })
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.fenbase_action(
+                                        "fenbase.use",
+                                        json!({ "name": target }),
+                                        Some(target.clone()),
+                                        window,
+                                        cx,
+                                    )
+                                })),
+                        )
+                    })
+                    .child(
+                        secondary_button(("fenbase-logout", index), t("fenbase_logout"), false)
+                            .opacity(if busy { 0.55 } else { 1.0 })
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.fenbase_action("fenbase.logout", json!({}), None, window, cx)
+                            })),
+                    )
                     .into_any_element()
             } else {
                 let target = name.clone();
                 secondary_button(("fenbase-use", index), t("fenbase_use"), false)
                     .opacity(if busy { 0.55 } else { 1.0 })
                     .on_click(cx.listener(move |this, _, window, cx| {
-                        this.fenbase_action("fenbase.use", json!({ "name": target }), window, cx)
+                        this.fenbase_action(
+                            "fenbase.use",
+                            json!({ "name": target }),
+                            Some(target.clone()),
+                            window,
+                            cx,
+                        )
                     }))
                     .into_any_element()
             };
@@ -201,7 +346,7 @@ impl FennecWindow {
                             .child(div().text_size(px(13.0)).truncate().child(name))
                             .child(div().text_size(px(12.0)).text_color(c("f_muted")).truncate().child(detail)),
                     )
-                    .child(button)
+                    .child(actions)
                     .into_any_element(),
             );
         }

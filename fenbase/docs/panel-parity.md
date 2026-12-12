@@ -241,3 +241,55 @@ Validation follows the project delivery policy: no feature-thread compilation
 or test suite gate. Regression coverage for metadata preservation is committed
 for nightly. Shared build/delivery and development-server deployment are recorded
 in the request report.
+
+## Desktop parity audit (FEN-1363)
+
+All `fenbase` branch changes (FEN-1170, FEN-1202, FEN-1224, FEN-1323, FEN-1325,
+FEN-1327, FEN-1332) were already merged into `main`, including the hidden
+developer panel (`Control`-click the sidebar footer avatar five times), the
+daemon `fenbase` switch (`desktopPreferences.Fenbase`, default `false`), the
+six-field connection form, `attach_argv` (`--context`), and `stop_session_params`
+(`expected_runtime_id`). However, after FEN-1325 required explicit
+`backend: "fenbase"` routing, Desktop was never updated to select a Fenbase
+context or send `backend: "fenbase"` for session listing and creation.
+
+Desktop continues to reuse Fennec's existing sidebar rows, icons, terminal
+views, and flat hairline developer-panel rows without introducing separate UI
+styles or technical brand wording. When the developer `fenbase` switch is off
+(the default for all existing users), `fenbase_active_context()` is always
+`None` and zero `fenbase.*` RPCs or behavioral changes occur on the default
+path.
+
+| Area | Fennec versus Fenbase before this change | Result / review path |
+| --- | --- | --- |
+| Developer service switch | Developer panel listed saved contexts with `Use` and `Log out`, but had no Desktop active-backend state and no way to return to Fennec without deleting (`Log out`) a saved context | Added `Fennec` (default) row and explicit `active_context` state in `desktop/src/app/fenbase.rs`; switching clears stale views and restarts `follow_cloud` immediately; `Control`-click avatar 5× |
+| Sessions list & refresh | `follow_cloud` (`desktop/src/app/cloud.rs`) called `sessions.wait` / `sessions.list` with no `backend`, so Fenbase sessions never appeared; switching backends waited up to 20 s; `fenbase_disabled` did not reset Desktop state | Pass explicit `backend: "fenbase"` and `expected_runtime_id: "fenbase:<ctx>"` when a Fenbase context is selected; replace `cloud_task` on switch; guard replies by generation and active context; handle `fenbase_disabled` via `fenbase_went_off`; Sidebar → Sessions |
+| Session open / attach / terminal / stop | `attach_argv` (`fen attach --context <ctx> <id>`), `ensure_cloud_view_once` (`fennec.cloud-runtime`), `close_cloud_session` (`expected_runtime_id`), and `thread_peek` (`sessions.read` fallback) already supported Fenbase; `desktop.session.seen` failed on `fenbase:` runtimes and retried every 2 s | Retained existing attach/stop/peek paths; skip `desktop.session.seen` when runtime starts with `fenbase:` in `desktop/src/app/activity.rs`; click or right-click any Fenbase session row |
+| New session & run location | `Sessions +` (`open_new_session_menu` / `start_cloud_session`) always read Fennec `/v1/agents`, offered unsupported `Cloud Terminal` (`shell`), and called `sessions.start` without `backend: "fenbase"`; local Fenbase start returned unnormalized UUIDs | When a Fenbase context is active, read launchable agents from `fenbase.call` (`agents.list`), omit unsupported `Cloud Terminal` while keeping `Local Terminal`, call `sessions.start` with `backend: "fenbase"` + `expected_runtime_id` (daemon honors Fenbase `agents.settings` cloud/local location), and normalize `session_id` in `startLocalFenbase`; Sidebar → `Sessions +` |
+| Projects / Threads / Board | Desktop Projects, Main channel, Activities, Monitors, Usages, and Model order use `board.context` + `board.call` (`/v1/projects/...` HTTP REST + Mac replica); Fenbase has per-workspace RPCs (`board.read`, `board.threads`, `board.channel.read`) without a multi-project layer | Left on existing Fennec board without breaking Projects; `/v1` migration and workspace-to-project mapping are decisions below |
+| Agents / Providers / Machines & cloud stats | Desktop has no global Agents, Providers, Machines, or cloud CPU/memory/disk resource panels (those live in Menubar and reached parity in FEN-1337/1340/1342/1359) | Kept scope aligned with Fennec Desktop; only `Sessions +` ready agents wired to Fenbase |
+| Settings & notifications | General (notification sounds, custom sound, appearance, language, font size), padding, shortcuts, and log export are local preferences shared by both backends; Billing & plan (`account.billing`) and Archive (`cloud.archive.*`) remain Runta-backed | Local settings and notifications retained; billing ownership, archive/backup mapping, and remote push `/v1` migration are decisions below |
+
+### Desktop decisions still needed
+
+- **Projects / Threads `/v1` migration & workspace mapping**: Decide how Desktop
+  should present Fenbase workspaces (one workspace per board without a project
+  layer) versus Fennec's multi-project `/v1/projects` sidebar, main channel,
+  Activities, Monitors, Usages, and Model order.
+- **Billing & plan / Account ownership**: Desktop Settings › Billing & plan and
+  the sidebar footer profile still read Runta (`account.profile` /
+  `account.billing`); align with the Menubar Account billing decision.
+- **Archive vs. Fenbase backup**: Decide whether Desktop Settings › Archive
+  (`cloud.archive.*`) should bridge to Fenbase server backups when Fenbase is
+  active.
+- **Remote push credentials & `/v1` notifications**: Same as Menubar (FEN-1359);
+  local Desktop notification sounds and dock badges already work for Fenbase
+  sessions.
+- **Sessions running-location column & cloud shell**: Decide whether both
+  Fennec and Fenbase should add a running-location indicator in Desktop
+  Sessions, and whether Fenbase should add a raw cloud `shell` harness.
+- **Global Agents / Providers / Machines / cloud stats in Desktop**: Fennec
+  Desktop does not currently have these panels (they live in Menubar); confirm
+  whether Desktop should remain focused on Projects + Sessions or add them.
+- **Direct `codex` / CLI shim routing**: Unchanged; awaits the existing product
+  decision.

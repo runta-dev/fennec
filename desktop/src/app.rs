@@ -144,6 +144,7 @@ pub struct FennecWindow {
     /// FEN-392: counts `update_terminals` calls (`start_layout` looks again only after one).
     terminals_gen: u64,
     cloud_generation: u64,
+    cloud_task: Option<Task<()>>,
     cloud_views: HashMap<String, String>,
     /// FEN-468: each cloud view's state file (`FENNEC_VIEW_STATE`) and the
     /// state last written to it (true: hidden).
@@ -434,6 +435,7 @@ impl FennecWindow {
             terminals_shown: 0,
             terminals_gen: 0,
             cloud_generation: 0,
+            cloud_task: None,
             cloud_views: HashMap::new(),
             view_states: HashMap::new(),
             old_views_retired: false,

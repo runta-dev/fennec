@@ -178,7 +178,7 @@ func (h *fenbaseControl) startLocalFenbase(ctx context.Context, link *fenbaselin
 	h.recordSessionOwner(id, runtimeID)
 	h.followLocalFenbase(link, runtimeID, id, agent, directory)
 	h.notifyChanged()
-	return map[string]string{"session_id": id, "runtime_id": runtimeID, "location": "local", "address": terminal.Address}, nil
+	return map[string]string{"session_id": normalizeFenbaseSessionID(id), "runtime_id": runtimeID, "location": "local", "address": terminal.Address}, nil
 }
 
 func (h *fenbaseControl) recordLocalState(link *fenbaselink.Link, id, state string) {

@@ -327,16 +327,24 @@ impl FennecWindow {
                 }
             }
             // FEN-749 (#2973): a terminal on this Mac, one on the Fennec
-            // cloud computer, then the agents.
-            Target::NewSession(agents) => [LOCAL_SHELL.to_owned(), "shell".to_owned()]
-                .into_iter()
-                .chain(agents)
-                .map(|a| Item {
-                    label: if a == LOCAL_SHELL { "rail_local_terminal" } else { "rail_cloud_terminal" },
-                    icon: "term",
-                    action: Action::StartSession(a),
-                })
-                .collect(),
+            // cloud computer, then the agents. FEN-1363: Fenbase has no raw
+            // cloud shell harness, so omit "shell" while a Fenbase context is
+            // explicitly selected.
+            Target::NewSession(agents) => {
+                let mut heads = vec![LOCAL_SHELL.to_owned()];
+                if self.fenbase_active_context().is_none() {
+                    heads.push("shell".to_owned());
+                }
+                heads
+                    .into_iter()
+                    .chain(agents)
+                    .map(|a| Item {
+                        label: if a == LOCAL_SHELL { "rail_local_terminal" } else { "rail_cloud_terminal" },
+                        icon: "term",
+                        action: Action::StartSession(a),
+                    })
+                    .collect()
+            }
             Target::OtherSession(address) => vec![
                 Item {
                     label: "context_open_terminal",
@@ -419,12 +427,34 @@ impl FennecWindow {
     /// lists (`/v1/agents`), read again each time; until the first read
     /// answers, every agent Fennec runs.
     pub(super) fn open_new_session_menu(&mut self, position: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
-        crate::telemetry::record("onboarding_action", serde_json::json!({"step":"session_create","action":"click"}));
-        crate::telemetry::record("onboarding_action", serde_json::json!({"step":"session_harness","action":"shown"}));
-        let agents = self.rail_agents.clone().unwrap_or_else(|| {
+        let fenbase_context = self.fenbase_active_context().map(str::to_owned);
+        if fenbase_context.is_none() {
+            crate::telemetry::record("onboarding_action", serde_json::json!({"step":"session_create","action":"click"}));
+            crate::telemetry::record("onboarding_action", serde_json::json!({"step":"session_harness","action":"shown"}));
+        }
+        let default_agents = || {
             ["claude", "agy", "codex", "kimi", "zcode", "opencode", "cursor", "grok", "pi"].map(str::to_owned).to_vec()
-        });
+        };
+        let agents = if fenbase_context.is_some() {
+            self.fenbase.agents.clone().unwrap_or_else(default_agents)
+        } else {
+            self.rail_agents.clone().unwrap_or_else(default_agents)
+        };
         self.open_context_menu(Target::NewSession(agents), position, window, cx);
+        if let Some(context) = fenbase_context {
+            self._tasks.push(cx.spawn(async move |this, cx| {
+                let read = cx.background_spawn(async move { board::fenbase_agents() }).await;
+                let _ = this.update(cx, |this, _| {
+                    if this.fenbase_active_context() != Some(context.as_str()) {
+                        return;
+                    }
+                    if let Some(agents) = read.ok().filter(|a| !a.is_empty()) {
+                        this.fenbase.agents = Some(agents);
+                    }
+                });
+            }));
+            return;
+        }
         let Some(scope) = self.board_scope.clone() else { return };
         self._tasks.push(cx.spawn(async move |this, cx| {
             let read = cx.background_spawn(async move { scope.run(board::ready_agents) }).await;
@@ -443,22 +473,36 @@ impl FennecWindow {
         if crate::preview::active() {
             return;
         }
-        if agent != "shell" {
+        let fenbase_context = self.fenbase_active_context().map(str::to_owned);
+        if fenbase_context.is_none() && agent != "shell" {
             crate::telemetry::record("onboarding_action", serde_json::json!({"step":"session_harness","action":"submit","agent":agent}));
         }
         let origin = self.route.clone();
         self.starting = Some(String::new());
         cx.notify();
         self._tasks.push(cx.spawn_in(window, async move |this, cx| {
-            let started = cx.background_spawn(async move { board::start_session(&agent) }).await;
-            let _ = this.update_in(cx, |this, window, cx| match started {
-                Ok(name) => {
-                    this.starting = (this.route == origin).then_some(name);
-                    this.terminals_changed(window, cx);
+            let request_context = fenbase_context.clone();
+            let started = cx
+                .background_spawn(async move {
+                    match request_context {
+                        Some(context) => board::start_fenbase_session(&agent, &context),
+                        None => board::start_session(&agent),
+                    }
+                })
+                .await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                if this.fenbase_active_context() != fenbase_context.as_deref() {
+                    return;
                 }
-                Err(e) => {
-                    this.starting = None;
-                    this.say(format!("{e:#}"), cx);
+                match started {
+                    Ok(name) => {
+                        this.starting = (this.route == origin).then_some(name);
+                        this.terminals_changed(window, cx);
+                    }
+                    Err(e) => {
+                        this.starting = None;
+                        this.say(format!("{e:#}"), cx);
+                    }
                 }
             });
         }));
