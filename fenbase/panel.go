@@ -127,6 +127,14 @@ func (server *Server) cloudMetrics() map[string]any {
 	result["ready"], result["online"], result["status"] = true, true, "running"
 	result["runtime_id"], result["name"] = "fenbase", name
 	result["guest_vcpus"] = metrics.VCPUs
+	// Unlike a managed elastic runtime, a plain server has no configured
+	// memory range. Use its measured capacity instead of the UI fallback.
+	if metrics.MemoryMaxMiB == 0 {
+		result["memory_max_mib"] = metrics.MemoryCurrentMiB
+	}
+	if metrics.MemoryMinMiB == 0 {
+		result["memory_min_mib"] = metrics.MemoryCurrentMiB
+	}
 	return result
 }
 
