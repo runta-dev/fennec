@@ -55,9 +55,10 @@ func shellQuote(value string) string { return "'" + strings.ReplaceAll(value, "'
 const hostKeyMarker = "FENNEC_HOST_KEY="
 
 // Script is a POSIX shell script that starts the computer, or reuses an
-// existing container on the same volume and authorizes the device on it, then
-// prints the computer's host public key. It runs as the SSH user on the
-// server and uses sudo for Docker only when it must and can without a prompt.
+// existing container on the same volume (recreating it there when it cannot
+// start) and authorizes the device on it, then prints the computer's host
+// public key. It runs as the SSH user on the server and uses sudo for Docker
+// only when it must and can without a prompt.
 func (d Deployment) Script() (string, error) {
 	if err := d.Validate(); err != nil {
 		return "", err
@@ -77,9 +78,24 @@ if ! docker info >/dev/null 2>&1; then
     exit 69
   fi
 fi
+create=1
 if $docker container inspect "$name" >/dev/null 2>&1; then
-  $docker start "$name" >/dev/null
-else
+  create=0
+  if ! $docker start "$name" >/dev/null; then
+    # A container that cannot start, such as one created with an older seccomp
+    # profile, holds no state: the home volume does. Recreate it on that
+    # volume; a container on another volume is left for its owner.
+    home=$($docker container inspect -f '{{range .Mounts}}{{if eq .Destination "/home/fennec"}}{{.Name}}{{end}}{{end}}' "$name")
+    if [ "$home" != "$volume" ]; then
+      echo "Container $name cannot start and does not use volume $volume; remove it or pass --name" >&2
+      exit 70
+    fi
+    echo "Recreating container $name, which cannot start, on volume $volume" >&2
+    $docker rm -f "$name" >/dev/null
+    create=1
+  fi
+fi
+if [ "$create" = 1 ]; then
   # Pull the current release of the tag; an image already on the server (a local
   # build, or a registry that is unreachable right now) is used as is.
   if ! $docker pull "$image" >&2; then
@@ -89,7 +105,13 @@ else
   profile=$(mktemp)
   trap 'rm -f "$profile"' EXIT HUP INT TERM
   printf '%%s' %s > "$profile"
-  $docker run -d --name "$name" --restart unless-stopped --security-opt "seccomp=$profile" -p "$port:22" -v "$volume:/home/fennec" -e "FENNEC_AUTHORIZED_KEY=$key" "$image" >/dev/null
+  if ! $docker run -d --name "$name" --restart unless-stopped --security-opt "seccomp=$profile" -p "$port:22" -v "$volume:/home/fennec" -e "FENNEC_AUTHORIZED_KEY=$key" "$image" >/dev/null; then
+    # docker run leaves a created container behind when the start fails;
+    # without it the next deploy creates the container afresh.
+    $docker rm -f "$name" >/dev/null 2>&1 || true
+    echo "The Fennec cloud computer did not start" >&2
+    exit 70
+  fi
 fi
 tries=0
 until $docker exec "$name" fennec-cloud fingerprint >/dev/null 2>&1; do

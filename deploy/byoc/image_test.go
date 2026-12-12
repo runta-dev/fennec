@@ -389,3 +389,68 @@ func TestDeployScript(t *testing.T) {
 		t.Fatalf("device authorized %d times:\n%s", strings.Count(devices, ssh.FingerprintSHA256(device.PublicKey())), devices)
 	}
 }
+
+// A container that cannot start, as one created with an older seccomp profile
+// on a newer runc, is recreated on the same volume, so the computer keeps its
+// host key and a failed deployment is not repeated on every retry.
+func TestDeployScriptRecreatesContainerThatCannotStart(t *testing.T) {
+	image := os.Getenv("FENNEC_BYOC_IMAGE")
+	if image == "" {
+		t.Skip("set FENNEC_BYOC_IMAGE to test the deployment script")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	device, err := byoc.DeviceKey(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := listener.Addr().(*net.TCPAddr).Port
+	listener.Close()
+	deployment := byoc.Deployment{Image: image, Container: randomName("fennec-byoc-test-"), Volume: randomName("fennec-byoc-test-"), Port: port, DeviceKey: byoc.AuthorizedKey(device)}
+	t.Cleanup(func() {
+		_ = exec.Command("docker", "rm", "-f", deployment.Container).Run()
+		_ = exec.Command("docker", "volume", "rm", "-f", deployment.Volume).Run()
+	})
+	script, err := deployment.Script()
+	if err != nil {
+		t.Fatal(err)
+	}
+	deploy := func() (string, error) {
+		var stdout, stderr bytes.Buffer
+		command := exec.CommandContext(ctx, "sh", "-s")
+		command.Stdin, command.Stdout, command.Stderr = strings.NewReader(script), &stdout, &stderr
+		if err := command.Run(); err != nil {
+			return "", fmt.Errorf("%v\n%s", err, stderr.String())
+		}
+		return byoc.ParseDeployOutput(stdout.String())
+	}
+	hostKey, err := deploy()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Replace the container with one on the same volume that cannot start.
+	docker(t, "rm", "-f", deployment.Container)
+	docker(t, "create", "--name", deployment.Container, "-v", deployment.Volume+":/home/fennec", "--entrypoint", "/nonexistent", image)
+	again, err := deploy()
+	if err != nil {
+		t.Fatalf("redeploying over a container that cannot start: %v", err)
+	}
+	if again != hostKey {
+		t.Fatalf("recreating the container changed the host key: %s -> %s", hostKey, again)
+	}
+	// One on another volume is not the deployment's to remove.
+	other := randomName("fennec-byoc-test-")
+	t.Cleanup(func() { _ = exec.Command("docker", "volume", "rm", "-f", other).Run() })
+	docker(t, "rm", "-f", deployment.Container)
+	docker(t, "create", "--name", deployment.Container, "-v", other+":/home/fennec", "--entrypoint", "/nonexistent", image)
+	if _, err := deploy(); err == nil || !strings.Contains(err.Error(), "does not use volume") {
+		t.Fatalf("deploy over a container on another volume: %v", err)
+	}
+	if exec.Command("docker", "container", "inspect", deployment.Container).Run() != nil {
+		t.Fatal("a container on another volume was removed")
+	}
+}
