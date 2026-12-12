@@ -406,9 +406,9 @@ body.single .start{position:static;width:1080px;height:1920px;inset:auto}
 .c5 .hh{font-size:30px;font-weight:700;letter-spacing:3.2px;text-transform:uppercase;color:#202020;line-height:1}
 .c5 .hlist{display:flex;align-items:flex-start;gap:44px;margin-top:38px}
 .c5 .hi{flex:1 1 0;min-width:min-content}
-.c5 .hv{display:flex;align-items:flex-end;gap:10px;color:var(--primary);white-space:nowrap}
-.c5 .he{flex:none;font-size:36px;line-height:1}
-.c5 .hn{font-family:var(--persona-font);font-size:60px;font-weight:700;letter-spacing:-2.2px;line-height:1.02;color:var(--primary);font-variant-numeric:tabular-nums;white-space:nowrap}
+.c5 .hv{display:flex;align-items:center;gap:10px;font-size:60px;color:var(--primary);white-space:nowrap}
+.c5 .he{flex:none;font-size:.68em;line-height:1}
+.c5 .hn{font-family:var(--persona-font);font-size:1em;font-weight:700;letter-spacing:-2.2px;line-height:1.02;color:var(--primary);font-variant-numeric:tabular-nums;white-space:nowrap}
 .c5 .ht{margin-top:20px;font-size:28px;line-height:1.35;color:#202020;text-wrap:balance}
 .c5 .ht b{font-weight:700}
 
