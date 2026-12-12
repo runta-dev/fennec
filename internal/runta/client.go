@@ -164,6 +164,21 @@ func OnReachable(f func()) {
 	onReachable.Store(&f)
 }
 
+type readRetryContextKey struct{}
+
+// WithReadRetry lets discovery retry a failed read once within the original
+// request budget. Writes and contexts outside discovery keep their behavior.
+func WithReadRetry(ctx context.Context) context.Context {
+	return context.WithValue(ctx, readRetryContextKey{}, true)
+}
+
+// retryableReadFailure excludes API responses and caller cancellation. EOF can
+// also mean the connection disappeared while receiving the response body.
+func retryableReadFailure(ctx context.Context, err error) bool {
+	return ctx.Err() == nil && (isTransportFailure(ctx, err) ||
+		errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF))
+}
+
 func (c *Client) request(ctx context.Context, method, path string, body any, key string, out any) error {
 	stage := "api.other"
 	switch {
@@ -179,10 +194,36 @@ func (c *Client) request(ctx context.Context, method, path string, body any, key
 		stage = "api.runtime"
 	}
 	defer launchprofile.Begin(stage)()
-	started := time.Now()
-	err := c.send(ctx, method, path, body, key, out)
-	recordRequest(stage, started, err)
-	return err
+	retry, _ := ctx.Value(readRetryContextKey{}).(bool)
+	retry = retry && method == http.MethodGet
+	if retry {
+		// Share the existing HTTP timeout across both attempts and backoff;
+		// a caller's earlier deadline still wins.
+		budget := 30 * time.Second
+		if c.HTTP != nil {
+			budget = c.HTTP.Timeout
+		}
+		if budget > 0 {
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithTimeout(ctx, budget)
+			defer cancel()
+		}
+	}
+	for attempt := 0; ; attempt++ {
+		started := time.Now()
+		err := c.send(ctx, method, path, body, key, out)
+		recordRequest(stage, started, err)
+		if !retry || attempt > 0 || !retryableReadFailure(ctx, err) {
+			return err
+		}
+		timer := time.NewTimer(200 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return ctx.Err()
+		case <-timer.C:
+		}
+	}
 }
 
 func (c *Client) send(ctx context.Context, method, path string, body any, key string, out any) error {
@@ -814,24 +855,28 @@ func (c *Client) waitReady(ctx context.Context, id string, emit func(Runtime), s
 	}
 	for {
 		r, err := c.Get(ctx, id)
-		if err != nil {
+		if err != nil && !retryableReadFailure(ctx, err) {
 			return fail(err)
 		}
-		state := StateOf(r)
-		last = &state
-		if emit != nil {
-			emit(r)
+		if err == nil {
+			state := StateOf(r)
+			last = &state
+			if emit != nil {
+				emit(r)
+			}
+			if r.Status == "running" && !r.Degraded && r.SSHEnabled {
+				return nil
+			}
+			if stateErr := runtimeStateError(r); stateErr == nil {
+				// The status moved on from stopped or paused, so a later
+				// stopped or paused is a real one.
+				startPending = false
+			} else if !startPending || (stateErr.Reason != RuntimeReasonStopped && stateErr.Reason != RuntimeReasonPaused) {
+				return fail(stateErr)
+			}
 		}
-		if r.Status == "running" && !r.Degraded && r.SSHEnabled {
-			return nil
-		}
-		if stateErr := runtimeStateError(r); stateErr == nil {
-			// The status moved on from stopped or paused, so a later
-			// stopped or paused is a real one.
-			startPending = false
-		} else if !startPending || (stateErr.Reason != RuntimeReasonStopped && stateErr.Reason != RuntimeReasonPaused) {
-			return fail(stateErr)
-		}
+		// A transient read failure preserves the last observed state and the
+		// pending-start grace period, then uses the usual polling delay.
 		interval := c.PollInterval
 		if interval <= 0 {
 			if time.Since(started) < 12*time.Second {

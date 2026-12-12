@@ -119,6 +119,8 @@ func (c runtaComputer) Resolve(ctx context.Context, progress func(stage, id, sta
 		last = &state
 	}
 	connection, err := client.ConnectResolved(ctx, hint.RuntimeID, c.Directory(), func(resolveCtx context.Context) (string, error) {
+		phaseCtx := resolveCtx
+		resolveCtx = runta.WithReadRetry(resolveCtx)
 		var runtime runta.Runtime
 		var err error
 		user, userErr := client.CurrentUser(resolveCtx)
@@ -163,6 +165,7 @@ func (c runtaComputer) Resolve(ctx context.Context, progress func(stage, id, sta
 				return "", err
 			}
 		}
+		resolveCtx = phaseCtx
 		observe(runtime)
 		computer = resolvedComputer{ID: runtime.ID, Owner: runtime.Owner, Fresh: runtime.Status == "creating"}
 		if err := resolved(computer); err != nil {
