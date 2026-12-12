@@ -366,11 +366,17 @@ unconfined seccomp policy. Both the Ubuntu VM and the Debian container with
 this profile pass the live browser login test. Existing containers must be
 recreated with their existing home volume and this option to use the browser.
 
-The seccomp profile is reused without modification from Microsoft Playwright,
+The seccomp profile is Microsoft Playwright's
 `utils/docker/seccomp_profile.json` at commit
 `6160f8f2f0c64f7c680f8dc8755ce64b3f0b80e9`, under Apache-2.0. Its license is
 included beside the profile. It adds the namespace operations needed by
-Chromium to Docker's default profile.
+Chromium to Docker's default profile of 2021. Appended to it are the syscalls
+newer than `io_uring_register` that Docker's current default profile
+(`moby/profiles`, `seccomp/default.json`, Apache-2.0) allows unconditionally,
+and that profile's two `clone3` rules. runc 1.3.3, the version in Ubuntu
+24.04's security updates, refuses to start a container without `openat2`
+("unsafe procfs detected"), and glibc creates threads with `clone3` and falls
+back to `clone` only when it fails with ENOSYS, so both are needed.
 
 `deploy/byoc/Dockerfile` includes the same dependencies for new self-hosted
 machines. `deploy/computer/Dockerfile` can extend an existing Fennec image.
