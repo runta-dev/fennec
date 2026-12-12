@@ -215,6 +215,7 @@ func (s *daemonServices) initialize(lifecycle context.Context, computer cloudCom
 	s.config = brokerConfiguration{Network: s.network, Computer: computer, Token: token, Device: strings.TrimSpace(string(device)), Socket: filepath.Join(s.home, ".config/fennec/ipc/launch.sock"), AutoProjects: true}
 	s.selected = map[string]bool{}
 	s.ready = map[string]bool{}
+	s.routeStatus = nil
 	s.approvals = map[string]localssh.Event{}
 	s.hookLeases = map[string]hookLease{}
 	s.approvalOrder = nil
