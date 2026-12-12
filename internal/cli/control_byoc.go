@@ -38,13 +38,20 @@ type byocControl struct {
 // byocStatus is public: it carries no secret, only the pinned host key's
 // fingerprint and this Mac's device public key.
 type byocStatus struct {
-	Paired             bool      `json:"paired"`
-	Active             bool      `json:"active"`
-	Unreadable         bool      `json:"unreadable,omitempty"`
-	MachineID          string    `json:"machine_id,omitempty"`
-	Host               string    `json:"host,omitempty"`
-	Port               int       `json:"port,omitempty"`
-	User               string    `json:"user,omitempty"`
+	Paired     bool   `json:"paired"`
+	Active     bool   `json:"active"`
+	Unreadable bool   `json:"unreadable,omitempty"`
+	MachineID  string `json:"machine_id,omitempty"`
+	Host       string `json:"host,omitempty"`
+	Port       int    `json:"port,omitempty"`
+	User       string `json:"user,omitempty"`
+	// Listen is where the server published the computer's SSH port when it
+	// was last deployed from this Mac, such as 0.0.0.0:2222 for every
+	// interface. Empty when the computer was paired by hand.
+	Listen []string `json:"listen,omitempty"`
+	// Magpie is "unavailable" for a paired computer: Magpie needs Runta
+	// Cloud, and a self-hosted computer's agents use their own accounts.
+	Magpie             string    `json:"magpie,omitempty"`
 	HostKeyFingerprint string    `json:"host_key_fingerprint,omitempty"`
 	PairedAt           time.Time `json:"paired_at,omitempty"`
 	DeviceKey          string    `json:"device_key,omitempty"`
@@ -91,6 +98,8 @@ func (c *byocControl) snapshot() byocStatus {
 	status.MachineID = p.MachineID
 	status.Host, status.Port, status.User = p.Host, p.Port, p.User
 	status.PairedAt = p.PairedAt
+	status.Listen = p.Listen
+	status.Magpie = "unavailable"
 	if key, err := p.PublicHostKey(); err == nil {
 		status.HostKeyFingerprint = ssh.FingerprintSHA256(key)
 	}
@@ -122,6 +131,9 @@ type byocPairRequest struct {
 	Port        int    `json:"port"`
 	User        string `json:"user"`
 	Fingerprint string `json:"fingerprint"`
+	// Listen is reported by a deployment: the server addresses the SSH port
+	// is published on. It is shown in the status and never used to connect.
+	Listen []string `json:"listen,omitempty"`
 }
 
 func (c *byocControl) pair(ctx context.Context, raw json.RawMessage) (any, error) {
@@ -168,6 +180,11 @@ func (c *byocControl) pairWith(ctx context.Context, request byocPairRequest) (by
 	client.Close()
 	if previousErr == nil && previous.MachineID != pairing.MachineID {
 		return byocStatus{}, &control.Fault{Code: "already_paired", Message: "Another cloud computer is paired; unpair it first"}
+	}
+	for _, value := range request.Listen {
+		if address, ok := byoc.ListenAddress(value); ok && len(pairing.Listen) < 8 {
+			pairing.Listen = append(pairing.Listen, address)
+		}
 	}
 	if err := byoc.Save(c.home, pairing); err != nil {
 		return byocStatus{}, &control.Fault{Code: "pairing_failed", Message: err.Error()}

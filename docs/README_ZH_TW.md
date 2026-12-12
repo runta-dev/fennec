@@ -221,6 +221,8 @@ Install and sign in to Fennec (`fen` CLI):
 fen cloud byoc deploy you@your-server
 ```
 
+雲端電腦的 SSH 連接埠（2222）預設在伺服器的所有網路介面上開放。伺服器有公網位址時，請用防火牆或私有網路保護這個連接埠，或加上 `--bind <伺服器 IP>` 只在一個位址上開放。Magpie 需要 Runta Cloud：自託管的雲端電腦上，各 Agent 使用自己的帳號。
+
 詳見[自架部署指南](https://runfennec.com/self-hosted/)。
 
 ---

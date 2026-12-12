@@ -82,6 +82,14 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 	// The signed-in person's own git identity, for commits on the runtime.
 	gitIdentity := setup.LocalGitIdentity(ctx, home)
 	prefs := newDesktopSettings(home).value
+	// A self-hosted computer runs the cloud image in a container, with no
+	// systemd to keep Magpie running, so Magpie is not available on it: its
+	// agents use their own accounts whatever the Mac's Magpie setting says,
+	// and nothing is installed, started or health-checked there (FEN-1352).
+	_, selfHosted := computer.(selfHostedComputer)
+	if selfHosted {
+		prefs.Magpie = false
+	}
 	magpie := prefs.Magpie
 	// FEN-902: the cloud computer always runs Magpie. The owner agent answers
 	// only through it, and it serves the native sign-ins the Mac uploads, so a
@@ -89,7 +97,10 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 	// installs, starts and health-checks the cloud gateway. A checkpoint from
 	// a runtime prepared without it fails that check, so an upgraded Mac
 	// prepares again and uploads its sign-ins once.
-	const gateway = true
+	gateway := !selfHosted
+	if selfHosted {
+		log.Printf("session preparation: Magpie is not available on a self-hosted computer; agents use their own accounts")
+	}
 	go setup.PrewarmNativeEnvironment(ctx)
 	discoveredInstalled := map[string]bool{}
 	for _, item := range agent.PanelCatalog(agent.Discover()) {

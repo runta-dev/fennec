@@ -14,6 +14,7 @@ const byocUsage = `usage: fen cloud byoc status
        fen cloud byoc key
        fen cloud byoc pair <host>[:<port>] --fingerprint <SHA256:...> [--user <name>]
        fen cloud byoc deploy <[user@]server> [--port 2222] [--image <ref>] [--name <container>] [--volume <volume>] [--address <host>[:<port>]]
+                             [--bind <server-ip>] [--memory <limit>] [--cpus <count>]
        fen cloud byoc unpair [<machine-id>]`
 
 // byocCommand pairs this Mac with a self-hosted cloud computer. The host key

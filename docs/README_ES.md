@@ -221,6 +221,8 @@ Ejecuta la computadora en la nube en tu propio servidor Linux con Docker y SSH. 
 fen cloud byoc deploy you@your-server
 ```
 
+El puerto SSH de la computadora (2222) queda abierto en todas las interfaces de red del servidor. Si el servidor tiene una dirección pública, protege el puerto con un firewall o una red privada, o añade `--bind <ip-del-servidor>` para abrirlo en una sola dirección. Magpie necesita Runta Cloud: en una computadora autoalojada, los agentes usan sus propias cuentas.
+
 Consulta la [guía de autoalojamiento](https://runfennec.com/self-hosted/) para más detalles.
 
 ---

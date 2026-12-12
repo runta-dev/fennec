@@ -9,6 +9,7 @@ import (
 	"fennec/internal/byoc/byoctest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -111,12 +112,12 @@ func TestSaveLoadRemove(t *testing.T) {
 	if _, err := byoc.Load(home); !errors.Is(err, byoc.ErrNotPaired) {
 		t.Fatalf("expected not paired, got %v", err)
 	}
-	p := byoc.Pairing{Version: 1, MachineID: byoctest.Machine, Host: "vps.example.com", Port: 2222, User: byoc.DefaultUser, HostKey: byoc.AuthorizedKey(otherKey(t)), PairedAt: time.Unix(1, 0).UTC()}
+	p := byoc.Pairing{Version: 1, MachineID: byoctest.Machine, Host: "vps.example.com", Port: 2222, User: byoc.DefaultUser, HostKey: byoc.AuthorizedKey(otherKey(t)), PairedAt: time.Unix(1, 0).UTC(), Listen: []string{"10.0.0.5:2222"}}
 	if err := byoc.Save(home, p); err != nil {
 		t.Fatal(err)
 	}
 	loaded, err := byoc.Load(home)
-	if err != nil || loaded != p {
+	if err != nil || !reflect.DeepEqual(loaded, p) {
 		t.Fatalf("round trip changed the record: %+v %v", loaded, err)
 	}
 	for _, name := range []string{"pairing.json", "known_hosts"} {

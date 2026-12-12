@@ -7,6 +7,7 @@ import (
 	"fennec/internal/byoc"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"os/exec"
 	"strconv"
@@ -60,6 +61,12 @@ func parseBYOCDeploy(args []string) (byocDeployRequest, error) {
 			request.Deployment.Volume = rest[1]
 		case "--address":
 			request.Address = rest[1]
+		case "--bind":
+			request.Deployment.Bind = rest[1]
+		case "--memory":
+			request.Deployment.Memory = rest[1]
+		case "--cpus":
+			request.Deployment.CPUs = rest[1]
 		default:
 			return request, fmt.Errorf("%s", byocUsage)
 		}
@@ -119,7 +126,11 @@ func deployOverSSH(ctx context.Context, request byocDeployRequest, run sshRunner
 		return byocPairRequest{}, err
 	}
 	host, port := request.Address, request.Deployment.Port
-	if host == "" {
+	if bound := net.ParseIP(request.Deployment.Bind); host == "" && bound != nil && !bound.IsUnspecified() && !bound.IsLoopback() {
+		// The computer listens on this one address only, so the Mac must
+		// reach it there unless --address names another route.
+		host = request.Deployment.Bind
+	} else if host == "" {
 		if host, err = sshHostname(ctx, run, request.Target); err != nil {
 			return byocPairRequest{}, err
 		}
@@ -135,7 +146,7 @@ func deployOverSSH(ctx context.Context, request byocDeployRequest, run sshRunner
 	if err != nil {
 		return byocPairRequest{}, err
 	}
-	return byocPairRequest{Host: host, Port: port, User: byoc.DefaultUser, Fingerprint: hostKey}, nil
+	return byocPairRequest{Host: host, Port: port, User: byoc.DefaultUser, Fingerprint: hostKey, Listen: byoc.ParseListenOutput(stdout)}, nil
 }
 
 func netAddress(host string, port int) string {

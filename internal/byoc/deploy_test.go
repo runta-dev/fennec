@@ -17,7 +17,7 @@ func TestDeployScriptQuotesEveryValue(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"image='ghcr.io/runta-dev/fennec-cloud'", "name='fennec-cloud'", "volume='fennec-home'", "port=2222", "key='" + d.DeviceKey + "'"} {
+	for _, want := range []string{"image='ghcr.io/runta-dev/fennec-cloud'", "name='fennec-cloud'", "volume='fennec-home'", "publish='2222:22'", "key='" + d.DeviceKey + "'"} {
 		if !strings.Contains(script, want) {
 			t.Fatalf("script lacks %q", want)
 		}
@@ -61,5 +61,26 @@ func TestParseDeployOutput(t *testing.T) {
 		if _, err := byoc.ParseDeployOutput(output); err == nil {
 			t.Fatalf("accepted %q", output)
 		}
+	}
+}
+
+// FEN-1352: without the new options the docker run line is what it always
+// was, so existing deployments do not change.
+func TestDeployScriptPublishAndLimits(t *testing.T) {
+	d := validDeployment(t)
+	script, err := d.Script()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(script, `-p "$publish"  -v`) || strings.Contains(script, "--memory") || strings.Contains(script, "--cpus") {
+		t.Fatalf("the default script changed:\n%s", script)
+	}
+	d.Bind, d.Memory, d.CPUs = "::1", "512m", "2"
+	if script, err = d.Script(); err != nil || !strings.Contains(script, "publish='[::1]:2222:22'") || !strings.Contains(script, "--memory '512m' --cpus '2' -v") {
+		t.Fatalf("unexpected script (%v):\n%s", err, script)
+	}
+	got := byoc.ParseListenOutput("FENNEC_LISTEN=0.0.0.0:2222\nFENNEC_LISTEN=[::]:2222\nFENNEC_LISTEN=host:22\nFENNEC_LISTEN=1.2.3.4:0\n")
+	if strings.Join(got, ",") != "0.0.0.0:2222,[::]:2222" {
+		t.Fatalf("parsed %q", got)
 	}
 }

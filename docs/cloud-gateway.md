@@ -5,6 +5,14 @@ Fennec owns one `fennec-magpie.service` per cloud computer. systemd starts
 contains all gateway/plugin children in its own cgroup. Neither SSH nor a Mac
 process owns its lifetime. An explicit stop is not an automatic restart request.
 
+Magpie needs Runta Cloud. A self-hosted computer (`fen cloud byoc`) runs the
+cloud image in a container without systemd, so preparation neither installs,
+starts nor health-checks the gateway there, whatever the Mac's Magpie setting
+says. Its agents use their own accounts, the preparation is checkpointed as
+usual, and the state is reported as unavailable on this computer
+(`"magpie": "unavailable"` in `fen cloud byoc status`, fault
+`magpie_unavailable` from `magpie.panel`), never as a failure (FEN-1352).
+
 `fennec-magpie-health.timer` invokes the Go `magpie-service check` command every
 five seconds after the previous check completes. The helper is an atomically
 installed copy of the terminal executable, independent of later terminal

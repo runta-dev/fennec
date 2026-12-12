@@ -23,6 +23,34 @@ and pairs with it. Options: `--port`, `--image`, `--name`, `--volume`, and
 address than SSH does (for example through a VPN instead of a jump host).
 Docker runs as your SSH user, or through `sudo` when that needs no password.
 
+By default the SSH port is published on every network interface of the server
+(`-p 2222:22`). On a server with a public address and no firewall, that puts
+the port on the internet. It accepts only authorized device keys, but keep it
+behind a firewall or on a private network (a VPN or tailnet) all the same, or
+publish it on one address:
+
+```sh
+fen cloud byoc deploy you@your-server --bind 10.0.0.5
+```
+
+`--bind <server-ip>` publishes the port as `-p <server-ip>:<port>:22`, and the
+Mac then pairs with that address unless `--address` names another. With
+`--bind 127.0.0.1` the port is reachable only through your own tunnel, so name
+the tunnel's end with `--address`.
+
+`--memory <limit>` and `--cpus <count>` limit the container; they are passed
+to `docker run` unchanged (for example `--memory 8g --cpus 4`). Without them
+the container has no limit, as before.
+
+An existing container keeps the address and limits it was created with. To
+change them, remove it and deploy again; the home volume keeps the computer's
+identity and data:
+
+```sh
+ssh you@your-server docker rm -f fennec-cloud
+fen cloud byoc deploy you@your-server --bind 10.0.0.5 --memory 8g --cpus 4
+```
+
 ## Deploy manually
 
 On your Mac, print this Mac's device key:
@@ -86,6 +114,17 @@ docker exec fennec-cloud fennec-cloud fingerprint
 
 On the Mac, `fen cloud byoc status` shows the pairing and `fen cloud byoc
 unpair <machine-id>` removes it and returns to your Runta account, if any.
+After a `fen cloud byoc deploy`, the status also lists `listen`: the server
+addresses and port the SSH port is published on (`0.0.0.0:2222` means every
+interface). A computer paired by hand has no `listen` entry.
+
+## Magpie
+
+Magpie needs Runta Cloud. The image runs without systemd, which Fennec uses to
+keep Magpie running, so a self-hosted computer never installs or starts it.
+This is not an error: agents use their own accounts, `fen cloud byoc status`
+reports `"magpie": "unavailable"`, and Providers says Magpie is not available
+on this computer.
 
 ## Notes
 

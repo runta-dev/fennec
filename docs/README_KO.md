@@ -221,6 +221,8 @@ Docker와 SSH가 있는 Linux 서버에서 클라우드 컴퓨터를 직접 운�
 fen cloud byoc deploy you@your-server
 ```
 
+클라우드 컴퓨터의 SSH 포트(2222)는 서버의 모든 네트워크 인터페이스에서 열립니다. 서버에 공인 주소가 있다면 방화벽이나 사설 네트워크로 포트를 보호하거나, `--bind <서버 IP>`를 붙여 한 주소에서만 여세요. Magpie는 Runta Cloud가 필요합니다. 직접 운영하는 컴퓨터에서는 각 에이전트가 자신의 계정을 사용합니다.
+
 자세한 내용은 [셀프 호스팅 가이드](https://runfennec.com/self-hosted/)를 참고하세요.
 
 ---

@@ -33,7 +33,11 @@ func installMagpiePanel(ctx context.Context, s *daemonServices, c *controlplane.
 	c.Additional["magpie.panel"] = func(request context.Context, _ json.RawMessage) (any, error) {
 		mu.Lock()
 		defer mu.Unlock()
-		life, _, epoch, ok := s.account.Session()
+		life, principal, epoch, ok := s.account.Session()
+		if ok && principal.IsBYOC() {
+			// Not a failure: Magpie runs only on Runta Cloud (FEN-1352).
+			return nil, &control.Fault{Code: "magpie_unavailable", Message: "Magpie is not available on this computer"}
+		}
 		// FEN-902: this is the cloud computer's Magpie, which always runs,
 		// so a Mac without Magpie can still add accounts in Providers.
 		if !ok {

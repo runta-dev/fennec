@@ -52,6 +52,9 @@ type Pairing struct {
 	User      string    `json:"user"`
 	HostKey   string    `json:"host_key"`
 	PairedAt  time.Time `json:"paired_at"`
+	// Listen is where the server published the SSH port at deployment, for
+	// the status display only. Connections always use Host and Port.
+	Listen []string `json:"listen,omitempty"`
 }
 
 // Validate rejects records that could not be used safely as an SSH target.
