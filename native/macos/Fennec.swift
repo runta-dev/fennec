@@ -1439,8 +1439,8 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         // for cloud I/O. The next independent poll receives the confirmed list.
         control.call("sessions.list") { [weak self] result in
             guard let self else { return }
+            defer { self.loadingRuntimes = false }
             guard self.accountEpoch == epoch, self.fenbaseDataGeneration == generation else { return }
-            self.loadingRuntimes = false
             guard case .success(let value) = result, let listing = value as? [String:Any] else { return }
             guard listing["loaded"] as? Bool != false, let rows = listing["terminals"] as? [[String:Any]] else { return }
             self.render("renderSessionListLoading", [false])
@@ -1742,7 +1742,10 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             guard self.accountEpoch == epoch else { return }
             switch result {
             case .success(let value): self.render("renderRuntimeMetrics", [value])
-            case .failure: self.render("renderRuntimeMetrics", [["ready": false, "status": "unavailable"]])
+            case .failure:
+                if self.fenbaseEnabled, self.activeServiceContext != nil {
+                    self.render("renderRuntimeMetrics", [["ready": false, "status": "unavailable"]])
+                }
             }
         }
     }
