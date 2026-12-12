@@ -12,6 +12,12 @@ const ms = (s: string) => Date.parse(s.includes("T") ? s : s.replace(" ", "T") +
 const local = (n: number) => new Date(n + 8 * HOUR).toISOString().slice(0, 19).replace("T", " ") + " (UTC+8)";
 const kind = (r: Row) => [r.event, r.op, r.step, r.error || r.outcome].join("/");
 const failure = "(blob11 NOT IN ('','canceled') OR blob10 IN ('failed','timeout'))";
+// FEN-1350: Runta paused this VM at 2026-12-12 11:24:37 (UTC+8),
+// resumed it at 11:47:11, and this outage recovered at 11:47:21.
+// Only the reviewed outage's SSH wait is expected. Never suppress a whole
+// account, version or error kind: unavailable also covers real failures.
+const reviewedExpected = "(blob1 = 'relay_reconnect_step' AND blob12 = 'relay_ssh' AND blob11 = 'unavailable' AND blob19 = '210d466d-08db-4c9f-85fc-646847d40905')";
+
 
 async function rows(query: Query, sql: string): Promise<Row[]> {
   const result = await query(sql + " LIMIT " + LIMIT);
@@ -40,10 +46,11 @@ async function interval(query: Query, dataset: string, filter: string, from: num
   const where = `FROM ${dataset} WHERE ${filter} AND timestamp >= ${time(from)} AND timestamp < ${time(to)}`;
   const dimensions = "blob1 AS event, blob9 AS op, blob12 AS step, blob10 AS outcome, blob11 AS error, blob5 AS platform, blob3 AS version, blob16 AS account";
   const group = "GROUP BY event, op, step, outcome, error, platform, version, account";
-  const errors = await rows(query, `SELECT ${dimensions}, SUM(_sample_interval) AS events, MAX(timestamp) AS last_seen ${where} AND ${failure} ${group}`);
+  const errors = await rows(query, `SELECT ${dimensions}, SUM(_sample_interval) AS events, MAX(timestamp) AS last_seen ${where} AND ${failure} AND NOT ${reviewedExpected} ${group}`);
+  const reviewed_expected = await rows(query, `SELECT ${dimensions}, SUM(_sample_interval) AS events, MAX(timestamp) AS last_seen ${where} AND ${reviewedExpected} ${group}`);
   const slow = await rows(query, `SELECT ${dimensions}, SUM(_sample_interval) AS events, MAX(double2) AS max_ms ${where} AND double2 >= 10000 AND (blob1 IN ('operation_finished','preparation_step','onboarding_action','relay_reconnect_step','preparation_slow','preparation_usable') OR (blob1 = 'relay_reconnected' AND double5 = 1 AND blob12 NOT IN ('daemon_restart','unclean_restart','rotation'))) AND (blob1 != 'relay_reconnect_step' OR double9 <= 0) ${group}`);
   const active = await rows(query, `SELECT blob16 AS account, SUM(_sample_interval) AS events ${where} GROUP BY account`);
-  return { from: local(from), to: local(to), minutes: (to - from) / 60000, active_accounts: active.filter(r => r.account).length, anonymous_events: active.filter(r => !r.account).reduce((n,r) => n + Number(r.events), 0), errors, slow };
+  return { from: local(from), to: local(to), minutes: (to - from) / 60000, active_accounts: active.filter(r => r.account).length, anonymous_events: active.filter(r => !r.account).reduce((n,r) => n + Number(r.events), 0), errors, reviewed_expected, slow };
 }
 
 // FEN-1316: one Open in Terminal click makes a random attempt ID, sent as

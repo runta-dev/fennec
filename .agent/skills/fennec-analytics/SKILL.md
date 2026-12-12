@@ -77,6 +77,17 @@ telemetry, not confirmed affected people. Multiple errors are separate signals,
 not a deduplicated count of incidents. Error samples include platform, version,
 account prefix and counts. Cancellations alone are not errors.
 
+A reviewed, externally confirmed wait may be excluded by exact outage ID,
+step and error, never by account or the broad `unavailable` category. FEN-1350
+records one such outage: Runta paused the VM at 2026-12-12 11:24:37 (UTC+8),
+resumed it at 11:47:11, and Relay recovered at 11:47:21. Its `relay_ssh` /
+`unavailable` rows (including delayed round summaries) appear separately as
+`reviewed_expected` in reports and do not contribute to new-type, per-type or
+total-error alerts. Other outages and other errors in that outage still alert.
+This does not infer a pause from telemetry or hide its recovery duration.
+Existing monitor state, checkpoints and cadence stay intact.
+
+
 Onboarding uses FEN-1259's retained-history milestones, with explicit and legacy
 inferred evidence. New-account milestone backlog is limited to accounts first
 observed in the last 24 hours. Detailed starts/submits in the last 24 hours are
