@@ -141,6 +141,16 @@ func Enabled() bool {
 	return global.isEnabled()
 }
 
+// Reload reads the switch again now instead of after enabledTTL, so a change
+// in settings takes effect at once: nothing more is queued or sent once
+// telemetry is turned off, and its status reads off right away.
+func Reload() {
+	global.mu.Lock()
+	global.checkedAt = time.Time{}
+	global.mu.Unlock()
+	global.isEnabled()
+}
+
 // Flush sends what is queued now and waits for it (up to ctx).
 func Flush(ctx context.Context) {
 	global.flush(ctx)

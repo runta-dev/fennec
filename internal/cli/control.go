@@ -17,6 +17,7 @@ import (
 	"fennec/internal/sandbox"
 	"fennec/internal/sshcarrier"
 	"fennec/internal/stackdump"
+	"fennec/internal/telemetry"
 	"fennec/internal/terminalstream"
 	"fennec/internal/updater"
 	"fmt"
@@ -346,6 +347,7 @@ func registerControlApplication(ctx context.Context, services *daemonServices, e
 		if err != nil {
 			return nil, err
 		}
+		telemetry.Reload()
 		if nextFenbase := settings.fenbaseEnabled(); nextFenbase != prevFenbase && fenbase != nil {
 			fenbase.syncEnabled()
 		}
