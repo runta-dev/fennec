@@ -69,7 +69,8 @@ func startOn(t *testing.T, image, volume, authorizedKey string, hostPort int) (c
 	if hostPort != 0 {
 		publish = "127.0.0.1:" + strconv.Itoa(hostPort) + ":22"
 	}
-	args := []string{"run", "-d", "--name", c.name, "-p", publish, "-v", volume + ":/home/fennec"}
+	// The same seccomp profile `fen cloud byoc deploy` starts the computer with.
+	args := []string{"run", "-d", "--name", c.name, "--security-opt", "seccomp=../../internal/byoc/browser-seccomp.json", "-p", publish, "-v", volume + ":/home/fennec"}
 	if authorizedKey != "" {
 		args = append(args, "-e", "FENNEC_AUTHORIZED_KEY="+authorizedKey)
 	}
