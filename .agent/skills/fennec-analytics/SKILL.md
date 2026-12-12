@@ -52,6 +52,8 @@ The supervisor supplies `FENNEC_TRIGGER_STATE`. For a standalone invocation:
 bun run fennec-analytics.ts launch-watch --env prod --state ~/.fen/analytics/launch-watch
 ```
 
+Alerts on error volume and new error types leave out `operation_finished` with `op=background_request` (requests Fennec makes by itself with nobody waiting, FEN-1358); `--report` still lists them. `bun test launch-watch.test.ts` checks this.
+
 This directory must be persistent and private. The environment variable takes
 precedence over `--state`. State is separated by environment, locked per process,
 and atomically replaced only after all queries succeed. A malformed state, held

@@ -147,11 +147,17 @@ async function onboarding(query: Query, dataset: string, filter: string, to: num
   return { totals, users, details, stalled, attempts: correlated };
 }
 
-function errorsByKind(input: Row[]) {
+// Requests Fennec makes by itself with nobody waiting (FEN-1358: the Mac's
+// refresh of the resource card's limits). On a slow network they time out
+// without anyone noticing, so they stay in reports but never count toward the
+// error volume or as a new error type.
+const background = (r: Row) => r.event === 'operation_finished' && r.op === 'background_request';
+
+export function errorsByKind(input: Row[]) {
   const result: Record<string, {events:number; accounts:string[]; samples:Row[]}> = {};
   for (const r of input) {
     // Anonymous errors stay in reports; never claim they are external accounts.
-    if (!r.account) continue;
+    if (!r.account || background(r)) continue;
     const k = kind(r), value = result[k] ||= { events:0, accounts:[], samples:[] };
     value.events += Number(r.events);
     if (!value.accounts.includes(r.account)) value.accounts.push(r.account);
