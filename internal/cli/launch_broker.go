@@ -20,6 +20,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -43,6 +44,10 @@ type brokerConfiguration struct {
 	Roots        []string      `json:"roots"`
 	Selected     []string      `json:"selected,omitempty"`
 	AutoProjects bool          `json:"auto_projects,omitempty"`
+
+	// Waiting is the preparation status of selected agents that are not
+	// ready, so a refused launch can say why.
+	Waiting map[string]string `json:"waiting,omitempty"`
 }
 
 // brokerCloudLaunch is the cloud computer's launch for a Mac run.
@@ -53,6 +58,24 @@ func brokerCloudLaunch(config brokerConfiguration, request launchProjectRequest,
 		launch.Labels = map[string]string{cloudruntime.AttemptLabel: intent.Attempt}
 	}
 	return launch
+}
+
+// agentNotReadyError explains a launch of a taken-over agent that the cloud
+// computer cannot run yet, from the agent's preparation status.
+func agentNotReadyError(agent, status string) error {
+	switch status {
+	case "consent_required", "credentials_required":
+		return fmt.Errorf("cloud takeover is enabled, but %s is not signed in on the cloud computer; run `fen agent login %s` to sign it in there (it uses the sign-in on %s when there is one)", agent, agent, thisComputer())
+	}
+	return fmt.Errorf("cloud takeover is enabled, but %s's model or runtime is not ready; run `fen runtime retry` or refresh preparation in Fennec", agent)
+}
+
+// thisComputer names the computer the CLI runs on.
+func thisComputer() string {
+	if runtime.GOOS == "darwin" {
+		return "this Mac"
+	}
+	return "this computer"
 }
 
 // Roots and agent enablement arrive only from the parent-owned pipe. A local
@@ -70,10 +93,10 @@ func brokerRequest(config brokerConfiguration, intent launcher.LaunchIntent) (la
 	if !allowed {
 		for _, selected := range config.Selected {
 			if selected == intent.Agent {
-				return launchProjectRequest{}, fmt.Errorf("cloud takeover is enabled, but this agent's model or runtime is not ready; refresh preparation in Fennec")
+				return launchProjectRequest{}, agentNotReadyError(intent.Agent, config.Waiting[intent.Agent])
 			}
 		}
-		return launchProjectRequest{}, fmt.Errorf("this agent runs on this Mac; set its run location to Cloud computer in Fennec first")
+		return launchProjectRequest{}, fmt.Errorf("%s runs on %s; run `fen takeover %s on` or set its run location to Cloud computer in Fennec first", intent.Agent, thisComputer(), intent.Agent)
 	}
 	cwd, err := filepath.EvalSymlinks(intent.Directory)
 	if err != nil {
