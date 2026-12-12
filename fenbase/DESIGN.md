@@ -110,6 +110,10 @@ Solid blue-gray **Control** links carry prompts into sessions and output back to
 
 The self-contained SVG repeats two slow 20-second turns: a mobile prompt reaches a session, the session exchanges a model request/reply, dispatches a command to Linux Server (then Runta VMs on the next turn), receives its result, and streams output to both MacBook and mobile. These turns illustrate execution choices; mobile devices can also receive commands and return results over their Workload connection. Persistent workspaces are shared across sessions, so opening another session does not fetch a second copy of the same workspace. Remote execution still transfers changes at tool boundaries as described above. Agent glyphs are embedded from the existing `website/public/icons/` assets; provider names are text only. Clients use monochrome device outlines. Reduced-motion viewers retain the static architecture.
 
+![Fenbase vs. LLM Gateway](docs/fenbase-vs-llm-gateway.svg)
+
+An LLM gateway (such as LiteLLM or Magpie) is a stateless proxy for the model-call layer—prompt in, completion out—governing how an agent talks to a model. Fenbase is stateful: it governs where agents live and execute work (always-on sessions, persistent workspaces, isolated execution machines and multi-device access), and already includes the gateway layer via built-in Magpie (while remaining composable with an external gateway between Fenbase and model providers).
+
 Postgres uses one main server executable (`postgres`) with a supervisor, per-connection backend processes, background processes and shared state. Client tools such as `psql` are separate binaries. Fenbase uses **one Go binary with subcommands**, consistent with this repository's Go implementation rule and root module, plus separately installed harness binaries:
 
 ```text

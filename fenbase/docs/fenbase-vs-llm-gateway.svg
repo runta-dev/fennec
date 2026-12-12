@@ -1,0 +1,144 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="920" viewBox="0 0 1600 920" role="img" aria-label="Fenbase vs. LLM Gateway comparison" aria-describedby="description">
+  <desc id="description">Comparison between an LLM Gateway (such as LiteLLM or Magpie) and Fenbase. An LLM gateway is a stateless proxy for model calls (routing, model switching, keys, rate limits, billing, caching). Fenbase is a stateful, always-on home for agents that hosts agent processes, persists workspaces and trajectories, manages tool execution over SSH on connected machines or Runta VMs with sandbox isolation, supports multi-device session access, and includes LLM gateway capabilities via built-in Magpie.</desc>
+  <defs>
+    <clipPath id="table-clip">
+      <rect x="64" y="132" width="1472" height="740" rx="20"/>
+    </clipPath>
+    <style>
+      text { font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; fill: #303237; }
+      .muted { fill: #74777e; }
+      .section { font-size: 13px; font-weight: 600; letter-spacing: 1.8px; fill: #777a80; }
+      .col-title { font-size: 21px; font-weight: 600; fill: #303237; }
+      .col-sub { font-size: 15px; fill: #74777e; }
+      .dim { font-size: 17px; font-weight: 500; fill: #303237; }
+      .val { font-size: 17px; font-weight: 500; fill: #303237; }
+      .val-muted { font-size: 17px; font-weight: 500; fill: #74777e; }
+      .detail { font-size: 15px; fill: #74777e; }
+      .row-line { stroke: #e6e7ea; stroke-width: 1; }
+      .col-line { stroke: #e1e3e6; stroke-width: 1; }
+      .fenbase-col-line { stroke: #899aa6; stroke-width: 1.6; }
+      .pill-stateless { fill: #eeeff1; stroke: #d6d7da; stroke-width: 1; }
+      .pill-stateless-text { font-size: 14px; font-weight: 500; fill: #656a72; }
+      .pill-stateful { fill: #dfe8ee; stroke: #899aa6; stroke-width: 1.2; }
+      .pill-stateful-text { font-size: 14px; font-weight: 500; fill: #355060; }
+      .dot-yes { fill: #2d9b72; }
+      .dash-no { stroke: #b8bcc2; stroke-width: 2; stroke-linecap: round; }
+    </style>
+  </defs>
+
+  <rect width="1600" height="920" fill="#f8f8f9"/>
+
+  <text x="64" y="65" font-size="30" font-weight="600">Fenbase vs. LLM Gateway</text>
+  <text x="64" y="96" class="muted" font-size="18">Stateless model-call proxy vs. stateful always-on home for your agents.</text>
+
+  <g clip-path="url(#table-clip)">
+    <rect x="64" y="132" width="1472" height="740" fill="#fcfcfc"/>
+    <rect x="948" y="132" width="588" height="740" fill="#f5f8fa"/>
+
+    <rect x="64" y="132" width="884" height="84" fill="#f4f5f6"/>
+    <rect x="948" y="132" width="588" height="84" fill="#e9eef2"/>
+
+    <line x1="360" y1="132" x2="360" y2="872" class="col-line"/>
+    <line x1="948" y1="132" x2="948" y2="872" class="fenbase-col-line"/>
+
+    <line x1="64" y1="216" x2="1536" y2="216" stroke="#d6d7da" stroke-width="1.2"/>
+    <line x1="948" y1="216" x2="1536" y2="216" stroke="#899aa6" stroke-width="1.2"/>
+
+    <line x1="64" y1="298" x2="1536" y2="298" class="row-line"/>
+    <line x1="64" y1="380" x2="1536" y2="380" class="row-line"/>
+    <line x1="64" y1="462" x2="1536" y2="462" class="row-line"/>
+    <line x1="64" y1="544" x2="1536" y2="544" class="row-line"/>
+    <line x1="64" y1="626" x2="1536" y2="626" class="row-line"/>
+    <line x1="64" y1="708" x2="1536" y2="708" class="row-line"/>
+    <line x1="64" y1="790" x2="1536" y2="790" class="row-line"/>
+
+    <!-- Header -->
+    <text x="92" y="179" class="section">CAPABILITY</text>
+
+    <text x="388" y="168" class="col-title">LLM Gateway</text>
+    <text x="388" y="193" class="col-sub">LiteLLM, Magpie, …</text>
+
+    <text x="976" y="168" class="col-title">Fenbase</text>
+    <text x="976" y="193" class="col-sub">Built-in Magpie · Runs on Runta</text>
+
+    <!-- Row 1: State (y=216..298) -->
+    <text x="92" y="263" class="dim">State</text>
+    <rect x="388" y="232" width="88" height="26" rx="13" class="pill-stateless"/>
+    <text x="432" y="250" text-anchor="middle" class="pill-stateless-text">Stateless</text>
+    <text x="388" y="279" class="detail">Per-request proxy (prompt in, completion out); stores nothing</text>
+
+    <rect x="976" y="232" width="78" height="26" rx="13" class="pill-stateful"/>
+    <text x="1015" y="250" text-anchor="middle" class="pill-stateful-text">Stateful</text>
+    <text x="976" y="279" class="detail">System of record for sessions, trajectories, and workspaces</text>
+
+    <!-- Row 2: Layer (y=298..380) -->
+    <text x="92" y="345" class="dim">Layer owned</text>
+    <text x="388" y="333" class="val">Model-call layer only</text>
+    <text x="388" y="359" class="detail">Sits between the agent and model providers</text>
+
+    <text x="976" y="333" class="val">Agent runtime, workspace &amp; execution plane</text>
+    <text x="976" y="359" class="detail">Governs where agents live and work, plus the gateway layer</text>
+
+    <!-- Row 3: Model routing & keys (y=380..462) -->
+    <text x="92" y="427" class="dim">Model routing &amp; keys</text>
+    <circle cx="394" cy="409" r="4.5" class="dot-yes"/>
+    <text x="410" y="415" class="val">Included</text>
+    <text x="388" y="441" class="detail">Routing, model switching, keys, rate limits, billing, caching</text>
+
+    <circle cx="982" cy="409" r="4.5" class="dot-yes"/>
+    <text x="998" y="415" class="val">Included (built-in Magpie)</text>
+    <text x="976" y="441" class="detail">Same gateway capabilities built in; external gateway optional</text>
+
+    <!-- Row 4: Agent processes (y=462..544) -->
+    <text x="92" y="509" class="dim">Agent processes</text>
+    <line x1="389" y1="491" x2="399" y2="491" class="dash-no"/>
+    <text x="410" y="497" class="val-muted">None</text>
+    <text x="388" y="523" class="detail">Harnesses run on your laptop; closing the lid stops them</text>
+
+    <circle cx="982" cy="491" r="4.5" class="dot-yes"/>
+    <text x="998" y="497" class="val">Always-on hosting</text>
+    <text x="976" y="523" class="detail">Harnesses (Codex, Claude Code, …) survive client disconnect</text>
+
+    <!-- Row 5: Tool execution (y=544..626) -->
+    <text x="92" y="591" class="dim">Tool execution</text>
+    <line x1="389" y1="573" x2="399" y2="573" class="dash-no"/>
+    <text x="410" y="579" class="val-muted">Out of scope</text>
+    <text x="388" y="605" class="detail">Bash, file edits, and tests never pass through the gateway</text>
+
+    <circle cx="982" cy="573" r="4.5" class="dot-yes"/>
+    <text x="998" y="579" class="val">Managed over SSH</text>
+    <text x="976" y="605" class="detail">Central shell subset; workloads on connected machines or Runta VMs</text>
+
+    <!-- Row 6: Workspace persistence (y=626..708) -->
+    <text x="92" y="673" class="dim">Workspace persistence</text>
+    <line x1="389" y1="655" x2="399" y2="655" class="dash-no"/>
+    <text x="410" y="661" class="val-muted">None</text>
+    <text x="388" y="687" class="detail">No filesystem, environment, or session trajectory stored</text>
+
+    <circle cx="982" cy="655" r="4.5" class="dot-yes"/>
+    <text x="998" y="661" class="val">Persistent workspaces</text>
+    <text x="976" y="687" class="detail">Shared workspace directory, harness state, and trajectories</text>
+
+    <!-- Row 7: Compute & isolation (y=708..790) -->
+    <text x="92" y="755" class="dim">Compute &amp; isolation</text>
+    <line x1="389" y1="737" x2="399" y2="737" class="dash-no"/>
+    <text x="410" y="743" class="val-muted">None</text>
+    <text x="388" y="769" class="detail">No compute scheduling, execution machines, or sandboxes</text>
+
+    <circle cx="982" cy="737" r="4.5" class="dot-yes"/>
+    <text x="998" y="743" class="val">Elastic &amp; sandboxed</text>
+    <text x="976" y="769" class="detail">Loop/workload split, on-demand Runta VMs, namespaces + seccomp</text>
+
+    <!-- Row 8: Multi-device access (y=790..872) -->
+    <text x="92" y="837" class="dim">Multi-device access</text>
+    <line x1="389" y1="819" x2="399" y2="819" class="dash-no"/>
+    <text x="410" y="825" class="val-muted">None</text>
+    <text x="388" y="851" class="detail">Tied to whichever local device holds the agent loop</text>
+
+    <circle cx="982" cy="819" r="4.5" class="dot-yes"/>
+    <text x="998" y="825" class="val">Native</text>
+    <text x="976" y="851" class="detail">Mac, Linux, Windows, and mobile attach to the same live session</text>
+  </g>
+
+  <rect x="64" y="132" width="1472" height="740" rx="20" fill="none" stroke="#d6d7da" stroke-width="1.5"/>
+</svg>
