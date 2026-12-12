@@ -38,6 +38,13 @@ const (
 	metricsIdleRefresh      = 10 * time.Second
 	metricsAPIActiveRefresh = 15 * time.Second
 	metricsAPIIdleRefresh   = time.Minute
+	// metricsAPIInlineWait is how long a metrics answer waits for the Runta
+	// API's resource limits; metricsAPIBudget is how long that request may
+	// keep going after the answer left without it. On a slow network 1.5 s
+	// was the whole budget, so the request timed out on nearly every round
+	// (FEN-1358).
+	metricsAPIInlineWait = 1500 * time.Millisecond
+	metricsAPIBudget     = 10 * time.Second
 )
 
 type runtimeMetricsAPIRefresh struct {
@@ -154,6 +161,33 @@ func (s *daemonServices) collectMetricsOnce(ctx context.Context, epoch uint64) t
 	return metricsIdleRefresh
 }
 
+// refreshMetricsAPI reads the computer's resource requests and limits from the
+// Runta API for the resource card. Nobody waits for it beyond
+// metricsAPIInlineWait, so it is recorded as a background request.
+func (s *daemonServices) refreshMetricsAPI(ctx context.Context, refresh *runtimeMetricsAPIRefresh, client *runta.Client, runtimeID string) {
+	apiCtx, cancel := context.WithTimeout(runta.WithBackground(ctx), metricsAPIBudget)
+	rt, err := client.Get(apiCtx, runtimeID)
+	cancel()
+	s.metricsAPIMu.Lock()
+	defer s.metricsAPIMu.Unlock()
+	success := err == nil && rt.Resources != nil
+	refresh.finish(time.Now(), success)
+	if !success || s.metricsRefresh != refresh {
+		return
+	}
+	s.metricsRuntimeID = runtimeID
+	s.metricsMinMiB = rt.Resources.Requests.Memory
+	s.metricsCurMiB = rt.Resources.Current.Memory
+	s.metricsMaxMiB = rt.Resources.Limits.Memory
+	// The card shows the machine's ceiling (e.g. 8 vCPU · 16 GiB): with
+	// dynamic vCPU the limit is what a burst can use; fixed runtimes
+	// report no vCPU limit, so fall back to the request.
+	s.metricsVCPUs = int(rt.Resources.Limits.VCPUs)
+	if s.metricsVCPUs <= 0 {
+		s.metricsVCPUs = int(rt.Resources.Requests.VCPUs)
+	}
+}
+
 func (s *daemonServices) fetchMetricsFromTransport(opCtx context.Context, transport *terminalstream.Transport, principal account.Principal, runtimeID string) (map[string]any, bool) {
 	raw, err := transport.Operate(opCtx, cloudops.Operation{Kind: "system_metrics"})
 	if err != nil {
@@ -178,26 +212,21 @@ func (s *daemonServices) fetchMetricsFromTransport(opCtx context.Context, transp
 	// computer reports only what the terminal service measures.
 	if token, isRunta := principal.RuntaToken(); isRunta {
 		if refresh := s.beginMetricsAPIRefresh(time.Now(), principal, runtimeID); refresh != nil {
-			apiCtx, apiCancel := context.WithTimeout(opCtx, 1500*time.Millisecond)
-			rt, apiErr := runta.NewClient(s.home, token).Get(apiCtx, runtimeID)
-			apiCancel()
-			s.metricsAPIMu.Lock()
-			success := apiErr == nil && rt.Resources != nil
-			refresh.finish(time.Now(), success)
-			if success && s.metricsRefresh == refresh {
-				s.metricsRuntimeID = runtimeID
-				s.metricsMinMiB = rt.Resources.Requests.Memory
-				s.metricsCurMiB = rt.Resources.Current.Memory
-				s.metricsMaxMiB = rt.Resources.Limits.Memory
-				// The card shows the machine's ceiling (e.g. 8 vCPU · 16 GiB): with
-				// dynamic vCPU the limit is what a burst can use; fixed runtimes
-				// report no vCPU limit, so fall back to the request.
-				s.metricsVCPUs = int(rt.Resources.Limits.VCPUs)
-				if s.metricsVCPUs <= 0 {
-					s.metricsVCPUs = int(rt.Resources.Requests.VCPUs)
-				}
+			// The request outlives this answer: the card keeps the limits it
+			// has (or the defaults) and picks the new ones up on a later
+			// sample, instead of losing them to opCtx.
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				s.refreshMetricsAPI(context.WithoutCancel(opCtx), refresh, runta.NewClient(s.home, token), runtimeID)
+			}()
+			wait := time.NewTimer(metricsAPIInlineWait)
+			select {
+			case <-done:
+			case <-wait.C:
+			case <-opCtx.Done():
 			}
-			s.metricsAPIMu.Unlock()
+			wait.Stop()
 		}
 	}
 	s.metricsAPIMu.Lock()

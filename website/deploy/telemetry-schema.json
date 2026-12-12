@@ -41,7 +41,7 @@
     "channel": ["stable", "nightly", "dev"],
     "os": ["darwin", "linux", "ios"],
     "arch": ["arm64", "amd64"],
-    "op": ["login", "preparation", "project_create", "project_switch", "channel_open", "channel_open_fresh", "project_switch_fresh", "message_send", "projects_load", "threads_load", "messages_load", "reconnect", "request", "update_check", "update_download", "update_install", "agent_location"],
+    "op": ["login", "preparation", "project_create", "project_switch", "channel_open", "channel_open_fresh", "project_switch_fresh", "message_send", "projects_load", "threads_load", "messages_load", "reconnect", "request", "background_request", "update_check", "update_download", "update_install", "agent_location"],
     "outcome": ["ok", "failed", "timeout", "canceled"],
     "error": ["timeout", "network", "canceled", "auth", "billing", "rate_limited", "http_4xx", "http_5xx", "remote_command", "disk", "not_found", "conflict", "unknown", "quota", "provider", "no_model", "decode", "unavailable", "invalid", "refused", "model"],
     "message_kind": ["channel", "request", "followup", "session"],

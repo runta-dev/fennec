@@ -212,7 +212,7 @@ func (c *Client) request(ctx context.Context, method, path string, body any, key
 	for attempt := 0; ; attempt++ {
 		started := time.Now()
 		err := c.send(ctx, method, path, body, key, out)
-		recordRequest(stage, started, err)
+		recordRequest(ctx, stage, started, err)
 		if !retry || attempt > 0 || !retryableReadFailure(ctx, err) {
 			return err
 		}

@@ -130,7 +130,7 @@ Analytics Engine dataset, and analysis-sharing switch described here.
 | `error` | Kind of error, when it did not work | `timeout`, `network`, `canceled`, `auth`, `billing`, `rate_limited`, `http_4xx`, `http_5xx`, `remote_command`, `disk`, `not_found`, `conflict`, `quota`, `provider`, `no_model`, `decode` (an answer that could not be read), `unavailable` (the cloud computer could not be reached, not a timeout or network error), `invalid` (the request was refused before it was sent), `model` (the sign-in is there, but no model could be chosen or the cloud computer does not list one yet), `unknown` |
 | `rpc_code` | Which failure it was, when the error carried a code | see [Failure codes](#failure-codes-rpc_code-and-credential_state) |
 | `status` | HTTP status code, when the operation is a single request | number |
-| `route` | Kind of request, for `op` = `request` | `sign_in`, `account`, `runtime`, `projects`, `threads`, `messages`, `send`, `computer` |
+| `route` | Kind of request, for `op` = `request` or `background_request` | `sign_in`, `account`, `runtime`, `projects`, `threads`, `messages`, `send`, `computer` |
 | `first` | For `project_create`: whether this was the first project created on this install; for `owner_reply_persisted`: whether this was the run's first saved reply | `true`, `false` |
 | `attempts` | For `preparation`: how many passes it took. For a failed browser `login`: how many token polls Runta answered after the code was shown (absent when it ended before the code came back, so the browser was never opened; FEN-1219) | number |
 | `method` | For `login`: how you signed in (`qr`: the iPhone scanned the Mac's code, FEN-1282) | `apple`, `google`, `github`, `email`, `browser`, `qr` |
@@ -152,6 +152,7 @@ Operations (`op`):
 | `projects_load`, `threads_load`, `messages_load` | asking for the list to receiving it |
 | `reconnect` | this device going offline while it prepares the cloud computer to the cloud computer being ready again (not the Mac's Relay link: see `relay_disconnected`) |
 | `request` | one request to Fennec's cloud service, of the kind in `route` |
+| `background_request` | the same, for a request Fennec makes by itself with nobody waiting for it (the Mac's refresh of the cloud computer's resource limits, `route` = `runtime`). On a slow network it can time out without anyone noticing, so count it apart from `request` (FEN-1358) |
 
 Who measures what today:
 

@@ -1,6 +1,7 @@
 package runta
 
 import (
+	"context"
 	"time"
 
 	"fennec/internal/telemetry"
@@ -17,7 +18,17 @@ var requestRoutes = map[string]string{
 	"api.runtime_keys": "computer",
 }
 
-func recordRequest(stage string, started time.Time, err error) {
+type backgroundContextKey struct{}
+
+// WithBackground marks the requests made with ctx as background work nobody
+// waits for (the resource card's refresh, FEN-1358). They are recorded as
+// op background_request instead of request, so a slow network's timeouts do
+// not count as failed user requests.
+func WithBackground(ctx context.Context) context.Context {
+	return context.WithValue(ctx, backgroundContextKey{}, true)
+}
+
+func recordRequest(ctx context.Context, stage string, started time.Time, err error) {
 	route, ok := requestRoutes[stage]
 	if !ok {
 		return
@@ -27,6 +38,10 @@ func recordRequest(stage string, started time.Time, err error) {
 		extra["status"] = status
 	} else if err == nil {
 		extra["status"] = 200
+	}
+	if background, _ := ctx.Value(backgroundContextKey{}).(bool); background {
+		telemetry.Operation("background_request", started, err, extra)
+		return
 	}
 	telemetry.Operation("request", started, err, extra)
 }
