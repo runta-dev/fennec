@@ -2,6 +2,8 @@
 // renderProviders in panel.js) over generated catalogs, usage and sign-in flows.
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const { loadPanel } = require('./lib/dom.cjs');
 const { propertyAsync } = require('./lib/proptest.cjs');
 
@@ -72,7 +74,8 @@ test('property: the Providers tab never shows usage rows for removed providers',
       const provider = r.pick(pool);
       return { provider, name: provider, account: r.bool() ? r.text(10) : '', windows: r.bool() ? [{ name: '5h', left: r.int(101) }] : [] };
     });
-    const models = id => Array.from({ length: r.int(5) }, (_, i) => ({ id: id + '/m' + i, name: 'm' + i, on: r.bool() }));
+    // Some model ids are offered by more than one provider; the tab counts each once.
+    const models = id => Array.from({ length: r.int(5) }, (_, i) => ({ id: (r.bool() ? 'shared' : id) + '/m' + i, name: 'm' + i, on: r.bool() }));
     const catalog = configured.map(id => ({ id, name: id.toUpperCase(), models: models(id) }));
     if (known) Object.assign(knownHost, { catalog: { providers: catalog, presets: [], plugins: [] }, usage });
     else unknownHost.usage = usage;
@@ -81,9 +84,38 @@ test('property: the Providers tab never shows usage rows for removed providers',
     const rows = s.list.querySelectorAll('.provider-head:not(.provider-add-head)').map(head => head.dataset.provider);
     const expected = known ? configured : [...new Set(usage.map(u => u.provider))];
     assert.deepEqual(rows.sort(), [...expected].sort(), `configured ${known ? JSON.stringify(configured) : 'unknown'} usage ${JSON.stringify(usage.map(u => u.provider))}`);
-    // The tab counts the provider rows it shows (FEN-1258).
-    assert.equal(String(s.document.querySelector('#provider-count').textContent), String(rows.length));
+    // The Models tab counts distinct switched-on models once the accounts are known, and stays empty until then.
+    const distinct = new Set(catalog.flatMap(provider => provider.models.filter(model => model.on).map(model => model.id)));
+    assert.equal(String(s.document.querySelector('#provider-count').textContent), known ? String(distinct.size) : '');
   });
+});
+
+// Two providers offering the same model, switched-off models and a provider
+// with none on: the badge says 2, not 3 models and not 3 providers.
+test('the Models tab badge counts a model two providers offer once', async () => {
+  const shared = { id: 'shared/m', name: 'm', on: true };
+  const host = { usage: [], catalog: { presets: [], plugins: [], providers: [
+    { id: 'codex', name: 'CODEX', models: [shared, { id: 'codex/a', name: 'a', on: true }, { id: 'codex/off', name: 'off', on: false }] },
+    { id: 'acme', name: 'ACME', models: [{ ...shared }] },
+    { id: 'grok', name: 'GROK', models: [{ id: 'grok/off', name: 'off', on: false }] },
+  ] } };
+  const s = providersTab(host);
+  await s.open();
+  assert.equal(String(s.document.querySelector('#provider-count').textContent), '2');
+});
+
+// The toolbar tab is Models in every locale, in the catalog and in the
+// HTML's fallback text, so it cannot flip back to Providers.
+test('the toolbar tab is labelled Models in every locale', () => {
+  const ui = path.join(__dirname, '..', '..', 'native', 'macos', 'UI');
+  const messages = JSON.parse(fs.readFileSync(path.join(ui, 'translations.json'), 'utf8')).messages;
+  // Chinese, Japanese and Korean use the same word for one model and many.
+  const word = messages['ui.model'];
+  assert.deepEqual(messages['ui.providers'], { 'en-US': 'Models', 'zh-CN': word['zh-CN'], 'zh-TW': word['zh-TW'], ja: word.ja, ko: word.ko });
+  const html = fs.readFileSync(path.join(ui, 'index.html'), 'utf8');
+  assert.match(html, /<button data-tab="providers"[^>]*data-i18n="ui\.providers">Models <span id="provider-count">/);
+  // Copy that sends someone to the tab names it as it is labelled.
+  for (const [key, value] of Object.entries(messages)) assert.doesNotMatch(String(value['en-US'] || ''), /\bin Providers\b/, key);
 });
 
 // Cancel at any step (choosing a method, any prompt, the API key, the browser

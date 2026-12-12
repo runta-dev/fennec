@@ -323,7 +323,14 @@ window.renderProviders = value => {
     .sort((a, b) => a[3] - b[3] || a[2] - b[2]);
   groups.clear();
   for (const [key, accounts] of ordered) groups.set(key, accounts);
-  document.querySelector('#provider-count').textContent = groups.size;
+  // The tab counts distinct models: those switched on across every provider,
+  // one offered by two providers once (by model id). Empty until the account
+  // list has loaded, never a guess.
+  const pickable = new Set();
+  for (const provider of providerManagement?.providers || []) {
+    (Array.isArray(provider.models) ? provider.models : []).forEach((model, index) => { if (model.on) pickable.add(model.id || provider.id + '#' + index); });
+  }
+  document.querySelector('#provider-count').textContent = providerManagement ? String(pickable.size) : '';
   let isProvidersLoading = false;
   if (providerUsageError || providerManagementError) {
     list.setAttribute('aria-busy', 'false');
