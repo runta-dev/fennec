@@ -334,6 +334,7 @@ func registerControlApplication(ctx context.Context, services *daemonServices, e
 			}
 			services.mu.Lock()
 			services.ready = map[string]bool{}
+			services.routeStatus = nil
 			services.reconcileSelectionLocked()
 			services.mu.Unlock()
 			if _, _, _, ok := manager.Session(); ok {

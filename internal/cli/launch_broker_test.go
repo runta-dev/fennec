@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -165,6 +166,28 @@ func TestBrokerCloudLaunchCarriesAttempt(t *testing.T) {
 		intent.Attempt = bad
 		if labels := brokerCloudLaunch(brokerConfiguration{}, launchProjectRequest{}, intent).Labels; len(labels) != 0 {
 			t.Fatalf("labels for %q = %v", bad, labels)
+		}
+	}
+}
+
+func TestBrokerSaysWhyALaunchIsRefused(t *testing.T) {
+	root := t.TempDir()
+	intent := launcher.LaunchIntent{RequestID: strings.Repeat("b", 32), Agent: "codex", Directory: root}
+	for name, c := range map[string]struct {
+		config brokerConfiguration
+		want   string
+	}{
+		"not taken over":  {brokerConfiguration{Roots: []string{root}}, "run `fen takeover codex on`"},
+		"needs a sign-in": {brokerConfiguration{Roots: []string{root}, Selected: []string{"codex"}, Waiting: map[string]string{"codex": "consent_required"}}, "run `fen agent login codex`"},
+		"needs a login":   {brokerConfiguration{Roots: []string{root}, Selected: []string{"codex"}, Waiting: map[string]string{"codex": "credentials_required"}}, "run `fen agent login codex`"},
+		"still preparing": {brokerConfiguration{Roots: []string{root}, Selected: []string{"codex"}}, "run `fen runtime retry`"},
+	} {
+		_, err := brokerRequest(c.config, intent)
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: %v, want it to say %q", name, err, c.want)
+		}
+		if err != nil && runtime.GOOS != "darwin" && strings.Contains(err.Error(), "Mac") {
+			t.Errorf("%s: %v names a Mac on %s", name, err, runtime.GOOS)
 		}
 	}
 }

@@ -83,6 +83,7 @@ type daemonServices struct {
 	selected                                   map[string]bool
 	routingClaim                               bool
 	ready                                      map[string]bool
+	routeStatus                                map[string]string
 	preparing                                  bool
 	inventory                                  map[string]bool
 	brokerRunning, brokerReady, connectorReady bool
@@ -420,7 +421,9 @@ func (s *daemonServices) runtimeEvent(epoch uint64, event map[string]json.RawMes
 		data := []byte(decodeText(event, "results"))
 		if json.Unmarshal(data, &routes) == nil {
 			s.ready = map[string]bool{}
+			s.routeStatus = map[string]string{}
 			for _, route := range routes {
+				s.routeStatus[route.Agent] = route.Status
 				if route.Status == "configured" {
 					s.ready[route.Agent] = true
 				}
@@ -513,17 +516,24 @@ func (s *daemonServices) reconcileSelectionLocked() {
 		return
 	}
 	selected, active := []string{}, []string{}
+	var waiting map[string]string
 	for id := range s.selected {
 		selected = append(selected, id)
 		s.queueEntryLocked(id)
 		if s.ready[id] {
 			active = append(active, id)
+		} else if status := s.routeStatus[id]; status != "" {
+			if waiting == nil {
+				waiting = map[string]string{}
+			}
+			waiting[id] = status
 		}
 	}
 	sort.Strings(selected)
 	sort.Strings(active)
 	s.config.Selected = selected
 	s.config.Agents = active
+	s.config.Waiting = waiting
 	_ = launcher.PublishEnabled(filepath.Join(s.home, ".config/fennec/takeover.json"), selected)
 	if len(selected) > 0 {
 		if executable, err := os.Executable(); err == nil && s.integrationReconciler != nil {

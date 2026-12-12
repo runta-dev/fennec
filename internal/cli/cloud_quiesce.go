@@ -37,6 +37,7 @@ func (s *daemonServices) quiesceCloud(ctx context.Context, owner, runtimeID stri
 	cancel := s.cancel
 	s.brokerReady = false
 	s.ready = map[string]bool{}
+	s.routeStatus = nil
 	s.mu.Unlock()
 	if cancel != nil {
 		cancel()
