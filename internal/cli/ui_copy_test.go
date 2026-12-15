@@ -131,7 +131,7 @@ func TestQuitMenuTranslationsAndSwiftWiring(t *testing.T) {
 	for key, wantEN := range map[string]string{
 		"ui.close_keep_background":      "Close window and menu bar (keep running in background)",
 		"ui.quit_stop_services":         "Quit and stop Fennec services",
-		"ui.quit_stop_services_tooltip": "Stops the Fennec background service. Local terminals keep running.",
+		"ui.quit_stop_services_tooltip": "Stops the Fennec background service; local terminals keep running",
 		"ui.quit_stop_services_failed":  "Could not stop Fennec services; they are still running, try again",
 	} {
 		row := catalog.Messages[key]
