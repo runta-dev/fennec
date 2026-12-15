@@ -3,8 +3,12 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"fennec/internal/account"
+	"fennec/internal/control"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -146,5 +150,126 @@ func TestEnsureStandaloneControlStopsUnreadyChildOnTimeout(t *testing.T) {
 	if killErr := syscall.Kill(pid, 0); !errors.Is(killErr, syscall.ESRCH) {
 		_ = syscall.Kill(-pid, syscall.SIGKILL)
 		t.Fatalf("child process %d survived timeout (kill 0 err=%v)", pid, killErr)
+	}
+}
+
+func TestDaemonShutdownDoesNotStopLocalCoreOrSessions(t *testing.T) {
+	home := t.TempDir()
+	ops, pidFile, program := filepath.Join(home, "ops"), filepath.Join(home, "server.pid"), filepath.Join(home, "hc")
+	script := `#!/bin/sh
+if [ "$1" = server ]; then echo "server $2" >> ` + strconv.Quote(ops) + `; exit 0; fi
+sleep 60 </dev/null >/dev/null 2>&1 &
+echo $! > ` + strconv.Quote(pidFile) + `
+while IFS= read -r line; do
+  case "$line" in *terminal.kill*) echo "kill" >> ` + strconv.Quote(ops) + `;; esac
+  id=$(printf '%s' "$line" | sed 's/.*"id":\([0-9]*\).*/\1/')
+  printf '{"jsonrpc":"2.0","id":%s,"result":{"terminals":[{"address":"t1","state":"live","labels":{"fennec.session":"s1"}}]}}\n' "$id"
+done
+`
+	if err := os.WriteFile(program, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	core := &boardLocalCore{lifetime: ctx, program: program, session: "fen-stop"}
+	if _, err := core.call(ctx, "terminal.list", map[string]any{}); err != nil {
+		t.Fatalf("terminal.list: %v", err)
+	}
+	rawPID, err := os.ReadFile(pidFile)
+	serverPID, convErr := strconv.Atoi(strings.TrimSpace(string(rawPID)))
+	if err != nil || convErr != nil || serverPID <= 0 {
+		t.Fatalf("invalid server pid %q (%v, %v)", string(rawPID), err, convErr)
+	}
+	t.Cleanup(func() { _ = syscall.Kill(serverPID, syscall.SIGKILL) })
+	core.mu.Lock()
+	replies := core.replies
+	core.mu.Unlock()
+	services := newDaemonServices(home, account.New(ctx, serviceCredentials{}, ""))
+	services.chatgpt, services.boardCore = newChatGPTBridge(home, services), core
+	svcCtx, svcCancel := context.WithCancel(context.Background())
+	defer svcCancel()
+	services.ctx, services.cancel = svcCtx, svcCancel
+	stopRunner := startLocalThreadRunner(ctx, services, core, filepath.Join(home, "fen"), services.verifiedBoard(), nil)
+	services.relayLinkStopping()
+	services.chatgpt.drain(time.Second)
+	services.drainRelay(time.Second)
+	cancel()
+	services.close()
+	stopRunner()
+	if svcCtx.Err() == nil {
+		t.Fatal("services.close() did not cancel daemon services")
+	}
+	deadline := time.NewTimer(3 * time.Second)
+	defer deadline.Stop()
+	for open := true; open; {
+		select {
+		case _, open = <-replies:
+		case <-deadline.C:
+			t.Fatal("hc connect did not exit on daemon shutdown")
+		}
+	}
+	if err := syscall.Kill(serverPID, 0); err != nil {
+		t.Fatalf("local hc server died on daemon shutdown: %v", err)
+	}
+	if data, err := os.ReadFile(ops); err == nil && len(bytes.TrimSpace(data)) > 0 {
+		t.Fatalf("daemon shutdown stopped local core or sessions: %s", string(data))
+	}
+}
+
+func TestStopStandaloneControlStopsOnlyDaemon(t *testing.T) {
+	home := shortTempDir(t, "fen-stop-")
+	servePing := func(socket string, pid int) context.CancelFunc {
+		sCtx, sCancel := context.WithCancel(context.Background())
+		ready, done := make(chan struct{}), make(chan error, 1)
+		go func() {
+			done <- control.Serve(sCtx, socket, map[string]control.Handler{
+				"daemon.ping": func(context.Context, json.RawMessage) (any, error) { return map[string]int{"pid": pid}, nil },
+			}, func() { close(ready) })
+		}()
+		t.Cleanup(func() { sCancel(); <-done })
+		select {
+		case <-ready:
+		case err := <-done:
+			t.Fatal(err)
+		case <-time.After(3 * time.Second):
+			t.Fatal("control socket start timeout")
+		}
+		return sCancel
+	}
+	startSleep := func() *exec.Cmd {
+		cmd := exec.Command("sleep", "60")
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		return cmd
+	}
+	sessionCmd, daemonCmd := startSleep(), startSleep()
+	t.Cleanup(func() { _ = sessionCmd.Process.Kill(); _ = sessionCmd.Wait() })
+	socket := filepath.Join(home, "control.sock")
+	stopServer := servePing(socket, daemonCmd.Process.Pid)
+	daemonExited := make(chan struct{})
+	go func() { _ = daemonCmd.Wait(); close(daemonExited); stopServer() }()
+	t.Cleanup(func() { _ = daemonCmd.Process.Kill(); <-daemonExited })
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if err := stopStandaloneControl(ctx, socket); err != nil {
+		t.Fatalf("stopStandaloneControl: %v", err)
+	}
+	select {
+	case <-daemonExited:
+	default:
+		t.Fatal("daemon process did not exit")
+	}
+	if err := syscall.Kill(sessionCmd.Process.Pid, 0); err != nil {
+		t.Fatalf("local session died during daemon stop: %v", err)
+	}
+	badSocket := filepath.Join(home, "bad.sock")
+	servePing(badSocket, 0)
+	if err := stopStandaloneControl(ctx, badSocket); err == nil || !strings.Contains(err.Error(), "daemon PID") {
+		t.Fatalf("expected daemon PID error, got %v", err)
+	}
+	if err := syscall.Kill(sessionCmd.Process.Pid, 0); err != nil {
+		t.Fatalf("local session died on invalid PID: %v", err)
 	}
 }
