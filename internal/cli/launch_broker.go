@@ -72,7 +72,7 @@ func brokerRequest(config brokerConfiguration, intent launcher.LaunchIntent) (la
 				return launchProjectRequest{}, fmt.Errorf("cloud takeover is enabled, but this agent's model or runtime is not ready; refresh preparation in Fennec")
 			}
 		}
-		return launchProjectRequest{}, fmt.Errorf("this agent runs on this Mac; set its run location to Cloud computer in Fennec first")
+		return launchProjectRequest{}, fmt.Errorf("%s is set to run on This Mac; switch it to Cloud in Fennec to run it there", intent.Agent)
 	}
 	cwd, err := filepath.EvalSymlinks(intent.Directory)
 	if err != nil {

@@ -409,6 +409,7 @@ func fenLoginCommand(args []string, output io.Writer) error {
 const fenControlHelp = `Fennec — one daemon, UI and CLI clients
 
 Usage: fen [attach [session-id]]
+  fen <agent> [args...]  (didn't let Fennec change your shell config? Use fen claude; it does the same as typing claude)
   fen attach --fenbase [--after sequence] [--json] <session-id>  (FENBASE_URI)
   fen --version
   fen start

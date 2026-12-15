@@ -172,6 +172,9 @@ func fenCommand(arguments []string, output io.Writer) error {
 	if handled, err := fenControlCommand(arguments, output); handled {
 		return err
 	}
+	if len(arguments) > 0 && agentForCommand(arguments[0]) != "" {
+		return Run(append([]string{"dispatch-stable"}, arguments...), output)
+	}
 	if len(arguments) > 2 || len(arguments) > 0 && arguments[0] != "resume" && arguments[0] != "attach" {
 		return fmt.Errorf("usage: fen [attach [session-id]]")
 	}

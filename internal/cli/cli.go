@@ -30,6 +30,13 @@ import (
 	"path/filepath"
 )
 
+var (
+	dispatchShouldPassthrough = launcher.ShouldPassthrough
+	dispatchExecPassthrough   = launcher.ExecPassthrough
+	dispatchExecLocal         = launcher.ExecLocal
+	dispatchRunAgent          = runAgent
+)
+
 func Run(arguments []string, output io.Writer) error {
 	if len(arguments) == 0 || arguments[0] == "help" || arguments[0] == "--help" {
 		fmt.Fprintln(output, "Fennec by Runta\n\nUsage:\n  fennec serve [-addr 127.0.0.1:7420]  Open the local control surface\n  fennec agents                         Discover installed CLI agents\n  fennec prepare-runtime                Prepare shared runtime (token JSON on stdin)\n  fennec connector                      Start local SSH approval service\n\nCloud launches run through Herdr; local SSH execution requires Fennec approval by default.")
@@ -167,8 +174,8 @@ func Run(arguments []string, output io.Writer) error {
 			return err
 		}
 		shims := filepath.Join(home, ".local/share/fennec/shims")
-		if launcher.ShouldPassthrough(arguments[1], arguments[2:]) {
-			return launcher.ExecPassthrough(arguments[1], arguments[2:], shims)
+		if dispatchShouldPassthrough(arguments[1], arguments[2:]) {
+			return dispatchExecPassthrough(arguments[1], arguments[2:], shims)
 		}
 		if runningAsStable(home) {
 			return dispatchStable(home, arguments[1], arguments[2:])
@@ -180,13 +187,18 @@ func Run(arguments []string, output io.Writer) error {
 		cloud := enabled[arguments[1]] && !launcher.RunLocally()
 		local := launcher.LocalCommand(arguments[1], arguments[2:])
 		if cloud && !local && !launcher.LocalQuery(arguments[2:]) {
-			return runAgent(arguments[1:])
+			return dispatchRunAgent(arguments[1:])
 		}
-		err = launcher.ExecLocal(arguments[1], arguments[2:], filepath.Join(home, ".local/share/fennec/shims"))
-		if cloud && !local && errors.Is(err, launcher.ErrNotInstalled) {
-			// --version/--help run here only as a shortcut; with no CLI on
-			// this Mac they go to the cloud computer like any other run (FEN-27).
-			return runAgent(arguments[1:])
+		err = dispatchExecLocal(arguments[1], arguments[2:], shims)
+		if errors.Is(err, launcher.ErrNotInstalled) {
+			if cloud && !local {
+				// --version/--help run here only as a shortcut; with no CLI on
+				// this Mac they go to the cloud computer like any other run (FEN-27).
+				return dispatchRunAgent(arguments[1:])
+			}
+			if !enabled[arguments[1]] {
+				return fmt.Errorf("%s is set to run on This Mac, but it is not installed here. Switch it to Cloud in Fennec, or install it on this Mac.", arguments[1])
+			}
 		}
 		return err
 	case "dispatch-stable":
