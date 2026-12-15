@@ -1,9 +1,8 @@
 # Local agent shims: injection, management and removal
 
-Status: current behavior documented from source `36f0e85` (2026-11-18); the
-redesign below is approved in direction (decisions of 2026-11-18) and not
-implemented. Update the "Current mechanism"
-section when the code changes, and keep the incident record as dated evidence.
+Status: current behavior updated for the 2026-12-15 agent takeover redesign
+(decisions of 2026-12-15 supersede the 2026-11-18 `.zshenv` and entry-wrapper
+decisions and FEN-1405). Keep the incident record as dated evidence.
 
 ## Contract
 
@@ -17,30 +16,37 @@ agents or Codex Desktop changed.
 
 ## Current mechanism
 
-Three layers route a local command to the cloud computer:
+Local commands reach Fennec through opt-in shell integration or explicit
+`fen <agent>`, then pass through a shared dispatcher and consent gate:
 
-1. **PATH shims.** `launcher.InstallShims` writes one `#!/bin/sh` launcher per
-   supported agent into `~/.local/share/fennec/shims`, marked
-   `# Fennec managed launcher v1`. Each runs `fen dispatch-agent <agent>`.
-   `launcher.InstallShellIntegration` writes `~/.local/share/fennec/shell-init.sh`
-   and appends one marked block to `.zshrc` (or `$ZDOTDIR/.zshrc`), `.bashrc`
-   plus the bash login file, or `fish/conf.d/fennec.fish`. The script prepends
-   the shims directory to `PATH` once, when the shell starts. Touched files are
-   recorded in `shell-files.json`.
-2. **Entry wrappers.** `launcher.InstallEntry` replaces the agent's own
-   executable entry with a marked wrapper that runs
-   `fen dispatch-entry <agent> <original>`. For symlinks, the original link is
-   kept in a `<path>.fennec-original.json` sidecar; for regular executables,
-   the original binary is hard-linked beside the entry as
-   `.<name>.fennec-original` alongside `<path>.fennec-original.json`. The entry
-   is the first match in `agent.EntryPath`'s search list: the daemon's `PATH`,
-   then a fixed list (`~/.local/bin`, `~/.bun/bin`, `~/.npm-global/bin`,
-   `~/.volta/bin`, `/opt/homebrew/bin`, `/usr/local/bin`, nvm and fnm
-   installs). Entries accessed through a symlink outside `$HOME` (such as
-   `/usr/local/bin` or `/usr/bin`) and self-updating version stores are left
-   untouched and covered by per-user shims and shell integration instead.
-3. **Dispatch and passthrough.** All three interception layers (PATH shims via
-   `dispatch-agent`, entry wrappers via `dispatch-entry`, and shell functions /
+1. **Shell integration (shell functions and PATH shims).** Shell functions
+   (shipped since 0.5.3, `launcher.ShellIntegrationFor`, sourced from
+   `~/.local/share/fennec/shell-init.sh`) and `#!/bin/sh` launchers in
+   `~/.local/share/fennec/shims` (`# Fennec managed launcher v1`, running
+   `fen dispatch-agent <agent>`) are governed by the consent record
+   `~/.config/fennec/shell-integration.json` (`{version, enabled, agents,
+   source, decided_at, notice_pending}`, `source`: `install|cli|app|migrated`),
+   separate from run location. When enabled, it covers all supported agents.
+   Users decide once in `fen install` (`--yes` / `--no-takeover`, `[Y/n]`
+   default Yes), the app's Get started card (Yes default / Not now), or via
+   `fen shell-integration [status | on [--yes] | off]`. Targets per login
+   shell: zsh `$ZDOTDIR/.zshrc` or `~/.zshrc` (not `~/.zshenv`); bash
+   `~/.bashrc` plus the first existing of `.bash_profile`/`.bash_login`/`.profile`
+   (else `.bash_profile`); fish `$XDG_CONFIG_HOME/fish/conf.d/fennec.fish`
+   (default `~/.config`). `off` restores startup files byte for byte and
+   deletes files Fennec created empty. Read-only, other-user/root-owned, Nix
+   store, or chezmoi-managed (`~/.local/share/chezmoi`) files and unsupported
+   login shells are not modified; Fennec prints a snippet instead (for
+   unsupported shells, a `PATH` snippet and `or use fen <agent>`), and reminds
+   the user to reopen open terminals or `source` the file after enabling.
+   Existing users with Fennec's block or shims are migrated once as consented
+   (`source: "migrated"`, one-time app notice) with `takeover.json` untouched.
+2. **Explicit `fen <agent>`.** `fen <agent> [args]` (`claude`, `codex`,
+   `cursor-agent`, ...) uses the same `dispatch-agent` route as shims and
+   shell functions, regardless of shell integration. `fen agent` stays agent
+   login.
+3. **Dispatch and passthrough.** All entry paths (PATH shims via
+   `dispatch-agent`, and shell functions / `fen <agent>` /
    stable dispatcher via `dispatch-stable`) evaluate `launcher.ShouldPassthrough`
    before reading `takeover.json` or starting any cloud session (FEN-1222).
    Fennec takes over only interactive terminal sessions started by the user
@@ -49,9 +55,9 @@ Three layers route a local command to the cloud computer:
    `stdout`, `stderr`, environment, and exit code, skipping cloud sessions,
    consent, and any Fennec output:
    - **Escape hatch:** `FENNEC_PASSTHROUGH` is set to any truthy value
-     (non-empty and not `0` or `false`). Generated shims, entry wrappers, and
-     shell functions also short-circuit directly on `FENNEC_PASSTHROUGH`
-     without spawning `fen`.
+     (non-empty and not `0` or `false`). Generated shims and shell functions
+     also short-circuit directly on `FENNEC_PASSTHROUGH` without spawning
+     `fen`.
    - **Non-TTY stdio:** either `stdin` or `stdout` is not a terminal (pipes,
      files, JSON-RPC over stdio, redirected scripts, IDE/ADE subprocesses).
    - **Non-interactive subcommands or flags:** per-agent non-interactive modes
@@ -101,35 +107,38 @@ Three layers route a local command to the cloud computer:
      helpers, `sh -c` / `zsh -c` without `-i`, or a shell executing a script
      file). When parent inspection fails or is ambiguous, Fennec defaults to
      passthrough.
-   Otherwise, launchers read `~/.config/fennec/takeover.json`: a selected agent
-   is sent to the cloud broker; any other is `exec`ed locally with no message.
+   Otherwise, launchers read `~/.config/fennec/takeover.json` (run location):
+   a Cloud agent is sent to the cloud broker; a This Mac agent runs locally via
+   `ExecLocal` with no message (if not installed locally, Fennec prints
+   `<agent> is set to run on This Mac, but it is not installed here. Switch it
+   to Cloud in Fennec, or install it on this Mac.`).
    If the installed Fennec executable no longer exists, the launchers run the
    original agent and print
    `Fennec is no longer installed here. Running locally.`
-4. **Consent.** The first cloud launch of each agent from a terminal shows a
+4. **Consent.** The first cloud launch of each agent from a terminal (direct or
+   via `fen <agent>`) shows a
    panel before anything is created in the cloud (`internal/cli/cloud_consent.go`,
    FEN-1201): the agent will run on the cloud computer, keeps running while
    the Mac sleeps or is offline, and can be switched back in the menu bar
    (Agents, the agent, turn off Run in cloud). The title bar's badge says
    whose computer it is: Runta Cloud, or Self-hosted with the paired
-   server's host (FEN-1279). Continue records the agent in
+   server's host (FEN-1279). "Run in the cloud" records the agent in
    `~/.config/fennec/cloud-consent.json` and the panel does not return for it,
    also after switching to This Mac and back; raising `cloudConsentVersion`
-   shows it to everyone again. "Switch back to This Mac" calls `takeover.set`
-   like the menu bar and execs the local CLI (offered only when one is
-   installed); Esc, Ctrl-C or q exits with status 130. Launches whose stdin
+   shows it to everyone again. "Run on this Mac" calls `takeover.set` like
+   the menu bar (leaving shell integration intact) and execs the local CLI
+   (offered only when one is installed); Esc, Ctrl-C or q exits with status
+   130. Launches whose stdin
    or stdout is not a terminal skip it and record nothing. Terminals under 34
    columns or with `TERM=dumb` get a numbered prompt; `NO_COLOR` drops colors;
    a non-UTF-8 locale gets an ASCII box in English. Delete the agent from
    `cloud-consent.json` (or the file) to see it again.
 
-The shims, the shell block and the entry wrappers are installed in the launch
-broker's ready step (`internal/cli/launch_broker.go`), which runs only after
-the cloud computer's `shared_services_ready` event. The daemon retries a
-failed broker in the background and discards its error
-(`_ = serveLaunchBroker(...)` in `control_services.go`). `takeover.json` is
-written separately by `reconcileSelectionLocked`, so the UI can show an agent
-on the cloud computer while no terminal integration exists.
+Run location (`takeover.json`, `takeover.set`) and shell integration
+(`shell-integration.json`) are independent: changing run location or signing
+out never adds or removes rc blocks, shims, or functions, and the launch
+broker's ready step (`internal/cli/launch_broker.go`) only publishes run
+location (`PublishEnabled`).
 
 Codex Desktop (ChatGPT.app, `com.openai.codex`) uses a different mechanism.
 `chatgptBridge.enableLocked` serves a loopback WebSocket and runs
@@ -137,23 +146,42 @@ Codex Desktop (ChatGPT.app, `com.openai.codex`) uses a different mechanism.
 in the user's launchd domain, then restarts a running ChatGPT.app with
 `open -b com.openai.codex --env CODEX_APP_SERVER_WS_URL=...`. Bridge state is
 stored per account at `~/.config/fennec/users/<sha256(user id)>/chatgpt.json`
-(keyed by `runtime_id`). The variable is deliberately kept when the daemon
-stops and is removed only when the user moves Codex Desktop back to this Mac
-(`disableLocked`).
+(keyed by `runtime_id`). The variable is kept when the daemon stops and is
+cleared when Codex Desktop moves back to this Mac (`disableLocked`), on
+sign-out, or on uninstall (app and standalone `fen uninstall`) and removal
+cleanup (`launchctl unsetenv`; a running `ChatGPT.app` with the bridge URL is
+quit gracefully and reopened without it).
+
+### Legacy entry wrappers: migration and restore only
+
+Fennec never replaces an agent's executable. `InstallEntry`, the broker's
+entry loop, `entry_coverage` events, the daemon's entry repair queue,
+`PlanEntryReplacement`, and `install-entry` are removed. `dispatch-entry`
+remains only as a plain `exec` of the original so an unrestored legacy wrapper
+still runs the agent. At daemon start, every legacy wrapper found by
+`agent.ManagedEntryPaths` is restored once with `launcher.UninstallEntry`
+(symlink restored from the `.fennec-original.json` sidecar,
+`.<name>.fennec-original` moved back, sidecar removed). Failures stay in place
+and are written to `~/.config/fennec/diagnostics/legacy-entries.json`, which
+`fen doctor agents` reports as `legacy_entry_wrapper` (replacing
+`covered_by_entry`) and `fen doctor agents --fix` restores. Uninstall (app and
+standalone `fen uninstall`) and removal cleanup also restore legacy wrappers.
 
 ### Artifacts Fennec leaves on the Mac
 
 | Artifact | Written by | Removed by uninstall | Removed after Trash |
 | --- | --- | --- | --- |
-| Shims in `~/.local/share/fennec/shims` | broker ready | yes (data) | yes, while the daemon runs |
-| `shell-init.sh`, `shell-files.json` | broker ready | yes | yes, while the daemon runs |
-| Marked block in shell startup files | broker ready | yes | yes, while the daemon runs |
-| Entry wrapper and `.fennec-original.json` | broker ready or daemon repair | yes | yes, while the daemon runs |
+| Shims in `~/.local/share/fennec/shims` | `shell-integration on` / install consent / app consent | yes (data) | yes, while the daemon runs |
+| `shell-init.sh`, `shell-files.json`, `shell-created.json` | `shell-integration on` / install consent / app consent | yes | yes, while the daemon runs |
+| Marked block in shell startup files | `shell-integration on` / install consent / app consent | yes | yes, while the daemon runs |
+| `~/.config/fennec/shell-integration.json` | `shell-integration on/off` / install consent / app consent / migration | yes (data) | no |
+| `~/.config/fennec/notice-hooks.json` and per-agent hook files (`~/.claude/settings.json`, `~/.codex/hooks.json`, `~/.gemini/config/hooks.json`, `~/.pi/agent/extensions/fennec-notice.ts`) | `fen notice-hook on <agent>` (opt-in) | yes (restored or Fennec entry removed; empty created folders removed) | yes (removal cleanup) |
+| `~/.config/fennec/diagnostics/legacy-entries.json` | daemon startup migration (failed legacy wrapper restores only) | yes (data) | no (removed once no failures remain) |
 | `~/.config/fennec/takeover.json` and preferences | daemon | yes (data) | no |
 | `~/.config/fennec/cloud-consent.json` | first cloud launch | yes | yes, while the daemon runs |
 | `~/Library/LaunchAgents/com.runta.fennec.daemon.plist` | daemon install | yes | yes, while the daemon runs |
-| `CODEX_APP_SERVER_WS_URL` in launchd | ChatGPT bridge | **no** | **no** |
-| ChatGPT.app running with the bridge URL | ChatGPT bridge | **no** | **no** |
+| `CODEX_APP_SERVER_WS_URL` in launchd | ChatGPT bridge | yes (app and standalone `fen uninstall`) | yes (removal cleanup) |
+| ChatGPT.app running with the bridge URL | ChatGPT bridge | yes (quit gracefully and reopened without it) | yes (removal cleanup) |
 
 The Trash watcher (`internal/cli/trash_watch.go`) is part of the daemon. It
 polls every two seconds and acts after two consecutive observations that the
@@ -191,11 +219,11 @@ Findings:
 
 ## Environments the injection must handle
 
-Each row names what breaks in the current design.
+Each row names what broke in the pre-redesign (0.5.1) setup.
 
 ### Shell configuration
 
-| Environment | Effect today |
+| Environment | Pre-redesign effect |
 | --- | --- |
 | zsh with `ZDOTDIR` set in `~/.zshenv` | The daemon's environment lacks `ZDOTDIR`, so the block goes into `~/.zshrc`, which zsh never reads. Uninstall already asks the login shell (`setup.LocalShellDirectories`); install does not. |
 | bash (Terminal.app starts login shells), macOS bash 3.2 | Handled for `.bashrc` and one login file; syntax must stay 3.2-compatible. |
@@ -232,7 +260,7 @@ prompt. A prepend made once at startup is moved back or removed.
 
 ### Version and package managers
 
-| Manager | Effect today |
+| Manager | Pre-redesign effect |
 | --- | --- |
 | mise, volta, asdf, nodenv | Their shims are multiplexers (a link to the manager itself) and must never be wrapped. The real executable lives under a per-version install directory that the entry search does not include. |
 | fnm | Each shell gets its own multishell directory under `~/.local/state/fnm_multishells/<pid>/bin`; there is no stable path to wrap. |
@@ -242,19 +270,13 @@ prompt. A prepend made once at startup is moved back or removed.
 ### Agent self-updates
 
 Claude Code's native installer and Cursor's installer rewrite a
-`~/.local/bin/<agent>` symlink to `versions/<v>` on each update. `npm i -g` and
-`brew upgrade` reinstall the link. Each update silently replaces the entry
-wrapper; `ReconcileEntry` preserves the new link as an external change.
-
-Entries inside a `versions/` store (Claude Code's native installer, Cursor's
-installer) are not wrapped at all. Their updater installs each version beside
-the others and switches by repointing the entry symlink; a wrapper pinned the
-version found at installation, so Claude Code kept downloading versions it
-could not switch to, and removal restored the stale link beside newer ones,
-which Claude Code reported at every start (2026-11-18). Shell functions and
-shims cover these agents. An entry an earlier Fennec wrapped is handed back on
-the next reconcile, and every restore of such an entry points it at the newest
-installed version.
+`~/.local/bin/<agent>` symlink to `versions/<v>` on each update, and
+`npm i -g` and `brew upgrade` reinstall links. Earlier versions' wrappers
+pinned `versions/` entries at installation so updates could not switch and
+removal restored stale links (2026-11-18). Fennec no longer wraps any agent
+binary; shell functions and shims cover these agents, and
+`launcher.UninstallEntry` points any restored legacy `versions/` entry at the
+newest installed version.
 
 ### Permissions and system
 
@@ -266,28 +288,37 @@ and several accounts on one Mac.
 
 ### Principles
 
+- **Own directories only (Tier 0).** Fennec writes freely only inside its own
+  directories (`~/.local/share/fennec`, `~/.config/fennec`,
+  `~/Library/Application Support/com.runta.fennec`).
+- **Rc changes require consent (Tier 1).** Shared shell startup files are
+  modified only after explicit user consent, with marked blocks reversible
+  byte for byte (and created empty files deleted on off/removal). Read-only,
+  other-user, Nix, or chezmoi-managed files and unsupported shells are never
+  written; the user is given a snippet instead.
+- **Notice hooks use official extension points only (Tier 2 / 3a).** Hooks are
+  user-enabled per agent (default off), notice-only (fail-open, exit 0),
+  silent in Fennec-started sessions, and removed cleanly on off/logout/uninstall.
+- **Never replace another program's binary (no Tier 3 / 3b).** Fennec never
+  replaces, moves, diverts, or hard-links another program's executable.
 - Terminal coverage is a separate status from cloud readiness. A failure to
   write shell integration never fails the broker, the cloud handoff, or
   Codex Desktop.
 - Coverage is reported from verification, never inferred from a successful
   write.
-- Every change to a file Fennec does not own is recorded before it is made,
-  marked, and reversible byte-for-byte.
-- Configuration owned by another tool (nix, a dotfile manager, a read-only
-  file) is never written. The user is given the exact line to add to it.
 - The same plan executor serves explicit uninstall, Trash removal and
-  repair.
+  repair, leaving no leftovers (including `CODEX_APP_SERVER_WS_URL`).
 
 ### Stable dispatcher outside the bundle
 
-Today every shim and wrapper embeds the path of the installed `fen`, so moving
+Today every shim embeds the path of the installed `fen`, so moving
 the application, App Translocation, or an update to a different path breaks
 them, and they must be rewritten whenever the application changes.
 
 Install a small dispatcher and the cleanup executable in
 `~/Library/Application Support/com.runta.fennec/bin/`, outside the bundle and
 outside caches and temporary directories, so neither macOS nor cleaning tools
-remove them by accident. Shims, functions and wrappers call only this stable
+remove them by accident. Shims and functions call only this stable
 path. The dispatcher:
 
 - finds the current application through the path the daemon registered and
@@ -330,8 +361,12 @@ so updates never touch the user's files again. The sourced code must:
 
 ### Layers
 
-1. **Shell functions (primary, interactive shells).** Define a function per
-   enabled agent (see Decisions, 2026-12-15), for example
+Entry wrappers are no longer an active layer (see "Legacy entry wrappers:
+migration and restore only" above).
+
+1. **Shell functions (primary, interactive shells; shipped since 0.5.3).**
+   When shell integration is enabled, define a function for all supported
+   agents (see Decisions, 2026-12-15), for example
    `codex() { fennec_dispatch codex "$@"; }`, in zsh, bash and fish. A
    function takes precedence over any `PATH` entry, so per-prompt managers,
    later `PATH=` lines, hash caches and multiplexer shims do not affect it.
@@ -340,49 +375,56 @@ so updates never touch the user's files again. The sourced code must:
    application leaves a working shell. Do not define a function that an
    existing user alias or function already claims; report that agent as
    shadowed instead.
-2. **PATH shims (non-interactive and fallback).** Keep the shims directory.
-   For zsh, set `PATH` in `.zshenv` by default (decision of 2026-11-18). It is
-   intrusive, but every zsh reads it, including the non-interactive shells
-   that cloud agents and scripts use, so local tasks see the same commands as
-   the user's terminal. The `.zshenv` part only prepends the shims directory;
-   functions and hooks stay in the interactive file. Register a last-position prompt hook
+2. **PATH shims (fallback).** Keep the shims directory.
+   For zsh, write the marked block and `PATH` prepend to `~/.zshrc` or
+   `$ZDOTDIR/.zshrc`, not `~/.zshenv` (non-interactive invocations pass through
+   under `ShouldPassthrough` anyway). Register a last-position prompt hook
    (`precmd_functions`, the end of `PROMPT_COMMAND`, `fish_prompt`) that moves
    the shims directory back to the front, and on the first prompt redefines
    an agent function that a later plugin (an nvm lazy loader) replaced.
-3. **Entry wrappers (shells and tools that bypass both).** Resolve the agent
-   the way the user's interactive login shell does (`zsh -ilc 'whence -ap'`,
-   `bash -ilc 'type -ap'`, `fish -ilc 'type -a -p'`), and add mise, asdf,
-   volta, nodenv and nix-profile install directories. Wrap each real
-   installation, every installed version, never a multiplexer shim and never
-   a file inside `/nix/store`. Watch the install directories (FSEvents) and
-   wrap again after an agent or Node update replaces the link.
+3. **Explicit `fen <agent>`.** `fen <agent> [args]` uses the same
+   `dispatch-agent` route (passthrough first, then `takeover.json` run
+   location; `fen agent` stays agent login) without touching rc files.
 4. **Verification.** On setup, after each change, and periodically, start the
    user's login shell in a pseudo-terminal and resolve each selected agent
-   (`type`, `whence -v`). Report per agent: covered by function, shim or
-   wrapper; shadowed by an alias or function; not covered, with the reason
+   (`type`, `whence -v`). Report per agent: covered by function or shim;
+   shadowed by an alias or function; not covered, with the reason
    (`mise_precedes_shims`, `startup_file_read_only`,
    `startup_file_managed_by_nix`, `unsupported_shell`, `broker_not_ready`).
    The Agents tab shows uncovered agents with a repair action or the line to
    add, and onboarding tells the user to open a new terminal and restart any
    tmux server.
-5. **Agent-side notice (optional backstop).** Use Claude Code's
-   `SessionStart` hook and the equivalent Codex hook, when available, to print
-   one line when an agent set to the cloud computer starts locally.
-6. **Diagnosis.** `fen doctor agents` prints, per agent, the user's login
-   shell, the files read, the resolution chain (`type -a`, aliases,
-   functions), each layer's state and the reason it is not covered, with no
-   secrets, so a report needs one command instead of several screenshots.
+5. **Agent-side notice (opt-in backstop, 3a).**
+   `fen notice-hook on|off <agent> [--yes]` (default off, per agent) writes
+   through official extension points for
+   `claude` (`~/.claude/settings.json` `SessionStart`), `codex`
+   (`~/.codex/hooks.json` `SessionStart`; needs `[features] hooks` and a
+   one-time `/hooks` trust, Fennec does not edit `config.toml`), `agy`
+   (`~/.gemini/config/hooks.json` `SessionStart`), and `pi`
+   (`~/.pi/agent/extensions/fennec-notice.ts` `session_start`). Each runs
+   `fen notice-hook check <agent>` (fail-open, exit 0) and prints a notice only
+   when run location is Cloud and neither `FENNEC_MAC_RELAY` nor
+   `FENNEC_DISPATCHED` is set. Recorded in `~/.config/fennec/notice-hooks.json`;
+   off, uninstall, and logout restore files byte for byte (or remove only
+   Fennec's entry if edited since) and remove folders Fennec created if empty.
+6. **Diagnosis.** `fen doctor agents [--json] [--fix]` checks `PATH` order
+   (mise/asdf/volta/nvm before shims), rc block presence and read (`ZDOTDIR`),
+   shell support and rc writability (read-only, other user, Nix, chezmoi),
+   per-agent run location vs coverage, legacy wrappers (`legacy_entry_wrapper`),
+   and leftover `CODEX_APP_SERVER_WS_URL`, with no secrets. `--fix` only
+   restores legacy wrappers, re-adds a missing block/shim when consented, and
+   unsets an orphaned launchctl variable (idempotent).
 
 Installation targets are chosen from the user's real configuration: the login
 shell from `dscl . -read /Users/$USER UserShell`, and `ZDOTDIR` and
 `XDG_CONFIG_HOME` from that login shell (`setup.LocalShellDirectories`, already
 used by uninstall). A startup file is written only if it is a regular file the
 user owns, is writable, and is not a link into `/nix/store` or a known
-dotfile-manager source.
+dotfile-manager source (such as chezmoi under `~/.local/share/chezmoi`).
 
 ### Managed inventory
 
-Replace the scattered records (`shell-files.json`, the sidecars, the ChatGPT
+Replace the scattered records (`shell-files.json`, the ChatGPT
 preference) with one versioned manifest,
 `~/Library/Application Support/com.runta.fennec/integration.json`, written
 atomically before each change:
@@ -390,9 +432,6 @@ atomically before each change:
 - each startup-file block: path, exact inserted bytes and their hash, file
   mode and owner;
 - each shim and function file;
-- each entry wrapper: path, original link text and target, wrapper hash;
-  the `.fennec-original.json` sidecar stays beside the entry so it can be
-  restored without the manifest;
 - the launchd environment: name, value set, and the value present before
   Fennec set it (normally none);
 - whether ChatGPT.app was relaunched with the bridge URL;
@@ -400,12 +439,12 @@ atomically before each change:
 
 Installation is a reconcile, not a sequence of edits: compute the desired
 state, compare it with the manifest and the disk, and apply only the
-difference. It runs at daemon start, after a selection change, and on file
-events for the recorded startup files and agent install directories, with
-backoff. Block markers carry a version so later layouts migrate in place.
+difference. It runs when shell integration is enabled or disabled and at
+daemon start when consented (not on run-location changes). Block markers carry
+a version so later layouts migrate in place.
 
 At daemon start, reconcile the manifest with the disk. Repair drift Fennec
-caused. When the user has removed a block or wrapper themselves, record that
+caused. When the user has removed a block themselves, record that
 and show it rather than adding it again. Migrate existing installations by
 discovering current artifacts by their markers.
 
@@ -418,9 +457,10 @@ restores:
 
 - every startup file to its content without the Fennec block, leaving the
   user's other edits untouched;
-- every wrapped agent entry to its original link;
+- any remaining legacy wrapped agent entry to its original executable or link;
 - `PATH` resolution to what it was, by removing the shims, functions and
   `shell-init.sh`;
+- opt-in notice hooks (restoring files and removing empty Fennec-created dirs);
 - Codex Desktop to its local app-server: `CODEX_APP_SERVER_WS_URL` removed from
   launchd (or restored to the earlier value), and ChatGPT.app no longer running
   with the bridge URL;
@@ -471,14 +511,15 @@ content whose hash matches what Fennec wrote.
    `chatgpt.json`'s token.
 2. **Dispatch.** Remove `takeover.json` so any launcher that survives runs
    locally.
-3. **Entry wrappers.** Restore each original link (`launcher.UninstallEntry`)
-   when the entry still holds the recorded wrapper; otherwise leave it and log
+3. **Legacy entry wrappers.** Restore each original link (`launcher.UninstallEntry`)
+   when the entry still holds a legacy wrapper; otherwise leave it and log
    the reason.
 4. **Shell integration.** Remove the marked block from every recorded file
    with an atomic rewrite preserving mode and owner; keep a copy of the
    original in the manifest directory. Remove the function file,
-   `shell-init.sh` and Fennec-marked shims. Skip read-only files and record
-   them.
+   `shell-init.sh` and Fennec-marked shims, plus any opt-in notice hooks
+   tracked in `notice-hooks.json` (and empty Fennec-created folders). Skip
+   read-only files and record them.
 5. **launchd.** Boot out and remove the daemon plist when it points into the
    missing bundle.
 6. **Itself.** Remove the cleanup plist and executable last, after writing a
@@ -500,7 +541,8 @@ home, and assert what `type <agent>` resolves to:
 - a read-only startup file, a root-owned startup file, a link into a
   read-only store;
 - an alias to an absolute path, an existing user function;
-- an agent self-update that replaces the entry link.
+- daemon startup migration restoring legacy symlink/regular-file wrappers and
+  recording modified wrappers in `legacy-entries.json`.
 
 Removal scenarios, each asserting byte-for-byte restoration and the launchd
 environment:
@@ -513,7 +555,7 @@ environment:
 
 ## Implementation status
 
-Implemented (Fennec 0.5.3):
+Implemented (Fennec 0.5.3 and the 2026-12-15 takeover redesign):
 
 - The stable dispatcher (`launcher.RefreshStable`, `dispatch-stable`), refreshed
   from the installed application whenever terminal integration is reconciled.
@@ -522,75 +564,73 @@ Implemented (Fennec 0.5.3):
 - The relay marker `FENNEC_MAC_RELAY`, set by the local SSH server on every
   command the cloud computer runs, and `FENNEC_DISPATCHED`, set on an agent run
   locally so its subprocesses stay local.
-- Shell functions and the prompt hook for zsh, bash and fish
-  (`launcher.ShellIntegrationFor`), the zsh `.zshenv` PATH line, targets chosen
-  from the account's login shell and the login shell's `ZDOTDIR` and
-  `XDG_CONFIG_HOME`, and skipped files with a reason
-  (`launcher.InstallShellTargets`, `ShellFileUnwritable`).
-- Reconciliation independent of cloud readiness: at daemon start when wanted,
-  after a selection change, and from the broker's ready step, never failing
-  the broker. The result is written to
-  `~/.config/fennec/diagnostics/terminal-integration.json`.
-- `fen doctor agents [--json]`.
-- Unified passthrough rules across PATH shims, entry wrappers, shell functions,
+- Shell functions (shipped since 0.5.3) and the prompt hook for zsh, bash and
+  fish (`launcher.ShellIntegrationFor`), zsh block in `~/.zshrc` or
+  `$ZDOTDIR/.zshrc` (not `.zshenv`), targets from the login shell's `ZDOTDIR`
+  and `XDG_CONFIG_HOME`, and skipped-file reasons (`ShellFileUnwritable`,
+  including chezmoi).
+- Shell integration decoupled from run location and cloud readiness
+  (`shell-integration.json`, `fen shell-integration`, `fen install` consent,
+  Get started card, old-user migration, broker ready publishing run location
+  only); diagnostics at `~/.config/fennec/diagnostics/terminal-integration.json`.
+- Public `fen <agent> [args]` sharing `dispatch-agent` and first-run consent
+  ("Run in the cloud" / "Run on this Mac").
+- Entry wrapper installation removed; daemon startup migration restores legacy
+  wrappers (`launcher.UninstallEntry`) and logs failures to `legacy-entries.json`.
+- Opt-in notice hooks (`fen notice-hook on|off <agent> [--yes]`) for `claude`,
+  `codex`, `agy`, and `pi` (`~/.config/fennec/notice-hooks.json`).
+- `fen doctor agents [--json] [--fix]` checks and safe idempotent repairs.
+- Unified passthrough rules across PATH shims, shell functions, `fen <agent>`,
   and the stable dispatcher (`launcher.ShouldPassthrough`, `FENNEC_PASSTHROUGH`,
   non-TTY stdio, per-agent non-interactive subcommands/flags, and interactive
   parent-shell check; FEN-1222).
 - The cleanup agent and one removal sequence shared by the cleanup agent, the
-  daemon's Trash watcher and Uninstall, including Codex Desktop restoration.
-  Startup files Fennec created are removed when emptied.
+  daemon's Trash watcher, app uninstall, and standalone `fen uninstall`,
+  including Codex Desktop restoration, legacy wrapper restore, and notice-hook
+  cleanup. Startup files Fennec created are removed when emptied.
 
 Not yet implemented: the single manifest (existing records are still
-`shell-files.json`, the new `shell-created.json`, the entry sidecars and
-`~/.config/fennec/users/<sha256(user id)>/chatgpt.json`), recording an earlier `CODEX_APP_SERVER_WS_URL` value, entry
-discovery through the user's shell resolution and version-manager install
-directories, FSEvents-driven reconciliation, coverage in the Agents tab, and
-the agent-side notice.
+`shell-files.json`, `shell-created.json`, `shell-integration.json`,
+`notice-hooks.json`, and `~/.config/fennec/users/<sha256(user id)>/chatgpt.json`),
+recording an earlier `CODEX_APP_SERVER_WS_URL` value, FSEvents-driven
+reconciliation, coverage in the Agents tab, and notice hooks for agents beyond
+`claude`, `codex`, `agy`, and `pi`.
 
 ## Decisions, 2026-11-18
 
 - Cleanup restarts a running ChatGPT.app without the bridge variable.
   Restoring the user's environment on removal is required.
-- The zsh `PATH` entry is written to `.zshenv` by default, so the
-  non-interactive shells that cloud agents use for local tasks resolve the
-  same commands. The recursion rule keeps those sessions local.
+- Superseded: zsh `PATH` and shell integration go in `~/.zshrc` (or
+  `$ZDOTDIR/.zshrc`), not `~/.zshenv`; non-interactive shells pass through
+  under `ShouldPassthrough` anyway.
 - The dispatcher and cleanup executables live outside the bundle in
   `~/Library/Application Support/com.runta.fennec/bin/`.
 
-## Decisions, 2026-12-15 (FEN-1405)
+## Decisions, 2026-12-15 (takeover redesign; supersedes FEN-1405)
 
-The terminal integration follows the enabled agents (`takeover.json`), not the
-list of supported agents. A user who runs one agent in the cloud must not find
-ten commands going through Fennec.
+- **No binary replacement (3b removed).** Fennec never replaces another
+  program's executable; legacy wrappers are migration/restore only.
+- **Consent and official extension points.** Changing rc files requires
+  explicit consent; 3a notice hooks use only official extension points, are
+  user-enabled, notice-only, and clean up completely.
+- **Shell integration and run location are two independent settings.** This
+  supersedes FEN-1405 (where turning an agent's run location off removed its
+  shim, function, and entry wrapper, and turning the last agent off or signing
+  out withdrew shell integration):
 
-- **Per enabled agent.** `launcher.SyncShims` keeps a shim for `fen` and for
-  each enabled agent and removes the shims Fennec wrote for the others.
-  `launcher.ShellIntegrationFor` defines functions for the enabled agents
-  only; Cursor's `agent` alias exists only while Cursor is enabled. Entry
-  wrappers were already per enabled agent.
-- **Turning an agent off restores it.** The reconcile that follows the
-  selection change removes that agent's shim and function and restores its
-  wrapped entries (`launcher.UninstallEntry`). `type <agent>` in a new shell
-  shows the agent's own executable.
-- **Turning the last agent off withdraws the integration.**
-  `withdrawTerminalIntegration` (shared with removal) restores every entry,
-  removes the block from the startup files, removes the startup files Fennec
-  created, the initializers and the shims. The stable dispatcher and the
-  cleanup agent stay: the application is still installed. Signing out counts
-  as every agent off. `fen` leaves `PATH` with the shims, as before the first
-  agent was enabled; enabling an agent brings everything back.
-- **Earlier versions' leftovers.** Versions up to 0.5.64 installed all ten
-  shims and functions at once, some before any agent was enabled (FEN-1404).
-  The first reconcile after the update (daemon start) reduces them to the
-  enabled agents, or withdraws everything when none is enabled.
-- **Open shells.** A startup file is not read again, so the generated code
-  handles it: sourcing it again removes the functions of agents that are off
-  now, and the prompt hook, once the shims directory is gone, removes
-  Fennec's functions, its `PATH` entry and itself from the running shell. A
-  shell opened by a version before this one keeps its functions until it is
-  closed; they reach the dispatcher, which runs an agent that is off locally.
-- An unreadable `takeover.json` is not "every agent off": the reconcile
-  changes nothing and reports the error.
+| Setting | Shell integration (entry) | Run location (where it runs) |
+| --- | --- | --- |
+| Decides | Whether typing `<agent>` directly enters Fennec | Whether an agent runs on Cloud or This Mac |
+| Scope | All supported agents when enabled | Per agent (mix freely) |
+| Set via | `fen install` / Get started card, `fen shell-integration on\|off` | App UI (Cloud / This Mac), `fen takeover`, first-run consent ("Run in the cloud" / "Run on this Mac") |
+| Stored in | `~/.config/fennec/shell-integration.json` | `~/.config/fennec/takeover.json` (`takeover.set`) |
+| When off | Startup files untouched; use `fen <agent>` | Agent runs locally via `ExecLocal` |
+| Independence | Run-location changes and sign-out never add or remove rc blocks, shims, or functions | Both `<agent>` (when integrated) and `fen <agent>` follow the same run location |
+
+- **Existing users.** Users who already have Fennec's rc block or shims are
+  migrated once as consented (`source: "migrated"`, one-time app notice) with
+  `takeover.json` untouched; turning an agent to This Mac leaves its shim and
+  function in place and runs it locally via `ExecLocal`.
 
 ## Open questions
 
