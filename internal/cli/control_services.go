@@ -116,7 +116,7 @@ func newDaemonServices(home string, account *account.Manager, monitors ...*conne
 	if len(monitors) > 0 {
 		network = monitors[0]
 	}
-	return &daemonServices{network: network, home: home, account: account, integrationReconciler: reconcileTerminalIntegrationOnSelection}
+	return &daemonServices{network: network, home: home, account: account}
 }
 
 func (s *daemonServices) setFenbase(fb *fenbaseControl) {

@@ -2346,6 +2346,22 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             }
             return
         }
+        // Get started card: shell integration consent, status, and migration notice ack.
+        if action == "shell-integration-get" || action == "shell-integration-set:on" || action == "shell-integration-set:off" {
+            let epoch = accountEpoch
+            let method = action == "shell-integration-get" ? "shell_integration.get" : "shell_integration.set"
+            let params: [String:Any] = action == "shell-integration-get" ? [:] : ["enabled": action == "shell-integration-set:on", "source": "app"] as [String:Any]
+            control.call(method, params) { [weak self] result in
+                guard let self, self.accountEpoch == epoch else { return }
+                if case .success(let value) = result { self.render("renderShellIntegration", [value]) }
+                else { self.render("renderShellIntegration", [["error": true] as [String:Any]]) }
+            }
+            return
+        }
+        if action == "shell-integration-notice-ack" {
+            control.call("shell_integration.notice_ack") { _ in }
+            return
+        }
         if action.hasPrefix("get-started-terminal:") {
             // FEN-1316: "<agent>" or "<agent>:<attempt>", the click's random ID.
             let parts = action.dropFirst("get-started-terminal:".count).split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)

@@ -47,6 +47,12 @@
   // The agent step 2 is configuring.
   let pendingShown = null;
   let coverage = null; // last renderTerminalCoverage reply
+  let shellIntegration = null; // last renderShellIntegration reply
+  let shellIntegrationSaving = false;
+  let shellIntegrationDeclining = false;
+  let shellIntegrationDeclined = false;
+  let migrationNoticeDismissed = false;
+  let migrationNoticeAcked = false;
   let coverageAsked = 0;
   let coverageKey = '';
   let checking = false;
@@ -119,6 +125,7 @@
     if (!force && key === coverageKey && now - coverageAsked < 60_000) return;
     coverageKey = key; coverageAsked = now; checking = true;
     send(force ? 'terminal-coverage-force' : 'terminal-coverage');
+    send('shell-integration-get');
   }
 
   function step(n, title, done, current, body, showBody = current) {
@@ -418,7 +425,87 @@
     render();
   };
 
-  function stepTerminal(active) {
+  function ackMigrationNotice() {
+    if (migrationNoticeAcked) return;
+    migrationNoticeAcked = true;
+    send('shell-integration-notice-ack');
+  }
+
+  function appendShellIntegration(body, visible) {
+    const si = shellIntegration;
+    if (!si || si.error) return;
+    if (si.notice === 'migrated' && !migrationNoticeDismissed) {
+      const notice = el('div', 'gs-notice');
+      notice.setAttribute('role', 'status');
+      const text = el('p', 'gs-note', "[[i18n:ui.gs_shell_integration_migrated]]");
+      const dismiss = el('button', 'icon gs-notice-close', '×');
+      dismiss.type = 'button';
+      dismiss.setAttribute('aria-label', "[[i18n:ui.close]]");
+      dismiss.onclick = () => { migrationNoticeDismissed = true; ackMigrationNotice(); render(); };
+      notice.append(text, dismiss);
+      body.append(notice);
+      if (visible) ackMigrationNotice();
+    }
+    let skippedShown = false;
+    if (si.decided === false) {
+      const consent = el('div', 'gs-consent');
+      consent.append(
+        el('p', 'gs-consent-title', "[[i18n:ui.gs_shell_integration_title]]"),
+        el('p', 'gs-note', "[[i18n:ui.gs_shell_integration_body]]"),
+      );
+      if (Array.isArray(si.files) && si.files.length) {
+        const files = el('ul', 'gs-files');
+        for (const file of si.files) {
+          const item = el('li');
+          item.append(code(file));
+          files.append(item);
+        }
+        consent.append(files);
+      }
+      const skippedEntries = si.skipped && typeof si.skipped === 'object' ? Object.entries(si.skipped) : [];
+      if (skippedEntries.length) {
+        skippedShown = true;
+        consent.append(el('p', 'gs-note', "[[i18n:ui.gs_shell_integration_skipped]]"));
+        const skippedList = el('ul', 'gs-files');
+        for (const [path, reason] of skippedEntries) {
+          const item = el('li');
+          item.append(code(path));
+          if (reason) item.append(' (' + reason + ')');
+          skippedList.append(item);
+        }
+        consent.append(skippedList);
+      }
+      const actions = el('div', 'gs-links');
+      const yes = el('button', 'gs-primary', "[[i18n:ui.gs_shell_integration_yes]]");
+      yes.type = 'button';
+      yes.disabled = shellIntegrationSaving;
+      yes.onclick = () => { shellIntegrationSaving = true; shellIntegrationDeclining = false; render(); send('shell-integration-set:on'); };
+      const notNow = el('button', 'gs-fix', "[[i18n:ui.gs_shell_integration_not_now]]");
+      notNow.type = 'button';
+      notNow.disabled = shellIntegrationSaving;
+      notNow.onclick = () => { shellIntegrationSaving = true; shellIntegrationDeclining = true; render(); send('shell-integration-set:off'); };
+      actions.append(yes, notNow);
+      consent.append(actions);
+      body.append(consent);
+    } else if (shellIntegrationDeclined && !si.enabled) {
+      const declined = el('p', 'gs-note', "[[i18n:ui.gs_shell_integration_declined]]");
+      declined.setAttribute('role', 'status');
+      body.append(declined);
+    }
+    if (si.enabled && si.reopen_hint) {
+      const hint = el('p', 'gs-note gs-reopen-hint', si.reopen_hint);
+      hint.setAttribute('role', 'status');
+      body.append(hint);
+    }
+    if ((si.supported === false || si.snippet) && si.snippet) {
+      if (!skippedShown) body.append(el('p', 'gs-note', "[[i18n:ui.gs_shell_integration_snippet]]"));
+      const line = el('div', 'gs-command');
+      line.append(code(si.snippet), copyButton(si.snippet));
+      body.append(line);
+    }
+  }
+
+  function stepTerminal(active, visible) {
     const body = el('div', 'gs-body');
     const preferred = active[0];
     if (preferred) {
@@ -437,6 +524,7 @@
         body.append(status);
       }
     }
+    appendShellIntegration(body, visible);
     if (checking && !coverage) { body.append(el('p', 'gs-note gs-checking', "[[i18n:ui.gs_checking_terminal]]")); return body; }
     if (!coverage || coverage.error) return body;
     let snippetNeeded = false;
@@ -479,6 +567,12 @@
       enableResult = null;
       clearTimeout(terminalAnimation);
       terminalLaunch = {agent:'', state:'', text:''};
+      shellIntegration = null;
+      shellIntegrationSaving = false;
+      shellIntegrationDeclining = false;
+      shellIntegrationDeclined = false;
+      migrationNoticeDismissed = false;
+      migrationNoticeAcked = false;
       autoExpandedStep2 = false;
       reportedSteps.clear();
       for (const name of Object.keys(lastTrue)) delete lastTrue[name];
@@ -564,8 +658,14 @@
     // (checked_at) or a re-check behind a shown result changes nothing.
     const coverageShown = !coverage ? null : coverage.error ? 'error'
       : [active.map(a => coverage.agents?.[a.id]?.coverage || ''), coverage.snippet || ''];
+    const shellIntegrationShown = !shellIntegration ? null : shellIntegration.error ? 'error' : [
+      !!shellIntegration.decided, !!shellIntegration.enabled, shellIntegration.supported !== false,
+      shellIntegration.files || [], shellIntegration.skipped || null,
+      shellIntegration.snippet || '', shellIntegration.reopen_hint || '',
+      shellIntegration.notice || '', shellIntegrationSaving, shellIntegrationDeclined, migrationNoticeDismissed,
+    ];
     const key = JSON.stringify({
-      terminalLaunch: [terminalLaunch.agent, terminalLaunch.state], ready, doneCount, waiting, failed, waitExpired, stage: waiting === 'cloud' || waiting === 'configuration' ? stage : '', prepStatus: waiting === 'cloud' ? preparationStatus : '', prepFailure: waiting === 'cloud' ? preparationFailureStep : '', queuedAgent, year: window.isAgentsWrappedAvailable?.() === true, finishing: !!finishing, checking: checking && !coverage, fixing, coverage: coverageShown,
+      terminalLaunch: [terminalLaunch.agent, terminalLaunch.state], ready, doneCount, waiting, failed, waitExpired, stage: waiting === 'cloud' || waiting === 'configuration' ? stage : '', prepStatus: waiting === 'cloud' ? preparationStatus : '', prepFailure: waiting === 'cloud' ? preparationFailureStep : '', queuedAgent, year: window.isAgentsWrappedAvailable?.() === true, finishing: !!finishing, checking: checking && !coverage, fixing, coverage: coverageShown, shellIntegration: shellIntegrationShown,
       active: active.map(a => a.id),
       changing: takeoverChanging, known: selectionKnown, noModels: !!window.cloudModelsMissing?.(),
       agents: candidates().map(a => [a.id, a.name, a.icon, takeoverAgents.has(a.id), routeResults.get(a.id)?.status || '']),
@@ -597,7 +697,7 @@
     steps.append(
       step(1, ready ? "[[i18n:ui.gs_cloud_ready]]" : "[[i18n:ui.preparing_cloud_computer]]", ready, !ready, prep),
       step2Row,
-      step(3, active[0] ? translate("[[i18n:ui.gs_start_agent_from_terminal]]").replace('{agent}', active[0].name.split(' / ')[0].replace(/ CLI$/, '')) : "[[i18n:ui.gs_start_from_terminal]]", started, running && !started, stepTerminal(active)),
+      step(3, active[0] ? translate("[[i18n:ui.gs_start_agent_from_terminal]]").replace('{agent}', active[0].name.split(' / ')[0].replace(/ CLI$/, '')) : "[[i18n:ui.gs_start_from_terminal]]", started, running && !started, stepTerminal(active, running && !started)),
     );
     card.append(head, progress, steps);
     if (doneCount === 3) card.append(el('p', 'gs-finished', "[[i18n:ui.gs_detach_hint]]"));
@@ -646,6 +746,7 @@
       delete saving.get_started_done; delete saving.get_started_hidden;
       for (const name of Object.keys(lastTrue)) delete lastTrue[name];
       lastActive = []; enableResult = null; queuedAgent = ''; preparationStatus = ''; preparationFailureStep = ''; autoExpandedStep2 = false; reportedSteps.clear();
+      shellIntegration = null; shellIntegrationSaving = false; shellIntegrationDeclining = false; shellIntegrationDeclined = false; migrationNoticeDismissed = false; migrationNoticeAcked = false;
       if (finishing) { clearTimeout(finishing); finishing = null; }
       shown = '';
     }
@@ -662,6 +763,21 @@
   window.renderTerminalCoverage = value => {
     checking = false; fixing = false;
     coverage = value || { error: true };
+    render();
+  };
+  window.renderShellIntegration = value => {
+    shellIntegrationSaving = false;
+    if (!value || value.error) {
+      shellIntegrationDeclining = false;
+      shellIntegration = { error: true };
+      render();
+      return;
+    }
+    if (typeof value.decided !== 'boolean') return;
+    shellIntegration = value;
+    if (shellIntegrationDeclining && value.decided && !value.enabled) shellIntegrationDeclined = true;
+    else if (value.enabled) shellIntegrationDeclined = false;
+    shellIntegrationDeclining = false;
     render();
   };
 })();

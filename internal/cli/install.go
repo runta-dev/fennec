@@ -23,11 +23,16 @@ func installCommand(args []string, output io.Writer) error {
 	installed := flags.String("installed-application", "", "Verify a known installed copy (inspection only)")
 	ejectSource := flags.String("eject-source", "", "Best-effort cleanup after installation")
 	installerPID := flags.Int("installer-pid", 0, "Installer process to wait for before cleanup")
+	yes := flags.Bool("yes", false, "Enable shell integration without asking")
+	noTakeover := flags.Bool("no-takeover", false, "Do not modify shell configuration")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
 	if flags.NArg() != 0 {
 		return fmt.Errorf("unexpected install arguments")
+	}
+	if *yes && *noTakeover {
+		return fmt.Errorf("cannot combine --yes and --no-takeover")
 	}
 	if *ejectSource != "" {
 		if runtime.GOOS == "darwin" && !*check && !*replace && *destination == "" && *installed == "" {
@@ -80,5 +85,12 @@ func installCommand(args []string, output io.Writer) error {
 		_ = json.NewEncoder(output).Encode(map[string]string{"error": code, "backup": result.Backup})
 		return err
 	}
-	return json.NewEncoder(output).Encode(result)
+	if err := json.NewEncoder(output).Encode(result); err != nil {
+		return err
+	}
+	installedExe := executable
+	if result.Application != "" {
+		installedExe = filepath.Join(result.Application, "Contents/MacOS/fen")
+	}
+	return installShellIntegrationConsent(ctx, home, installedExe, os.Stdin, output, isTerminal(os.Stdin) && isTerminal(os.Stdout), *yes, *noTakeover)
 }

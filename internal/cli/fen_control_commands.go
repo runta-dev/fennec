@@ -413,7 +413,8 @@ Usage: fen [attach [session-id]]
   fen attach --fenbase [--after sequence] [--json] <session-id>  (FENBASE_URI)
   fen --version
   fen start
-  fen install [--check] [--replace] [--destination <app-path>]
+  fen install [--check] [--replace] [--destination <app-path>] [--yes | --no-takeover]
+  fen shell-integration [status | on [--yes] | off]  (manage shell startup integration for agent commands)
   fen uninstall [--dry-run] [--yes] [--purge] [--delete-cloud]  (keeps ~/.config/fennec unless --purge)
   fen update [status | check | auto [on|off]]
   fen telemetry [status|on|off]

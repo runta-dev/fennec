@@ -16,11 +16,11 @@ with tempfile.TemporaryDirectory(prefix='fn-broker-',dir='/tmp') as d:
   process.stdin.write(json.dumps({'token':'unused-test-token','runtime_id':'test-runtime','device':'aabbccdd','socket':str(sock),'agents':['claude'],'selected':['claude','opencode'],'roots':[],'auto_projects':True})+'\n');process.stdin.flush()
   assert events.get(timeout=10)=={'type':'broker_ready'}
   assert sock.exists() and entry.is_symlink() and entry.resolve()==real.resolve()
-  assert 'Fennec CLI integration' in (home/'.bashrc').read_text()
+  assert not (home/'.bashrc').exists()  # broker ready no longer touches shell startup files
   assert json.loads((home/'.config/fennec/takeover.json').read_text())['agents']==['claude','opencode']
   process.stdin.close();process.wait(timeout=10)
   assert process.returncode==0,process.stderr.read()
   assert not sock.exists()
-  print('PASS broker leaves the agent executable alone, installs shell integration, preserves selections, reports ready and closes on EOF')
+  print('PASS broker leaves the agent executable alone, leaves shell startup files alone, preserves selections, reports ready and closes on EOF')
  finally:
   if process.poll() is None:process.kill();process.wait()

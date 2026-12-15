@@ -30,13 +30,12 @@ func refreshInstalledLaunchers(home, executable string) error {
 
 func refreshManagedLaunchers(home, executable, searchPath string) error {
 	failures := []error{}
-	// Only the enabled agents keep a shim. With none there is nothing to
-	// refresh: the reconcile that follows startup takes the integration away.
-	enabled, err := launcher.EnabledAgents(filepath.Join(home, ".config/fennec/takeover.json"))
+	// Shims follow the shell integration consent record, not run location.
+	record, decided, err := launcher.ReadShellIntegration(home)
 	if err != nil {
 		failures = append(failures, err)
-	} else if len(enabled) > 0 {
-		if err := launcher.SyncShims(filepath.Join(home, ".local/share/fennec/shims"), executable, enabled, searchPath); err != nil {
+	} else if decided && record.Enabled {
+		if err := launcher.SyncShims(filepath.Join(home, ".local/share/fennec/shims"), executable, record.AgentMap(), searchPath); err != nil {
 			failures = append(failures, err)
 		}
 	}

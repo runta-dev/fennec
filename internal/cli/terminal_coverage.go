@@ -135,5 +135,30 @@ func (s *daemonServices) terminalCoverageHandlers() map[string]control.Handler {
 			reconcileTerminalIntegration(step, s.home, executable)
 			return terminalCoverage(ctx, s.home, agentsOf(raw), true), nil
 		},
+		"shell_integration.get": func(ctx context.Context, _ json.RawMessage) (any, error) {
+			return getShellIntegration(ctx, s.home)
+		},
+		"shell_integration.set": func(ctx context.Context, raw json.RawMessage) (any, error) {
+			var params struct {
+				Enabled *bool  `json:"enabled"`
+				Source  string `json:"source"`
+			}
+			if json.Unmarshal(raw, &params) != nil || params.Enabled == nil || !validShellIntegrationSource(params.Source) {
+				return nil, &control.Fault{Code: "invalid_params", Message: "Explicit enabled boolean and valid source (app, cli, install) required"}
+			}
+			executable, err := os.Executable()
+			if err != nil {
+				return nil, err
+			}
+			step, cancel := context.WithTimeout(ctx, 2*time.Minute)
+			defer cancel()
+			return setShellIntegration(step, s.home, executable, *params.Enabled, params.Source)
+		},
+		"shell_integration.notice_ack": func(_ context.Context, _ json.RawMessage) (any, error) {
+			if err := ackShellIntegrationNotice(s.home); err != nil {
+				return nil, err
+			}
+			return map[string]any{}, nil
+		},
 	}
 }

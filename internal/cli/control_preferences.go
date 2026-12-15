@@ -12,7 +12,6 @@ import (
 	"fennec/internal/setup"
 	"fennec/internal/sshcarrier"
 	"fennec/internal/telemetry"
-	"os"
 	"path/filepath"
 	"runtime"
 	"time"
@@ -84,11 +83,6 @@ func (s *daemonServices) handlers(controller *controlplane.Controller) map[strin
 			defer s.mu.Unlock()
 			if err := launcher.PublishEnabled(filepath.Join(s.home, ".config/fennec/takeover.json"), nil); err != nil {
 				return nil, err
-			}
-			// Signed out, no agent runs in the cloud: the terminal is the
-			// user's again until they sign in and the selection returns.
-			if executable, err := os.Executable(); err == nil && s.integrationReconciler != nil {
-				s.integrationReconciler(s.home, executable, "")
 			}
 			return s.account.Snapshot(), nil
 		},

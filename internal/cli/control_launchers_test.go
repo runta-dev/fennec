@@ -66,12 +66,12 @@ func TestOfflineLauncherRefreshMigratesOldPathsAndPreservesCustomFiles(t *testin
 	if err := launcher.InstallShims(shims, old, bin); err != nil {
 		t.Fatal(err)
 	}
-	// Shims are refreshed for the agents that run in the cloud.
-	var all []string
-	for id := range launcher.Supported {
-		all = append(all, id)
-	}
-	if err := launcher.PublishEnabled(filepath.Join(home, ".config/fennec/takeover.json"), all); err != nil {
+	// Shims are refreshed for the agents covered by the shell integration record.
+	if err := launcher.WriteShellIntegration(home, launcher.ShellIntegrationRecord{
+		Enabled: true,
+		Agents:  launcher.AllSupportedAgents(),
+		Source:  "cli",
+	}); err != nil {
 		t.Fatal(err)
 	}
 	custom := filepath.Join(shims, "pi")
@@ -121,7 +121,11 @@ func TestStartupLauncherRefreshDropsShimsOfAgentsThatAreOff(t *testing.T) {
 	if err := launcher.InstallShims(shims, current, ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := launcher.PublishEnabled(filepath.Join(home, ".config/fennec/takeover.json"), []string{"codex"}); err != nil {
+	if err := launcher.WriteShellIntegration(home, launcher.ShellIntegrationRecord{
+		Enabled: true,
+		Agents:  []string{"codex"},
+		Source:  "cli",
+	}); err != nil {
 		t.Fatal(err)
 	}
 	if err := refreshManagedLaunchers(home, current, ""); err != nil {

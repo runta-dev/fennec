@@ -44,10 +44,10 @@ func terminalIntegrationPath(home string) string {
 }
 
 // terminalIntegrationWanted reports whether there is terminal integration to
-// reconcile: an agent runs in the cloud, or Fennec's shell integration or
-// shims are on disk. With no agent on, the reconcile takes them away.
+// reconcile: shell integration is enabled in the consent record, or Fennec's
+// shell startup files or shims are still on disk.
 func terminalIntegrationWanted(home string) bool {
-	if enabled, err := launcher.EnabledAgents(filepath.Join(home, ".config/fennec/takeover.json")); err == nil && len(enabled) > 0 {
+	if record, decided, err := launcher.ReadShellIntegration(home); err == nil && decided && record.Enabled {
 		return true
 	}
 	if len(launcher.RecordedShellFiles(home)) > 0 {
@@ -59,18 +59,14 @@ func terminalIntegrationWanted(home string) bool {
 	return false
 }
 
-// terminalIntegrationDue reports whether the broker reconciles the terminal
-// integration: once an agent is taken over, to keep an installed one current,
-// or to take it away after the last agent was turned off. Preparing a cloud
-// computer alone leaves the shell startup files and PATH as they are; turning
-// takeover on later reconciles them (reconcileTerminalIntegrationOnSelection).
-func terminalIntegrationDue(home string, selection []string) bool {
-	return len(selection) > 0 || terminalIntegrationWanted(home)
-}
+var loginShellOverride func(context.Context) string
 
 // loginShell is the account's login shell, not the daemon's SHELL: a GUI
 // LaunchAgent's environment does not carry the user's shell.
 func loginShell(ctx context.Context) string {
+	if loginShellOverride != nil {
+		return loginShellOverride(ctx)
+	}
 	if runtime.GOOS == "darwin" {
 		if u, err := user.Current(); err == nil {
 			step, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -95,20 +91,6 @@ func loginShell(ctx context.Context) string {
 var terminalReconcile struct {
 	sync.Mutex
 	running, again bool
-	selection      string
-}
-
-// reconcileTerminalIntegrationOnSelection reconciles when the selected agents
-// change; selection events repeat with every runtime event. An empty selection
-// reconciles only what is installed: there is nothing to take away otherwise.
-func reconcileTerminalIntegrationOnSelection(home, executable, selection string) {
-	terminalReconcile.Lock()
-	changed := terminalReconcile.selection != selection
-	terminalReconcile.selection = selection
-	terminalReconcile.Unlock()
-	if changed && (selection != "" || terminalIntegrationWanted(home)) {
-		reconcileTerminalIntegrationSoon(home, executable)
-	}
 }
 
 // reconcileTerminalIntegrationSoon runs one reconcile in the background,
@@ -139,27 +121,35 @@ func reconcileTerminalIntegrationSoon(home, executable string) {
 	}()
 }
 
-// reconcileTerminalIntegration installs the stable dispatcher, the cleanup
-// agent and, for the enabled agents only, the shims, the shell functions and
-// the entry wrappers. An agent that is off gets its own entry back, and with
-// every agent off the whole integration is taken away, which also clears what
-// earlier versions installed for all agents at once (FEN-1405). Nothing here
-// fails the cloud handoff: every failure is recorded in the report instead.
+// reconcileTerminalIntegration reconciles Fennec's shell integration (shims,
+// shell functions, and startup file block) according to the shell integration
+// consent record. When not decided, nothing is installed; when disabled, the
+// integration is withdrawn. Nothing here fails the cloud handoff: every
+// failure is recorded in the report instead.
 func reconcileTerminalIntegration(ctx context.Context, home, executable string) terminalIntegrationReport {
 	report := terminalIntegrationReport{At: time.Now().UTC(), Dispatcher: executable, Entries: map[string]string{}}
-	enabled, err := launcher.EnabledAgents(filepath.Join(home, ".config/fennec/takeover.json"))
+	record, decided, err := launcher.ReadShellIntegration(home)
 	if err != nil {
-		// An unreadable selection is not "every agent off": keep what is there.
-		report.Shims = "takeover configuration: " + err.Error()
+		// An unreadable consent record is not "disabled": keep what is there.
+		report.Shims = "shell integration configuration: " + err.Error()
 		_ = writePublicJSON(terminalIntegrationPath(home), report)
 		return report
 	}
-	if len(enabled) == 0 {
+	if !decided {
+		return report
+	}
+	if !record.Enabled {
 		report.Withdrawn = true
 		report.Shell.Skipped = map[string]string{}
 		for _, path := range withdrawTerminalIntegration(ctx, home, agent.ManagedEntryPaths(home), func(line string) { report.Preserved = append(report.Preserved, line) }) {
 			report.Shell.Skipped[path] = "block_not_removed"
 		}
+		_ = writePublicJSON(terminalIntegrationPath(home), report)
+		return report
+	}
+	enabled := record.AgentMap()
+	if shell := loginShell(ctx); !launcher.SupportedShell(shell) {
+		report.Shell = launcher.ShellReport{Shell: filepath.Base(shell), Skipped: map[string]string{}, Error: "unsupported login shell " + filepath.Base(shell)}
 		_ = writePublicJSON(terminalIntegrationPath(home), report)
 		return report
 	}

@@ -13,6 +13,7 @@ import (
 	"fennec/internal/control"
 	"fennec/internal/controlplane"
 	"fennec/internal/installation"
+	"fennec/internal/launcher"
 	"fennec/internal/launchprofile"
 	"fennec/internal/runta"
 	"fennec/internal/sandbox"
@@ -125,6 +126,7 @@ func serveControl(arguments []string) error {
 	// cannot create duplicate system authorization prompts.
 	return control.ServeWithDrain(ctx, draining, socket, controller.Handlers(), func() {
 		installComputerServer(ctx, services)
+		_, _ = launcher.MigrateShellIntegration(home)
 		if err := refreshInstalledLaunchers(home, executable); err != nil {
 			_ = writePublicJSON(filepath.Join(home, ".config/fennec/diagnostics/launchers.json"), map[string]string{"error": err.Error()})
 		}
