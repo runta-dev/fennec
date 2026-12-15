@@ -129,10 +129,13 @@ func TestQuitMenuTranslationsAndSwiftWiring(t *testing.T) {
 		t.Fatal(err)
 	}
 	for key, wantEN := range map[string]string{
-		"ui.close_keep_background":      "Close window and menu bar (keep running in background)",
-		"ui.quit_stop_services":         "Quit and stop Fennec services",
-		"ui.quit_stop_services_tooltip": "Stops the Fennec background service; local terminals keep running",
+		"ui.quit_stop_services":         "Quit Fennec",
+		"ui.quit_stop_services_tooltip": "Stops Fennec services; local sessions keep running",
 		"ui.quit_stop_services_failed":  "Could not stop Fennec services; they are still running, try again",
+		"ui.quit_confirm_title":         "{n} sessions are still running",
+		"ui.quit_confirm_title_one":     "1 session is still running",
+		"ui.quit_confirm_body":          "Quitting won't stop them, but until Fennec starts again, requests that need your approval on this Mac are denied right away and you won't get progress notifications",
+		"ui.quit_confirm_more":          "+{n} more",
 	} {
 		row := catalog.Messages[key]
 		if row["en-US"] != wantEN {
@@ -153,11 +156,12 @@ func TestQuitMenuTranslationsAndSwiftWiring(t *testing.T) {
 		t.Fatal("native/macos/Fennec.swift must not contain CJK characters")
 	}
 	for _, want := range []string{
-		`L10n.text("ui.close_keep_background", language: nativeLanguage)`,
 		`L10n.text("ui.quit_stop_services", language: nativeLanguage)`,
 		`L10n.text("ui.quit_stop_services_tooltip", language: nativeLanguage)`,
 		`L10n.text("ui.quit_stop_services_failed", language: nativeLanguage)`,
 		`task.arguments = ["daemon", "stop"]`,
+		`control.call("app.quit_check"`,
+		`cancel.keyEquivalent = "\r"`,
 		`case "quit": quitApp()`,
 		`case "quit-stop-services": quitAndStopServices()`,
 	} {
@@ -165,8 +169,8 @@ func TestQuitMenuTranslationsAndSwiftWiring(t *testing.T) {
 			t.Errorf("native/macos/Fennec.swift missing %q", want)
 		}
 	}
-	if strings.Contains(swift, `("Exit", #selector(quitApp))`) {
-		t.Error("native/macos/Fennec.swift still has hard-coded Exit menu item")
+	if strings.Contains(swift, `("Exit", #selector(quitApp))`) || strings.Contains(swift, "ui.close_keep_background") {
+		t.Error("the menu must offer only Restart and Quit Fennec")
 	}
 	if idx := strings.Index(swift, "private func stopServicesFailed()"); idx < 0 || strings.Index(swift[idx:], "}") < 0 || strings.Contains(swift[idx:idx+strings.Index(swift[idx:], "}")], "NSApp.terminate") {
 		t.Error("stopServicesFailed must exist and must not terminate the app")

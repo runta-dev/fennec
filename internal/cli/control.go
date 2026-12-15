@@ -284,6 +284,7 @@ func registerControlApplication(ctx context.Context, services *daemonServices, e
 	for name, handler := range services.hookHandlers() {
 		controller.Additional[name] = handler
 	}
+	controller.Additional["app.quit_check"] = services.quitCheckHandler
 	for name, handler := range newArchiveControl(services).handlers() {
 		controller.Additional[name] = handler
 	}

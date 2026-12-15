@@ -453,7 +453,6 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             }
             let items: [(String, Selector, String?)] = [
                 ("Restart", #selector(restartApp), nil),
-                (L10n.text("ui.close_keep_background", language: nativeLanguage), #selector(quitApp), nil),
                 (L10n.text("ui.quit_stop_services", language: nativeLanguage), #selector(quitAndStopServices), L10n.text("ui.quit_stop_services_tooltip", language: nativeLanguage))
             ]
             for (title, action, toolTip) in items {
@@ -590,6 +589,40 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     @objc private func quitAndStopServices() {
         guard !stopServicesPending, !restartPending, !installationPending else { return }
         stopServicesPending = true
+        guard controlReady else { stopServicesAndQuit(); return }
+        // The daemon decides (app.quit_check): ask only while local sessions run.
+        control.call("app.quit_check", timeout: 5) { [weak self] result in
+            guard let self else { return }
+            if case .success(let value) = result, let check = value as? [String: Any],
+               let running = check["running"] as? Int, running > 0, !self.confirmQuit(check, running: running) {
+                self.stopServicesPending = false
+                return
+            }
+            self.stopServicesAndQuit()
+        }
+    }
+
+    private func confirmQuit(_ check: [String: Any], running: Int) -> Bool {
+        var lines = ((check["sessions"] as? [[String: Any]]) ?? []).map { session -> String in
+            let name = session["name"] as? String ?? ""
+            let agent = session["agent"] as? String ?? ""
+            return agent.isEmpty ? name : name + " (" + agent + ")"
+        }
+        if let more = check["more"] as? Int, more > 0 {
+            lines.append(L10n.text("ui.quit_confirm_more", language: nativeLanguage).replacingOccurrences(of: "{n}", with: String(more)))
+        }
+        let alert = NSAlert()
+        alert.messageText = running == 1 ? L10n.text("ui.quit_confirm_title_one", language: nativeLanguage) : L10n.text("ui.quit_confirm_title", language: nativeLanguage).replacingOccurrences(of: "{n}", with: String(running))
+        alert.informativeText = L10n.text("ui.quit_confirm_body", language: nativeLanguage) + "\n\n" + lines.joined(separator: "\n")
+        let quit = alert.addButton(withTitle: L10n.text("ui.quit", language: nativeLanguage))
+        let cancel = alert.addButton(withTitle: L10n.text("ui.cancel", language: nativeLanguage))
+        quit.keyEquivalent = ""
+        cancel.keyEquivalent = "\r"
+        NSApp.activate(ignoringOtherApps: true)
+        return alert.runModal() == .alertFirstButtonReturn
+    }
+
+    private func stopServicesAndQuit() {
         let task = Process()
         task.executableURL = URL(fileURLWithPath: installedApplicationPath).appendingPathComponent("Contents/MacOS/fen")
         task.arguments = ["daemon", "stop"]
