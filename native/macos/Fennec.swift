@@ -451,14 +451,9 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
                 menu.addItem(open)
                 menu.addItem(.separator())
             }
-            let items: [(String, Selector, String?)] = [
-                ("Restart", #selector(restartApp), nil),
-                (L10n.text("ui.quit_stop_services", language: nativeLanguage), #selector(quitAndStopServices), L10n.text("ui.quit_stop_services_tooltip", language: nativeLanguage))
-            ]
-            for (title, action, toolTip) in items {
+            for (title, action) in [("Restart", #selector(restartApp)), (L10n.text("ui.quit_stop_services", language: nativeLanguage), #selector(quitAndStopServices))] {
                 let entry = NSMenuItem(title: title, action: action, keyEquivalent: "")
                 entry.target = self
-                entry.toolTip = toolTip
                 menu.addItem(entry)
             }
             if let button = item.button {

@@ -129,13 +129,12 @@ func TestQuitMenuTranslationsAndSwiftWiring(t *testing.T) {
 		t.Fatal(err)
 	}
 	for key, wantEN := range map[string]string{
-		"ui.quit_stop_services":         "Quit Fennec",
-		"ui.quit_stop_services_tooltip": "Stops Fennec services; local sessions keep running",
-		"ui.quit_stop_services_failed":  "Could not stop Fennec services; they are still running, try again",
-		"ui.quit_confirm_title":         "{n} sessions are still running",
-		"ui.quit_confirm_title_one":     "1 session is still running",
-		"ui.quit_confirm_body":          "Quitting won't stop them, but until Fennec starts again, requests that need your approval on this Mac are denied right away and you won't get progress notifications",
-		"ui.quit_confirm_more":          "+{n} more",
+		"ui.quit_stop_services":        "Quit Fennec",
+		"ui.quit_stop_services_failed": "Could not stop Fennec services; they are still running, try again",
+		"ui.quit_confirm_title":        "{n} sessions are still running",
+		"ui.quit_confirm_title_one":    "1 session is still running",
+		"ui.quit_confirm_body":         "Quitting won't stop them, but until Fennec starts again, requests that need your approval on this Mac are denied right away and you won't get progress notifications",
+		"ui.quit_confirm_more":         "+{n} more",
 	} {
 		row := catalog.Messages[key]
 		if row["en-US"] != wantEN {
@@ -157,7 +156,6 @@ func TestQuitMenuTranslationsAndSwiftWiring(t *testing.T) {
 	}
 	for _, want := range []string{
 		`L10n.text("ui.quit_stop_services", language: nativeLanguage)`,
-		`L10n.text("ui.quit_stop_services_tooltip", language: nativeLanguage)`,
 		`L10n.text("ui.quit_stop_services_failed", language: nativeLanguage)`,
 		`task.arguments = ["daemon", "stop"]`,
 		`control.call("app.quit_check"`,
