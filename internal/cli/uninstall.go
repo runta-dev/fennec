@@ -13,6 +13,7 @@ import (
 	"fennec/internal/control"
 	"fennec/internal/controlplane"
 	"fennec/internal/launcher"
+	"fennec/internal/noticehook"
 	"fennec/internal/runta"
 	"fennec/internal/setup"
 	"fennec/internal/uninstall"
@@ -525,6 +526,9 @@ func executeStandaloneUninstallWithOps(ctx context.Context, plan uninstall.Plan,
 		},
 		RestoreCommands: func(ctx context.Context) error {
 			restoreCodexDesktop(ctx, home)
+			if err := noticehook.RemoveAll(home); err != nil {
+				return err
+			}
 			for _, entry := range plan.Local.Entries {
 				if err := launcher.UninstallEntry(entry); err != nil {
 					return err

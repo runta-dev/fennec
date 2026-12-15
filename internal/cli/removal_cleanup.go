@@ -7,6 +7,7 @@ import (
 	"fennec/internal/agent"
 	"fennec/internal/installation"
 	"fennec/internal/launcher"
+	"fennec/internal/noticehook"
 	"fennec/internal/setup"
 	"fennec/internal/uninstall"
 	"fmt"
@@ -247,6 +248,9 @@ func rolloverTarget() string { return "gui/" + strconv.Itoa(os.Getuid()) + "/" +
 // self-bootout cannot truncate them.
 func performRemovalCleanup(ctx context.Context, home, app string, entries []string, removeSelf bool, bootoutDaemon func(), callerIsDaemon ...bool) {
 	restoreCodexDesktop(ctx, home)
+	if err := noticehook.RemoveAll(home); err != nil {
+		cleanupLog(home, "notice hooks: "+err.Error())
+	}
 	_ = os.Remove(filepath.Join(home, ".config/fennec/takeover.json"))
 	// What the last preparation recorded about the cloud computer. A reinstall
 	// prepares it again from scratch instead of trusting a computer that may

@@ -7,6 +7,7 @@ import (
 	"fennec/internal/control"
 	"fennec/internal/controlplane"
 	"fennec/internal/launcher"
+	"fennec/internal/noticehook"
 	"fennec/internal/sessionid"
 	"fennec/internal/setup"
 	"fennec/internal/sshcarrier"
@@ -78,6 +79,7 @@ func (s *daemonServices) handlers(controller *controlplane.Controller) map[strin
 			if s.chatgpt != nil {
 				_ = s.chatgpt.reset()
 			}
+			_ = noticehook.RemoveAll(s.home)
 			s.mu.Lock()
 			defer s.mu.Unlock()
 			if err := launcher.PublishEnabled(filepath.Join(s.home, ".config/fennec/takeover.json"), nil); err != nil {
