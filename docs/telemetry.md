@@ -500,7 +500,7 @@ Drop reasons (`relay_disconnected.step` / `relay_reconnected.step`):
 
 | `step` | Meaning |
 | --- | --- |
-| `daemon_restart` | The Fennec service stopped and started again: an update, a restart, quitting the app or shutting down the Mac. Sent by the next start |
+| `daemon_restart` | The Fennec service stopped and started again: an update, a restart, *Quit and stop Fennec services* or shutting down the Mac. Sent by the next start |
 | `unclean_restart` | The service exited without stopping (it crashed or was killed). Sent by the next start; downtime counts from the last healthy check |
 | `rotation` | The service replaced its own link (a new local connector, account or cloud computer) |
 | `sleep_wake` | The Mac slept while connected |

@@ -260,6 +260,14 @@ sharing the display during recording, and restore that setting afterward.
   bar only.
 - The panel and the window share the daemon: sessions, approvals and sign-in
   state are the same in both. Approvals still appear from the menu bar.
+- The menu bar menu has two quit items. *Close window and menu bar (keep
+  running in background)* exits the app while keeping the daemon
+  (`com.runta.fennec.daemon`) and local sessions running. *Quit and stop Fennec
+  services* runs `fen daemon stop` and then quits the app, stopping only the
+  daemon while local terminals keep running.
+- When a Mac-side approval arrives while the app is closed, the daemon opens
+  the app in the background (`open -g`, at most one launch in flight) so the
+  approval shows up as usual.
 - Agent icons are the iPhone app's (`ios/Fennec/Assets.xcassets/agent-*`).
 - Session terminals are herdr-app's terminal views (libghostty-vt, drawn by
   GPUI) attached to the cloud computer's herdr-core, so they look and behave as
