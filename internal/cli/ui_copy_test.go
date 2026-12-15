@@ -9,6 +9,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"fennec/internal/localization"
 )
 
 func TestUICopyPunctuationPreservesTechnicalDots(t *testing.T) {
@@ -114,5 +116,59 @@ process.stdout.write('PASS locale switching, stable IDs, fallback, and user-cont
 	output, err := command.CombinedOutput()
 	if err != nil {
 		t.Fatalf("locale switching: %v\n%s", err, output)
+	}
+}
+
+func TestQuitMenuTranslationsAndSwiftWiring(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "native/macos/UI/translations.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	catalog, err := localization.Decode(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for key, wantEN := range map[string]string{
+		"ui.close_keep_background":      "Close window and menu bar (keep running in background)",
+		"ui.quit_stop_services":         "Quit and stop Fennec services",
+		"ui.quit_stop_services_tooltip": "Stops the Fennec background service. Local terminals keep running.",
+		"ui.quit_stop_services_failed":  "Could not stop Fennec services; they are still running, try again",
+	} {
+		row := catalog.Messages[key]
+		if row["en-US"] != wantEN {
+			t.Errorf("%s en-US = %q, want %q", key, row["en-US"], wantEN)
+		}
+		for _, loc := range []string{"en-US", "en-GB", "zh-CN", "zh-TW", "ja", "ko"} {
+			if strings.TrimSpace(row[loc]) == "" {
+				t.Errorf("%s missing locale %s", key, loc)
+			}
+		}
+	}
+	swiftBytes, err := os.ReadFile(filepath.Join("..", "..", "native/macos/Fennec.swift"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	swift := string(swiftBytes)
+	if strings.IndexFunc(swift, localization.IsCJK) >= 0 {
+		t.Fatal("native/macos/Fennec.swift must not contain CJK characters")
+	}
+	for _, want := range []string{
+		`L10n.text("ui.close_keep_background", language: nativeLanguage)`,
+		`L10n.text("ui.quit_stop_services", language: nativeLanguage)`,
+		`L10n.text("ui.quit_stop_services_tooltip", language: nativeLanguage)`,
+		`L10n.text("ui.quit_stop_services_failed", language: nativeLanguage)`,
+		`task.arguments = ["daemon", "stop"]`,
+		`case "quit": quitApp()`,
+		`case "quit-stop-services": quitAndStopServices()`,
+	} {
+		if !strings.Contains(swift, want) {
+			t.Errorf("native/macos/Fennec.swift missing %q", want)
+		}
+	}
+	if strings.Contains(swift, `("Exit", #selector(quitApp))`) {
+		t.Error("native/macos/Fennec.swift still has hard-coded Exit menu item")
+	}
+	if idx := strings.Index(swift, "private func stopServicesFailed()"); idx < 0 || strings.Index(swift[idx:], "}") < 0 || strings.Contains(swift[idx:idx+strings.Index(swift[idx:], "}")], "NSApp.terminate") {
+		t.Error("stopServicesFailed must exist and must not terminate the app")
 	}
 }

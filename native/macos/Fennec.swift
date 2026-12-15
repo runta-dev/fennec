@@ -84,6 +84,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     private var onboardingAttempt = ""
     private var stateLoading = false
     private var restartPending = false
+    private var stopServicesPending = false
 	private var controlReady = false
 	private var installationPending = true
 	private var installedApplicationPath = Bundle.main.bundlePath
@@ -450,9 +451,15 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
                 menu.addItem(open)
                 menu.addItem(.separator())
             }
-            for (title, action) in [("Restart", #selector(restartApp)), ("Exit", #selector(quitApp))] {
+            let items: [(String, Selector, String?)] = [
+                ("Restart", #selector(restartApp), nil),
+                (L10n.text("ui.close_keep_background", language: nativeLanguage), #selector(quitApp), nil),
+                (L10n.text("ui.quit_stop_services", language: nativeLanguage), #selector(quitAndStopServices), L10n.text("ui.quit_stop_services_tooltip", language: nativeLanguage))
+            ]
+            for (title, action, toolTip) in items {
                 let entry = NSMenuItem(title: title, action: action, keyEquivalent: "")
                 entry.target = self
+                entry.toolTip = toolTip
                 menu.addItem(entry)
             }
             if let button = item.button {
@@ -577,6 +584,32 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         restartPending = false
         let alert = NSAlert()
         alert.messageText = L10n.text("ui.restart_failed", language: nativeLanguage)
+        alert.runModal()
+    }
+
+    @objc private func quitAndStopServices() {
+        guard !stopServicesPending, !restartPending, !installationPending else { return }
+        stopServicesPending = true
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: installedApplicationPath).appendingPathComponent("Contents/MacOS/fen")
+        task.arguments = ["daemon", "stop"]
+        task.standardOutput = FileHandle.nullDevice
+        task.standardError = FileHandle.nullDevice
+        task.terminationHandler = { [weak self] process in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if process.terminationStatus == 0 { NSApp.terminate(nil) }
+                else { self.stopServicesFailed() }
+            }
+        }
+        do { try task.run() }
+        catch { stopServicesFailed() }
+    }
+
+    private func stopServicesFailed() {
+        stopServicesPending = false
+        let alert = NSAlert()
+        alert.messageText = L10n.text("ui.quit_stop_services_failed", language: nativeLanguage)
         alert.runModal()
     }
 
@@ -2770,6 +2803,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             recoverCloudComputer()
         case "cancel-session-read": sessionReadRevision += 1
         case "quit": quitApp()
+        case "quit-stop-services": quitAndStopServices()
         case "login-item:on": setLoginItem(true)
         case "login-item:off": setLoginItem(false)
         case "login-item:status": renderLoginItem()
