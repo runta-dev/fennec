@@ -70,17 +70,7 @@ func updateRelaunchWorker(args []string) error {
 	if err := installation.SystemOperations().Verify(ctx, app); err != nil {
 		return err
 	}
-	running := func(ctx context.Context) bool {
-		probe, cancel := context.WithTimeout(ctx, 3*time.Second)
-		defer cancel()
-		return exec.CommandContext(probe, exe, "--platform-ui-running", app).Run() == nil
-	}
-	open := func(ctx context.Context) error {
-		attempt, cancel := context.WithTimeout(ctx, 5*time.Second)
-		defer cancel()
-		// Without -n, retries coalesce with an application still starting.
-		return exec.CommandContext(attempt, "/usr/bin/open", "-g", app, "--args", "--installed-application", app).Run()
-	}
+	running, open := platformUIControls(app, nil)
 	fallback := func(ctx context.Context) error {
 		// A direct child (even setsid) can die when its launchd job exits. Give the
 		// application its own one-shot job, with no KeepAlive or login-item change.
@@ -98,6 +88,27 @@ func updateRelaunchWorker(args []string) error {
 	defer stop()
 	_ = exec.CommandContext(cleanup, "/bin/launchctl", "remove", args[0]).Run()
 	return err
+}
+
+func platformUIControls(app string, run func(context.Context, string, ...string) error) (running func(context.Context) bool, open func(context.Context) error) {
+	if run == nil {
+		run = func(ctx context.Context, name string, args ...string) error {
+			return exec.CommandContext(ctx, name, args...).Run()
+		}
+	}
+	exe := filepath.Join(app, "Contents/MacOS/Fennec")
+	running = func(ctx context.Context) bool {
+		probe, cancel := context.WithTimeout(ctx, 3*time.Second)
+		defer cancel()
+		return run(probe, exe, "--platform-ui-running", app) == nil
+	}
+	open = func(ctx context.Context) error {
+		attempt, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		// Without -n, retries coalesce with an application still starting.
+		return run(attempt, "/usr/bin/open", "-g", app, "--args", "--installed-application", app)
+	}
+	return running, open
 }
 
 func confirmUpdateRelaunch(ctx context.Context, open, fallback func(context.Context) error, running func(context.Context) bool, grace time.Duration) error {

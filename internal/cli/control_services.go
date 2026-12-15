@@ -14,6 +14,7 @@ import (
 	"fennec/internal/connectivity"
 	"fennec/internal/control"
 	"fennec/internal/guardian"
+	"fennec/internal/installation"
 	"fennec/internal/launcher"
 	"fennec/internal/launchprofile"
 	"fennec/internal/localssh"
@@ -28,6 +29,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -98,6 +100,9 @@ type daemonServices struct {
 	linkAddress           string
 	approvals             map[string]localssh.Event
 	approvalOrder         []string
+	approvalUILaunching   atomic.Bool
+	approvalUIApp         func() (string, error)
+	approvalUIRun         func(context.Context, string, ...string) error
 	status                map[string]string
 	coverage              map[string]string
 	entryQueue            chan string
@@ -621,6 +626,10 @@ func (s *daemonServices) runConnector(ctx context.Context, epoch uint64) {
 			if json.Unmarshal(data, &event) != nil {
 				return
 			}
+			if event.Type == "approval" {
+				s.handleApprovalEvent(ctx, epoch, event)
+				return
+			}
 			s.mu.Lock()
 			defer s.mu.Unlock()
 			if s.epoch != epoch || ctx.Err() != nil {
@@ -630,11 +639,6 @@ func (s *daemonServices) runConnector(ctx context.Context, epoch uint64) {
 			case "listening":
 				s.connectorAddress = event.Address
 				s.startLinkLocked()
-			case "approval":
-				if _, exists := s.approvals[event.ID]; !exists {
-					s.approvalOrder = append(s.approvalOrder, event.ID)
-				}
-				s.approvals[event.ID] = event
 			case "dismiss":
 				delete(s.approvals, event.ID)
 				for i, id := range s.approvalOrder {
@@ -701,6 +705,72 @@ func (s *daemonServices) runConnector(ctx context.Context, epoch uint64) {
 		}
 		delay = min(delay*2, 30*time.Second)
 	}
+}
+
+func (s *daemonServices) handleApprovalEvent(ctx context.Context, epoch uint64, event localssh.Event) {
+	s.mu.Lock()
+	if s.epoch != epoch || ctx.Err() != nil {
+		s.mu.Unlock()
+		return
+	}
+	_, exists := s.approvals[event.ID]
+	if !exists {
+		s.approvalOrder = append(s.approvalOrder, event.ID)
+	}
+	s.approvals[event.ID] = event
+	resolve := s.approvalUIApp
+	run := s.approvalUIRun
+	s.mu.Unlock()
+	if !exists {
+		s.launchApprovalUI(ctx, resolve, run)
+	}
+}
+
+func (s *daemonServices) launchApprovalUI(ctx context.Context, resolve func() (string, error), run func(context.Context, string, ...string) error) {
+	if resolve == nil {
+		if runtime.GOOS != "darwin" {
+			return
+		}
+		resolve = s.resolveApprovalUIApp
+	}
+	if !s.approvalUILaunching.CompareAndSwap(false, true) {
+		return
+	}
+	s.workers.Add(1)
+	go func() {
+		defer s.workers.Done()
+		defer s.approvalUILaunching.Store(false)
+		app, err := resolve()
+		if err != nil {
+			log.Printf("approval UI launch skipped: %v", err)
+			return
+		}
+		if app == "" {
+			return
+		}
+		running, open := platformUIControls(app, run)
+		if running(ctx) || ctx.Err() != nil {
+			return
+		}
+		if err := open(ctx); err != nil {
+			log.Printf("approval UI launch: %v", err)
+		}
+	}()
+}
+
+func (s *daemonServices) resolveApprovalUIApp() (string, error) {
+	binary, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	location, err := installation.Inspect(binary, s.home)
+	if err != nil {
+		return "", err
+	}
+	if location.Required || location.Application == "" {
+		return "", fmt.Errorf("approval UI launch requires an installed application")
+	}
+	return location.Application, nil
 }
 
 // relayPauseLocked is the daemon's one RuntimePause, shared by the cloud
