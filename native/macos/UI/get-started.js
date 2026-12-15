@@ -530,7 +530,7 @@
     let snippetNeeded = false;
     for (const agent of active) {
       const c = coverage.agents?.[agent.id];
-      if (!c || ['covered_by_function', 'covered_by_shim', 'covered_by_entry', 'not_installed'].includes(c.coverage)) continue;
+      if (!c || ['covered_by_function', 'covered_by_shim', 'not_installed'].includes(c.coverage)) continue;
       const problem = el('p', 'gs-problem');
       if (c.coverage === 'shadowed_by_alias' || c.coverage === 'shadowed_by_function') {
         problem.append(code(commandOf(agent.id)), ' ', c.coverage === 'shadowed_by_alias' ? "[[i18n:ui.gs_is_your_alias]]" : "[[i18n:ui.gs_is_your_function]]");

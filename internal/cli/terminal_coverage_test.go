@@ -62,7 +62,7 @@ func TestTerminalCoverageIsRateLimited(t *testing.T) {
 
 // With no agents named, the selected ones are checked.
 func TestTerminalCoverageDefaultsToTheSelection(t *testing.T) {
-	calls := fakeCoverage(t, func(string) agentResolution { return agentResolution{Coverage: "covered_by_entry"} })
+	calls := fakeCoverage(t, func(string) agentResolution { return agentResolution{Coverage: "covered_by_shim"} })
 	home := t.TempDir()
 	os.MkdirAll(filepath.Join(home, ".config/fennec"), 0o700)
 	os.WriteFile(filepath.Join(home, ".config/fennec/takeover.json"), []byte(`{"agents":["claude","codex"]}`), 0o600)

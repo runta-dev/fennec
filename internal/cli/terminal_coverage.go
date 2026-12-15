@@ -44,7 +44,7 @@ var (
 )
 
 func coveredState(coverage string) bool {
-	return coverage == "covered_by_function" || coverage == "covered_by_shim" || coverage == "covered_by_entry"
+	return coverage == "covered_by_function" || coverage == "covered_by_shim"
 }
 
 // coverageSnippet is the line a user adds to a startup file Fennec may not
