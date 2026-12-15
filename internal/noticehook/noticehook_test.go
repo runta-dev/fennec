@@ -35,8 +35,8 @@ func TestEnableDisablePerAgent(t *testing.T) {
 				t.Fatalf("missing Fennec entry: err=%v data=%q", err, data)
 			}
 			mustOK(t, Disable(home, agent))
-			if _, err := os.Stat(path); !os.IsNotExist(err) {
-				t.Fatalf("expected %s deleted, err=%v", path, err)
+			if entries, err := os.ReadDir(home); err != nil || len(entries) != 0 {
+				t.Fatalf("expected clean HOME after off, err=%v entries=%v", err, entries)
 			}
 		})
 		t.Run(agent+"/existing", func(t *testing.T) {
@@ -101,5 +101,19 @@ func TestEnableDisableIdempotent(t *testing.T) {
 				t.Fatalf("%s: restored=%q (err=%v), want %q", agent, got, err, orig)
 			}
 		})
+	}
+}
+
+func TestDisableKeepsNonEmptyCreatedDir(t *testing.T) {
+	home := t.TempDir()
+	mustOK(t, Enable(home, "pi", testDispatcher))
+	extra := filepath.Join(filepath.Dir(TargetPath(home, "pi")), "user.ts")
+	mustOK(t, os.WriteFile(extra, []byte("// user\n"), 0644))
+	mustOK(t, Disable(home, "pi"))
+	if _, err := os.Stat(TargetPath(home, "pi")); !os.IsNotExist(err) {
+		t.Fatalf("expected hook file removed, err=%v", err)
+	}
+	if _, err := os.Stat(extra); err != nil {
+		t.Fatalf("expected user file and created folder kept: %v", err)
 	}
 }

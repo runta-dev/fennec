@@ -91,10 +91,11 @@ func Check(home, agent string, getenv func(string) string, out io.Writer) {
 }
 
 type hookRecord struct {
-	Path        string `json:"path"`
-	Created     bool   `json:"created"`
-	Original    []byte `json:"original,omitempty"`
-	WrittenHash string `json:"written_hash,omitempty"`
+	Path        string   `json:"path"`
+	Created     bool     `json:"created"`
+	Original    []byte   `json:"original,omitempty"`
+	WrittenHash string   `json:"written_hash,omitempty"`
+	CreatedDirs []string `json:"created_dirs,omitempty"`
 }
 
 func unsupportedErr(agent string) error {
@@ -123,13 +124,15 @@ func Enable(home, agent, dispatcher string) error {
 	rec := hookRecord{Path: path, WrittenHash: sha256Hex(updated)}
 	switch {
 	case hasRec && existed && prev.WrittenHash != "" && sha256Hex(current) == prev.WrittenHash:
-		rec.Created, rec.Original = prev.Created, prev.Original
+		rec.Created, rec.Original, rec.CreatedDirs = prev.Created, prev.Original, prev.CreatedDirs
 	case hasRec:
-		rec.WrittenHash = ""
+		rec.WrittenHash, rec.CreatedDirs = "", prev.CreatedDirs
 	case !existed:
 		rec.Created = true
+		rec.CreatedDirs = append(missingDirs(home, filepath.Dir(path)), missingDirs(home, filepath.Dir(RecordPath(home)))...)
 	default:
 		rec.Original = current
+		rec.CreatedDirs = missingDirs(home, filepath.Dir(RecordPath(home)))
 	}
 	if !existed || !bytes.Equal(current, updated) {
 		if err := writeAtomic(path, updated, mode); err != nil {
@@ -170,7 +173,11 @@ func Disable(home, agent string) error {
 		return nil
 	}
 	delete(records, agent)
-	return saveRecords(home, records)
+	if err := saveRecords(home, records); err != nil {
+		return err
+	}
+	removeEmptyDirs(rec.CreatedDirs)
+	return nil
 }
 
 // RemoveAll removes every Fennec notice hook for home (uninstall and logout).
@@ -211,6 +218,27 @@ func containsMarker(agent string, data []byte) bool {
 		return bytes.Contains(data, []byte(piStartMarker))
 	}
 	return bytes.Contains(data, []byte(commandMarker))
+}
+
+func missingDirs(home, dir string) []string {
+	cleanHome := filepath.Clean(home)
+	var dirs []string
+	for cur := filepath.Clean(dir); cur != cleanHome && cur != filepath.Dir(cur); cur = filepath.Dir(cur) {
+		if _, err := os.Lstat(cur); os.IsNotExist(err) {
+			dirs = append(dirs, cur)
+			continue
+		}
+		break
+	}
+	return dirs
+}
+
+func removeEmptyDirs(dirs []string) {
+	for _, dir := range dirs {
+		if info, err := os.Lstat(dir); err == nil && info.IsDir() {
+			_ = os.Remove(dir)
+		}
+	}
 }
 
 func stripSessionStart(agent string, list []any) ([]any, bool) {
