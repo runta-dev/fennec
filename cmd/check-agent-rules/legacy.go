@@ -9,7 +9,6 @@ var legacyPythonFiles = map[string]bool{
 	"scripts/tests/broker-integration.py":        true,
 	"scripts/tests/ci-guard.py":                  true,
 	"scripts/tests/connector-cancellation.py":    true,
-	"scripts/tests/entry-takeover.py":            true,
 	"scripts/tests/forward.py":                   true,
 	"scripts/tests/gateway-credential-reload.py": true,
 	"scripts/tests/local-launch.py":              true,

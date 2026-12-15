@@ -2118,8 +2118,8 @@
     },
     "ui.cloud_consent_title": {"en-US":"{agent} will run on your cloud computer","en-GB":"{agent} will run on your cloud computer","zh-CN":"{agent} 将在云电脑上运行","zh-TW":"{agent} 將在雲端電腦上執行","ja":"{agent} はクラウドコンピュータで実行されます","ko":"{agent}은(는) 클라우드 컴퓨터에서 실행됩니다"},
     "ui.cloud_consent_body": {"en-US":"Keeps running while your Mac sleeps or is offline","en-GB":"Keeps running while your Mac sleeps or is offline","zh-CN":"Mac 睡眠或断网时，它也会继续运行","zh-TW":"Mac 睡眠或斷網時，它也會繼續執行","ja":"Macがスリープ中やオフラインでも実行を続けます","ko":"Mac이 잠자기 상태이거나 오프라인이어도 계속 실행됩니다"},
-    "ui.cloud_consent_continue": {"en-US":"Run in the cloud","en-GB":"Run in the cloud","zh-CN":"继续","zh-TW":"繼續","ja":"続行","ko":"계속"},
-    "ui.cloud_consent_switch_back": {"en-US":"Run on this Mac","en-GB":"Run on this Mac","zh-CN":"改回本机运行","zh-TW":"改回本機執行","ja":"このMacに戻す","ko":"이 Mac으로 되돌리기"},
+    "ui.cloud_consent_continue": {"en-US":"Run in the cloud","en-GB":"Run in the cloud","zh-CN":"在云上运行","zh-TW":"在雲端執行","ja":"クラウドで実行","ko":"클라우드에서 실행"},
+    "ui.cloud_consent_switch_back": {"en-US":"Run on this Mac","en-GB":"Run on this Mac","zh-CN":"在本机运行","zh-TW":"在本機執行","ja":"このMacで実行","ko":"이 Mac에서 실행"},
     "ui.cloud_consent_switch_back_hint": {"en-US":"Switch back anytime: {path}","en-GB":"Switch back anytime: {path}","zh-CN":"之后可以在这里切回本机：{path}","zh-TW":"之後可以在這裡切回本機：{path}","ja":"いつでもここで戻せます：{path}","ko":"언제든 여기서 되돌릴 수 있습니다: {path}"},
     "ui.cloud_consent_menu_bar": {"en-US":"Menu bar","en-GB":"Menu bar","zh-CN":"菜单栏","zh-TW":"選單列","ja":"メニューバー","ko":"메뉴 막대"},
     "ui.cloud_consent_turn_off": {"en-US":"turn off {name}","en-GB":"turn off {name}","zh-CN":"关闭{name}","zh-TW":"關閉{name}","ja":"{name}をオフ","ko":"{name} 끄기"},
@@ -5541,14 +5541,14 @@
     "ui.try_year_with_agents": {"en-US": "Try your Year with Agents", "en-GB": "Try your Year with Agents", "zh-CN": "体验你的 Year with Agents", "zh-TW": "體驗你的 Year with Agents", "ja": "Year with Agents を見る", "ko": "Year with Agents 사용해 보기"},
     "ui.admission_denied_title": {"en-US": "We're seeing high demand right now", "en-GB": "We're seeing high demand right now", "zh-CN": "目前使用人数较多", "zh-TW": "目前使用人數較多", "ja": "現在アクセスが集中しています", "ko": "현재 이용자가 많습니다"},
     "ui.admission_denied_body": {"en-US": "How about trying your Year with Agents?", "en-GB": "How about trying your Year with Agents?", "zh-CN": "来看看你的 Year with Agents 吧？", "zh-TW": "來看看你的 Year with Agents 吧？", "ja": "Year with Agents を見てみませんか？", "ko": "Year with Agents를 살펴보시겠어요?"},
-    "ui.gs_shell_integration_title": {"en-US": "Use your agents from any terminal?", "en-GB": "Use your agents from any terminal?"},
-    "ui.gs_shell_integration_body": {"en-US": "Fennec adds a few lines so typing claude, codex and the other agents opens them through Fennec. It changes:", "en-GB": "Fennec adds a few lines so typing claude, codex and the other agents opens them through Fennec. It changes:"},
-    "ui.gs_shell_integration_skipped": {"en-US": "Some shell files could not be edited automatically. Add the snippet below instead:", "en-GB": "Some shell files could not be edited automatically. Add the snippet below instead:"},
-    "ui.gs_shell_integration_snippet": {"en-US": "Add this to your shell config:", "en-GB": "Add this to your shell config:"},
-    "ui.gs_shell_integration_yes": {"en-US": "Yes, set it up", "en-GB": "Yes, set it up"},
-    "ui.gs_shell_integration_not_now": {"en-US": "Not now", "en-GB": "Not now"},
-    "ui.gs_shell_integration_declined": {"en-US": "OK, your shell config is unchanged. To use Fennec, type fen claude.", "en-GB": "OK, your shell config is unchanged. To use Fennec, type fen claude."},
-    "ui.gs_shell_integration_migrated": {"en-US": "Shell integration now covers all your agents. Where each one runs (Cloud or This Mac) is unchanged.", "en-GB": "Shell integration now covers all your agents. Where each one runs (Cloud or This Mac) is unchanged."}
+    "ui.gs_shell_integration_title": {"en-US": "Use your agents from any terminal?", "zh-CN": "在任意终端里使用你的 agent？", "zh-TW": "在任何終端機裡使用你的 agent？", "ja": "どのターミナルからでもエージェントを使いますか？", "ko": "어느 터미널에서든 에이전트를 사용할까요?", "en-GB": "Use your agents from any terminal?"},
+    "ui.gs_shell_integration_body": {"en-US": "Fennec adds a few lines so typing claude, codex and the other agents opens them through Fennec. It changes:", "zh-CN": "Fennec 会加几行配置，让你输入 claude、codex 等 agent 时通过 Fennec 打开。会改动：", "zh-TW": "Fennec 會加幾行設定，讓你輸入 claude、codex 等 agent 時透過 Fennec 開啟。會變更：", "ja": "Fennec が数行追加し、claude や codex などを入力すると Fennec 経由で開くようにします。変更するファイル：", "ko": "Fennec가 몇 줄을 추가해 claude, codex 등을 입력하면 Fennec을 통해 열리도록 합니다. 변경되는 파일:", "en-GB": "Fennec adds a few lines so typing claude, codex and the other agents opens them through Fennec. It changes:"},
+    "ui.gs_shell_integration_skipped": {"en-US": "Some shell files could not be edited automatically. Add the snippet below instead:", "zh-CN": "有些 shell 配置文件无法自动修改，请手动加入下面的片段：", "zh-TW": "有些 shell 設定檔無法自動修改，請手動加入下面的片段：", "ja": "一部のシェル設定ファイルは自動で編集できません。代わりに次のスニペットを追加してください：", "ko": "일부 셸 설정 파일은 자동으로 수정할 수 없습니다. 대신 아래 스니펫을 추가하세요:", "en-GB": "Some shell files could not be edited automatically. Add the snippet below instead:"},
+    "ui.gs_shell_integration_snippet": {"en-US": "Add this to your shell config:", "zh-CN": "把这段加入你的 shell 配置：", "zh-TW": "把這段加入你的 shell 設定：", "ja": "これをシェル設定に追加してください：", "ko": "이 내용을 셸 설정에 추가하세요:", "en-GB": "Add this to your shell config:"},
+    "ui.gs_shell_integration_yes": {"en-US": "Yes, set it up", "zh-CN": "好，帮我设置", "zh-TW": "好，幫我設定", "ja": "はい、設定する", "ko": "네, 설정하기", "en-GB": "Yes, set it up"},
+    "ui.gs_shell_integration_not_now": {"en-US": "Not now", "zh-CN": "暂不", "zh-TW": "暫不", "ja": "今はしない", "ko": "나중에", "en-GB": "Not now"},
+    "ui.gs_shell_integration_declined": {"en-US": "OK, your shell config is unchanged. To use Fennec, type fen claude", "zh-CN": "好的，不改你的配置。想用 Fennec 时输入 fen claude", "zh-TW": "好的，不改你的設定。想用 Fennec 時輸入 fen claude", "ja": "了解しました。シェル設定は変更しません。Fennec を使うときは fen claude と入力してください", "ko": "알겠습니다. 셸 설정은 바꾸지 않습니다. Fennec을 쓰려면 fen claude를 입력하세요", "en-GB": "OK, your shell config is unchanged. To use Fennec, type fen claude"},
+    "ui.gs_shell_integration_migrated": {"en-US": "Shell integration now covers all your agents. Where each one runs (Cloud or This Mac) is unchanged", "zh-CN": "Shell 集成现在覆盖你所有的 agent，每个 agent 在哪里运行（云端或本机）保持不变", "zh-TW": "Shell 整合現在涵蓋你所有的 agent，每個 agent 在哪裡執行（雲端或本機）保持不變", "ja": "シェル統合がすべてのエージェントに適用されるようになりました。各エージェントの実行場所（クラウドまたはこの Mac）は変わりません", "ko": "셸 통합이 이제 모든 에이전트에 적용됩니다. 각 에이전트의 실행 위치(클라우드 또는 이 Mac)는 그대로입니다", "en-GB": "Shell integration now covers all your agents. Where each one runs (Cloud or This Mac) is unchanged"}
   },
   "version": 1
 }
