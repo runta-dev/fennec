@@ -52,26 +52,15 @@ func runningAsStable(home string) bool {
 // dispatch to the installed application's fen, so the copy never needs the
 // application's newer behavior, and runs the agent on this Mac when the
 // application is gone, when the cloud computer started this command through
-// the relay, or when an agent this Mac already runs starts it. entry is the
-// wrapped original for an entry wrapper, or "".
-func dispatchStable(home, agentID, entry string, args []string) error {
+// the relay, or when an agent this Mac already runs starts it.
+func dispatchStable(home, agentID string, args []string) error {
 	if !launcher.Supported[agentID] {
 		return errors.New("supported agent required")
 	}
 	if launcher.ShouldPassthrough(agentID, args) {
-		if entry != "" {
-			return syscall.Exec(entry, append([]string{entry}, args...), os.Environ())
-		}
 		return launcher.ExecPassthrough(agentID, args, filepath.Join(home, ".local/share/fennec/shims"))
 	}
 	local := func() error {
-		if entry != "" {
-			env, err := launcher.LocalAgentEnvironment(agentID)
-			if err != nil {
-				return err
-			}
-			return syscall.Exec(entry, append([]string{entry}, args...), env)
-		}
 		return launcher.ExecLocal(agentID, args, filepath.Join(home, ".local/share/fennec/shims"))
 	}
 	if launcher.RunLocally() {
@@ -85,8 +74,5 @@ func dispatchStable(home, agentID, entry string, args []string) error {
 	}
 	app := launcher.RegisteredExecutable(home)
 	argv := []string{app, "dispatch-agent", agentID}
-	if entry != "" {
-		argv = []string{app, "dispatch-entry", agentID, entry}
-	}
 	return syscall.Exec(app, append(argv, args...), os.Environ())
 }

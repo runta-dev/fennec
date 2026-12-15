@@ -179,36 +179,17 @@ func reconcileTerminalIntegration(ctx context.Context, home, executable string) 
 	}
 	zdot, xdg := setup.LocalShellDirectories(ctx)
 	report.Shell = launcher.InstallShellTargets(launcher.ShellTargets{Home: home, Shell: loginShell(ctx), ZDotDir: zdot, XDGConfig: xdg, Dispatcher: report.Dispatcher, Agents: enabled})
-	for id := range enabled {
-		entry, err := agent.EntryPath(id)
-		if err != nil {
-			report.Entries[id] = "no_entry"
-			continue
-		}
-		if _, statErr := os.Lstat(entry + ".fennec-original.json"); os.IsNotExist(statErr) {
-			if _, _, outside := launcher.OutsideHomeSymlink(entry, home, os.Getenv("PATH")); outside {
-				report.Entries[id] = launcher.ErrOutsideHomeSymlink.Error()
-				continue
-			}
-		}
-		if err := launcher.ReconcileEntry(entry, report.Dispatcher, id); err != nil {
-			report.Entries[id] = err.Error()
-			continue
-		}
-		report.Entries[id] = "wrapped " + entry
-	}
 	for _, entry := range agent.ManagedEntryPaths(home) {
 		for id := range launcher.Supported {
 			if filepath.Base(entry) != agentcmd.BinaryName(id) {
 				continue
 			}
-			if enabled[id] {
-				_ = launcher.ReconcileEntry(entry, report.Dispatcher, id)
-			} else if err := launcher.UninstallEntry(entry); err != nil {
+			if err := launcher.UninstallEntry(entry); err != nil {
 				report.Entries[id] = "restore " + entry + ": " + err.Error()
 			} else {
 				report.Entries[id] = "restored " + entry
 			}
+			break
 		}
 	}
 	_ = writePublicJSON(terminalIntegrationPath(home), report)

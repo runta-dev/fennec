@@ -99,10 +99,6 @@ type daemonServices struct {
 	approvals             map[string]localssh.Event
 	approvalOrder         []string
 	status                map[string]string
-	coverage              map[string]string
-	entryQueue            chan string
-	entryPending          map[string]bool
-	entryInstaller        func(context.Context, string) (string, error)
 	integrationReconciler func(string, string, string)
 	trustWait             chan bool
 	permissions           *localssh.Broker
@@ -116,14 +112,11 @@ type daemonServices struct {
 }
 
 func newDaemonServices(home string, account *account.Manager, monitors ...*connectivity.Monitor) *daemonServices {
-	executable, _ := os.Executable()
 	var network *connectivity.Monitor
 	if len(monitors) > 0 {
 		network = monitors[0]
 	}
-	return &daemonServices{network: network, home: home, account: account, integrationReconciler: reconcileTerminalIntegrationOnSelection, entryInstaller: func(ctx context.Context, id string) (string, error) {
-		return installManagedEntryAt(ctx, executable, id)
-	}}
+	return &daemonServices{network: network, home: home, account: account, integrationReconciler: reconcileTerminalIntegrationOnSelection}
 }
 
 func (s *daemonServices) setFenbase(fb *fenbaseControl) {
@@ -227,9 +220,6 @@ func (s *daemonServices) initialize(lifecycle context.Context, computer cloudCom
 	if controllerOnly {
 		s.status = map[string]string{"stage": "disabled", "detail": "controller-only"}
 	}
-	s.coverage = map[string]string{}
-	s.entryQueue = make(chan string, 8)
-	s.entryPending = map[string]bool{}
 	s.brokerRunning = false
 	s.channel = nil
 	s.relayPause.Observe(false)
@@ -247,8 +237,6 @@ func (s *daemonServices) initialize(lifecycle context.Context, computer cloudCom
 		s.startConnectorLocked()
 	}
 	s.mu.Unlock()
-	s.workers.Add(1)
-	go func() { defer s.workers.Done(); s.runEntryRepair(ctx, epoch) }()
 	s.workers.Add(1)
 	go func() { defer s.workers.Done(); s.runMetricsCollector(ctx, epoch) }()
 	s.workers.Add(1)
@@ -477,8 +465,6 @@ func (s *daemonServices) runtimeEvent(epoch uint64, event map[string]json.RawMes
 						s.recordPreparationUsableLocked(epoch)
 						s.startSyncMigrationLocked()
 						notifyConnectionReady(s.home)
-					case "entry_coverage":
-						s.coverage[decodeText(event, "agent")] = decodeText(event, "coverage")
 					}
 				}}
 				_ = serveLaunchBroker(ctx, s.home, func() brokerConfiguration { s.mu.Lock(); defer s.mu.Unlock(); return s.config }, events, func(channel *terminalChannel) {
@@ -538,7 +524,6 @@ func (s *daemonServices) reconcileSelectionLocked() {
 	selected, active := []string{}, []string{}
 	for id := range s.selected {
 		selected = append(selected, id)
-		s.queueEntryLocked(id)
 		if s.ready[id] {
 			active = append(active, id)
 		}
@@ -857,10 +842,6 @@ func (s *daemonServices) snapshot() any {
 			status[k] = v
 		}
 	}
-	coverage := map[string]string{}
-	for k, v := range s.coverage {
-		coverage[k] = v
-	}
 	selected, active := append([]string{}, s.config.Selected...), append([]string{}, s.config.Agents...)
 	if s.chatgpt != nil {
 		if enabled, listening := s.chatgpt.location(); enabled {
@@ -870,7 +851,7 @@ func (s *daemonServices) snapshot() any {
 			}
 		}
 	}
-	state := map[string]any{"mode": mode, "broker_ready": s.brokerReady, "selection_known": s.config.RuntimeID != "", "selected": selected, "active": active, "connector": status, "approvals": approvals, "coverage": coverage}
+	state := map[string]any{"mode": mode, "broker_ready": s.brokerReady, "selection_known": s.config.RuntimeID != "", "selected": selected, "active": active, "connector": status, "approvals": approvals}
 	state["prepared_before"] = s.preparedBefore()
 	// Session lists are fetched independently through sessions.list.
 	return state

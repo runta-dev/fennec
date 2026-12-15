@@ -320,19 +320,7 @@ func TestPassthroughEnvFastPathInShimEntryAndShellFunction(t *testing.T) {
 		t.Fatalf("shim passthrough: out=%q err=%v", out, err)
 	}
 
-	// 2. Entry wrapper with FENNEC_PASSTHROUGH=1
-	if err := InstallEntry(codexEntry, daemon, "codex"); err != nil {
-		t.Fatal(err)
-	}
-	cmd = exec.Command(codexEntry, "app-server", "--listen", "stdio://")
-	cmd.Env = append(os.Environ(), PassthroughEnv+"=1")
-	out, err = cmd.CombinedOutput()
-	exitErr, ok = err.(*exec.ExitError)
-	if !ok || exitErr.ExitCode() != 17 || string(out) != "REAL:app-server --listen stdio://\n" {
-		t.Fatalf("entry passthrough: out=%q err=%v", out, err)
-	}
-
-	// 3. Shell function with FENNEC_PASSTHROUGH=1
+	// 2. Shell function with FENNEC_PASSTHROUGH=1
 	if bash, err := exec.LookPath("bash"); err == nil {
 		script, err := ShellIntegration("bash", shims, daemon)
 		if err != nil {

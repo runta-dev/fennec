@@ -8,7 +8,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"testing"
 )
 
@@ -63,17 +62,6 @@ func TestOfflineLauncherRefreshMigratesOldPathsAndPreservesCustomFiles(t *testin
 	if err := os.MkdirAll(bin, 0700); err != nil {
 		t.Fatal(err)
 	}
-	original := filepath.Join(bin, "native-codex")
-	if err := os.WriteFile(original, []byte("#!/bin/sh\necho native\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	entry := filepath.Join(bin, "codex")
-	if err := os.Symlink(original, entry); err != nil {
-		t.Fatal(err)
-	}
-	if err := launcher.InstallEntry(entry, old, "codex"); err != nil {
-		t.Fatal(err)
-	}
 	shims := filepath.Join(home, ".local/share/fennec/shims")
 	if err := launcher.InstallShims(shims, old, bin); err != nil {
 		t.Fatal(err)
@@ -91,8 +79,8 @@ func TestOfflineLauncherRefreshMigratesOldPathsAndPreservesCustomFiles(t *testin
 		t.Fatal(err)
 	}
 	// No account or cloud socket exists. One externally edited wrapper must not
-	// prevent the remaining owned wrappers and old entry points from upgrading.
-	if err := refreshManagedLaunchers(home, current, bin, []string{entry}); err == nil {
+	// prevent the remaining owned wrappers from upgrading.
+	if err := refreshManagedLaunchers(home, current, bin); err == nil {
 		t.Fatal("custom wrapper conflict was not reported")
 	}
 	for id := range launcher.Supported {
@@ -104,25 +92,16 @@ func TestOfflineLauncherRefreshMigratesOldPathsAndPreservesCustomFiles(t *testin
 			t.Fatalf("%s: %s %v", id, out, err)
 		}
 	}
-	out, err := exec.Command(entry).Output()
-	if err != nil || !strings.HasPrefix(string(out), "new\ndispatch-entry\ncodex\n") {
-		t.Fatalf("old managed entry: %s %v", out, err)
-	}
 	data, _ := os.ReadFile(custom)
 	if string(data) != "custom user launcher" {
 		t.Fatal("custom wrapper overwritten")
-	}
-	resolved, err := launcher.OriginalEntry(entry)
-	canonical, _ := filepath.EvalSymlinks(original)
-	if err != nil || resolved != canonical {
-		t.Fatalf("native executable lost: %s %v", resolved, err)
 	}
 }
 
 func TestFreshStartupLauncherRefreshDoesNotInstallShimsBeforeTakeover(t *testing.T) {
 	home := t.TempDir()
 	current := launcherBundle(t, filepath.Join(home, "Applications/Fennec.app"), "new")
-	if err := refreshManagedLaunchers(home, current, "", nil); err != nil {
+	if err := refreshManagedLaunchers(home, current, ""); err != nil {
 		t.Fatalf("refreshManagedLaunchers: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(home, ".local/share/fennec/shims")); !os.IsNotExist(err) {
@@ -145,7 +124,7 @@ func TestStartupLauncherRefreshDropsShimsOfAgentsThatAreOff(t *testing.T) {
 	if err := launcher.PublishEnabled(filepath.Join(home, ".config/fennec/takeover.json"), []string{"codex"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := refreshManagedLaunchers(home, current, "", nil); err != nil {
+	if err := refreshManagedLaunchers(home, current, ""); err != nil {
 		t.Fatal(err)
 	}
 	for id := range launcher.Supported {

@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"fennec/internal/agent"
 	"fennec/internal/cloudops"
 	"fennec/internal/connectivity"
 	"fennec/internal/launchprofile"
@@ -311,32 +310,6 @@ func serveLaunchBroker(ctx context.Context, home string, configuration func() br
 		// It follows the published selection, which decides what it covers.
 		if terminalIntegrationDue(home, selection) {
 			reconcileTerminalIntegrationSoon(home, executable)
-		}
-		for _, id := range config.Agents {
-			if len(observers) > 0 {
-				continue
-			} // the control daemon owns entry reconciliation
-			entry, err := agent.EntryPath(id)
-			coverage := "unavailable"
-			if err == nil {
-				if _, statErr := os.Lstat(entry + ".fennec-original.json"); os.IsNotExist(statErr) {
-					if _, _, outside := launcher.OutsideHomeSymlink(entry, home, os.Getenv("PATH")); outside {
-						coverage = "new_shells"
-					}
-				}
-				if coverage == "unavailable" {
-					if err = launcher.InstallEntry(entry, executable, id); err == nil {
-						coverage = "entry_and_new_shells"
-					} else if original, resolveErr := launcher.OriginalEntry(entry); resolveErr == nil {
-						if _, versionErr := agent.VersionAt(ctx, original); versionErr == nil {
-							coverage = "new_shells"
-						}
-					}
-				}
-			}
-			if err := json.NewEncoder(output).Encode(map[string]string{"type": "entry_coverage", "agent": id, "coverage": coverage}); err != nil {
-				return err
-			}
 		}
 		return json.NewEncoder(output).Encode(map[string]string{"type": "broker_ready"})
 	})

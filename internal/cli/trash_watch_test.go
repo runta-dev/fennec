@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"fennec/internal/agentcmd"
 	"fennec/internal/launcher"
 	"os"
 	"path/filepath"
@@ -47,12 +48,8 @@ func TestTrashWatchIgnoresUpgradeAndCleansUpWhenAppMovedToTrash(t *testing.T) {
 		t.Fatal(err)
 	}
 	entryPath := filepath.Join(binDir, "codex")
-	if err := os.Symlink(realCodex, entryPath); err != nil {
-		t.Fatal(err)
-	}
-	if err := launcher.InstallEntry(entryPath, daemon, "codex"); err != nil {
-		t.Fatal(err)
-	}
+	wrapper := "#!/bin/sh\n# Fennec managed entry v1\nexec '" + daemon + "' dispatch-entry 'codex' '" + realCodex + "' \"$@\"\n"
+	writeLegacyWrapperFixture(t, entryPath, agentcmd.EntryRecord{Link: realCodex, Target: realCodex, Wrapper: wrapper})
 	shimsDir := filepath.Join(home, ".local/share/fennec/shims")
 	if err := launcher.InstallShims(shimsDir, daemon, binDir); err != nil {
 		t.Fatal(err)

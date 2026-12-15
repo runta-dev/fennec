@@ -425,7 +425,7 @@ Usage: fen [attach [session-id]]
   fen runtime status|ensure|retry|start
   fen cloud status | create | delete <runtime-id> [--confirm-runtime <runtime-id>] | export [--no-sessions] [--output <file>] | import <file> | inspect <file>
   fen cloud byoc status | key | pair <host>[:<port>] --fingerprint <SHA256:...> | deploy <[user@]server> | unpair [<machine-id>]  (a self-hosted cloud computer; run fen cloud byoc deploy for its flags)
-  fen takeover [agent on [--dry-run] | agent off | routing]
+  fen takeover [agent on | agent off | routing]
   fen chatgpt [status|on|off|open]  (run ChatGPT.app's codex app-server in the cloud)
   fen model <agent> [model|default] [effort]  (Cursor: the effort is part of the model id, pass none)
   fen agent login <agent> [session-id] [--json]

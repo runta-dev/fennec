@@ -1369,7 +1369,6 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         if reconnected, authorized, visibleRefreshTab == "account" { loadBilling() }
         if reconnected, authorized, visibleRefreshTab == "computers" { loadMetrics() }
         render("renderTakeover", [["agents":Array(takeoverAgents).sorted(),"activeAgents":ready ? services["active"] as? [String] ?? [] : [],"changing":false,"selectionKnown":services["selection_known"] as? Bool ?? false]])
-        for (agent,coverage) in services["coverage"] as? [String:String] ?? [:] { render("renderEntryCoverage", [["agent":agent,"coverage":coverage]]) }
         if let upd = state["update"] as? [String:Any] {
             updateState = upd
             render("renderUpdateState", [upd])

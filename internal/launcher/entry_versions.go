@@ -1,22 +1,12 @@
 package launcher
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"unicode"
 )
-
-// ErrSelfUpdatingEntry reports an entry Fennec leaves to the agent's updater.
-// Claude Code's native installer and Cursor's installer keep each version
-// under a versions/ directory and update by repointing the entry symlink. A
-// wrapper in its place pinned the version found at installation: the updater
-// downloaded new versions it could not switch to, and removal restored the
-// stale link beside newer installed versions, so Claude Code reported the
-// mismatch at every start. The shell functions and shims cover these agents.
-var ErrSelfUpdatingEntry = errors.New("entry is switched by the agent's own updater; covered by shell integration")
 
 // versionStore splits a target inside a versions/ directory into the store,
 // the version component and the path below it.

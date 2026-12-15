@@ -129,11 +129,6 @@ func TestCodexAppServerJSONRPCPassthroughAllLayers(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Layer 2: Entry wrapper replacing bin/codex
-	if err := launcher.InstallEntry(codexLink, fenBin, "codex"); err != nil {
-		t.Fatal(err)
-	}
-
 	layers := []struct {
 		name string
 		cmd  func() *exec.Cmd
@@ -145,13 +140,6 @@ func TestCodexAppServerJSONRPCPassthroughAllLayers(t *testing.T) {
 				return exec.Command(filepath.Join(shimsDir, "codex"), "app-server", "--listen", "stdio://")
 			},
 			args: "app-server --listen stdio://",
-		},
-		{
-			name: "entry-wrapper",
-			cmd: func() *exec.Cmd {
-				return exec.Command(codexLink, "-c", "model=o3", "app-server")
-			},
-			args: "-c model=o3 app-server",
 		},
 		{
 			name: "dispatch-stable",
@@ -245,9 +233,6 @@ func TestInteractiveTTYRoutesToFennecWhilePassthroughStaysLocal(t *testing.T) {
 	if err := launcher.InstallShims(shimsDir, fenBin, binDir); err != nil {
 		t.Fatal(err)
 	}
-	if err := launcher.InstallEntry(codexLink, fenBin, "codex"); err != nil {
-		t.Fatal(err)
-	}
 
 	runInPTY := func(command string, extraEnv ...string) string {
 		t.Helper()
@@ -289,19 +274,13 @@ func TestInteractiveTTYRoutesToFennecWhilePassthroughStaysLocal(t *testing.T) {
 		t.Fatalf("interactive TTY shim did not route to Fennec: %q", out)
 	}
 
-	// 2. Interactive TTY from interactive shell via entry wrapper -> Fennec takeover.
-	out = runInPTY(codexLink)
-	if !strings.Contains(out, "FENNEC_CLOUD_TAKEOVER") || strings.Contains(out, "LOCAL_CODEX_RAN") {
-		t.Fatalf("interactive TTY entry wrapper did not route to Fennec: %q", out)
-	}
-
-	// 3. Even inside an interactive TTY, `codex app-server` passes through locally.
+	// 2. Even inside an interactive TTY, `codex app-server` passes through locally.
 	out = runInPTY("codex app-server")
 	if !strings.Contains(out, "LOCAL_CODEX_RAN app-server") || strings.Contains(out, "FENNEC_CLOUD_TAKEOVER") {
 		t.Fatalf("codex app-server inside TTY did not pass through: %q", out)
 	}
 
-	// 4. Even inside an interactive TTY, FENNEC_PASSTHROUGH=1 passes through locally.
+	// 3. Even inside an interactive TTY, FENNEC_PASSTHROUGH=1 passes through locally.
 	out = runInPTY("codex", launcher.PassthroughEnv+"=1")
 	if !strings.Contains(out, "LOCAL_CODEX_RAN") || strings.Contains(out, "FENNEC_CLOUD_TAKEOVER") {
 		t.Fatalf("FENNEC_PASSTHROUGH=1 inside TTY did not pass through: %q", out)

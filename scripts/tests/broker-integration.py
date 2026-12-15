@@ -1,4 +1,4 @@
-"""Actual broker startup wiring, isolated from real credentials and CLI entries."""
+"""Actual broker startup wiring, isolated from real credentials; agent executables stay untouched."""
 import json,os,pathlib,queue,subprocess,tempfile,threading
 binary=os.environ['FENNEC_TEST_BINARY']
 with tempfile.TemporaryDirectory(prefix='fn-broker-',dir='/tmp') as d:
@@ -14,17 +14,13 @@ with tempfile.TemporaryDirectory(prefix='fn-broker-',dir='/tmp') as d:
  try:
   sock=home/'ipc/launch.sock'
   process.stdin.write(json.dumps({'token':'unused-test-token','runtime_id':'test-runtime','device':'aabbccdd','socket':str(sock),'agents':['claude'],'selected':['claude','opencode'],'roots':[],'auto_projects':True})+'\n');process.stdin.flush()
-  coverage=events.get(timeout=10)
-  assert coverage=={'type':'entry_coverage','agent':'claude','coverage':'entry_and_new_shells'},coverage
   assert events.get(timeout=10)=={'type':'broker_ready'}
-  assert sock.exists() and not entry.is_symlink()
+  assert sock.exists() and entry.is_symlink() and entry.resolve()==real.resolve()
   assert 'Fennec CLI integration' in (home/'.bashrc').read_text()
   assert json.loads((home/'.config/fennec/takeover.json').read_text())['agents']==['claude','opencode']
   process.stdin.close();process.wait(timeout=10)
   assert process.returncode==0,process.stderr.read()
   assert not sock.exists()
-  subprocess.run([binary,'restore-entry',str(entry)],env=env,check=True,timeout=5)
-  assert entry.is_symlink()
-  print('PASS broker installs entry/shell integration, preserves selections, reports ready and closes on EOF')
+  print('PASS broker leaves the agent executable alone, installs shell integration, preserves selections, reports ready and closes on EOF')
  finally:
   if process.poll() is None:process.kill();process.wait()

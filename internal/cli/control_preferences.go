@@ -91,7 +91,7 @@ func (s *daemonServices) handlers(controller *controlplane.Controller) map[strin
 			return s.account.Snapshot(), nil
 		},
 		"takeover.get": func(context.Context, json.RawMessage) (any, error) {
-			return s.publicFields("selected", "active", "broker_ready", "selection_known", "coverage"), nil
+			return s.publicFields("selected", "active", "broker_ready", "selection_known"), nil
 		},
 		"takeover.routing": s.claimRouting,
 		"takeover.set": func(ctx context.Context, raw json.RawMessage) (_ any, resultErr error) {

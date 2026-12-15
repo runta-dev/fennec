@@ -10,47 +10,34 @@ import (
 )
 
 func TestRemovedApplicationPreservesNativeAgentInvocation(t *testing.T) {
-	for _, kind := range []string{"entry", "shim"} {
-		t.Run(kind, func(t *testing.T) {
-			root := t.TempDir()
-			bin := filepath.Join(root, "native tools")
-			os.MkdirAll(bin, 0700)
-			original := filepath.Join(bin, "codex")
-			os.WriteFile(original, []byte("#!/bin/sh\nprintf '%s\\n' \"$PWD\" \"$@\"\nexit 23\n"), 0700)
-			daemon := filepath.Join(root, "Fennec.app", "fen")
-			os.MkdirAll(filepath.Dir(daemon), 0700)
-			os.WriteFile(daemon, []byte("#!/bin/sh\nexit 91\n"), 0700)
-			var commandPath string
-			if kind == "entry" {
-				commandPath = filepath.Join(root, "codex")
-				os.Symlink(original, commandPath)
-				if err := InstallEntry(commandPath, daemon, "codex"); err != nil {
-					t.Fatal(err)
-				}
-			} else {
-				shims := filepath.Join(root, "shims")
-				if err := InstallShims(shims, daemon, bin); err != nil {
-					t.Fatal(err)
-				}
-				commandPath = filepath.Join(shims, "codex")
-			}
-			os.RemoveAll(filepath.Dir(daemon))
-			command := exec.Command(commandPath, "one two", "$(not-a-command)")
-			command.Dir = bin
-			var stderr bytes.Buffer
-			command.Stderr = &stderr
-			output, err := command.Output()
-			exit, ok := err.(*exec.ExitError)
-			if !ok || exit.ExitCode() != 23 {
-				t.Fatal("original exit status lost", err)
-			}
-			if string(output) != bin+"\none two\n$(not-a-command)\n" {
-				t.Fatalf("arguments or cwd changed: %q", output)
-			}
-			if !strings.Contains(stderr.String(), "Running locally") {
-				t.Fatal("location changed without telling the user")
-			}
-		})
+	root := t.TempDir()
+	bin := filepath.Join(root, "native tools")
+	os.MkdirAll(bin, 0700)
+	original := filepath.Join(bin, "codex")
+	os.WriteFile(original, []byte("#!/bin/sh\nprintf '%s\\n' \"$PWD\" \"$@\"\nexit 23\n"), 0700)
+	daemon := filepath.Join(root, "Fennec.app", "fen")
+	os.MkdirAll(filepath.Dir(daemon), 0700)
+	os.WriteFile(daemon, []byte("#!/bin/sh\nexit 91\n"), 0700)
+	shims := filepath.Join(root, "shims")
+	if err := InstallShims(shims, daemon, bin); err != nil {
+		t.Fatal(err)
+	}
+	commandPath := filepath.Join(shims, "codex")
+	os.RemoveAll(filepath.Dir(daemon))
+	command := exec.Command(commandPath, "one two", "$(not-a-command)")
+	command.Dir = bin
+	var stderr bytes.Buffer
+	command.Stderr = &stderr
+	output, err := command.Output()
+	exit, ok := err.(*exec.ExitError)
+	if !ok || exit.ExitCode() != 23 {
+		t.Fatal("original exit status lost", err)
+	}
+	if string(output) != bin+"\none two\n$(not-a-command)\n" {
+		t.Fatalf("arguments or cwd changed: %q", output)
+	}
+	if !strings.Contains(stderr.String(), "Running locally") {
+		t.Fatal("location changed without telling the user")
 	}
 }
 func TestExistingApplicationFailureNeverFallsBackLocally(t *testing.T) {
@@ -147,69 +134,6 @@ func TestRemovedApplicationShimFallsBackToCallerPATH(t *testing.T) {
 	}
 	if !strings.Contains(stderr.String(), "Running locally") {
 		t.Fatalf("expected local fallback notice, got stderr=%q", stderr.String())
-	}
-}
-
-func TestRemovedApplicationEntryFallsBackToCallerPATH(t *testing.T) {
-	root := t.TempDir()
-	daemon := filepath.Join(root, "Fennec.app", "fen")
-	if err := os.MkdirAll(filepath.Dir(daemon), 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(daemon, []byte("#!/bin/sh\nexit 91\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	entryDir := filepath.Join(root, "entry-bin")
-	origDir := filepath.Join(root, "old-orig")
-	staleShims := filepath.Join(root, "stale-shims")
-	userBin := filepath.Join(root, "user-bin")
-	for _, dir := range []string{entryDir, origDir, staleShims, userBin} {
-		if err := os.MkdirAll(dir, 0700); err != nil {
-			t.Fatal(err)
-		}
-	}
-	origTarget := filepath.Join(origDir, "kimi-old")
-	if err := os.WriteFile(origTarget, []byte("#!/bin/sh\nexit 5\n"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	entry := filepath.Join(entryDir, "kimi")
-	if err := os.Symlink(origTarget, entry); err != nil {
-		t.Fatal(err)
-	}
-	if err := InstallEntry(entry, daemon, "kimi"); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(staleShims, "kimi"), []byte("#!/bin/sh\n# Fennec managed launcher v1\nexit 88\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(userBin, "kimi"), []byte("#!/bin/sh\nprintf 'real-entry-kimi:%s\\n' \"$*\"\nexit 19\n"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	_ = os.RemoveAll(filepath.Dir(daemon))
-	_ = os.Remove(origTarget)
-
-	cmd := exec.Command(entry, "alpha", "beta")
-	cmd.Env = []string{"PATH=" + entryDir + ":" + staleShims + ":" + userBin + ":/usr/bin:/bin"}
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	out, err := cmd.Output()
-	exit, ok := err.(*exec.ExitError)
-	if !ok || exit.ExitCode() != 19 {
-		t.Fatalf("expected exit 19 from real kimi, got err=%v stderr=%q out=%q", err, stderr.String(), string(out))
-	}
-	if string(out) != "real-entry-kimi:alpha beta\n" {
-		t.Fatalf("unexpected stdout: %q", string(out))
-	}
-	if !strings.Contains(stderr.String(), "Running locally") {
-		t.Fatalf("expected local fallback notice, got stderr=%q", stderr.String())
-	}
-
-	failCmd := exec.Command(entry)
-	failCmd.Env = []string{"PATH=" + entryDir + ":" + staleShims}
-	failOut, failErr := failCmd.CombinedOutput()
-	failExit, ok := failErr.(*exec.ExitError)
-	if !ok || failExit.ExitCode() != 127 || !strings.Contains(string(failOut), "kimi: command not found.") || strings.Contains(strings.ToLower(string(failOut)), "reinstall") {
-		t.Fatalf("unexpected missing-target fallback: err=%v out=%q", failErr, string(failOut))
 	}
 }
 

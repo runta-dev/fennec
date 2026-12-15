@@ -27,7 +27,6 @@ let showMoreAgents = false;
 let takeoverChanging = false;
 let takeoverSelectionKnown = false;
 let activeTakeoverAgents = new Set();
-let entryCoverage = new Map();
 let detectedAgents = [];
 let routeResults = new Map();
 let gatewayModels = [];
@@ -2548,11 +2547,6 @@ function confirmChatGPT(copy, proceed) {
 window.renderTakeover = value => {
   takeoverSelectionKnown=value.selectionKnown===true;
  takeoverAgents=new Set(value.agents||[]);activeTakeoverAgents=new Set(value.activeAgents||[]);takeoverChanging=!!value.changing;
- window.renderAgents(detectedAgents);
-};
-
-window.renderEntryCoverage = value => {
- entryCoverage.set(value.agent,value.coverage);
  window.renderAgents(detectedAgents);
 };
 

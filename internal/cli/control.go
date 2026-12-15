@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fennec/internal/account"
+	"fennec/internal/agent"
 	"fennec/internal/applog"
 	"fennec/internal/audit"
 	"fennec/internal/cloudstate"
@@ -127,6 +128,7 @@ func serveControl(arguments []string) error {
 		if err := refreshInstalledLaunchers(home, executable); err != nil {
 			_ = writePublicJSON(filepath.Join(home, ".config/fennec/diagnostics/launchers.json"), map[string]string{"error": err.Error()})
 		}
+		_ = migrateLegacyEntries(home, agent.ManagedEntryPaths(home))
 		if app := installedBundleForTrashWatch(os.Args[0], home); app != "" {
 			// The bundle an update replaced is kept while CLI clients still run
 			// from it: pruned now, and hourly until those clients have exited.

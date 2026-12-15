@@ -2,6 +2,7 @@ package launcher
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -51,10 +52,12 @@ func TestUninstallRestoresManagedEntryButPreservesExternalUpdates(t *testing.T) 
 				t.Fatal(err)
 			}
 		}
-		if err := os.Symlink(target, entry); err != nil {
+		wrapper := "#!/bin/sh\n# Fennec managed entry v1\nexec '" + daemon + "' dispatch-entry 'codex' '" + target + "' \"$@\"\n"
+		record, _ := json.Marshal(entryRecord{Link: target, Target: target, Wrapper: wrapper})
+		if err := os.WriteFile(entry+".fennec-original.json", record, 0600); err != nil {
 			t.Fatal(err)
 		}
-		if err := InstallEntry(entry, daemon, "codex"); err != nil {
+		if err := os.WriteFile(entry, []byte(wrapper), 0755); err != nil {
 			t.Fatal(err)
 		}
 		replacement := []byte("#!/bin/sh\necho updated-agent\n")

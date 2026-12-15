@@ -1,7 +1,7 @@
 package launcher
 
 import (
-	"errors"
+	"encoding/json"
 	"fmt"
 	"math/rand"
 	"os"
@@ -12,9 +12,8 @@ import (
 	"fennec/internal/proptest"
 )
 
-// An entry linked into a self-updating versions/ store is never wrapped, and
-// one wrapped by an earlier Fennec is handed back at the newest installed
-// executable version, whichever way it is removed.
+// A version-store entry wrapped by an earlier Fennec is handed back at the
+// newest installed executable version when removed.
 func TestPropertyVersionStoreEntriesFollowTheNewestVersion(t *testing.T) {
 	type propertyVersion struct {
 		name       string
@@ -67,40 +66,25 @@ func TestPropertyVersionStoreEntriesFollowTheNewestVersion(t *testing.T) {
 		os.MkdirAll(filepath.Dir(entry), 0755)
 		os.WriteFile(daemon, []byte("#!/bin/sh\n"), 0755)
 		target := path(linked)
-		mode := proptest.Pick(r, "install", "uninstall", "reconcile")
-		if mode == "install" {
-			if err := os.Symlink(target, entry); err != nil {
-				t.Fatal(err)
-			}
-			if err := InstallEntry(entry, daemon, agent); !errors.Is(err, ErrSelfUpdatingEntry) {
-				t.Fatalf("install over %s: %v", target, err)
-			}
-			if link, _ := os.Readlink(entry); link != target {
-				t.Fatalf("install changed the entry to %q", link)
-			}
-		} else {
-			wrapper := entryScript(daemon, agent, target)
-			if err := writeEntryRecord(entry, entryRecord{Link: target, Target: target, Wrapper: wrapper}); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(entry, []byte(wrapper), 0755); err != nil {
-				t.Fatal(err)
-			}
-			var err error
-			if mode == "uninstall" {
-				err = UninstallEntry(entry)
-			} else if err = ReconcileEntry(entry, daemon, agent); errors.Is(err, ErrSelfUpdatingEntry) {
-				err = nil
-			}
-			if err != nil {
-				t.Fatalf("%s: %v", mode, err)
-			}
-			if link, _ := os.Readlink(entry); link != path(newest) {
-				t.Fatalf("%s of %s with versions %+v restored %q, want %q", mode, linked.name, versions, link, path(newest))
-			}
+		wrapper := "#!/bin/sh\n# Fennec managed entry v1\nexec '" + daemon + "' dispatch-entry '" + agent + "' '" + target + "' \"$@\"\n"
+		record, err := json.Marshal(entryRecord{Link: target, Target: target, Wrapper: wrapper})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(entry+".fennec-original.json", record, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(entry, []byte(wrapper), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := UninstallEntry(entry); err != nil {
+			t.Fatalf("uninstall: %v", err)
+		}
+		if link, _ := os.Readlink(entry); link != path(newest) {
+			t.Fatalf("uninstall of %s with versions %+v restored %q, want %q", linked.name, versions, link, path(newest))
 		}
 		if _, err := os.Lstat(entry + ".fennec-original.json"); !os.IsNotExist(err) {
-			t.Fatalf("%s left an entry record", mode)
+			t.Fatal("uninstall left an entry record")
 		}
 	})
 }

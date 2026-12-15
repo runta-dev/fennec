@@ -1,7 +1,7 @@
 package launcher
 
 import (
-	"errors"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -29,58 +29,36 @@ func claudeStore(t *testing.T, linked string, versions ...string) (entry, store,
 	return entry, store, daemon
 }
 
-// A self-updating entry is left to its updater.
-func TestVersionStoreEntryIsNotWrapped(t *testing.T) {
-	entry, store, daemon := claudeStore(t, "2.1.327", "2.1.318", "2.1.327")
-	if err := InstallEntry(entry, daemon, "claude"); !errors.Is(err, ErrSelfUpdatingEntry) {
-		t.Fatalf("install: %v", err)
+// An entry an earlier Fennec wrapped at 2.1.318, while the updater installed
+// 2.1.327 beside it: removal restores the link at the newest version, not the
+// stale one Claude Code complained about.
+func TestWrappedVersionStoreEntryRestoresTheNewestVersion(t *testing.T) {
+	entry, store, daemon := claudeStore(t, "2.1.318", "2.1.318")
+	// as Fennec 0.5.5 wrapped it
+	target := filepath.Join(store, "2.1.318")
+	wrapper := "#!/bin/sh\n# Fennec managed entry v1\nexec '" + daemon + "' dispatch-entry 'claude' '" + target + "' \"$@\"\n"
+	record, err := json.Marshal(entryRecord{Link: target, Target: target, Wrapper: wrapper})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(entry+".fennec-original.json", record, 0600); err != nil {
+		t.Fatal(err)
+	}
+	os.Remove(entry)
+	if err := os.WriteFile(entry, []byte(wrapper), 0755); err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range []string{"2.1.322", "2.1.327", "2.1.40"} {
+		os.WriteFile(filepath.Join(store, v), []byte("claude "+v), 0755)
+	}
+	if err := UninstallEntry(entry); err != nil {
+		t.Fatal(err)
 	}
 	if link, _ := os.Readlink(entry); link != filepath.Join(store, "2.1.327") {
-		t.Fatalf("entry changed: %q", link)
+		t.Fatalf("restored to %q", link)
 	}
 	if _, err := os.Lstat(entry + ".fennec-original.json"); !os.IsNotExist(err) {
-		t.Fatal("record written")
-	}
-	if err := ReconcileEntry(entry, daemon, "claude"); !errors.Is(err, ErrSelfUpdatingEntry) {
-		t.Fatalf("reconcile: %v", err)
-	}
-}
-
-// An entry an earlier Fennec wrapped at 2.1.318, while the updater installed
-// 2.1.327 beside it: removal and the next reconcile both restore the link at
-// the newest version, not the stale one Claude Code complained about.
-func TestWrappedVersionStoreEntryRestoresTheNewestVersion(t *testing.T) {
-	for _, via := range []string{"uninstall", "reconcile"} {
-		t.Run(via, func(t *testing.T) {
-			entry, store, daemon := claudeStore(t, "2.1.318", "2.1.318")
-			// as Fennec 0.5.5 wrapped it
-			target := filepath.Join(store, "2.1.318")
-			os.Remove(entry)
-			os.Symlink(target, entry)
-			if err := writeEntryRecord(entry, entryRecord{Link: target, Target: target, Wrapper: entryScript(daemon, "claude", target)}); err != nil {
-				t.Fatal(err)
-			}
-			os.Remove(entry)
-			os.WriteFile(entry, []byte(entryScript(daemon, "claude", target)), 0755)
-			for _, v := range []string{"2.1.322", "2.1.327", "2.1.40"} {
-				os.WriteFile(filepath.Join(store, v), []byte("claude "+v), 0755)
-			}
-			var err error
-			if via == "uninstall" {
-				err = UninstallEntry(entry)
-			} else if err = ReconcileEntry(entry, daemon, "claude"); errors.Is(err, ErrSelfUpdatingEntry) {
-				err = nil
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			if link, _ := os.Readlink(entry); link != filepath.Join(store, "2.1.327") {
-				t.Fatalf("restored to %q", link)
-			}
-			if _, err := os.Lstat(entry + ".fennec-original.json"); !os.IsNotExist(err) {
-				t.Fatal("record left behind")
-			}
-		})
+		t.Fatal("record left behind")
 	}
 }
 

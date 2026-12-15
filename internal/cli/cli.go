@@ -117,15 +117,6 @@ func Run(arguments []string, output io.Writer) error {
 		defer cancel()
 		allow := func(host, port string) bool { return cloudtarget.AllowsDial(home, host, port) }
 		return runta.ProxySSHStdio(ctx, arguments[1], arguments[2], allow, runta.SSHNoDelayEnabled(home), os.Stdin, os.Stdout)
-	case "install-entry":
-		if len(arguments) != 3 {
-			return errors.New("install-entry requires agent and absolute entry path")
-		}
-		self, err := os.Executable()
-		if err != nil {
-			return err
-		}
-		return launcher.InstallEntry(arguments[2], self, arguments[1])
 	case "restore-entry":
 		if len(arguments) != 2 {
 			return errors.New("restore-entry requires absolute entry path")
@@ -135,29 +126,7 @@ func Run(arguments []string, output io.Writer) error {
 		if len(arguments) < 3 || !launcher.Supported[arguments[1]] || !filepath.IsAbs(arguments[2]) {
 			return errors.New("invalid entry dispatch")
 		}
-		if launcher.ShouldPassthrough(arguments[1], arguments[3:]) {
-			return syscall.Exec(arguments[2], append([]string{arguments[2]}, arguments[3:]...), os.Environ())
-		}
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return err
-		}
-		if runningAsStable(home) {
-			return dispatchStable(home, arguments[1], arguments[2], arguments[3:])
-		}
-		enabled, err := launcher.EnabledAgents(filepath.Join(home, ".config/fennec/takeover.json"))
-		if err != nil {
-			return err
-		}
-		if enabled[arguments[1]] && !launcher.LocalQuery(arguments[3:]) && !launcher.LocalCommand(arguments[1], arguments[3:]) && !launcher.RunLocally() {
-			return runAgentOriginal(append([]string{arguments[1]}, arguments[3:]...), arguments[2])
-		}
-		env, err := launcher.LocalAgentEnvironment(arguments[1])
-		if err != nil {
-			return err
-		}
-		recordLocalSession(arguments[1], arguments[3:])
-		return syscall.Exec(arguments[2], append([]string{arguments[2]}, arguments[3:]...), env)
+		return syscall.Exec(arguments[2], append([]string{arguments[2]}, arguments[3:]...), os.Environ())
 	case "shell-init":
 		if len(arguments) != 2 {
 			return errors.New("shell-init requires sh, bash, zsh or fish")
@@ -202,7 +171,7 @@ func Run(arguments []string, output io.Writer) error {
 			return launcher.ExecPassthrough(arguments[1], arguments[2:], shims)
 		}
 		if runningAsStable(home) {
-			return dispatchStable(home, arguments[1], "", arguments[2:])
+			return dispatchStable(home, arguments[1], arguments[2:])
 		}
 		enabled, err := launcher.EnabledAgents(filepath.Join(home, ".config/fennec/takeover.json"))
 		if err != nil {
@@ -237,7 +206,7 @@ func Run(arguments []string, output io.Writer) error {
 		if !runningAsStable(home) {
 			return Run(append([]string{"dispatch-agent", agentForCommand(arguments[1])}, arguments[2:]...), output)
 		}
-		return dispatchStable(home, agentForCommand(arguments[1]), "", arguments[2:])
+		return dispatchStable(home, agentForCommand(arguments[1]), arguments[2:])
 	case "cleanup-after-removal":
 		return cleanupAfterRemoval()
 	case "run-agent":
