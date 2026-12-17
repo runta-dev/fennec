@@ -43,7 +43,7 @@ class CDP {
   socket: WebSocket; sequence=0; pending=new Map<number,any>();
   constructor(url:string) { this.socket=new WebSocket(url); this.socket.onmessage=event=>{const value=JSON.parse(String(event.data)); const wait=this.pending.get(value.id); if(wait){clearTimeout(wait.timer);this.pending.delete(value.id);value.error?wait.reject(Error("Browser protocol error")):wait.resolve(value.result);}}; this.socket.onclose=()=>{for(const wait of this.pending.values()){clearTimeout(wait.timer);wait.reject(Error("Browser connection closed"));}this.pending.clear();}; }
   async ready() { if(this.socket.readyState===WebSocket.OPEN)return; await new Promise<void>((resolve,reject)=>{const timer=setTimeout(()=>reject(Error("Browser connection timed out")),10000);this.socket.addEventListener("open",()=>{clearTimeout(timer);resolve();},{once:true});this.socket.addEventListener("error",()=>{clearTimeout(timer);reject(Error("Browser connection failed"));},{once:true});}); }
-  call(method:string,params:any={},sessionId?:string):Promise<any> { return new Promise((resolve,reject)=>{const id=++this.sequence;const timer=setTimeout(()=>{this.pending.delete(id);reject(Error("Browser operation timed out"));},30000);this.pending.set(id,{resolve,reject,timer});this.socket.send(JSON.stringify({id,method,params,...(sessionId?{sessionId}:{})}));}); }
+  call(method:string,params:any={},sessionId?:string,timeout=30000):Promise<any> { return new Promise((resolve,reject)=>{const id=++this.sequence;const timer=setTimeout(()=>{this.pending.delete(id);reject(Error("Browser operation timed out"));},timeout);this.pending.set(id,{resolve,reject,timer});this.socket.send(JSON.stringify({id,method,params,...(sessionId?{sessionId}:{})}));}); }
   close(){this.socket.close();}
 }
 async function endpoint() {
@@ -94,6 +94,7 @@ const gatewayRefused=(host:string,tab:string)=>Error("Discord Web gateway refuse
 // web gateway handshakes (Origin https://discord.com) with 403, while already-connected tabs kept working (FEN-945).
 // The block outlived that fix: when Chrome restarted and the kept tab was gone, every new tab hung on Discord's connecting screen (FEN-1003).
 // While the handshake is refused, a new tab cannot connect, so none is opened, and a kept tab is left to reconnect by itself.
+const KEPT_TAB_PROBE_MS=10000,KEPT_TAB_MAX_AGE_MS=24*3600000;
 async function keptDiscordPage(host:string, operation:(evalJS:(source:string)=>Promise<any>, fresh:boolean, drop:()=>Promise<void>)=>Promise<any>) {
   const ledger=join(home,".fen/discord/web-poll-tab"),created=ledger+".created";
   const cdp=await connectCDP();
@@ -101,7 +102,15 @@ async function keptDiscordPage(host:string, operation:(evalJS:(source:string)=>P
     const {targetInfos}=await cdp.call("Target.getTargets");
     let target=(await text(ledger).catch(()=>"")).trim();const owned=(await text(created).catch(()=>"")).trim();
     // Only a tab this monitor created is reused or closed; other Discord tabs may be the person's or the send tool's.
-    const fresh=!(target&&target===owned&&targetInfos.some((info:any)=>info.targetId===target&&info.type==="page"&&info.url.startsWith("https://"+host+"/")));
+    let fresh=!(target&&target===owned&&targetInfos.some((info:any)=>info.targetId===target&&info.type==="page"&&info.url.startsWith("https://"+host+"/")));
+    // A kept tab whose renderer died stays listed with its URL but never answers, so every run timed out on it (FEN-1412: the OOM killer
+    // took the renderer at 5.3 GB after 7 days). A tab that does not answer is closed and replaced in the same run, and a tab older than
+    // KEPT_TAB_MAX_AGE_MS is replaced before it grows that large, unless the gateway refuses new tabs for this host.
+    if(!fresh){
+      const answers=async()=>{try{const probe=(await cdp.call("Target.attachToTarget",{targetId:target,flatten:true},undefined,KEPT_TAB_PROBE_MS)).sessionId;try{return (await cdp.call("Runtime.evaluate",{expression:"1",returnByValue:true},probe,KEPT_TAB_PROBE_MS)).result?.value===1;}finally{cdp.call("Target.detachFromTarget",{sessionId:probe}).catch(()=>{});}}catch{return false;}};
+      let age=0;try{age=Date.now()-statSync(created).mtimeMs;}catch{}
+      if(!await answers()||(age>KEPT_TAB_MAX_AGE_MS&&await gatewayStatus(host)!==403)){await cdp.call("Target.closeTarget",{targetId:target}).catch(()=>{});await rm(ledger,{force:true});await rm(created,{force:true});fresh=true;}
+    }
     if(fresh&&await gatewayStatus(host)===403)throw gatewayRefused(host,"no new tab opened");
     if(fresh){target=(await cdp.call("Target.createTarget",{url:"about:blank",background:true})).targetId;await atomic(created,target+"\n");await atomic(ledger,target+"\n");}
     const session=(await cdp.call("Target.attachToTarget",{targetId:target,flatten:true})).sessionId;
