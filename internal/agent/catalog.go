@@ -14,6 +14,7 @@ type Agent struct {
 	Cloud     bool   `json:"cloudSupported"`
 	Icon      string `json:"icon"`
 	Evidence  string `json:"evidence"`
+	Location  string `json:"location"`
 }
 type definition struct {
 	id, name, icon      string
@@ -95,7 +96,7 @@ func discoverAt(home string, paths []string, appRoots []string) []Agent {
 			}
 		}
 		if evidence != "" {
-			result = append(result, Agent{d.id, d.name, true, d.cloud, d.icon, evidence})
+			result = append(result, Agent{d.id, d.name, true, d.cloud, d.icon, evidence, "local"})
 		}
 	}
 	return result
@@ -116,7 +117,7 @@ func PanelCatalog(discovered []Agent) []Agent {
 		if item, ok := byID[definition.id]; ok {
 			result = append(result, item)
 		} else {
-			result = append(result, Agent{ID: definition.id, Name: definition.name, Icon: definition.icon, Cloud: definition.cloud})
+			result = append(result, Agent{ID: definition.id, Name: definition.name, Icon: definition.icon, Cloud: definition.cloud, Location: "local"})
 		}
 	}
 	return result
@@ -153,7 +154,7 @@ func PanelList(discovered []Agent) []Agent {
 }
 
 func panelList(discovered []Agent, appRoots []string) []Agent {
-	desktop := Agent{ID: CodexDesktopID, Name: "ChatGPT / Codex Desktop", Icon: "chatgpt.svg", Cloud: true}
+	desktop := Agent{ID: CodexDesktopID, Name: "ChatGPT / Codex Desktop", Icon: "chatgpt.svg", Cloud: true, Location: "local"}
 	if codexDesktopInstalled(appRoots) {
 		desktop.Installed, desktop.Evidence = true, "application"
 	}

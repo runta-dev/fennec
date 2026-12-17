@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -29,6 +30,26 @@ func TestDiscoveryEvidence(t *testing.T) {
 	found = discoverAt(home, []string{bin}, nil)
 	if len(found) != 2 || found[1].ID != "kimi" {
 		t.Fatalf("missing config evidence: %+v", found)
+	}
+}
+
+func TestDiscoverSetsLocalLocation(t *testing.T) {
+	home := t.TempDir()
+	bin := filepath.Join(home, "bin")
+	os.MkdirAll(bin, 0700)
+	os.WriteFile(filepath.Join(bin, "pi"), []byte("test"), 0700)
+	found := discoverAt(home, []string{bin}, nil)
+	if len(found) != 1 || found[0].Location != "local" {
+		t.Fatalf("discoverAt = %+v, want location local", found)
+	}
+	raw, err := json.Marshal(found)
+	if err != nil || !strings.Contains(string(raw), `"location":"local"`) {
+		t.Fatalf("json = %s, err = %v", raw, err)
+	}
+	for _, entry := range panelList(found, nil) {
+		if entry.Location != "local" {
+			t.Fatalf("panel entry %s location = %q, want local", entry.ID, entry.Location)
+		}
 	}
 }
 

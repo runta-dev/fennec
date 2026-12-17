@@ -158,7 +158,7 @@ func fenControlCommand(arguments []string, output io.Writer) (bool, error) {
 		method = "account.logout"
 	case "agents":
 		if len(args) != 1 {
-			return true, fmt.Errorf("usage: fen agents")
+			return true, fmt.Errorf("usage: fen agents (lists agents installed on this computer; cloud sign-in is shown by fen agent account <agent> cloud)")
 		}
 		method = "agents.list"
 	case "account":
