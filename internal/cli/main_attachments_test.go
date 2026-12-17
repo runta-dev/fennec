@@ -156,3 +156,28 @@ func TestSteerSendsItsFilesToTheCloudFirst(t *testing.T) {
 		t.Fatalf("cloud lacks the steer file: %v", err)
 	}
 }
+
+func TestSteerSendsJSONFileToTheCloudFirst(t *testing.T) {
+	mac := board.Store{Home: t.TempDir(), Role: "local"}
+	payload := []byte(`{"hello":"world"}`)
+	path := filepath.Join(t.TempDir(), "data.json")
+	if err := os.WriteFile(path, payload, 0600); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := mac.ImportFileNamed(path, "data.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	steer, _ := json.Marshal(map[string]any{"author": "p", "body": "see json", "attachments": []board.Attachment{saved}})
+	cloud := &cloudBoard{store: board.Store{Home: t.TempDir(), Role: "cloud"}}
+	if err := pushWriteAttachments(context.Background(), cloud, mac, "POST", "/v1/projects/p1/requests/7/continue", steer); err != nil {
+		t.Fatal(err)
+	}
+	if cloud.calls == 0 {
+		t.Fatal("expected upload call to remote fake, got 0 calls")
+	}
+	got, err := os.ReadFile(cloud.store.AttachmentPath(saved))
+	if !cloud.store.HasAttachment(saved) || err != nil || !bytes.Equal(got, payload) {
+		t.Fatalf("cloud lacks the steer json file: has=%v err=%v got=%q", cloud.store.HasAttachment(saved), err, got)
+	}
+}

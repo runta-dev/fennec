@@ -405,3 +405,46 @@ func TestImportImageNamedPreservesFilename(t *testing.T) {
 		t.Fatalf("unnamed image = %q, want default image.<ext>", unnamed.Name)
 	}
 }
+
+func TestReservedExtensionAttachmentsKeepOwnBlob(t *testing.T) {
+	cases := []struct {
+		name string
+		data []byte
+	}{
+		{name: "data.json", data: []byte(`{"hello":"world","count":2}`)},
+		{name: "x.part", data: []byte("partial-suffix file bytes\n")},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			a, b := testStore(t), testStore(t)
+			saved, err := a.SaveFile(tc.name, "", tc.data)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !a.HasAttachment(saved) {
+				t.Fatalf("HasAttachment(%s) = false", tc.name)
+			}
+			blobPath := a.AttachmentPath(saved)
+			if blobPath == filepath.Join(a.attachmentDir(), saved.ID+".json") || blobPath == filepath.Join(a.attachmentDir(), saved.ID+".part") {
+				t.Fatalf("blob path %q collides with reserved suffix", blobPath)
+			}
+			chunk, err := a.ReadAttachmentChunk(saved.ID, 0)
+			if err != nil {
+				t.Fatalf("ReadAttachmentChunk(%s): %v", tc.name, err)
+			}
+			if !bytes.Equal(chunk.Data, tc.data) {
+				t.Fatalf("chunk data = %q, want %q", chunk.Data, tc.data)
+			}
+			if err := b.WriteAttachmentChunk(chunk); err != nil {
+				t.Fatalf("WriteAttachmentChunk(%s): %v", tc.name, err)
+			}
+			if !b.HasAttachment(saved) {
+				t.Fatalf("destination HasAttachment(%s) = false", tc.name)
+			}
+			got, err := b.ReadAttachmentChunk(saved.ID, 0)
+			if err != nil || !bytes.Equal(got.Data, tc.data) {
+				t.Fatalf("destination ReadAttachmentChunk(%s) = %q (err=%v), want %q", tc.name, got.Data, err, tc.data)
+			}
+		})
+	}
+}

@@ -117,6 +117,10 @@ func sanitizeFileName(name string) string {
 
 func fileExtension(name string) string {
 	ext := strings.ToLower(filepath.Ext(name))
+	// Avoid colliding with <id>.json metadata and <id>.part upload temp files.
+	if ext == ".json" || ext == ".part" {
+		return ".bin"
+	}
 	if safeFileExt.MatchString(ext) {
 		return ext
 	}
