@@ -106,3 +106,34 @@ func TestNativeModelOperationSuccessAndTimeout(t *testing.T) {
 		t.Fatalf("channel.get timeout err = %v, want retryable timeout fault", err)
 	}
 }
+
+func TestAnnotateEmptyCodexModels(t *testing.T) {
+	codexDefault := json.RawMessage(`{"agent":"codex","model":"","effort":"medium","models":[{"id":"","name":"Default"}]}`)
+	got := annotateEmptyCodexModels("codex", codexDefault)
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(got, &fields); err != nil {
+		t.Fatalf("unmarshal annotated result: %v (%s)", err, got)
+	}
+	var note string
+	if err := json.Unmarshal(fields["note"], &note); err != nil || note != emptyCodexModelsNote {
+		t.Fatalf("note = %q (err=%v), want %q", note, err, emptyCodexModelsNote)
+	}
+	if string(fields["agent"]) != `"codex"` || string(fields["model"]) != `""` || string(fields["effort"]) != `"medium"` || string(fields["models"]) != `[{"id":"","name":"Default"}]` {
+		t.Fatalf("other fields changed: %s", got)
+	}
+
+	unchanged := []struct {
+		name  string
+		agent string
+		raw   json.RawMessage
+	}{
+		{"codex with real id", "codex", json.RawMessage(`{"agent":"codex","model":"","models":[{"id":"","name":"Default"},{"id":"gpt-5.4","name":"GPT-5.4"}]}`)},
+		{"cursor with only Default", "cursor", json.RawMessage(`{"agent":"cursor","model":"","models":[{"id":"","name":"Default"}]}`)},
+		{"undecodable result", "codex", json.RawMessage(`{not json`)},
+	}
+	for _, tc := range unchanged {
+		if out := annotateEmptyCodexModels(tc.agent, tc.raw); string(out) != string(tc.raw) {
+			t.Fatalf("%s: got %s, want %s", tc.name, out, tc.raw)
+		}
+	}
+}

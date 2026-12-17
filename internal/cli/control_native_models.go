@@ -56,7 +56,42 @@ func (s *daemonServices) nativeModelOperation(ctx context.Context, raw json.RawM
 	if err = ctx.Err(); err != nil {
 		return nil, modelFault(ctx, err)
 	}
+	if kind == "native_models" {
+		result = annotateEmptyCodexModels(choice.Agent, result)
+	}
 	return json.RawMessage(result), nil
+}
+
+const emptyCodexModelsNote = "Codex has not published its model list on this cloud computer yet: it is read from Codex's own models_cache.json, which Codex writes after it first runs signed in there. Until then only the default model is available."
+
+func annotateEmptyCodexModels(agent string, result json.RawMessage) json.RawMessage {
+	if agent != "codex" {
+		return result
+	}
+	var obj map[string]json.RawMessage
+	if json.Unmarshal(result, &obj) != nil || obj == nil {
+		return result
+	}
+	var models []struct {
+		ID string `json:"id"`
+	}
+	if json.Unmarshal(obj["models"], &models) != nil {
+		return result
+	}
+	for _, m := range models {
+		if m.ID != "" {
+			return result
+		}
+	}
+	note, err := json.Marshal(emptyCodexModelsNote)
+	if err != nil {
+		return result
+	}
+	obj["note"] = note
+	if encoded, err := json.Marshal(obj); err == nil {
+		return encoded
+	}
+	return result
 }
 
 func cloudDeadlineFault(ctx context.Context, err error) *control.Fault {
