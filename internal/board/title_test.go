@@ -1,7 +1,13 @@
 package board
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -103,5 +109,92 @@ func TestSnippetFallsBackToTheFirstMessage(t *testing.T) {
 	}
 	if got["Fix login"] != "It fails on Safari." || got["Only a title"] != "" {
 		t.Fatalf("snippets = %v", got)
+	}
+}
+
+func TestRetitleKeepsTitleKeptRequest(t *testing.T) {
+	keptSession := strings.Repeat("aa", 16)
+	normalSession := strings.Repeat("bb", 16)
+	s := Store{Home: t.TempDir(), RunID: RunIDs(keptSession, normalSession)}
+	p, err := s.CreateProject(Project{Name: "Work"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept, err := s.CreateRequestWith(p.ID, "me", "agent-eval MVP (runta-mcp)", "Run the eval", nil, Choice{TitleKept: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	normal, err := s.CreateRequest(p.ID, "me", "agent-eval MVP (runta-mcp)", "Run the eval")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := s.requestPath(p.ID, kept.Number)
+	beforeStat, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	beforeData, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Retitle(p.ID, kept.Number, keptSession, "Agent Eval Mvp"); err != nil {
+		t.Fatal(err)
+	}
+	afterStat, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	afterData, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !os.SameFile(beforeStat, afterStat) || !beforeStat.ModTime().Equal(afterStat.ModTime()) || !bytes.Equal(beforeData, afterData) {
+		t.Fatal("title_kept request file was modified")
+	}
+	if got, _ := s.Request(p.ID, kept.Number); got.Title != "agent-eval MVP (runta-mcp)" || !got.TitleKept {
+		t.Fatalf("kept = %+v", got)
+	}
+	if err = s.Retitle(p.ID, normal.Number, normalSession, "Agent Eval Mvp"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.Request(p.ID, normal.Number); got.Title != "Agent Eval Mvp" || got.TitleKept {
+		t.Fatalf("normal = %+v", got)
+	}
+}
+
+func TestCreateRequestHTTPTitleKept(t *testing.T) {
+	s := Store{Home: t.TempDir()}
+	p, err := s.CreateProject(Project{Name: "Work"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	post := httptest.NewRecorder()
+	s.Handler().ServeHTTP(post, httptest.NewRequest(http.MethodPost, "http://board.fennec/v1/projects/"+p.ID+"/requests", strings.NewReader(`{"author":"me","title":"agent-eval MVP (runta-mcp)","body":"Run eval","title_kept":true}`)))
+	if post.Code != http.StatusOK {
+		t.Fatalf("POST kept: %d %s", post.Code, post.Body.String())
+	}
+	var created Request
+	if err := json.Unmarshal(post.Body.Bytes(), &created); err != nil {
+		t.Fatal(err)
+	}
+	if !created.TitleKept || created.Title != "agent-eval MVP (runta-mcp)" {
+		t.Fatalf("created = %+v", created)
+	}
+	get := httptest.NewRecorder()
+	s.Handler().ServeHTTP(get, httptest.NewRequest(http.MethodGet, "http://board.fennec/v1/projects/"+p.ID+"/requests/"+strconv.Itoa(created.Number), nil))
+	if get.Code != http.StatusOK {
+		t.Fatalf("GET kept: %d %s", get.Code, get.Body.String())
+	}
+	var got Request
+	if err := json.Unmarshal(get.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if !got.TitleKept || got.Title != "agent-eval MVP (runta-mcp)" {
+		t.Fatalf("got = %+v", got)
+	}
+	plain := httptest.NewRecorder()
+	s.Handler().ServeHTTP(plain, httptest.NewRequest(http.MethodPost, "http://board.fennec/v1/projects/"+p.ID+"/requests", strings.NewReader(`{"author":"me","title":"Plain","body":"Run eval"}`)))
+	if plain.Code != http.StatusOK || strings.Contains(plain.Body.String(), `"title_kept"`) {
+		t.Fatalf("POST plain: %d %s", plain.Code, plain.Body.String())
 	}
 }

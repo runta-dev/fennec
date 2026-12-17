@@ -451,7 +451,7 @@ func runSessionCommandWithProgress(args []string, input io.Reader, output, progr
 			if *model != "" && !(board.Choice{Agent: *agent, Model: *model}).Valid() {
 				return invalid("Invalid --model name")
 			}
-			create := map[string]any{"author": *author, "title": *title, "body": value, "agent": *agent}
+			create := map[string]any{"author": *author, "title": *title, "title_kept": true, "body": value, "agent": *agent}
 			if *model != "" {
 				create["model"] = *model
 			}

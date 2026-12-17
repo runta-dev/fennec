@@ -328,9 +328,10 @@ func (s Store) buildHandler() http.Handler {
 			Effort string `json:"effort"`
 			// RunLocation overrides shared routing for this request only.
 			RunLocation string `json:"run_location"`
+			TitleKept   bool   `json:"title_kept"`
 		}
 		if decode(w, r, &body) {
-			req, err := s.CreateRequestWith(r.PathValue("id"), body.Author, body.Title, body.Body, body.Attachments, Choice{Agent: body.Agent, Model: body.Model, Effort: body.Effort, Location: body.RunLocation})
+			req, err := s.CreateRequestWith(r.PathValue("id"), body.Author, body.Title, body.Body, body.Attachments, Choice{Agent: body.Agent, Model: body.Model, Effort: body.Effort, Location: body.RunLocation, TitleKept: body.TitleKept})
 			reply(w, req, err)
 		}
 	})

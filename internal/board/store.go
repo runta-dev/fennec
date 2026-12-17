@@ -232,6 +232,9 @@ type Request struct {
 	Deleted bool   `json:"deleted,omitempty"`
 	Number  int    `json:"number"`
 	Title   string `json:"title"`
+	// TitleKept means the title was chosen by the person and must not be
+	// replaced by the session's name.
+	TitleKept bool `json:"title_kept,omitempty"`
 	// Tags (tag, tags, tag_auto) are gone since FEN-326; DropTags removes
 	// the old keys.
 	Status       string     `json:"status"`
@@ -1138,12 +1141,14 @@ func (s Store) CreateRequestForAgent(project, author, title string, body string,
 // Choice is the agent, model and reasoning effort a request asks for
 // (FEN-145: picked in the composer instead of the project's Agents settings).
 // Location, when local or cloud, overrides shared routing for that request
-// only and must not rewrite routing.json.
+// only and must not rewrite routing.json. TitleKept keeps the supplied title
+// instead of renaming it after the session.
 type Choice struct {
-	Agent    string `json:"agent"`
-	Model    string `json:"model,omitempty"`
-	Effort   string `json:"effort,omitempty"`
-	Location string `json:"run_location,omitempty"`
+	Agent     string `json:"agent"`
+	Model     string `json:"model,omitempty"`
+	Effort    string `json:"effort,omitempty"`
+	Location  string `json:"run_location,omitempty"`
+	TitleKept bool   `json:"title_kept,omitempty"`
 }
 
 var (
@@ -1315,7 +1320,7 @@ func (s Store) createRequest(project, author, title string, body string, images 
 			p.Next++
 		}
 	}
-	r := Request{Number: p.Next, Title: title, Author: author, Agent: agent, Model: choice.Model, Effort: choice.Effort, Created: now,
+	r := Request{Number: p.Next, Title: title, TitleKept: choice.TitleKept, Author: author, Agent: agent, Model: choice.Model, Effort: choice.Effort, Created: now,
 		Messages: []Message{{UID: randomID(), ID: 1, Author: author, External: from, Body: body, At: now, Attachments: attachments}}, Origin: origin}
 	if _, err = s.changeMain(project, func(channel *MainChannel) error {
 		r.Trace = telemetry.NewTrace(channel.TelemetryID)

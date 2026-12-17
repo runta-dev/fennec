@@ -706,6 +706,23 @@ func TestSessionWithoutAttachSkipsLock(t *testing.T) {
 	}
 }
 
+func TestSessionCreateSendsTitleKept(t *testing.T) {
+	var body map[string]any
+	err := runSessionCommand([]string{"create", "--project", "p", "--title", "agent-eval MVP (runta-mcp)", "--body", "Run eval", "--local", "--json"}, strings.NewReader(""), io.Discard, func(_ context.Context, method string, params map[string]any, into any) error {
+		if method != "board.call" || params["method"] != "POST" || params["path"] != "/v1/projects/p/requests" {
+			t.Fatalf("unexpected call: %s %v", method, params)
+		}
+		body, _ = params["body"].(map[string]any)
+		return json.Unmarshal([]byte(`{"number":1}`), into)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body["title"] != "agent-eval MVP (runta-mcp)" || body["title_kept"] != true {
+		t.Fatalf("create body = %#v", body)
+	}
+}
+
 func TestMain(m *testing.M) {
 	dir, err := os.MkdirTemp("", "fen-cli-test-")
 	if err != nil {

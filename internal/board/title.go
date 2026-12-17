@@ -90,8 +90,8 @@ func (s Store) Retitle(project string, n int, session, title string) error {
 	// FEN-330: the owner agent titled a thread it filed from the channel in
 	// the person's language; the agent's own session name (often English)
 	// doesn't replace it. Only a placeholder title (a typed request's first
-	// line) is renamed.
-	if r.Title == title || r.Origin != nil {
+	// line) is renamed. An explicit TitleKept title is also kept verbatim.
+	if r.Title == title || r.Origin != nil || r.TitleKept {
 		return nil
 	}
 	r.Title = title
