@@ -95,6 +95,12 @@ matched against completion/cancel/close/skip and downstream completion evidence;
 UI clicks alone do not imply an operation pending. Outside the first-session
 attempts below there is no attempt ID, so missing next events are investigation
 candidates, never proof of a product bug.
+After an offline interruption the menu bar reports a ready computer with
+`operation_finished` / `reconnect` / `ok` (FEN-1413). This counts toward
+`cloud_ready` and settles preparation starts in that account, install and
+session through the recovery time. Device timestamps order batched events
+when available. `relay_reconnected` only confirms the Mac's Relay link.
+
 `first_cloud_session` is a once-per-account milestone: retained completion also
 settles a later terminal-button submit. It does not settle later `session_*`
 operations, whose completion still has to follow their start. A terminal-button

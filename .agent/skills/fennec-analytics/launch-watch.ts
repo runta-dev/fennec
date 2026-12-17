@@ -87,11 +87,27 @@ async function attempts(query: Query, dataset: string, filter: string, to: numbe
 }
 const attemptEvidence = (a: Row) => `attempt ${a.attempt.slice(0,8)}: terminal ${a.terminal || 'receipt not observed'}; cloud session ${a.exited ? `exited (${a.exited.reason}, code ${a.exited.exit_code ?? 'none'}, signal ${a.exited.signal ?? 'none'}, ${a.exited.duration_ms ?? 'unknown'} ms)` : a.started || a.created ? 'started, exit not observed' : 'not observed'}`;
 
+const preparationSteps = new Set([
+  'cloud_request', 'prepare', 'allocating', 'starting', 'resolve', 'resolve_discover', 'resolve_start', 'resolve_wait_ready', 'resolve_ssh',
+  'shell_check', 'installing_session_service', 'installing_magpie', 'starting_magpie', 'migrating_credentials', 'sync_accounts',
+  'configuring_routes', 'agents_installed', 'install_node', 'install_agents', 'recover_routes', 'refresh_model_catalog',
+  'save_preparation_checkpoint', 'finalize_preparation', 'check_connectivity',
+]);
+
+function recoveredPreparation(start: Row, recoveries: Row[]) {
+  if (start.action !== 'start' || !preparationSteps.has(start.step) || !start.install || !start.session_id) return false;
+  return recoveries.some(end => end.account === start.account && end.install === start.install && end.session_id === start.session_id &&
+    (Number(start.last_ms) > 0 && Number(end.last_ms) > 0
+      ? Number(end.last_ms) >= Number(start.last_ms)
+      : ms(end.last_seen) >= ms(start.last_seen)));
+}
+
 async function onboarding(query: Query, dataset: string, filter: string, to: number, stalledMinutes: number) {
   const explicit = (s: string) => `(blob1 = 'onboarding_step' AND blob12 = '${s}')`;
   const session = `(${explicit('first_cloud_session')} OR blob1 = 'cloud_session_started' OR (blob1 = 'agent_session_created' AND blob14 = 'cloud'))`;
   const enabled = `(${explicit('agent_enabled')} OR ${session} OR (blob1 = 'agent_location_snapshot' AND blob12 = 'cloud') OR (blob1 = 'operation_finished' AND blob9 = 'agent_location' AND blob10 = 'ok' AND blob12 = 'cloud') OR blob1 = 'cloud_sessions_active')`;
-  const ready = `(${explicit('cloud_ready')} OR ${enabled} OR (blob1 = 'operation_finished' AND blob9 IN ('preparation','project_create','project_switch','channel_open','message_send') AND blob10 = 'ok') OR (blob1 = 'owner_reply_persisted' AND blob10 = 'ok'))`;
+  const reconnect = "(blob1 = 'operation_finished' AND blob9 = 'reconnect' AND blob10 = 'ok')";
+  const ready = `(${explicit('cloud_ready')} OR ${enabled} OR ${reconnect} OR (blob1 = 'operation_finished' AND blob9 IN ('preparation','project_create','project_switch','channel_open','message_send') AND blob10 = 'ok') OR (blob1 = 'owner_reply_persisted' AND blob10 = 'ok'))`;
   const conditions = ["blob16 != ''", ready, enabled, session];
   const fields = conditions.map((c,i) => `MIN(IF(${c}, timestamp, toDateTime('2100-01-01 00:00:00'))) AS ${stages[i]}`);
   const completion = [
@@ -100,7 +116,9 @@ async function onboarding(query: Query, dataset: string, filter: string, to: num
   ];
   completion.forEach((c,i) => fields.push(`MAX(IF(${c}, timestamp, toDateTime('1970-01-01 00:00:00'))) AS completion${i}`));
   const users = await rows(query, `SELECT blob16 AS account, MAX(timestamp) AS last_seen, ${fields.join(', ')} FROM ${dataset} WHERE ${filter} AND blob16 != '' AND timestamp < ${time(to)} GROUP BY account`);
-  const details = await rows(query, `SELECT blob16 AS account, blob12 AS step, blob15 AS agent, blob10 AS action, blob11 AS error, blob5 AS platform, blob3 AS version, MIN(timestamp) AS first_seen, MAX(timestamp) AS last_seen, SUM(_sample_interval) AS events, MAX(double2) AS max_ms FROM ${dataset} WHERE ${filter} AND blob16 != '' AND timestamp >= ${time(to - 24 * HOUR)} AND timestamp < ${time(to)} AND blob1 = 'onboarding_action' GROUP BY account, step, agent, action, error, platform, version`);
+  const activity = await rows(query, `SELECT blob1 AS event, blob7 AS install, blob8 AS session_id, blob16 AS account, blob12 AS step, blob15 AS agent, blob10 AS action, blob11 AS error, blob5 AS platform, blob3 AS version, MIN(timestamp) AS first_seen, MAX(timestamp) AS last_seen, MAX(double8) AS last_ms, SUM(_sample_interval) AS events, MAX(double2) AS max_ms FROM ${dataset} WHERE ${filter} AND blob16 != '' AND timestamp >= ${time(to - 24 * HOUR)} AND timestamp < ${time(to)} AND (blob1 = 'onboarding_action' OR ${reconnect}) GROUP BY event, install, session_id, account, step, agent, action, error, platform, version`);
+  const details = activity.filter(row => row.event === 'onboarding_action');
+  const recoveries = activity.filter(row => row.event === 'operation_finished');
   const tries = await attempts(query, dataset, filter, to);
   const latestAttempt = (account: string, agent?: string) => tries.find(a => a.account === account && a.submit && (!agent || a.agent === agent));
   const totals = stages.map(step => ({ step, users: users.filter(r => ms(r[step]) < to).length }));
@@ -117,7 +135,7 @@ async function onboarding(query: Query, dataset: string, filter: string, to: num
   }
   const groups = new Map<string, Row[]>();
   for (const r of details) {
-    const key = [r.account, r.step, r.agent].join('/');
+    const key = (preparationSteps.has(r.step) ? [r.account, r.step, r.install, r.session_id] : [r.account, r.step, r.agent]).join('/');
     groups.set(key, [...(groups.get(key) || []), r]);
   }
   for (const group of groups.values()) {
@@ -137,7 +155,7 @@ async function onboarding(query: Query, dataset: string, filter: string, to: num
     const phase = start.step === 'first_cloud_session' || start.step.startsWith('session_') ? 2 : ['agent_enable','credential_import'].includes(start.step) ? 1 : 0;
     const agentCompleted = phase === 1 && details.some(r => r.account === start.account && r.agent === start.agent && r.step === 'agent_enabled' && r.action === 'success' && ms(r.last_seen) >= at);
     const progressed = agentCompleted || (user && (ms(user['completion'+phase]) >= at || ms(user.completion2) >= at));
-    if (closed || progressed || to - at < stalledMinutes * 60000) continue;
+    if (closed || progressed || recoveredPreparation(start, recoveries) || to - at < stalledMinutes * 60000) continue;
     const tried = start.step === 'first_cloud_session' ? latestAttempt(start.account, start.agent) : undefined;
     // The attempt's own session is completion evidence even where account-level
     // rows are missing; without an attempt ID the account-level rule stands.
@@ -151,7 +169,8 @@ async function onboarding(query: Query, dataset: string, filter: string, to: num
     stalled.push({ account: a.account, step: 'first_cloud_session_quick_exit', platform: a.platform || 'unknown', version: a.version || 'unknown', agent: a.agent, since: local(a.exited.at), minutes: Math.floor((to - a.exited.at) / 60000), evidence: attemptEvidence(a) });
   }
   const correlated = tries.map(a => ({ ...a, submit: a.submit && local(a.submit), terminal_at: a.terminal_at && local(a.terminal_at), started: a.started && local(a.started), created: a.created && local(a.created), exited: a.exited && { ...a.exited, at: local(a.exited.at) } }));
-  return { totals, users, details, stalled, attempts: correlated };
+  const actions = details.map(({event, install, session_id, last_ms, ...action}) => action);
+  return { totals, users, details: actions, stalled, attempts: correlated };
 }
 
 // Requests Fennec makes by itself with nobody waiting (FEN-1358: the Mac's
