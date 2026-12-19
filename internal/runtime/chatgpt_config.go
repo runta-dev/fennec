@@ -53,8 +53,8 @@ func syncChatGPTConfig(path, gatewayPath string, catalog func() string) error {
 	if info, err := os.Lstat(path); err == nil && info.Mode()&os.ModeSymlink != 0 {
 		os.Remove(path)
 	}
-	existing, err := os.ReadFile(path)
-	if err == nil {
+	existing, readErr := os.ReadFile(path)
+	if readErr == nil {
 		if toml.Unmarshal(existing, &config) != nil {
 			config = map[string]any{}
 		}
@@ -90,7 +90,7 @@ func syncChatGPTConfig(path, gatewayPath string, catalog func() string) error {
 	if err != nil {
 		return err
 	}
-	if bytes.Equal(updated, existing) {
+	if readErr == nil && bytes.Equal(updated, existing) {
 		return nil
 	}
 	return writeFileAtomic(path, updated)

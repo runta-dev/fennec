@@ -180,6 +180,37 @@ func TestGatewayOverridesSelectMagpieWithoutOpenAILogin(t *testing.T) {
 	}
 }
 
+func TestChatGPTConfigCreatesOwnFileEvenWhenEmpty(t *testing.T) {
+	directory := t.TempDir()
+	gateway := filepath.Join(directory, "gateway.toml")
+	if err := os.WriteFile(gateway, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"missing", "shared link"} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "chatgpt.toml")
+			if name == "shared link" {
+				if err := os.Symlink(gateway, path); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := syncChatGPTConfig(path, gateway, nil); err != nil {
+				t.Fatal(err)
+			}
+			first, err := os.Lstat(path)
+			if err != nil || !first.Mode().IsRegular() || first.Size() != 0 {
+				t.Fatalf("expected an empty ChatGPT file, got %v, %v", first, err)
+			}
+			if err := syncChatGPTConfig(path, gateway, nil); err != nil {
+				t.Fatal(err)
+			}
+			if next, err := os.Lstat(path); err != nil || !os.SameFile(first, next) {
+				t.Fatalf("unchanged ChatGPT file was replaced or removed: %v", err)
+			}
+		})
+	}
+}
+
 // ChatGPT writes stay in its own config; routing follows the gateway; Mac-only
 // MCP servers are removed from both files without touching anything else.
 func TestChatGPTConfigKeepsDesktopWritesOutOfTheGateway(t *testing.T) {
