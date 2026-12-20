@@ -429,7 +429,7 @@ Usage: fen [attach [session-id]]
   fen status | logout | agents | account | billing
   fen workspaces (alias projects) [--active] [--local] | threads <workspace> [--local]
   fen webhook add|list|test|rm [--json]
-  fen session create|steer|status|wait|output|answer|stop|retry|done|download [--json]
+  fen session create|steer|status|output|answer|stop|retry|done|download [--json]
     Manage workspace threads by workspace ID and thread number.
     Run fen session --help for flags, stdin input and exit codes.
   fen runtime status|ensure|retry|start

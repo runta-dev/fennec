@@ -23,13 +23,17 @@ Omit `--active` to include archived workspaces. List threads with
 `--workspace` or its legacy alias `--project`. For raw terminals, use
 `fen launch`, `fen sessions` and the session ID with `fen read|send|stop`.
 
+To wake an agent when a thread needs input, reaches review, is marked done,
+fails or stops, [set up a webhook](#wake-an-external-agent-with-a-webhook).
+Use `fen webhook add` before creating work for ongoing notifications. For just
+the first matching event on one thread, pass `--webhook-url` to `fen session create`.
+
 ```sh
 printf '%s\n' 'Implement the requested change and report the checks.' |
   fen session create --project my-project --title 'Requested change' --body - --agent codex --json
 printf '%s\n' 'Also cover the empty-input case.' |
   fen session steer --project my-project --number 12 --body - --json
 fen session status --workspace my-project --number 12 --summary --json
-fen session wait --workspace my-project --number 12 --timeout 15m --json
 fen session output --project my-project --number 12 --json
 ```
 
@@ -55,12 +59,8 @@ null result if no session has been allocated. If the terminal has already been
 removed, `ended: true` and `result: null` are preserved. Read `text` for the
 latest agent report when available.
 
-`status --summary` skips message history, related threads and the terminal
-input check. `wait` reads the same compact status until the thread needs input,
-reaches review or resolution, fails, stops or has an unknown outcome. It keeps
-the pending question and prints one snapshot. On timeout (default 10 minutes)
-it exits 5 and prints the latest snapshot to stdout if one was received.
-With `--json` the timeout error goes to stderr.
+`status --summary` returns one snapshot, including any pending question.
+It skips message history, related threads and the terminal input check.
 
 ```sh
 printf '%s\n' 'Use the existing configuration.' |
@@ -85,7 +85,8 @@ fen session done --project my-project --number 12 --json
 ```
 
 `stop` ends the current cloud session using the existing session control channel.
-Its `request` is the pre-stop snapshot; poll `status` for scheduler reconciliation.
+Its `request` shows the thread before the stop. The `session.stopped` webhook
+signals when the board records an explicit stop.
 `retry` is valid for failed, unknown or needs-you threads. `done` marks review,
 needs-you, failed or unknown threads resolved; it does not silently terminate a
 working agent. A follow-up on a non-running thread starts a new run according to
@@ -163,7 +164,7 @@ the mutation to avoid duplicate work.
 | --- | --- |
 | create | `board.call`: POST `/v1/projects/{id}/requests` |
 | steer | `board.call`: POST `/v1/projects/{id}/requests/{n}/continue` |
-| status / wait | `board.call`: GET `/v1/projects/{id}/requests/{n}` |
+| status | `board.call`: GET `/v1/projects/{id}/requests/{n}` (`?view=summary` with `--summary`) |
 | output | Read the thread, then `sessions.read` for its current session |
 | answer | `board.call`: POST `/v1/projects/{id}/requests/{n}/answer` |
 | stop | Read the thread, then `sessions.stop` for its current session |
@@ -213,13 +214,14 @@ fen webhook add --url "$GROK_WEBHOOK_URL" --auth bearer \
   --events review,needs-you,failed,stopped
 fen webhook list
 fen webhook test "$WEBHOOK_ID"
-fen webhook rm "$WEBHOOK_ID"
 ```
 
 Use the ID from add or list for `WEBHOOK_ID`. Test sends a signed or
 authenticated `webhook.test` immediately and returns `delivery_id` and
 `delivered`. A test can trigger the routine. It leaves a one-shot watch intact.
-Removal stops future events. Already queued deliveries may still arrive.
+To stop future events, run `fen webhook rm "$WEBHOOK_ID"`. Already queued
+deliveries may still arrive.
+
 Omit `--workspace` for every workspace on the account's cloud board. Omit
 `--events` for all five events. A session can reach review before the person
 marks it resolved. Subscribe to review for an agent's completion report.

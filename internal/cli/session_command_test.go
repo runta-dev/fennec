@@ -192,7 +192,6 @@ func TestSessionCommandRejectsInputBeforeConnecting(t *testing.T) {
 		{"create", "--project", "p", "--title", "Title", "--body", "Text", "--model", "gpt-6.2-sol"},
 		{"create", "--project", "p", "--title", "Title", "--body", "Text", "--agent", "codex", "--effort", "high"},
 		{"create", "--project", "p", "--title", "Title", "--body", "Text", "--agent", "codex", "--model", "gpt-test", "--effort", ""},
-		{"wait", "--workspace", "p", "--number", "1", "--timeout", "0s"},
 		{"create", "--project", "p", "--title", "Title", "--body", "Text", "--agent", "codex", "--model", "gpt 6; rm"},
 		{"answer", "--project", "p", "--number", "1", "--allow"},
 		{"answer", "--project", "p", "--number", "1", "--question", "q", "--allow", "--deny"},
@@ -207,6 +206,19 @@ func TestSessionCommandRejectsInputBeforeConnecting(t *testing.T) {
 		if ExitCode(err) != 2 || !json.Valid([]byte(err.Error())) {
 			t.Fatalf("%v: %v", args, err)
 		}
+	}
+}
+
+func TestSessionWaitIsUnknown(test *testing.T) {
+	var output bytes.Buffer
+	args := []string{"wait", "--workspace", "demo", "--number", "7", "--json"}
+	err := runSessionCommand(args, nil, &output, func(context.Context, string, map[string]any, any) error {
+		test.Fatal("unknown session command reached daemon")
+		return nil
+	})
+	var failure *sessionCommandError
+	if !errors.As(err, &failure) || ExitCode(err) != 2 || failure.code != "invalid_input" || failure.message != "Unknown session command; run fen session --help" || !failure.json || output.Len() != 0 {
+		test.Fatalf("unexpected error %v or output %q", err, output.String())
 	}
 }
 

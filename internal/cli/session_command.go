@@ -28,11 +28,10 @@ const sessionHelp = `Usage: fen session <command> --workspace <id> [--number <n>
   create  --title <title> (--body <text|-> | --body-file <path>) [--attach <file>...] [--agent <agent> [--model <model> [--effort <level>]]] [--cloud|--local]
   steer   --number <n> (--body <text|-> | --body-file <path>) [--attach <file>...]  (waits until the agent has submitted it, else fails with "queued, not submitted: <reason>")
   download --number <n> <remote-path> [-o <local>] [--max-bytes N] [--force]  (copy one file from the workspace directory; sha256 verified end to end)
-  wait    --number <n> [--timeout <duration>]  (default 10m. Returns compact status on a question, needs-you, review, resolution, failure or stop. Timeout exits 5 with the last status if available.)
   status  --number <n> [--summary]  (state, waiting question, messages and reports; for a working/running execution session also input_pending / input_pending_kind / input_pending_preview when the TUI still holds an unsubmitted paste or follow-ups queue — preview is the placeholder only, never the draft body)
   output  --number <n>  (thread plus current terminal output)
   answer  --number <n> --question <id> [--text <text|-> | --picks '[[0]]' | --allow | --deny]
-  stop    --number <n>  (stop its current session; poll status for reconciliation)
+  stop    --number <n>  (stop its current session and return the pre-stop snapshot)
   retry   --number <n>  (retry failed, unknown or needs-you threads)
   done    --number <n>  (mark a review, needs-you, failed or unknown thread done)
 These commands manage workspace threads. Use fen launch for a standalone terminal.
@@ -40,11 +39,12 @@ These commands manage workspace threads. Use fen launch for a standalone termina
 All commands return JSON. --project is accepted as a legacy alias for --workspace. Use --body - or --text - to read stdin; --body-file to read a file.
 --attach <file> (repeatable on create/steer) stages up to 8 regular files of 8 MiB each outside the 64 KiB body cap; each is put next to the session and named in the prompt so the agent can read it. Example: fen session create --workspace starter --title "Review PR" --body - --attach pr.diff < prompt.md
 download <remote-path> is relative to the workspace directory (~/.fen/workspaces/<id>); an absolute path must lie inside it. '..' and symlinks leaving the workspace are refused; only regular files are sent. The file is streamed to a temp file next to -o (default: its base name in the current directory), its sha256 is computed on the session and re-verified here, and only then is it renamed into place; a mismatch or truncated stream exits 1 and leaves nothing. An existing local file is never replaced unless --force. --max-bytes caps the size (default 64 MiB, at most 512 MiB; over the cap exits 2). Result: {project, number, session, path, bytes, sha256, remote_sha256, verified, local_path}. Example: fen session download --workspace starter --number 12 out/0001.mbox -o /tmp/p.mbox --json
-Optional: --author <name> (default: me), --timeout <duration> (default: 60s; wait defaults to 10m; steer waits up to 2m30s for the agent to confirm; download waits 10m, longer for a larger --max-bytes).
+Optional: --author <name> (default: me), --timeout <duration> (default: 60s; steer waits up to 2m30s for the agent to confirm; download waits 10m, longer for a larger --max-bytes).
 create --model runs the agent on that model (Claude Code, Codex, Kimi Code and Cursor take one);
 a model the agent lacks is refused with the models it has, never swapped for another.
 create --effort requires a level listed for the chosen model by fen model <agent>. Use fen model codex --refresh to update a stale catalog.
 create --webhook-url <https-url> [--webhook-secret-file <path> | --webhook-secret <value>] [--webhook-auth hmac|bearer] [--webhook-events <csv>] sends one callback on the first matching event.
+Use fen webhook add for ongoing session notifications across a workspace or account.
 create --cloud / --local overrides automatic routing for that session only
 and does not rewrite shared agent routing.
 Exit codes: 0 success, 1 operation failed, 2 invalid input, 3 sign-in required,
@@ -270,7 +270,7 @@ func runSessionCommandWithProgress(args []string, input io.Reader, output, progr
 		}
 	case "status":
 		allowed["number"], allowed["summary"] = true, true
-	case "wait", "output", "stop", "retry", "done":
+	case "output", "stop", "retry", "done":
 		allowed["number"] = true
 	default:
 		return invalid("Unknown session command; run fen session --help")
@@ -391,9 +391,6 @@ func runSessionCommandWithProgress(args []string, input io.Reader, output, progr
 	}
 	explicitTimeout := false
 	flags.Visit(func(value *flag.Flag) { explicitTimeout = explicitTimeout || value.Name == "timeout" })
-	if action == "wait" && !explicitTimeout {
-		*timeout = 10 * time.Minute
-	}
 	if action == "steer" && !explicitTimeout {
 		*timeout = steerConfirmTimeout
 	}
@@ -457,8 +454,8 @@ func runSessionCommandWithProgress(args []string, input io.Reader, output, progr
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
 	defer cancel()
-	if action == "wait" || *summary {
-		return readSessionSummary(ctx, call, path, action == "wait", output)
+	if *summary {
+		return readSessionSummary(ctx, call, path, output)
 	}
 	switch action {
 	case "create", "steer":

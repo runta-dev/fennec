@@ -7,56 +7,24 @@ import (
 	"io"
 	"strings"
 	"testing"
-	"testing/synctest"
 
 	"fennec/internal/board"
 )
 
-func TestSessionWaitAndSummary(t *testing.T) {
-	for _, test := range []struct {
-		action, timeout string
-		exit, reads     int
-	}{
-		{"status", "1s", 0, 1}, {"wait", "5s", 0, 2}, {"wait", "20ms", 5, 1},
-	} {
-		synctest.Test(t, func(t *testing.T) {
-			var out bytes.Buffer
-			args := []string{test.action, "--workspace", "demo", "--number", "7", "--json", "--timeout", test.timeout}
-			if test.action == "status" {
-				args = append(args, "--summary")
-			}
-			reads := 0
-			err := runSessionCommand(args, nil, &out, func(_ context.Context, method string, p map[string]any, into any) error {
-				if method != "board.call" || p["method"] != "GET" || p["path"] != "/v1/projects/demo/requests/7?view=summary" {
-					t.Fatalf("unexpected read: %s %v", method, p)
-				}
-				reads++
-				if reads == 1 {
-					return json.Unmarshal([]byte(`{"status":"working","session":"abc","messages":[{"body":"large"}]}`), into)
-				}
-				return json.Unmarshal([]byte(`{"status":"you","question":{"id":"q"},"messages":[]}`), into)
-			})
-			if ExitCode(err) != test.exit || reads != test.reads || strings.Contains(out.String(), "messages") || !json.Valid(out.Bytes()) {
-				t.Fatalf("%v: %v reads=%d %s", args, err, reads, &out)
-			}
-			if reads == 2 && !strings.Contains(out.String(), `"question":{"id":"q"}`) {
-				t.Fatal(out.String())
-			}
-			if test.exit == 5 && (!strings.Contains(err.Error(), `"code":"timeout"`) || !strings.Contains(out.String(), "working")) {
-				t.Fatal(err, out.String())
-			}
-		})
-	}
-	for _, status := range []string{"you", "review", "resolved", "failed", "unknown", "stopped", "done"} {
-		if !sessionActionable(board.Request{Status: status}) {
-			t.Fatal(status)
+func TestSessionStatusSummary(t *testing.T) {
+	var out bytes.Buffer
+	args := []string{"status", "--workspace", "demo", "--number", "7", "--summary", "--json", "--timeout", "1s"}
+	reads := 0
+	err := runSessionCommand(args, nil, &out, func(_ context.Context, method string, params map[string]any, into any) error {
+		if method != "board.call" || params["method"] != "GET" || params["path"] != "/v1/projects/demo/requests/7?view=summary" {
+			t.Fatalf("unexpected read: %s %v", method, params)
 		}
-	}
-	if sessionActionable(board.Request{Status: board.NeedsYou, Runs: []board.Run{{State: "asking"}}, Question: &board.Question{}, Answer: &board.Answer{}}) {
-		t.Fatal("question already answered")
-	}
-	if !sessionActionable(board.Request{Status: "working", Question: &board.Question{}}) || !sessionActionable(board.Request{Status: "working", Runs: []board.Run{{State: "stopped"}}}) {
-		t.Fatal("missed question or stop")
+		reads++
+		return json.Unmarshal([]byte(`{"status":"working","session":"abc","question":{"id":"q"},"messages":[{"body":"large"}]}`), into)
+	})
+	const want = `{"question":{"id":"q"},"session":"abc","status":"working"}`
+	if err != nil || reads != 1 || strings.TrimSpace(out.String()) != want {
+		t.Fatalf("%v: %v reads=%d %s", args, err, reads, &out)
 	}
 }
 
