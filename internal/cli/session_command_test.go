@@ -39,7 +39,7 @@ func TestSessionCommandLifecycleUsesBoardAPI(t *testing.T) {
 			}
 			if method == "sessions.stop" {
 				stopped = request.Session
-				_, err = store.Fail(project.ID, 1, stopped)
+				_, err = store.Stop(project.ID, 1, "me", board.StopOnly)
 			}
 			if err != nil {
 				return err
@@ -92,7 +92,14 @@ func TestSessionCommandLifecycleUsesBoardAPI(t *testing.T) {
 		}
 		return output.Bytes()
 	}
-	run("create", "Keep this requirement\nincluding its second line", "--title", "CLI test", "--body", "-", "--agent", "codex")
+	checkStatus := func(raw []byte, want string) {
+		t.Helper()
+		var result board.Request
+		if json.Unmarshal(raw, &result) != nil || result.Status != want {
+			t.Fatalf("expected %s: %s", want, raw)
+		}
+	}
+	checkStatus(run("create", "Keep this requirement\nincluding its second line", "--title", "CLI test", "--body", "-", "--agent", "codex"), "working")
 	created, _ := store.Request(project.ID, 1)
 	if created.Agent != "codex" || created.Messages[0].Body != "Keep this requirement\nincluding its second line" {
 		t.Fatalf("bad create: %+v", created)
@@ -100,7 +107,7 @@ func TestSessionCommandLifecycleUsesBoardAPI(t *testing.T) {
 	if _, err = store.Reconcile(project.ID, 1, created.Session, "live"); err != nil {
 		t.Fatal(err)
 	}
-	run("steer", "Additional instruction", "--body", "-")
+	checkStatus(run("steer", "Additional instruction", "--body", "-"), "working")
 	steered, _ := store.Request(project.ID, 1)
 	if steered.Session != created.Session || !steered.Messages[len(steered.Messages)-1].FollowUp {
 		t.Fatalf("steer did not preserve running session: %+v", steered)
@@ -118,19 +125,30 @@ func TestSessionCommandLifecycleUsesBoardAPI(t *testing.T) {
 	if stopped != created.Session {
 		t.Fatal("stop did not target current session")
 	}
-	run("retry", "")
+	checkStatus(run("status", ""), "stopped")
+	checkStatus(run("status", "", "--summary"), "stopped")
+	checkStatus(run("retry", ""), "working")
 	retried, _ := store.Request(project.ID, 1)
 	if retried.Session == created.Session {
 		t.Fatal("retry did not start a new run")
 	}
-	if _, err = store.Fail(project.ID, 1, retried.Session); err != nil {
+	if _, err = store.Complete(project.ID, 1, retried.Session, retried.Agent, "Tests passed", board.Resolved); err != nil {
 		t.Fatal(err)
 	}
-	run("done", "")
-	finished, _ := store.Request(project.ID, 1)
-	if finished.Status != board.Resolved {
-		t.Fatalf("not done: %s", finished.Status)
+	for _, raw := range [][]byte{run("status", ""), run("status", "", "--summary")} {
+		checkStatus(raw, "idle")
+		if !bytes.Contains(raw, []byte(`"summary":"Tests passed"`)) || bytes.Contains(raw, []byte(`"resolved"`)) || bytes.Contains(raw, []byte(`"review"`)) {
+			t.Fatalf("incorrect session report: %s", raw)
+		}
 	}
+	reported, err := store.Request(project.ID, 1)
+	if err != nil || reported.Status != board.Review {
+		t.Fatalf("board status: %s, %v", reported.Status, err)
+	}
+	if _, err := store.Change(project.ID, 1, board.Resolved); err != nil {
+		t.Fatal(err)
+	}
+	checkStatus(run("status", "", "--summary"), "idle")
 }
 
 func TestSessionAnswerPayloadAndFence(t *testing.T) {
@@ -149,7 +167,8 @@ func TestSessionAnswerPayloadAndFence(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			args := append([]string{"answer", "--project", "project", "--number", "7", "--question", "question-id"}, test.args...)
-			err := runSessionCommand(args, strings.NewReader(test.input), io.Discard, func(_ context.Context, method string, params map[string]any, into any) error {
+			var output bytes.Buffer
+			err := runSessionCommand(args, strings.NewReader(test.input), &output, func(_ context.Context, method string, params map[string]any, into any) error {
 				if method != "board.call" || params["path"] != "/v1/projects/project/requests/7/answer" {
 					t.Fatalf("wrong route: %s %v", method, params)
 				}
@@ -166,10 +185,10 @@ func TestSessionAnswerPayloadAndFence(t *testing.T) {
 						t.Fatal("picks lost")
 					}
 				}
-				return json.Unmarshal([]byte(`{}`), into)
+				return json.Unmarshal([]byte(`{"status":"you"}`), into)
 			})
-			if err != nil {
-				t.Fatal(err)
+			if err != nil || !strings.Contains(output.String(), `"status":"idle"`) {
+				t.Fatal(err, output.String())
 			}
 		})
 	}
@@ -180,6 +199,7 @@ func boolPointer(value bool) *bool { return &value }
 func TestSessionCommandRejectsInputBeforeConnecting(t *testing.T) {
 	for _, args := range [][]string{
 		{"delete"},
+		{"done", "--project", "p", "--number", "1"},
 		{"status", "--project", "../other", "--number", "1"},
 		{"status", "--project", "p", "--number", "0"},
 		{"status", "--project", "p", "--number", "1", "--body", "ignored"},
@@ -486,15 +506,15 @@ func TestSessionOutputAddsCleanedText(t *testing.T) {
 		t.Fatal(err)
 	}
 	var got struct {
-		Request json.RawMessage `json:"request"`
+		Request board.Request   `json:"request"`
 		Result  json.RawMessage `json:"result"`
 		Text    *string         `json:"text"`
 	}
 	if err := json.Unmarshal(output.Bytes(), &got); err != nil {
 		t.Fatalf("invalid JSON: %v (%s)", err, output.String())
 	}
-	if string(got.Request) != rawRequest {
-		t.Fatalf("request changed:\ngot:  %s\nwant: %s", got.Request, rawRequest)
+	if got.Request.Number != 1 || got.Request.Status != "working" || got.Request.Session != "sess" {
+		t.Fatalf("unexpected request: %+v", got.Request)
 	}
 	if string(got.Result) != string(rawResult) {
 		t.Fatalf("result changed:\ngot:  %s\nwant: %s", got.Result, rawResult)
@@ -567,7 +587,7 @@ func TestSessionOutputEndedReturnsSessionEnded(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	var got struct {
-		Request json.RawMessage `json:"request"`
+		Request board.Request   `json:"request"`
 		Result  json.RawMessage `json:"result"`
 		Ended   bool            `json:"ended"`
 		Message string          `json:"message"`
@@ -575,7 +595,7 @@ func TestSessionOutputEndedReturnsSessionEnded(t *testing.T) {
 	if err := json.Unmarshal(output.Bytes(), &got); err != nil {
 		t.Fatalf("invalid JSON: %v (%s)", err, output.String())
 	}
-	if !strings.Contains(output.String(), `"text":"done"`) || string(got.Request) != rawRequest || string(got.Result) != "null" || !got.Ended || got.Message != "session ended" {
+	if !strings.Contains(output.String(), `"text":"done"`) || got.Request.Status != "idle" || len(got.Request.Messages) != 1 || string(got.Result) != "null" || !got.Ended || got.Message != "session ended" {
 		t.Fatalf("unexpected output: %s", output.String())
 	}
 }

@@ -56,7 +56,12 @@ func confirmSteer(ctx context.Context, call sessionCaller, path string, posted j
 		verdict, reason := steerVerdict(request, uid)
 		switch verdict {
 		case "delivered":
-			return json.NewEncoder(output).Encode(withDelivery(posted, "delivered"))
+			view, err := sessionView(posted, request)
+			if err != nil {
+				return err
+			}
+			view["delivery"] = map[string]string{"state": verdict}
+			return json.NewEncoder(output).Encode(view)
 		case "failed":
 			return notSubmitted(reason)
 		}
@@ -110,19 +115,5 @@ func steerVerdict(request board.Request, uid string) (string, string) {
 	case board.Working:
 		return "waiting", "the agent has not confirmed it yet"
 	}
-	return "waiting", "the request is " + request.Status + " and has not started a run for it yet"
-}
-
-// withDelivery adds the confirmed delivery to the request JSON.
-func withDelivery(raw json.RawMessage, state string) json.RawMessage {
-	var fields map[string]json.RawMessage
-	if json.Unmarshal(raw, &fields) != nil {
-		return raw
-	}
-	fields["delivery"], _ = json.Marshal(map[string]string{"state": state})
-	out, err := json.Marshal(fields)
-	if err != nil {
-		return raw
-	}
-	return out
+	return "waiting", "the session is " + request.SessionStatus() + " and has not started a run for it yet"
 }

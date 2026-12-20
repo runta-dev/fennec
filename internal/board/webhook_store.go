@@ -39,6 +39,10 @@ func (s Store) webhooks() ([]webhookEndpoint, error) {
 	if errors.Is(err, ErrNotFound) {
 		err = nil
 	}
+	for index := range hooks {
+		config := &hooks[index].Config
+		config.Events = webhookEvents(config.Events)
+	}
 	return hooks, err
 }
 
@@ -143,7 +147,7 @@ func (s Store) queueWebhooks(project string, current, data []byte) error {
 		return ErrInvalid
 	}
 	// A request may fail during creation before there is any previous snapshot.
-	if len(current) == 0 && r.Status != Failed {
+	if len(current) == 0 && r.Status != Working && r.Status != Failed {
 		return nil
 	}
 	event := webhookTransition(old, r)
@@ -158,9 +162,9 @@ func (s Store) queueWebhooks(project string, current, data []byte) error {
 	for _, h := range hooks {
 		c := h.Config
 		match := (c.Workspace == "" || c.Workspace == project) && (h.Number == 0 || h.Number == r.Number && h.Created.Equal(r.Created))
-		send := match && event != "" && (len(c.Events) == 0 || slices.Contains(c.Events, event))
+		send := match && event != "" && slices.Contains(c.Events, event)
 		if send {
-			job := newWebhookJob(h, "session."+strings.ReplaceAll(event, "-", "_"), s.now(), webhookPayload(p, old, r, event))
+			job := newWebhookJob(h, "session."+event, s.now(), webhookPayload(p, old, r, event))
 			if err := writeCompactJSON(filepath.Join(s.webhookOutbox(), job.ID+".json"), job); err != nil {
 				return err
 			}

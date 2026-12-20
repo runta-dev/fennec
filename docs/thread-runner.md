@@ -86,3 +86,28 @@ were checked on 2026-12-04 after 22:20 (UTC+8). No thread session created before
 17:00 (UTC+8) remained. Older live Mac terminals were ordinary shells and an
 independent Inkwell session without Fennec thread labels or a legacy run handle.
 Old fixture boards with stale running records were not treated as live sessions.
+
+## Verifying Kimi termination on Linux
+
+The opt-in `TestLiveKimiStopProcessTree` regression starts real Kimi processes
+in a separate Herdr runtime and temporary board store. It submits mark done
+through the board HTTP handler, and exercises the stop and retry transitions
+through the scheduler's real cloud executor. No model prompt is submitted.
+Each process has an ordinary background child and a detached child that ignores
+HUP and TERM. The test checks that the terminal finishes, all three PIDs disappear,
+no process retains the terminal's ownership scope, and the board clears the stop
+request before completing the transition. Production threads are not modified.
+
+The test skips unless you provide both binary paths.
+
+```sh
+fennec-terminal build-exec --platform linux -- env \
+  FENNEC_TEST_MODE=1 \
+  FENNEC_STOP_HERDR="$HOME/.local/bin/herdr-core" \
+  FENNEC_STOP_KIMI="$HOME/.local/fennec/agents/bin/kimi" \
+  go test -race ./internal/threadrunner \
+  -run '^TestLiveKimiStopProcessTree$' -count=1 -v
+```
+
+Use the before and after PIDs in the log to check terminal state and process
+ownership. The saved conversation alone cannot tell you if a process is alive.

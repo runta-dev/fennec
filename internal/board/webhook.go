@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -51,9 +52,10 @@ func (c *WebhookConfig) Validate() error {
 	if c.Workspace != "" && !projectID.MatchString(c.Workspace) {
 		return ErrInvalid
 	}
-	for _, e := range c.Events {
-		switch e {
-		case Resolved, Review, "needs-you", Failed, "stopped":
+	c.Events = webhookEvents(c.Events)
+	for _, event := range c.Events {
+		switch event {
+		case Working, SessionIdle, Failed, SessionStopped:
 		default:
 			return ErrInvalid
 		}
@@ -61,41 +63,37 @@ func (c *WebhookConfig) Validate() error {
 	return nil
 }
 
-func webhookTransition(old, r Request) string {
-	if r.Deleted {
-		return ""
+func webhookEvents(events []string) []string {
+	if len(events) == 0 {
+		return []string{SessionIdle, Failed, SessionStopped}
 	}
-	if r.Status == NeedsYou && r.FailureCode == FailureCodeStopped && old.FailureCode != FailureCodeStopped {
-		return "stopped"
-	}
-	if q := r.Question; q != nil && r.Answer == nil && r.Status == NeedsYou {
-		if old.Question == nil || q.ID != old.Question.ID || q.ID == "" && q.Text != old.Question.Text {
-			return "needs-you"
+	result := make([]string, 0, len(events))
+	for _, event := range events {
+		switch event {
+		case Review, Resolved, NeedsYou, "needs-you", "needs_you", Done:
+			event = SessionIdle
+		}
+		if !slices.Contains(result, event) {
+			result = append(result, event)
 		}
 	}
-	if r.Status == NeedsYou && r.Ask != nil && (old.Ask == nil || *r.Ask != *old.Ask) {
-		return "needs-you"
-	}
-	if old.Status == r.Status {
-		return ""
-	}
-	switch r.Status {
-	case Review, Resolved, Failed, "stopped":
-		return r.Status
-	case NeedsYou:
-		// Ask and SetQuestion are separate commits. Wait for the actual prompt.
-		if !r.Asking() || r.Question != nil {
-			return "needs-you"
-		}
-	}
-	return ""
+	return result
 }
 
-func webhookPreview(s string) string {
-	if len(s) <= 4096 {
-		return s
+func webhookStatus(r Request) string {
+	// Ask and SetQuestion are separate commits. Wait for the actual prompt.
+	if r.Asking() && r.Question == nil && r.Ask == nil {
+		return Working
 	}
-	return strings.ToValidUTF8(s[:4096], "")
+	return r.SessionStatus()
+}
+
+func webhookTransition(old, r Request) string {
+	status := webhookStatus(r)
+	if r.Deleted || status == webhookStatus(old) {
+		return ""
+	}
+	return status
 }
 
 type webhookJob struct {
@@ -126,30 +124,29 @@ func webhookPayload(p Project, old, r Request, event string) map[string]any {
 	body := map[string]any{
 		"workspace_id": p.ID, "workspace_key": p.Key, "number": r.Number,
 		"thread_id": fmt.Sprintf("%s-%d", p.Key, r.Number), "session_id": r.ExecutionSession(),
-		"title": r.Title, "status": r.Status, "previous_status": old.Status,
+		"title": r.Title, "status": event, "previous_status": webhookStatus(old),
 		"agent": r.Agent, "model": model, "run_location": location, "done_at": r.DoneAt,
 	}
-	message, hasReport := LastAgentMessage(r)
-	if hasReport && (message.RunID == "" || message.RunID == r.Session) {
-		body["summary"] = webhookPreview(message.Body)
+	if summary := r.SessionSummary(); summary != "" {
+		body["summary"] = summary
 	} else if len(r.Messages) > 0 {
-		body["last_message_preview"] = webhookPreview(r.Messages[len(r.Messages)-1].Body)
+		body["last_message_preview"] = sessionPreview(r.Messages[len(r.Messages)-1].Body)
 	}
 	if event == Failed {
 		failure := r.Failure
 		if failure == "" {
 			failure, _ = body["summary"].(string)
 		}
-		body["error"] = webhookPreview(failure)
+		body["error"] = sessionPreview(failure)
 	}
-	if event == "needs-you" {
-		if q := r.Question; q != nil && r.Answer == nil {
+	if event == SessionIdle && r.Status == NeedsYou && r.Answer == nil {
+		if q := r.Question; q != nil {
 			body["waiting_question"] = q
 			if raw, _ := json.Marshal(q); len(raw) > 4096 {
-				body["waiting_question"] = map[string]string{"id": webhookPreview(q.ID), "text": webhookPreview(q.Text)}
+				body["waiting_question"] = map[string]string{"id": sessionPreview(q.ID), "text": sessionPreview(q.Text)}
 			}
-		} else {
-			body["waiting_question"] = map[string]string{"text": Waiting(r)}
+		} else if text := Waiting(r); text != "" {
+			body["waiting_question"] = map[string]string{"text": text}
 		}
 	}
 	return body

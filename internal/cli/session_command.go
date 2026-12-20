@@ -28,14 +28,15 @@ const sessionHelp = `Usage: fen session <command> --workspace <id> [--number <n>
   create  --title <title> (--body <text|-> | --body-file <path>) [--attach <file>...] [--agent <agent> [--model <model> [--effort <level>]]] [--cloud|--local]
   steer   --number <n> (--body <text|-> | --body-file <path>) [--attach <file>...]  (waits until the agent has submitted it, else fails with "queued, not submitted: <reason>")
   download --number <n> <remote-path> [-o <local>] [--max-bytes N] [--force]  (copy one file from the workspace directory; sha256 verified end to end)
-  status  --number <n> [--summary]  (state, waiting question, messages and reports; for a working/running execution session also input_pending / input_pending_kind / input_pending_preview when the TUI still holds an unsubmitted paste or follow-ups queue — preview is the placeholder only, never the draft body)
+  status  --number <n> [--summary]  (state, latest report and pending question)
   output  --number <n>  (thread plus current terminal output)
   answer  --number <n> --question <id> [--text <text|-> | --picks '[[0]]' | --allow | --deny]
   stop    --number <n>  (stop its current session and return the pre-stop snapshot)
-  retry   --number <n>  (retry failed, unknown or needs-you threads)
-  done    --number <n>  (mark a review, needs-you, failed or unknown thread done)
+  retry   --number <n>  (start another run after a failure or stop)
 These commands manage workspace threads. Use fen launch for a standalone terminal.
---summary skips messages and the terminal input check. Ended output includes the last agent report in text when available.
+Status is working, idle, failed or stopped. When idle, read the summary, answer a question or steer the next turn.
+Full status includes messages and checks working sessions for unsubmitted input (input_pending, input_pending_kind, input_pending_preview).
+--summary skips messages and the terminal check. Ended output includes the last agent report in text when available.
 All commands return JSON. --project is accepted as a legacy alias for --workspace. Use --body - or --text - to read stdin; --body-file to read a file.
 --attach <file> (repeatable on create/steer) stages up to 8 regular files of 8 MiB each outside the 64 KiB body cap; each is put next to the session and named in the prompt so the agent can read it. Example: fen session create --workspace starter --title "Review PR" --body - --attach pr.diff < prompt.md
 download <remote-path> is relative to the workspace directory (~/.fen/workspaces/<id>); an absolute path must lie inside it. '..' and symlinks leaving the workspace are refused; only regular files are sent. The file is streamed to a temp file next to -o (default: its base name in the current directory), its sha256 is computed on the session and re-verified here, and only then is it renamed into place; a mismatch or truncated stream exits 1 and leaves nothing. An existing local file is never replaced unless --force. --max-bytes caps the size (default 64 MiB, at most 512 MiB; over the cap exits 2). Result: {project, number, session, path, bytes, sha256, remote_sha256, verified, local_path}. Example: fen session download --workspace starter --number 12 out/0001.mbox -o /tmp/p.mbox --json
@@ -44,7 +45,7 @@ create --model runs the agent on that model (Claude Code, Codex, Kimi Code and C
 a model the agent lacks is refused with the models it has, never swapped for another.
 create --effort requires a level listed for the chosen model by fen model <agent>. Use fen model codex --refresh to update a stale catalog.
 create --webhook-url <https-url> [--webhook-secret-file <path> | --webhook-secret <value>] [--webhook-auth hmac|bearer] [--webhook-events <csv>] sends one callback on the first matching event.
-Use fen webhook add for ongoing session notifications across a workspace or account.
+Use fen webhook add for ongoing notifications. Both default to idle,failed,stopped. Include working to receive starts too.
 create --cloud / --local overrides automatic routing for that session only
 and does not rewrite shared agent routing.
 Exit codes: 0 success, 1 operation failed, 2 invalid input, 3 sign-in required,
@@ -270,7 +271,7 @@ func runSessionCommandWithProgress(args []string, input io.Reader, output, progr
 		}
 	case "status":
 		allowed["number"], allowed["summary"] = true, true
-	case "output", "stop", "retry", "done":
+	case "output", "stop", "retry":
 		allowed["number"] = true
 	default:
 		return invalid("Unknown session command; run fen session --help")
@@ -454,9 +455,6 @@ func runSessionCommandWithProgress(args []string, input io.Reader, output, progr
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
 	defer cancel()
-	if *summary {
-		return readSessionSummary(ctx, call, path, output)
-	}
 	switch action {
 	case "create", "steer":
 		value, err := readBody()
@@ -582,10 +580,11 @@ func runSessionCommandWithProgress(args []string, input io.Reader, output, progr
 		payload = answer
 	case "retry":
 		path += "/retry"
-	case "done":
-		verb, payload = "PATCH", map[string]string{"status": board.Resolved}
 	default:
 		verb = "GET"
+		if *summary {
+			path += "?view=summary"
+		}
 	}
 	var raw json.RawMessage
 	callErr := func() error {
@@ -602,20 +601,33 @@ func runSessionCommandWithProgress(args []string, input io.Reader, output, progr
 	if action == "steer" {
 		return confirmSteer(ctx, call, path, raw, output)
 	}
-	if action == "status" {
-		return encodeSessionStatus(ctx, call, raw, output)
+	var request board.Request
+	if err := json.Unmarshal(raw, &request); err != nil {
+		return err
+	}
+	view, err := sessionView(raw, request)
+	if err != nil {
+		return err
+	}
+	if *summary {
+		delete(view, "messages")
+		delete(view, "related")
+	} else if action == "status" {
+		if pending, ok := sessionInputPending(ctx, call, request); ok {
+			view["input_pending"] = pending.Pending
+			if pending.Pending {
+				view["input_pending_kind"] = pending.Kind
+				view["input_pending_preview"] = pending.Preview
+			}
+		}
 	}
 	if action == "stop" || action == "output" {
-		var request board.Request
-		if err := json.Unmarshal(raw, &request); err != nil {
-			return err
-		}
 		sessionID := request.ExecutionSession()
 		if sessionID == "" {
 			if action == "stop" {
 				return &sessionCommandError{code: "conflict", message: "Thread has no current session", exit: 6}
 			}
-			return encodeUnavailableOutput(output, raw, request, !sessionStatusLooksActive(request))
+			return encodeUnavailableOutput(output, view, request, !sessionStatusLooksActive(request))
 		}
 		method := "sessions.read"
 		if action == "stop" {
@@ -624,11 +636,11 @@ func runSessionCommandWithProgress(args []string, input io.Reader, output, progr
 		var result json.RawMessage
 		if err := call(ctx, method, map[string]any{"session_id": sessionID}, &result); err != nil {
 			if action == "output" && !sessionStatusLooksActive(request) && !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, context.Canceled) {
-				return encodeUnavailableOutput(output, raw, request, true)
+				return encodeUnavailableOutput(output, view, request, true)
 			}
 			return err
 		}
-		response := map[string]any{"request": raw, "result": result}
+		response := map[string]any{"request": view, "result": result}
 		if action == "output" {
 			if screenText, ok := sessionScreenText(result); ok {
 				response["text"] = cleanSessionScreenText(screenText)
@@ -636,30 +648,7 @@ func runSessionCommandWithProgress(args []string, input io.Reader, output, progr
 		}
 		return json.NewEncoder(output).Encode(response)
 	}
-	return json.NewEncoder(output).Encode(raw)
-}
-
-// encodeSessionStatus prints the board request JSON and, for a working/running
-// execution session, whether the agent TUI still holds unsubmitted input.
-// An unreadable screen omits input_pending (unknown); a clean screen sets it
-// false. Preview is only the placeholder/label, never the draft body.
-func encodeSessionStatus(ctx context.Context, call sessionCaller, raw json.RawMessage, output io.Writer) error {
-	var request board.Request
-	if err := json.Unmarshal(raw, &request); err != nil {
-		return err
-	}
-	var status map[string]any
-	if err := json.Unmarshal(raw, &status); err != nil || status == nil {
-		return json.NewEncoder(output).Encode(raw)
-	}
-	if pending, ok := sessionInputPending(ctx, call, request); ok {
-		status["input_pending"] = pending.Pending
-		if pending.Pending {
-			status["input_pending_kind"] = pending.Kind
-			status["input_pending_preview"] = pending.Preview
-		}
-	}
-	return json.NewEncoder(output).Encode(status)
+	return json.NewEncoder(output).Encode(view)
 }
 
 // sessionInputPending reads the execution session screen when the thread is
@@ -682,8 +671,8 @@ func sessionInputPending(ctx context.Context, call sessionCaller, request board.
 }
 
 func sessionStatusLooksActive(request board.Request) bool {
-	if request.Status == board.Working {
-		return true
+	if request.Status != "" {
+		return request.SessionStatus() == board.Working
 	}
 	if len(request.Runs) == 0 {
 		return false

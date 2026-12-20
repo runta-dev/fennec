@@ -14,11 +14,13 @@ import (
 	"github.com/google/uuid"
 )
 
-const webhookHelp = `Usage: fen webhook add --url <https-url> [--workspace <id>] [--events resolved,review,needs-you,failed,stopped]
+const webhookHelp = `Usage: fen webhook add --url <https-url> [--workspace <id>] [--events <csv>]
                 [--auth hmac|bearer] [--secret-file <path> | --secret <value>]
        fen webhook list
        fen webhook test <id>
        fen webhook rm <id>
+Events default to idle,failed,stopped. Include working to receive starts too.
+Each change sends one session.<state> event. An idle session may have a report or a question.
 All commands return JSON. Omit --workspace for the whole account. A secret defaults to HMAC.
 Use --secret-file to keep secrets out of shell history and process arguments.
 `

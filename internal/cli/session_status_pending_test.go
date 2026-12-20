@@ -119,7 +119,7 @@ func TestSessionStatusOmitsPendingWhenNotActive(t *testing.T) {
 		if method == "sessions.read" {
 			reads++
 		}
-		return json.Unmarshal([]byte(`{"number":1,"status":"review","session":"sess","runs":[{"id":"sess","session":"sess","state":"resolved"}],"messages":[]}`), into)
+		return json.Unmarshal([]byte(`{"number":1,"status":"review","session":"sess","runs":[{"id":"sess","session":"sess","state":"resolved"}],"related":[{"number":2,"status":"you"}],"messages":[]}`), into)
 	})
 	if err != nil || reads != 0 {
 		t.Fatalf("err=%v reads=%d", err, reads)
@@ -130,6 +130,9 @@ func TestSessionStatusOmitsPendingWhenNotActive(t *testing.T) {
 	}
 	if _, ok := got["input_pending"]; ok {
 		t.Fatalf("input_pending on inactive thread: %s", output.String())
+	}
+	if strings.Count(output.String(), `"status":"idle"`) != 2 || !strings.Contains(output.String(), `"state":"idle"`) {
+		t.Fatalf("unmapped session state: %s", output.String())
 	}
 }
 

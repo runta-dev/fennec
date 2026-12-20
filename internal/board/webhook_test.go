@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -22,6 +23,41 @@ import (
 
 	"github.com/google/uuid"
 )
+
+func TestSessionStatus(test *testing.T) {
+	for _, sample := range []struct {
+		request Request
+		want    string
+	}{
+		{Request{Status: Working}, "working"},
+		{Request{Status: Review}, "idle"},
+		{Request{Status: Resolved}, "idle"},
+		{Request{Status: Done}, "idle"},
+		{Request{Status: NeedsYou}, "idle"},
+		{Request{Status: "needs-you"}, "idle"},
+		{Request{Status: NeedsYou, FailureCode: FailureCodeStopped}, "stopped"},
+		{Request{Status: Resolved, Runs: []Run{{State: "stopped"}}}, "stopped"},
+		{Request{Status: "stopped"}, "stopped"},
+		{Request{Status: Failed}, "failed"},
+		{Request{Status: Failed, FailureCode: FailureCodeNoAgent, Runs: []Run{{State: "stopped"}}}, "failed"},
+		{Request{Status: Unknown}, "failed"},
+	} {
+		if got := sample.request.SessionStatus(); got != sample.want {
+			test.Errorf("status %q, failure %q: got %q, want %q", sample.request.Status, sample.request.FailureCode, got, sample.want)
+		}
+	}
+}
+
+func TestSessionSummaryExcludesOtherTurnsAndUserInput(test *testing.T) {
+	request := Request{Author: "codex", Session: "new", Messages: []Message{
+		{Author: "codex", Body: "Task"},
+		{Agent: "claude", RunID: "old", Body: "Old report"},
+		{Author: "claude", FollowUp: true, Body: "New instructions"},
+	}}
+	if summary := request.SessionSummary(); summary != "" {
+		test.Fatalf("stale report: %q", summary)
+	}
+}
 
 func TestWebhookDelivery(t *testing.T) {
 	for _, tc := range []struct {
@@ -33,7 +69,7 @@ func TestWebhookDelivery(t *testing.T) {
 	} {
 		var count atomic.Int32
 		h := webhookEndpoint{Config: WebhookConfig{Auth: tc.auth, Secret: "test-key"}}
-		j := newWebhookJob(h, "session.review", time.Now(), map[string]any{"summary": "hello <world>"})
+		j := newWebhookJob(h, "session.idle", time.Now(), map[string]any{"summary": "hello <world>"})
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			raw, _ := io.ReadAll(r.Body)
 			if r.Method != "POST" || string(raw) != string(j.Body) || r.Header.Get("Content-Type") != "application/json" || r.Header.Get("X-Fennec-Delivery-Id") != j.ID || r.Header.Get("X-Fennec-Event") != j.Event {
@@ -99,7 +135,7 @@ func TestWebhookBoardOutbox(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := WebhookConfig{URL: "https://example.org/private-url", Secret: "private-key", Events: []string{Review, Resolved}}
+	c := WebhookConfig{URL: "https://example.org/private-url", Secret: "private-key"}
 	r, err := s.CreateRequestWith(p.ID, "me", "Title", "Body", nil, Choice{webhook: &c})
 	if err != nil {
 		t.Fatal(err)
@@ -145,11 +181,109 @@ func TestWebhookBoardOutbox(t *testing.T) {
 	go s.runWebhooks(ctx, &http.Client{Transport: webhookReceiver{target, http.DefaultTransport}})
 	select {
 	case m := <-received:
-		if m["workspace_id"] != p.ID || m["thread_id"] != p.Key+"-1" || m["session_id"] != r.ExecutionSession() || m["event"] != "session.review" || m["previous_status"] != Working || m["status"] != Review || len(m["summary"].(string)) != 4096 || uuid.Validate(m["delivery_id"].(string)) != nil {
+		if m["workspace_id"] != p.ID || m["thread_id"] != p.Key+"-1" || m["session_id"] != r.ExecutionSession() || m["event"] != "session.idle" || m["previous_status"] != Working || m["status"] != "idle" || len(m["summary"].(string)) != 4096 || uuid.Validate(m["delivery_id"].(string)) != nil {
 			t.Fatal("incorrect session payload")
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("outbox not delivered")
+	}
+}
+
+func queuedWebhookJobs(test *testing.T, store Store) []webhookJob {
+	test.Helper()
+	files, err := os.ReadDir(store.webhookOutbox())
+	if err != nil {
+		test.Fatal(err)
+	}
+	jobs := make([]webhookJob, len(files))
+	for index, file := range files {
+		if err := readJSON(filepath.Join(store.webhookOutbox(), file.Name()), &jobs[index]); err != nil {
+			test.Fatal(err)
+		}
+	}
+	return jobs
+}
+
+func TestWebhookStoredSubscriptionsNotifyOncePerTurn(test *testing.T) {
+	defaults := []string{"idle", "failed", "stopped"}
+	for _, sample := range []struct {
+		name   string
+		stored []string
+		want   []string
+	}{
+		{"default", nil, defaults},
+		{"idle", []string{"idle"}, []string{"idle"}},
+		{"legacy", []string{"review", "resolved", "needs-you", "failed", "stopped"}, defaults},
+		{"resolved only", []string{"resolved"}, []string{"idle"}},
+		{"needs-you only", []string{"needs-you"}, []string{"idle"}},
+	} {
+		test.Run(sample.name, func(test *testing.T) {
+			store := testStore(test)
+			project, err := store.CreateProject(Project{Name: "Stored"})
+			if err != nil {
+				test.Fatal(err)
+			}
+			hook := webhookEndpoint{ID: uuid.NewString(), Config: WebhookConfig{URL: "https://example.org/hook", Events: sample.stored}}
+			if err := writeJSON(store.webhookPath(), []webhookEndpoint{hook}); err != nil {
+				test.Fatal(err)
+			}
+			request, err := store.CreateRequest(project.ID, "me", "Title", "Body")
+			if err != nil {
+				test.Fatal(err)
+			}
+			report, err := store.Complete(project.ID, request.Number, request.Session, request.Agent, "Finished", Resolved)
+			if err != nil || report.Status != Review {
+				test.Fatalf("report: %s, %v", report.Status, err)
+			}
+			closed, err := store.Change(project.ID, request.Number, Resolved)
+			if err != nil || closed.Status != Resolved {
+				test.Fatalf("close: %s, %v", closed.Status, err)
+			}
+			jobs := queuedWebhookJobs(test, store)
+			if len(jobs) != 1 || jobs[0].Event != "session.idle" {
+				test.Fatalf("expected only one idle delivery, got %d jobs", len(jobs))
+			}
+			var body map[string]any
+			if json.Unmarshal(jobs[0].Body, &body) != nil || body["status"] != "idle" || body["previous_status"] != "working" || body["summary"] != "Finished" || body["waiting_question"] != nil {
+				test.Fatalf("idle payload: %s", jobs[0].Body)
+			}
+			hooks, err := store.webhooks()
+			if err != nil || len(hooks) != 1 || !slices.Equal(hooks[0].Config.Events, sample.want) {
+				test.Fatalf("expected persistent subscription to %v: %v", sample.want, err)
+			}
+		})
+	}
+}
+
+func TestWebhookWorkingOptIn(test *testing.T) {
+	store := testStore(test)
+	project, err := store.CreateProject(Project{Name: "Starts"})
+	if err != nil {
+		test.Fatal(err)
+	}
+	if _, err := store.addWebhook(WebhookConfig{URL: "https://example.org", Events: []string{"working"}}, Request{}); err != nil {
+		test.Fatal(err)
+	}
+	request, err := store.CreateRequest(project.ID, "me", "Title", "Body")
+	if err != nil {
+		test.Fatal(err)
+	}
+	if _, err := store.Complete(project.ID, request.Number, request.Session, request.Agent, "First report", Resolved); err != nil {
+		test.Fatal(err)
+	}
+	if _, err := store.Continue(project.ID, request.Number, "me", "Next turn"); err != nil {
+		test.Fatal(err)
+	}
+	previous := map[string]int{}
+	for _, job := range queuedWebhookJobs(test, store) {
+		var body map[string]any
+		if json.Unmarshal(job.Body, &body) != nil || job.Event != "session.working" || body["status"] != "working" || body["summary"] != nil {
+			test.Fatalf("working payload: %s", job.Body)
+		}
+		previous[body["previous_status"].(string)]++
+	}
+	if len(previous) != 2 || previous[""] != 1 || previous["idle"] != 1 {
+		test.Fatal(previous)
 	}
 }
 
@@ -184,19 +318,26 @@ func TestWebhookWaitingAndStop(t *testing.T) {
 	if _, err = s.Stopped(p.ID, 1, r.ExecutionSession()); err != nil {
 		t.Fatal(err)
 	}
-	files, _ := os.ReadDir(s.webhookOutbox())
 	counts := map[string]int{}
-	for _, f := range files {
-		var j webhookJob
-		if err = readJSON(filepath.Join(s.webhookOutbox(), f.Name()), &j); err != nil {
-			t.Fatal(err)
+	for _, job := range queuedWebhookJobs(t, s) {
+		var body map[string]any
+		if json.Unmarshal(job.Body, &body) != nil || job.Event != "session."+body["status"].(string) {
+			t.Fatalf("incorrect event: %s", job.Body)
 		}
-		counts[j.Event]++
-		if j.Event == "session.needs_you" && !strings.Contains(string(j.Body), "Continue?") {
-			t.Error("missing prompt")
+		counts[job.Event]++
+		switch job.Event {
+		case "session.idle":
+			question, ok := body["waiting_question"].(map[string]any)
+			if !ok || question["id"] != "one" || question["text"] != "Continue?" || body["previous_status"] != "working" {
+				t.Fatalf("missing first prompt: %s", job.Body)
+			}
+		case "session.stopped":
+			if body["previous_status"] != "idle" || body["waiting_question"] != nil {
+				t.Fatalf("stop payload: %s", job.Body)
+			}
 		}
 	}
-	if len(files) != 3 || counts["session.needs_you"] != 2 || counts["session.stopped"] != 1 {
+	if len(counts) != 2 || counts["session.idle"] != 1 || counts["session.stopped"] != 1 {
 		t.Fatal(counts)
 	}
 }
@@ -212,7 +353,7 @@ func TestWebhookReplicaDelivery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, c := range []WebhookConfig{{Events: []string{Failed}}, {Workspace: other.ID}, {Workspace: p.ID, Events: []string{Resolved}}} {
+	for _, c := range []WebhookConfig{{Events: []string{Failed}}, {Workspace: other.ID}, {Workspace: p.ID, Events: []string{SessionIdle}}} {
 		c.URL = "https://example.org/hook"
 		if _, err := cloud.addWebhook(c, Request{}); err != nil {
 			t.Fatal(err)

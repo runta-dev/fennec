@@ -362,8 +362,12 @@ func (s Store) buildHandler() http.Handler {
 			if err == nil {
 				if r.URL.Query().Get("view") == "summary" {
 					req.RunningSince = req.runningSince()
+					summary := req.SessionSummary()
 					req.Messages = nil
-					reply(w, req, nil)
+					reply(w, struct {
+						Request
+						Summary string `json:"summary,omitempty"`
+					}{req, summary}, nil)
 					return
 				}
 				req = s.RequestForUI(req)

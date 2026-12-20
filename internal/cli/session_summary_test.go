@@ -20,9 +20,9 @@ func TestSessionStatusSummary(t *testing.T) {
 			t.Fatalf("unexpected read: %s %v", method, params)
 		}
 		reads++
-		return json.Unmarshal([]byte(`{"status":"working","session":"abc","question":{"id":"q"},"messages":[{"body":"large"}]}`), into)
+		return json.Unmarshal([]byte(`{"status":"you","session":"abc","question":{"id":"q"},"messages":[{"agent":"codex","run_id":"xyz","body":"old"},{"agent":"codex","run_id":"abc","body":"Which file?"}],"related":[{"status":"review"}]}`), into)
 	})
-	const want = `{"question":{"id":"q"},"session":"abc","status":"working"}`
+	const want = `{"question":{"id":"q"},"session":"abc","status":"idle","summary":"Which file?"}`
 	if err != nil || reads != 1 || strings.TrimSpace(out.String()) != want {
 		t.Fatalf("%v: %v reads=%d %s", args, err, reads, &out)
 	}
@@ -62,5 +62,17 @@ func TestActiveProjectsAndSessionHelp(t *testing.T) {
 	}
 	if strings.Contains(sessionHelp, "~/.fen/<session>") || !strings.Contains(sessionHelp, "--effort") {
 		t.Fatal(sessionHelp)
+	}
+	for _, help := range []string{fenControlHelp, sessionHelp, webhookHelp} {
+		for _, state := range []string{"working", "idle", "failed", "stopped"} {
+			if !strings.Contains(help, state) {
+				t.Fatalf("missing %s in help: %s", state, help)
+			}
+		}
+		for _, legacy := range []string{"|done", "  done ", "needs-you", "resolved"} {
+			if strings.Contains(help, legacy) {
+				t.Fatalf("found %q in help: %s", legacy, help)
+			}
+		}
 	}
 }

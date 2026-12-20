@@ -429,8 +429,8 @@ Usage: fen [attach [session-id]]
   fen status | logout | agents | account | billing
   fen workspaces (alias projects) [--active] [--local] | threads <workspace> [--local]
   fen webhook add|list|test|rm [--json]
-  fen session create|steer|status|output|answer|stop|retry|done|download [--json]
-    Manage workspace threads by workspace ID and thread number.
+  fen session create|steer|status|output|answer|stop|retry|download [--json]
+    Manage workspace threads by workspace ID and thread number. States are working, idle, failed and stopped.
     Run fen session --help for flags, stdin input and exit codes.
   fen runtime status|ensure|retry|start
   fen cloud status | create | delete <runtime-id> [--confirm-runtime <runtime-id>] | export [--no-sessions] [--output <file>] | import <file> | inspect <file>

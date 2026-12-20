@@ -196,6 +196,22 @@ func TestSessionSteerToAFinishedThreadFailsWhenTheRunInputIsUnconfirmed(t *testi
 	}
 }
 
+func TestSessionSteerAlreadyIdleOnConfirmation(test *testing.T) {
+	fixture := newSteerFixture(test)
+	fixture.continue_ = func(posted board.Request) {
+		if _, err := fixture.store.Steer(fixture.project.ID, 1, posted.Session, pendingUIDs(posted)); err != nil {
+			test.Fatal(err)
+		}
+		if _, err := fixture.store.Complete(fixture.project.ID, 1, posted.Session, posted.Agent, "Finished", board.Resolved); err != nil {
+			test.Fatal(err)
+		}
+	}
+	output, err := fixture.steer()
+	if err != nil || !strings.Contains(output, `"status":"idle"`) || !strings.Contains(output, `"summary":"Finished"`) || !strings.Contains(output, `"delivery":{"state":"delivered"}`) {
+		test.Fatalf("%v / %s", err, output)
+	}
+}
+
 func TestSessionSteerToAFinishedSessionSaysToCreateANewOne(t *testing.T) {
 	f := newSteerFixture(t)
 	f.continue_ = func(board.Request) {

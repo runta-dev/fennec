@@ -9,7 +9,7 @@ A user groups work into projects and asks for work in threads. A thread runs as 
 - `pt-local-threads` lists a local project's threads.
 - `pt-local-disk` stores the project under `~/.fen/boards/local`.
 - `pt-thread-create` creates a thread, which needs sign-in.
-- `pt-session` runs `fen session create|steer|status|output|answer|stop|retry|done`, which needs sign-in.
+- `pt-session` runs `fen session create|steer|status|output|answer|stop|retry|download`, which needs sign-in.
 - `pt-cloud-list` lists cloud projects, which needs sign-in.
 
 ## How to get to it (user POV)

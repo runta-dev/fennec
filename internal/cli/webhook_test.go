@@ -58,9 +58,9 @@ func TestWebhookCLI(t *testing.T) {
 		return strings.TrimSpace(out.String())
 	}
 	const endpoint = "https://example.org/private-path"
-	added := run("add", "--url", endpoint, "--secret-file", secret, "--workspace", p.ID, "--events", "review,failed", "--json")
+	added := run("add", "--url", endpoint, "--secret-file", secret, "--workspace", p.ID, "--events", "idle,working,failed", "--json")
 	var h struct{ ID, Auth string }
-	if json.Unmarshal([]byte(added), &h) != nil || h.ID == "" || h.Auth != "hmac" || !strings.Contains(run("list"), h.ID) {
+	if json.Unmarshal([]byte(added), &h) != nil || h.ID == "" || h.Auth != "hmac" || !strings.Contains(run("list"), h.ID) || !strings.Contains(added, `"events":["idle","working","failed"]`) {
 		t.Fatal("missing registration")
 	}
 	run("test", h.ID)
@@ -72,8 +72,11 @@ func TestWebhookCLI(t *testing.T) {
 		t.Fatal("failed to remove")
 	}
 	run("session", "create", "--workspace", p.ID, "--title", "Test", "--body", "Work", "--local", "--webhook-url", endpoint, "--webhook-auth", "bearer", "--webhook-secret-file", secret, "--webhook-events", "failed,needs-you")
-	if list := run("list"); !strings.Contains(list, `"number":1`) || !strings.Contains(list, "bearer") {
+	if list := run("list"); !strings.Contains(list, `"number":1`) || !strings.Contains(list, "bearer") || !strings.Contains(list, `"events":["failed","idle"]`) {
 		t.Fatal("missing one-shot")
+	}
+	if added := run("add", "--url", endpoint); !strings.Contains(added, `"events":["idle","failed","stopped"]`) {
+		t.Fatal("incorrect webhook defaults")
 	}
 	run("session", "status", "--workspace", p.ID, "--number", "1", "--summary")
 	for _, args := range [][]string{{"add", "--url", "http://example.org"}, {"add", "--url", endpoint, "--auth", "bearer"}, {"add", "--url", endpoint, "--secret", "private-token", "--secret-file", secret}, {"add", "--url", endpoint, "--events", "unknown"}} {
