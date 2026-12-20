@@ -534,7 +534,11 @@ func (u *macUpstream) dialOnce(ctx context.Context) (*gossh.Client, error) {
 		registered bool
 		dataErr    error
 	)
-	client, dataErr = u.dialSSH(withRelayDialRole(attemptCtx, relayDialData))
+	data := &relayDataConn{}
+	data.Conn, dataErr = u.options.Dial(withRelayDialRole(attemptCtx, relayDialData))
+	if dataErr == nil {
+		client, dataErr = u.handshakeSSH(attemptCtx, data)
+	}
 	if dataErr == nil {
 		stop := context.AfterFunc(attemptCtx, func() { client.Close() })
 		registered, _, dataErr = client.SendRequest(registerConnectionHealth, true, nil)
@@ -573,7 +577,7 @@ func (u *macUpstream) dialOnce(ctx context.Context) (*gossh.Client, error) {
 		return nil, firstErr
 	}
 
-	u.health.Store(client, &macRelayHealth{client: ctrl.client, registered: registered})
+	u.health.Store(client, &macRelayHealth{data: data, client: ctrl.client, registered: registered})
 	forwarded := client.HandleChannelOpen("forwarded-tcpip")
 	go func() {
 		for channel := range forwarded {
@@ -590,6 +594,10 @@ func (u *macUpstream) dialSSH(ctx context.Context) (*gossh.Client, error) {
 	if err != nil {
 		return nil, err
 	}
+	return u.handshakeSSH(ctx, conn)
+}
+
+func (u *macUpstream) handshakeSSH(ctx context.Context, conn net.Conn) (*gossh.Client, error) {
 	stop := context.AfterFunc(ctx, func() { conn.Close() })
 	connection, channels, requests, err := gossh.NewClientConn(conn, "fennec-mac", &gossh.ClientConfig{
 		User:            "fennec",
@@ -711,6 +719,9 @@ func (u *macUpstream) session() (gossh.Channel, <-chan *gossh.Request, error) {
 }
 
 func (u *macUpstream) clientDead(client *gossh.Client) bool {
+	if value, ok := u.health.Load(client); ok && value.(*macRelayHealth).data.ended.Load() {
+		return true
+	}
 	u.mu.Lock()
 	var ended chan struct{}
 	if u.client == client {

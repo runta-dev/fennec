@@ -190,7 +190,31 @@ func TestMacRelayDiscardsDeadPooledChannelsAfterRestart(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("closed connection was not observed by watch")
 	}
-	channel, requests, err := u.session()
+	assertRecoveredRelaySession(t, u)
+}
+
+func TestMacRelayDiscardsDeadPooledChannelsBeforeWatcherRuns(t *testing.T) {
+	server := newMacServer(t, 0)
+	upstream := &macUpstream{ctx: t.Context(), options: server.options(), pool: make(chan pooledSession, relayPoolSize), reached: &atomic.Bool{}}
+	defer upstream.close()
+	first, err := upstream.dial()
+	if err != nil {
+		t.Fatal(err)
+	}
+	upstream.client = first
+	upstream.clientEnded = make(chan struct{})
+	upstream.fill(first)
+	if len(upstream.pool) != relayPoolSize {
+		t.Fatal("pool did not fill")
+	}
+	first.Close()
+	first.Wait()
+	assertRecoveredRelaySession(t, upstream)
+}
+
+func assertRecoveredRelaySession(t *testing.T, upstream *macUpstream) {
+	t.Helper()
+	channel, requests, err := upstream.session()
 	if err != nil {
 		t.Fatalf("session after dead pool failed: %v", err)
 	}

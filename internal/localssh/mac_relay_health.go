@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/crypto/ssh"
@@ -16,8 +18,35 @@ const macRelayProbeTimeout = 5 * time.Second
 
 var errMacConnectionGone = errors.New("Mac SSH connection is no longer registered or paired")
 
+type relayDataConn struct {
+	net.Conn
+	ended atomic.Bool
+}
+
+func (conn *relayDataConn) Read(buffer []byte) (int, error) {
+	count, err := conn.Conn.Read(buffer)
+	if err != nil {
+		conn.ended.Store(true)
+	}
+	return count, err
+}
+
+func (conn *relayDataConn) Write(buffer []byte) (int, error) {
+	count, err := conn.Conn.Write(buffer)
+	if err != nil {
+		conn.ended.Store(true)
+	}
+	return count, err
+}
+
+func (conn *relayDataConn) Close() error {
+	conn.ended.Store(true)
+	return conn.Conn.Close()
+}
+
 type macRelayHealth struct {
 	mu         sync.Mutex
+	data       *relayDataConn
 	client     *ssh.Client
 	registered bool
 	closed     bool
