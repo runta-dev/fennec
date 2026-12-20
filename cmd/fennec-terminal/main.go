@@ -392,6 +392,7 @@ func run() (int, error) {
 			computer.EnsureSharedBrowser(ctx, home)
 		}()
 		store := board.Store{Home: home, Role: "cloud", FormSecrets: board.ConfiguredFormSecrets()}
+		go store.RunWebhooks(ctx)
 		executor := threadrunner.CloudExecutor{Runtime: cloudruntime.NewLocalRuntime(home), Store: store}
 		runner := threadrunner.Runner{Store: store, Executor: executor, Command: threadCommand, OnError: func(err error) { log.Printf("thread runner: %v", err) }}
 		// Prompts typed straight into a request's session join its thread (FEN-279).

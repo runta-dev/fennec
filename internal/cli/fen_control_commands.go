@@ -21,6 +21,9 @@ func fenControlCommand(arguments []string, output io.Writer) (bool, error) {
 	if len(arguments) == 0 {
 		return false, nil
 	}
+	if arguments[0] == "webhook" {
+		return true, runWebhookCommand(arguments[1:], output, newSessionCaller())
+	}
 	if arguments[0] == "session" {
 		return true, fenSessionCommand(arguments[1:], output)
 	}
@@ -425,6 +428,7 @@ Usage: fen [attach [session-id]]
   fen login [--reauth] [--wait] [--timeout <duration>] [--controller-only]
   fen status | logout | agents | account | billing
   fen workspaces (alias projects) [--active] [--local] | threads <workspace> [--local]
+  fen webhook add|list|test|rm [--json]
   fen session create|steer|status|wait|output|answer|stop|retry|done|download [--json]
     Manage workspace threads by workspace ID and thread number.
     Run fen session --help for flags, stdin input and exit codes.

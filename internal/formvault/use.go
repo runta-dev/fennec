@@ -4,44 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"net"
+	"fennec/internal/publichttp"
 	"net/http"
 	"net/netip"
 	"time"
 )
 
-func restrictedClient() *http.Client {
-	transport := &http.Transport{Proxy: nil, DisableKeepAlives: true}
-	transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
-		host, port, err := net.SplitHostPort(address)
-		if err != nil {
-			return nil, ErrInvalid
-		}
-		addresses, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
-		if err != nil || len(addresses) == 0 {
-			return nil, ErrUnavailable
-		}
-		for _, address := range addresses {
-			if !publicAddress(address.Unmap()) {
-				return nil, ErrInvalid
-			}
-		}
-		return (&net.Dialer{Timeout: 10 * time.Second}).DialContext(ctx, network, net.JoinHostPort(addresses[0].String(), port))
-	}
-	return &http.Client{Transport: transport, Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-}
-
-func publicAddress(address netip.Addr) bool {
-	if !address.IsGlobalUnicast() || address.IsPrivate() || address.IsLoopback() || address.IsLinkLocalUnicast() {
-		return false
-	}
-	for _, block := range []string{"100.64.0.0/10", "192.0.0.0/24", "192.0.2.0/24", "198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24", "240.0.0.0/4", "2001:db8::/32", "64:ff9b::/96", "2002::/16"} {
-		if netip.MustParsePrefix(block).Contains(address) {
-			return false
-		}
-	}
-	return true
-}
+func restrictedClient() *http.Client        { return publichttp.Client(30 * time.Second) }
+func publicAddress(address netip.Addr) bool { return publichttp.PublicAddress(address) }
 
 func (vault *Vault) Use(ctx context.Context, reference string, scope Scope) (int, error) {
 	grant, err := vault.take(ctx, reference, scope)

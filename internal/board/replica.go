@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"maps"
 	"os"
 	"path/filepath"
@@ -346,13 +347,20 @@ func (s Store) materializeEvents(events []Mutation, only map[string]bool, applie
 		// THI-101: every commit replays the whole journal; rewriting (and
 		// fsyncing, F_FULLFSYNC on macOS) every object made each board write
 		// take ~0.5 s on the Mac. Only objects whose content changed are written.
-		if data, err := json.MarshalIndent(value, "", "  "); err == nil && bytes.Equal(append(data, '\n'), current) {
+		data, err := json.MarshalIndent(value, "", "  ")
+		if err != nil {
+			return err
+		}
+		if bytes.Equal(append(data, '\n'), current) {
 			continue
 		}
-		if err := writeJSON(path, value); err != nil {
+		if err := writeFile(path, data); err != nil {
 			return err
 		}
 		if parts := strings.Split(object, "/"); len(parts) == 4 && parts[2] == "requests" {
+			if err := s.queueWebhooks(parts[1], current, data); err != nil {
+				log.Print("could not queue session webhooks")
+			}
 			mirror[parts[1]] = true
 		} else if len(parts) == 3 && parts[2] == "project.json" {
 			// The mirror shows the project's name, key and time zone

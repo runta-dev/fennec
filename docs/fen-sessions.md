@@ -195,3 +195,83 @@ fennec-terminal build-exec --platform linux -- env \
 The log includes before/after PIDs. A saved agent conversation or an agent status
 of `done` is not evidence that its OS process is alive or that its thread
 has been marked done; inspect the terminal lifecycle state and process ownership.
+
+## Wake an external agent with a webhook
+
+Use an updated CLI and cloud thread service. The cloud board delivers events for
+managed threads, including threads run with `--local` once the Mac syncs the
+change. The calling CLI can exit immediately. Standalone `fen launch` terminals
+have no board thread and do not emit these events.
+
+For an always-on Grok Bot routine, copy its HTTPS trigger URL into
+`GROK_WEBHOOK_URL` and save the secret in a private file. Use Bearer if the
+routine checks an Authorization header.
+
+```sh
+fen webhook add --url "$GROK_WEBHOOK_URL" --auth bearer \
+  --secret-file ./grok.secret --workspace my-project \
+  --events review,needs-you,failed,stopped
+fen webhook list
+fen webhook test "$WEBHOOK_ID"
+fen webhook rm "$WEBHOOK_ID"
+```
+
+Use the ID from add or list for `WEBHOOK_ID`. Test sends a signed or
+authenticated `webhook.test` immediately and returns `delivery_id` and
+`delivered`. A test can trigger the routine. It leaves a one-shot watch intact.
+Removal stops future events. Already queued deliveries may still arrive.
+Omit `--workspace` for every workspace on the account's cloud board. Omit
+`--events` for all five events. A session can reach review before the person
+marks it resolved. Subscribe to review for an agent's completion report.
+
+To watch a single thread, supply the callback at creation. It is consumed
+when the first matching event is queued, even if the receiver later fails.
+For Stripe-style signing use the following command.
+
+```sh
+fen session create --workspace my-project --title 'Check the build' \
+  --body 'Run the build and report any failures.' \
+  --webhook-url "$GROK_WEBHOOK_URL" --webhook-secret-file ./grok.secret \
+  --webhook-auth hmac --webhook-events review,needs-you,failed,stopped
+```
+
+A secret defaults to HMAC. Explicit HMAC and Bearer both require a secret.
+Omitting both secret and auth sends unsigned JSON. Inline `--secret` or
+`--webhook-secret` values can appear in shell history and process listings.
+Prefer the file flags. The CLI strips one trailing newline. Treat the URL
+itself as sensitive. The board saves registrations and pending deliveries
+in mode 0600 files outside the replica journal. API responses omit both
+URL and secret. Only register receivers trusted with the thread content.
+
+The authenticated board API accepts `POST /v1/webhooks` with `url` and
+optional `secret`, `auth`, `workspace_id` and `events` (an array of filter names).
+Use `GET /v1/webhooks`, `POST /v1/webhooks/{id}/test` and
+`DELETE /v1/webhooks/{id}` to manage registrations. The existing create request
+accepts the same object as `webhook`, scoped automatically to that thread.
+
+| Filter | X-Fennec-Event | When |
+| --- | --- | --- |
+| `review` | `session.review` | Agent submitted a report for review |
+| `resolved` | `session.resolved` | Thread marked done or closed |
+| `needs-you` | `session.needs_you` | Input needed or a new pending question arrived |
+| `failed` | `session.failed` | Board recorded a failure |
+| `stopped` | `session.stopped` | Run explicitly stopped |
+
+Each POST uses `Content-Type: application/json`. The body carries `event`,
+`delivery_id`, RFC 3339 `timestamp`, `workspace_id`, `workspace_key`, `number`,
+`thread_id` (for example `FEN-42`), execution `session_id`, `title`, `status`,
+`previous_status`, `agent`, `model`, `run_location` and nullable `done_at`.
+Statuses retain board values, including `you` for input and ordinary stops.
+Use the event to distinguish them. Reports include `summary` or
+`last_message_preview` up to 4096 bytes. Input events include a
+`waiting_question` object and failures include `error`.
+
+Verify `X-Fennec-Signature: t=<unix_seconds>,v1=<hex_digest>` using
+HMAC-SHA256 keyed by the secret over the decimal timestamp, a literal dot,
+and the exact raw body bytes. Check timestamp freshness and compare the
+digest in constant time. Bearer mode sends `Authorization: Bearer <secret>`.
+Deduplicate by `X-Fennec-Delivery-Id`, the same UUID as `delivery_id`. Return
+2xx promptly. The service uses a 10-second timeout per attempt, retries
+network errors, 429 and 5xx after one and two seconds, and never follows
+redirects. A service restart can replay an interrupted delivery with its
+original ID. Only public HTTPS destinations are allowed.

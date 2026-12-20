@@ -44,6 +44,7 @@ Optional: --author <name> (default: me), --timeout <duration> (default: 60s; wai
 create --model runs the agent on that model (Claude Code, Codex, Kimi Code and Cursor take one);
 a model the agent lacks is refused with the models it has, never swapped for another.
 create --effort requires a level listed for the chosen model by fen model <agent>. Use fen model codex --refresh to update a stale catalog.
+create --webhook-url <https-url> [--webhook-secret-file <path> | --webhook-secret <value>] [--webhook-auth hmac|bearer] [--webhook-events <csv>] sends one callback on the first matching event.
 create --cloud / --local overrides automatic routing for that session only
 and does not rewrite shared agent routing.
 Exit codes: 0 success, 1 operation failed, 2 invalid input, 3 sign-in required,
@@ -95,8 +96,12 @@ func ExitCode(err error) int {
 type sessionCaller func(context.Context, string, map[string]any, any) error
 
 func fenSessionCommand(args []string, output io.Writer) error {
+	return runSessionCommand(args, os.Stdin, output, newSessionCaller())
+}
+
+func newSessionCaller() sessionCaller {
 	var client *control.Client
-	return runSessionCommand(args, os.Stdin, output, func(ctx context.Context, method string, params map[string]any, into any) error {
+	return func(ctx context.Context, method string, params map[string]any, into any) error {
 		if client == nil {
 			if err := ensureControl(ctx); err != nil {
 				return err
@@ -108,7 +113,7 @@ func fenSessionCommand(args []string, output io.Writer) error {
 			client = &control.Client{Socket: socket}
 		}
 		return callSessionControl(ctx, *client, method, params, into)
-	})
+	}
 }
 
 func callSessionControl(ctx context.Context, client control.Client, method string, params map[string]any, into any) error {
@@ -250,7 +255,7 @@ func runSessionCommandWithProgress(args []string, input io.Reader, output, progr
 	allowed := map[string]bool{"workspace": true, "project": true, "json": true, "timeout": true}
 	switch action {
 	case "create":
-		for _, name := range []string{"title", "body", "body-file", "attach", "agent", "model", "effort", "author", "cloud", "local"} {
+		for _, name := range []string{"title", "body", "body-file", "attach", "agent", "model", "effort", "author", "cloud", "local", "webhook-url", "webhook-secret", "webhook-secret-file", "webhook-auth", "webhook-events"} {
 			allowed[name] = true
 		}
 	case "steer":
@@ -272,6 +277,8 @@ func runSessionCommandWithProgress(args []string, input io.Reader, output, progr
 	}
 	flags := flag.NewFlagSet("session "+action, flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
+	var hook webhookFlags
+	hook.bind(flags, "webhook-")
 	workspaceFlag := flags.String("workspace", "", "")
 	project := flags.String("project", "", "")
 	number := flags.Int("number", 0, "")
@@ -326,8 +333,15 @@ func runSessionCommandWithProgress(args []string, input io.Reader, output, progr
 	if action == "create" && *cloud && *local {
 		return invalid("Choose either --cloud or --local")
 	}
+	hasWebhook := false
 	badFlag := false
 	flags.Visit(func(value *flag.Flag) {
+		if strings.HasPrefix(value.Name, "webhook-") {
+			hasWebhook = true
+			if value.Value.String() == "" {
+				badFlag = true
+			}
+		}
 		if !allowed[value.Name] || value.Name == "effort" && *effort == "" {
 			badFlag = true
 		}
@@ -469,6 +483,23 @@ func runSessionCommandWithProgress(args []string, input io.Reader, output, progr
 				return invalid("Supply --agent and --model with a valid --effort level")
 			}
 			create := map[string]any{"author": *author, "title": *title, "title_kept": true, "body": value, "agent": *agent}
+			if hasWebhook {
+				c, err := hook.config("")
+				if err != nil {
+					return invalid(err.Error())
+				}
+				// Older boards silently ignore unknown create fields. Check support
+				// before uploading attachments or launching an unwatched session.
+				var registrations json.RawMessage
+				if err := call(ctx, "board.call", map[string]any{"method": "GET", "path": "/v1/webhooks"}, &registrations); err != nil {
+					var fault *control.Fault
+					if errors.As(err, &fault) && fault.Code == "not_found" {
+						return invalid("Update the cloud board to use session webhooks")
+					}
+					return err
+				}
+				create["webhook"] = c
+			}
 			if *model != "" {
 				create["model"] = *model
 			}

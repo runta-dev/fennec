@@ -98,6 +98,7 @@ func (s Store) buildHandler() http.Handler {
 		json.NewEncoder(w).Encode(value)
 	}
 	s.registerIOSUsageRoutes(mux, reply)
+	s.registerWebhookRoutes(mux, reply)
 	mux.HandleFunc("GET /v1/telemetry/status", func(w http.ResponseWriter, r *http.Request) {
 		reply(w, telemetry.CloudStatus(s.Home), nil)
 	})
@@ -319,6 +320,7 @@ func (s Store) buildHandler() http.Handler {
 	mux.HandleFunc("POST /v1/projects/{id}/requests", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			// Older clients still send "tag"/"tags"; they are ignored (FEN-326).
+			Webhook             *WebhookConfig `json:"webhook"`
 			Author, Title, Body string
 			Attachments         []Attachment `json:"attachments"`
 			// Agent is the agent that should take the request (FEN-110),
@@ -331,7 +333,7 @@ func (s Store) buildHandler() http.Handler {
 			TitleKept   bool   `json:"title_kept"`
 		}
 		if decode(w, r, &body) {
-			req, err := s.CreateRequestWith(r.PathValue("id"), body.Author, body.Title, body.Body, body.Attachments, Choice{Agent: body.Agent, Model: body.Model, Effort: body.Effort, Location: body.RunLocation, TitleKept: body.TitleKept})
+			req, err := s.CreateRequestWith(r.PathValue("id"), body.Author, body.Title, body.Body, body.Attachments, Choice{webhook: body.Webhook, Agent: body.Agent, Model: body.Model, Effort: body.Effort, Location: body.RunLocation, TitleKept: body.TitleKept})
 			reply(w, req, err)
 		}
 	})

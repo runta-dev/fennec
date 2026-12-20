@@ -1144,6 +1144,7 @@ func (s Store) CreateRequestForAgent(project, author, title string, body string,
 // only and must not rewrite routing.json. TitleKept keeps the supplied title
 // instead of renaming it after the session.
 type Choice struct {
+	webhook   *WebhookConfig
 	Agent     string `json:"agent"`
 	Model     string `json:"model,omitempty"`
 	Effort    string `json:"effort,omitempty"`
@@ -1331,6 +1332,13 @@ func (s Store) createRequest(project, author, title string, body string, images 
 	}
 	s.beginAt(p, &r, now, choice.Location)
 	p.Next++
+	if choice.webhook != nil {
+		c := *choice.webhook
+		c.Workspace = project
+		if _, err = s.addWebhook(c, r); err != nil {
+			return Request{}, err
+		}
+	}
 	release := s.holdStart(r)
 	if err = s.commit(s.requestPath(project, r.Number), r); err != nil {
 		if release != nil {
