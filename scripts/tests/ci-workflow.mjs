@@ -19,10 +19,22 @@ test("full test suites remain nightly", () => {
   assert.match(byoc, /tags: \['byoc-v\*'\]/);
 });
 
+test("a queued macOS job cannot block Linux or BYOC in later nightlies", () => {
+  assert.doesNotMatch(nightly, /^concurrency:/m);
+  for (const job of ["linux", "macos", "byoc"]) {
+    const block = nightly.split(`\n  ${job}:\n`)[1].split(/\n  \S/)[0];
+    assert.match(block, new RegExp(`^    concurrency:\n      group: nightly-tests-main-${job}\n      cancel-in-progress: false$`, "m"));
+    if (job === "byoc") {
+      assert.match(block, /^    needs: linux$/m);
+    } else {
+      assert.doesNotMatch(block, /^    needs:/m);
+    }
+  }
+});
+
 test("nightly runs main on existing machines and preserves failures", () => {
   assert.match(nightly, /^name: Nightly tests$/m);
   assert.match(nightly, /cron: '30 18 \* \* \*'/);
-  assert.match(nightly, /cancel-in-progress: false/);
   assert.match(nightly, /runs-on: \[self-hosted, Linux, X64, fennec-ci\]/);
   assert.match(nightly, /runs-on: \[self-hosted, macOS, ARM64, fennec-nightly\]/);
   assert.match(nightly, /fennec-terminal build-exec --platform linux --wait 30m -- sh scripts\/check-linux.sh/);

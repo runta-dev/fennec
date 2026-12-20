@@ -8,8 +8,10 @@ an existing signed artifact containing the thread's merged commit.
 `.github/workflows/nightly-tests.yml` is named **Nightly tests**. It runs
 daily at 02:30 (UTC+8), using cron `30 18 * * *`, and can be dispatched
 manually for the first observation or an explicitly requested rerun. It
-only runs on main, never cancels its active predecessor, and uses existing
-self-hosted machines:
+only runs on main. Linux, macOS and BYOC each have a separate concurrency
+group that preserves active jobs. An offline Jarvis can delay the macOS
+result without holding up Linux or BYOC in later runs. A full pass still
+requires all three jobs to succeed.
 
 - Linux: `fennec-cloud-linux`, labels `self-hosted,Linux,X64,fennec-ci`.
   Full Go/race/UI/performance checks pass through Linux build admission.
