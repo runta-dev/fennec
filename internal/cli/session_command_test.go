@@ -105,6 +105,9 @@ func TestSessionCommandLifecycleUsesBoardAPI(t *testing.T) {
 	if steered.Session != created.Session || !steered.Messages[len(steered.Messages)-1].FollowUp {
 		t.Fatalf("steer did not preserve running session: %+v", steered)
 	}
+	if got := run("status", "", "--summary"); bytes.Contains(got, []byte("messages")) || !bytes.Contains(got, []byte("working")) {
+		t.Fatalf("summary: %s", got)
+	}
 	if !bytes.Contains(run("status", ""), []byte("Additional instruction")) {
 		t.Fatal("status omitted messages")
 	}
@@ -187,6 +190,9 @@ func TestSessionCommandRejectsInputBeforeConnecting(t *testing.T) {
 		{"create", "--project", "p", "--title", "Title", "--body", "Text", "--agent", "invalid"},
 		{"create", "--project", "p", "--title", "Title", "--body", "Text", "--cloud", "--local"},
 		{"create", "--project", "p", "--title", "Title", "--body", "Text", "--model", "gpt-6.2-sol"},
+		{"create", "--project", "p", "--title", "Title", "--body", "Text", "--agent", "codex", "--effort", "high"},
+		{"create", "--project", "p", "--title", "Title", "--body", "Text", "--agent", "codex", "--model", "gpt-test", "--effort", ""},
+		{"wait", "--workspace", "p", "--number", "1", "--timeout", "0s"},
 		{"create", "--project", "p", "--title", "Title", "--body", "Text", "--agent", "codex", "--model", "gpt 6; rm"},
 		{"answer", "--project", "p", "--number", "1", "--allow"},
 		{"answer", "--project", "p", "--number", "1", "--question", "q", "--allow", "--deny"},
@@ -557,7 +563,7 @@ func TestSessionOutputEndedReturnsSessionEnded(t *testing.T) {
 	if err := json.Unmarshal(output.Bytes(), &got); err != nil {
 		t.Fatalf("invalid JSON: %v (%s)", err, output.String())
 	}
-	if string(got.Request) != rawRequest || string(got.Result) != "null" || !got.Ended || got.Message != "session ended" {
+	if !strings.Contains(output.String(), `"text":"done"`) || string(got.Request) != rawRequest || string(got.Result) != "null" || !got.Ended || got.Message != "session ended" {
 		t.Fatalf("unexpected output: %s", output.String())
 	}
 }

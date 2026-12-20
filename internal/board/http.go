@@ -358,6 +358,12 @@ func (s Store) buildHandler() http.Handler {
 		if n, ok := number(w, r); ok {
 			req, err := s.Request(r.PathValue("id"), n)
 			if err == nil {
+				if r.URL.Query().Get("view") == "summary" {
+					req.RunningSince = req.runningSince()
+					req.Messages = nil
+					reply(w, req, nil)
+					return
+				}
 				req = s.RequestForUI(req)
 				if r.URL.Query().Get("view") == "mobile" {
 					req = requestForMobile(req)

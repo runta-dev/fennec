@@ -25,21 +25,25 @@ import (
 )
 
 const sessionHelp = `Usage: fen session <command> --workspace <id> [--number <n>] [--json]
-  create  --title <title> (--body <text|-> | --body-file <path>) [--attach <file>...] [--agent <agent> [--model <model>]] [--cloud|--local]
+  create  --title <title> (--body <text|-> | --body-file <path>) [--attach <file>...] [--agent <agent> [--model <model> [--effort <level>]]] [--cloud|--local]
   steer   --number <n> (--body <text|-> | --body-file <path>) [--attach <file>...]  (waits until the agent has submitted it, else fails with "queued, not submitted: <reason>")
   download --number <n> <remote-path> [-o <local>] [--max-bytes N] [--force]  (copy one file from the workspace directory; sha256 verified end to end)
-  status  --number <n>  (state, waiting question, messages and reports; for a working/running execution session also input_pending / input_pending_kind / input_pending_preview when the TUI still holds an unsubmitted paste or follow-ups queue — preview is the placeholder only, never the draft body)
+  wait    --number <n> [--timeout <duration>]  (default 10m. Returns compact status on a question, needs-you, review, resolution, failure or stop. Timeout exits 5 with the last status if available.)
+  status  --number <n> [--summary]  (state, waiting question, messages and reports; for a working/running execution session also input_pending / input_pending_kind / input_pending_preview when the TUI still holds an unsubmitted paste or follow-ups queue — preview is the placeholder only, never the draft body)
   output  --number <n>  (thread plus current terminal output)
   answer  --number <n> --question <id> [--text <text|-> | --picks '[[0]]' | --allow | --deny]
   stop    --number <n>  (stop its current session; poll status for reconciliation)
   retry   --number <n>  (retry failed, unknown or needs-you threads)
   done    --number <n>  (mark a review, needs-you, failed or unknown thread done)
+These commands manage workspace threads. Use fen launch for a standalone terminal.
+--summary skips messages and the terminal input check. Ended output includes the last agent report in text when available.
 All commands return JSON. --project is accepted as a legacy alias for --workspace. Use --body - or --text - to read stdin; --body-file to read a file.
 --attach <file> (repeatable on create/steer) stages up to 8 regular files of 8 MiB each outside the 64 KiB body cap; each is put next to the session and named in the prompt so the agent can read it. Example: fen session create --workspace starter --title "Review PR" --body - --attach pr.diff < prompt.md
-download <remote-path> is relative to the workspace directory (~/.fen/workspaces/<id>, or ~/.fen/<session> for standalone sessions); an absolute path must lie inside it. '..' and symlinks leaving the workspace are refused; only regular files are sent. The file is streamed to a temp file next to -o (default: its base name in the current directory), its sha256 is computed on the session and re-verified here, and only then is it renamed into place; a mismatch or truncated stream exits 1 and leaves nothing. An existing local file is never replaced unless --force. --max-bytes caps the size (default 64 MiB, at most 512 MiB; over the cap exits 2). Result: {project, number, session, path, bytes, sha256, remote_sha256, verified, local_path}. Example: fen session download --workspace starter --number 12 out/0001.mbox -o /tmp/p.mbox --json
-Optional: --author <name> (default: me), --timeout <duration> (default: 60s; steer waits up to 2m30s for the agent to confirm; download waits 10m, longer for a larger --max-bytes).
+download <remote-path> is relative to the workspace directory (~/.fen/workspaces/<id>); an absolute path must lie inside it. '..' and symlinks leaving the workspace are refused; only regular files are sent. The file is streamed to a temp file next to -o (default: its base name in the current directory), its sha256 is computed on the session and re-verified here, and only then is it renamed into place; a mismatch or truncated stream exits 1 and leaves nothing. An existing local file is never replaced unless --force. --max-bytes caps the size (default 64 MiB, at most 512 MiB; over the cap exits 2). Result: {project, number, session, path, bytes, sha256, remote_sha256, verified, local_path}. Example: fen session download --workspace starter --number 12 out/0001.mbox -o /tmp/p.mbox --json
+Optional: --author <name> (default: me), --timeout <duration> (default: 60s; wait defaults to 10m; steer waits up to 2m30s for the agent to confirm; download waits 10m, longer for a larger --max-bytes).
 create --model runs the agent on that model (Claude Code, Codex, Kimi Code and Cursor take one);
 a model the agent lacks is refused with the models it has, never swapped for another.
+create --effort requires a level listed for the chosen model by fen model <agent>. Use fen model codex --refresh to update a stale catalog.
 create --cloud / --local overrides automatic routing for that session only
 and does not rewrite shared agent routing.
 Exit codes: 0 success, 1 operation failed, 2 invalid input, 3 sign-in required,
@@ -246,7 +250,7 @@ func runSessionCommandWithProgress(args []string, input io.Reader, output, progr
 	allowed := map[string]bool{"workspace": true, "project": true, "json": true, "timeout": true}
 	switch action {
 	case "create":
-		for _, name := range []string{"title", "body", "body-file", "attach", "agent", "model", "author", "cloud", "local"} {
+		for _, name := range []string{"title", "body", "body-file", "attach", "agent", "model", "effort", "author", "cloud", "local"} {
 			allowed[name] = true
 		}
 	case "steer":
@@ -259,7 +263,9 @@ func runSessionCommandWithProgress(args []string, input io.Reader, output, progr
 		for _, name := range []string{"number", "o", "output", "max-bytes", "force"} {
 			allowed[name] = true
 		}
-	case "status", "output", "stop", "retry", "done":
+	case "status":
+		allowed["number"], allowed["summary"] = true, true
+	case "wait", "output", "stop", "retry", "done":
 		allowed["number"] = true
 	default:
 		return invalid("Unknown session command; run fen session --help")
@@ -276,6 +282,8 @@ func runSessionCommandWithProgress(args []string, input io.Reader, output, progr
 	flags.Var(&attachFiles, "attach", "")
 	agent := flags.String("agent", "", "")
 	model := flags.String("model", "", "")
+	effort := flags.String("effort", "", "")
+	summary := flags.Bool("summary", false, "")
 	author := flags.String("author", "me", "")
 	question := flags.String("question", "", "")
 	text := flags.String("text", "", "")
@@ -320,7 +328,7 @@ func runSessionCommandWithProgress(args []string, input io.Reader, output, progr
 	}
 	badFlag := false
 	flags.Visit(func(value *flag.Flag) {
-		if !allowed[value.Name] {
+		if !allowed[value.Name] || value.Name == "effort" && *effort == "" {
 			badFlag = true
 		}
 	})
@@ -369,6 +377,9 @@ func runSessionCommandWithProgress(args []string, input io.Reader, output, progr
 	}
 	explicitTimeout := false
 	flags.Visit(func(value *flag.Flag) { explicitTimeout = explicitTimeout || value.Name == "timeout" })
+	if action == "wait" && !explicitTimeout {
+		*timeout = 10 * time.Minute
+	}
 	if action == "steer" && !explicitTimeout {
 		*timeout = steerConfirmTimeout
 	}
@@ -432,6 +443,9 @@ func runSessionCommandWithProgress(args []string, input io.Reader, output, progr
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
 	defer cancel()
+	if action == "wait" || *summary {
+		return readSessionSummary(ctx, call, path, action == "wait", output)
+	}
 	switch action {
 	case "create", "steer":
 		value, err := readBody()
@@ -451,6 +465,9 @@ func runSessionCommandWithProgress(args []string, input io.Reader, output, progr
 			if *model != "" && !(board.Choice{Agent: *agent, Model: *model}).Valid() {
 				return invalid("Invalid --model name")
 			}
+			if *effort != "" && (*model == "" || !(board.Choice{Agent: *agent, Model: *model, Effort: *effort}).Valid()) {
+				return invalid("Supply --agent and --model with a valid --effort level")
+			}
 			create := map[string]any{"author": *author, "title": *title, "title_kept": true, "body": value, "agent": *agent}
 			if *model != "" {
 				create["model"] = *model
@@ -468,7 +485,16 @@ func runSessionCommandWithProgress(args []string, input io.Reader, output, progr
 					location = resolved
 				}
 			}
-			if *model != "" && len(prepared) > 0 && location == "cloud" {
+			if *effort != "" {
+				var state setup.NativeModelState
+				if err := call(ctx, "model.get", map[string]any{"agent": *agent}, &state); err != nil {
+					return err
+				}
+				if err := setup.ValidateNativeSelection(setup.NativeModelSelection{Agent: *agent, Model: *model, Effort: *effort}, state); err != nil {
+					return &control.Fault{Code: board.ModelRefused, Message: fmt.Sprintf("%s %q with effort %q: %s", *agent, *model, *effort, err)}
+				}
+				create["effort"] = *effort
+			} else if *model != "" && len(prepared) > 0 && location == "cloud" {
 				if err := precheckCloudModel(ctx, call, *agent, *model); err != nil {
 					return err
 				}
@@ -561,7 +587,7 @@ func runSessionCommandWithProgress(args []string, input io.Reader, output, progr
 			if action == "stop" {
 				return &sessionCommandError{code: "conflict", message: "Thread has no current session", exit: 6}
 			}
-			return json.NewEncoder(output).Encode(map[string]any{"request": raw, "result": nil})
+			return encodeUnavailableOutput(output, raw, request, !sessionStatusLooksActive(request))
 		}
 		method := "sessions.read"
 		if action == "stop" {
@@ -570,12 +596,7 @@ func runSessionCommandWithProgress(args []string, input io.Reader, output, progr
 		var result json.RawMessage
 		if err := call(ctx, method, map[string]any{"session_id": sessionID}, &result); err != nil {
 			if action == "output" && !sessionStatusLooksActive(request) && !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, context.Canceled) {
-				return json.NewEncoder(output).Encode(map[string]any{
-					"request": raw,
-					"result":  nil,
-					"ended":   true,
-					"message": "session ended",
-				})
+				return encodeUnavailableOutput(output, raw, request, true)
 			}
 			return err
 		}

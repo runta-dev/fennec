@@ -83,6 +83,14 @@ func Operate(ctx context.Context, r *runtime.LocalRuntime, o Operation) (json.Ra
 			return nil, fmt.Errorf("native models unavailable in gateway mode")
 		}
 		if o.Kind == "native_models" {
+			if o.NativeModel.Refresh {
+				if o.NativeModel.Agent != "codex" {
+					return nil, fmt.Errorf("catalog refresh requires Codex")
+				}
+				if err := setup.RefreshCodexCatalog(ctx, r.Home); err != nil {
+					return nil, err
+				}
+			}
 			return marshal(agentservice.Default(r.Home).NativeModels(ctx, o.NativeModel.Agent, true))
 		}
 		return marshal(agentservice.Default(r.Home).SetNativeModel(ctx, *o.NativeModel))

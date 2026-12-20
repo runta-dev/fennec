@@ -26,9 +26,10 @@ type NativeModelChoice struct {
 	Efforts     []string `json:"efforts,omitempty"`
 }
 type NativeModelSelection struct {
-	Agent  string `json:"agent"`
-	Model  string `json:"model"`
-	Effort string `json:"effort,omitempty"`
+	Refresh bool   `json:"refresh,omitempty"`
+	Agent   string `json:"agent"`
+	Model   string `json:"model"`
+	Effort  string `json:"effort,omitempty"`
 }
 type NativeModelState struct {
 	Agent  string              `json:"agent"`

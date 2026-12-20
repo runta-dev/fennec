@@ -206,7 +206,12 @@ func fenControlCommand(arguments []string, output io.Writer) (bool, error) {
 		}
 		method = "model.get"
 		params = map[string]any{"agent": args[1]}
-		if len(args) >= 3 {
+		if len(args) >= 3 && args[2] == "--refresh" {
+			if len(args) != 3 || args[1] != "codex" {
+				return true, fmt.Errorf("usage: fen model codex --refresh")
+			}
+			params["refresh"] = true
+		} else if len(args) >= 3 {
 			method = "model.set"
 			model := args[2]
 			if model == "default" {
@@ -419,19 +424,22 @@ Usage: fen [attach [session-id]]
   fen daemon start|stop|status|run
   fen login [--reauth] [--wait] [--timeout <duration>] [--controller-only]
   fen status | logout | agents | account | billing
-  fen workspaces [--local] | threads <workspace> [--local]
-  fen session create|steer|status|output|answer|stop|retry|done [--json]
+  fen workspaces (alias projects) [--active] [--local] | threads <workspace> [--local]
+  fen session create|steer|status|wait|output|answer|stop|retry|done|download [--json]
+    Manage workspace threads by workspace ID and thread number.
     Run fen session --help for flags, stdin input and exit codes.
   fen runtime status|ensure|retry|start
   fen cloud status | create | delete <runtime-id> [--confirm-runtime <runtime-id>] | export [--no-sessions] [--output <file>] | import <file> | inspect <file>
   fen cloud byoc status | key | pair <host>[:<port>] --fingerprint <SHA256:...> | deploy <[user@]server> | unpair [<machine-id>]  (a self-hosted cloud computer; run fen cloud byoc deploy for its flags)
   fen takeover [agent on [--dry-run] | agent off | routing]
   fen chatgpt [status|on|off|open]  (run ChatGPT.app's codex app-server in the cloud)
+  fen model codex --refresh  (refresh the native cloud catalog without starting a session)
   fen model <agent> [model|default] [effort]  (Cursor: the effort is part of the model id, pass none)
   fen agent login <agent> [session-id] [--json]
   fen agent logout <agent> [local|cloud] [--json]
   fen agent account <agent> [local|cloud]
   fen agent finish|cancel <agent> <session-id>
+  Raw terminal sessions (use a session ID for stop/read/send)
   fen sessions | launch <agent> [-- <agent arguments>]
   fen stop <session-id> | read <session-id> | send <session-id> <text> | send --enter <session-id>  (lone CR/LF or --enter presses Enter)
   fen approvals | approve <id> [--always] | deny <id> | trust clear

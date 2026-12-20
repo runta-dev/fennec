@@ -125,17 +125,23 @@ func cloudBoardTimeout() error {
 }
 
 func fenProjectsCommand(args []string, output io.Writer) error {
+	active := false
 	method := "board.call"
 	for _, arg := range args {
 		switch arg {
+		case "--active":
+			active = true
+		case "--help", "-h":
+			_, err := fmt.Fprintln(output, "Usage: fen workspaces [--active] [--local] [--json] (alias projects, includes archived workspaces by default)")
+			return err
 		case "--local":
 			method = "board.local.call"
 		case "--cloud", "--json":
 		default:
-			return fmt.Errorf("usage: fen workspaces [--local] [--json]")
+			return fmt.Errorf("usage: fen workspaces [--active] [--local] [--json]")
 		}
 	}
-	return fenThreadProjects(method, "", output)
+	return fenThreadProjects(method, "", active, output)
 }
 
 func fenThreadsCommand(args []string, output io.Writer) error {
@@ -159,7 +165,7 @@ func fenThreadsCommand(args []string, output io.Writer) error {
 	return fenThreadList(method, "", project, output)
 }
 
-func fenThreadProjects(method, scope string, output io.Writer) error {
+func fenThreadProjects(method, scope string, active bool, output io.Writer) error {
 	ctx, cancel := context.WithTimeout(context.Background(), cloudBoardWaitTimeout+15*time.Second)
 	defer cancel()
 	if err := ensureControl(ctx); err != nil {
@@ -173,9 +179,28 @@ func fenThreadProjects(method, scope string, output io.Writer) error {
 	if err := callBoardCloudWait(ctx, control.Client{Socket: socket}, method, map[string]any{"method": "GET", "path": "/v1/projects", "scope": scope}, &raw); err != nil {
 		return err
 	}
+	return encodeProjects(raw, active, output)
+}
+
+func encodeProjects(raw json.RawMessage, active bool, output io.Writer) error {
 	var projects []json.RawMessage
 	if json.Unmarshal(raw, &projects) != nil {
 		return fmt.Errorf("invalid projects reply")
+	}
+	if active {
+		filtered := make([]json.RawMessage, 0, len(projects))
+		for _, item := range projects {
+			var project struct {
+				Archived bool `json:"archived"`
+			}
+			if err := json.Unmarshal(item, &project); err != nil {
+				return err
+			}
+			if !project.Archived {
+				filtered = append(filtered, item)
+			}
+		}
+		projects = filtered
 	}
 	return json.NewEncoder(output).Encode(projects)
 }
@@ -245,7 +270,7 @@ func fenThreadCommand(args []string, output io.Writer) error {
 	}
 	// fen thread workspaces (alias: projects): list all workspaces.
 	if len(args) == 1 && (args[0] == "workspaces" || args[0] == "projects") {
-		return fenThreadProjects(method, scope, output)
+		return fenThreadProjects(method, scope, false, output)
 	}
 	// fen thread list <workspace>: every request of the workspace with its status.
 	if len(args) == 2 && args[0] == "list" {

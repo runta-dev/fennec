@@ -97,3 +97,43 @@ func TestNativeLoginStatusRequiresConfirmedTerminalState(t *testing.T) {
 		})
 	}
 }
+
+func TestRefreshCodexUsesNativeCache(t *testing.T) {
+	home := t.TempDir()
+	bin := filepath.Join(home, ".local/fennec/node/bin")
+	root := filepath.Join(home, ".local/fennec/native")
+	for _, dir := range []string{bin, filepath.Join(root, "codex")} {
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write := func(path, body string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(body), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(filepath.Join(root, "env.json"), "{}")
+	write(filepath.Join(root, "codex/models_cache.json"), `{"models":[{"slug":"gpt-old"}]}`)
+	exe := filepath.Join(bin, "codex")
+	write(exe, `#!/bin/sh
+test "$*" = "debug models" || exit 1
+test "$CODEX_HOME" = "$HOME/.local/fennec/native/codex" || exit 2
+echo '{"models":[{"slug":"gpt-new","supported_reasoning_levels":[{"effort":"ultra"}]}]}' > "$CODEX_HOME/new"
+mv "$CODEX_HOME/new" "$CODEX_HOME/models_cache.json"
+`)
+	r := runtime.LocalRuntime{Home: home}
+	op := Operation{Kind: "native_models", NativeModel: &setup.NativeModelSelection{Agent: "codex"}}
+	for _, refresh := range []bool{false, true} {
+		op.NativeModel.Refresh = refresh
+		raw, err := Operate(context.Background(), &r, op)
+		var got setup.NativeModelState
+		if err != nil || json.Unmarshal(raw, &got) != nil || len(got.Models) != 2 || got.Models[1].ID != map[bool]string{false: "gpt-old", true: "gpt-new"}[refresh] {
+			t.Fatalf("refresh %v: %v %s", refresh, err, raw)
+		}
+	}
+	write(exe, "#!/bin/sh\necho bundled\n")
+	if _, err := Operate(context.Background(), &r, op); err == nil {
+		t.Fatal("accepted unchanged cache")
+	}
+}

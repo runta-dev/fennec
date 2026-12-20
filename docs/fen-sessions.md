@@ -17,16 +17,19 @@ cloud board API as Desktop. A thread is identified by its project ID and positiv
 `number`; its current run ID (`session`) can change after retry or follow-up.
 When a follow-up reuses a terminal, `runs` retains its execution session ID;
 the CLI resolves that ID for terminal reads and stops. Discover
-projects with `fen projects --json` and threads with `fen threads <project> --json`.
-These commands require the session-capable CLI release; older releases only list
-projects and threads.
+active workspaces with `fen workspaces --active --json` (alias `fen projects`).
+Omit `--active` to include archived workspaces. List threads with
+`fen threads <workspace> --json`. All managed session commands require
+`--workspace` or its legacy alias `--project`. For raw terminals, use
+`fen launch`, `fen sessions` and the session ID with `fen read|send|stop`.
 
 ```sh
 printf '%s\n' 'Implement the requested change and report the checks.' |
   fen session create --project my-project --title 'Requested change' --body - --agent codex --json
 printf '%s\n' 'Also cover the empty-input case.' |
   fen session steer --project my-project --number 12 --body - --json
-fen session status --project my-project --number 12 --json
+fen session status --workspace my-project --number 12 --summary --json
+fen session wait --workspace my-project --number 12 --timeout 15m --json
 fen session output --project my-project --number 12 --json
 ```
 
@@ -37,13 +40,27 @@ computer that runs it is refused (exit 2, code `unsupported_model`) with the
 models it does have; the thread is never started on another model. The model a
 run started on is in its `runs[].model`.
 
+Use `--effort` with an explicit agent and model, for example
+`--agent codex --model gpt-6.3-astra --effort high`. The level must appear in
+that model's `efforts` from `fen model <agent>`. An unsupported choice exits 2
+before uploading files or creating a thread. It leaves the account default intact.
+For a stale native Codex catalog, run `fen model codex --refresh` and retry.
+This asks cloud Codex to update its signed-in cache without starting a session.
+
 All successful commands emit JSON, even without `--json`. `status` returns the
 complete thread, including `status`, `session`, `runs`, `messages`, and any current
 `question`. Agent reports are messages; a missing report does not imply completion.
 `output` returns `{request, result}` with the current terminal-read result, or a
 null result if no session has been allocated. If the terminal has already been
-removed, use `status` for the durable report. Creation and steering acknowledge
-persisted work, not completion of the agent's turn. Poll `status` to observe it.
+removed, `ended: true` and `result: null` are preserved. Read `text` for the
+latest agent report when available.
+
+`status --summary` skips message history, related threads and the terminal
+input check. `wait` reads the same compact status until the thread needs input,
+reaches review or resolution, fails, stops or has an unknown outcome. It keeps
+the pending question and prints one snapshot. On timeout (default 10 minutes)
+it exits 5 and prints the latest snapshot to stdout if one was received.
+With `--json` the timeout error goes to stderr.
 
 ```sh
 printf '%s\n' 'Use the existing configuration.' |
@@ -80,7 +97,7 @@ fen session download --project my-project --number 12 out/review.bundle --max-by
 ```
 
 `download` copies one file out of the thread's cloud session workspace
-(`~/.fen/<session>`) to the caller, so artifacts such as a `git format-patch`
+(`~/.fen/workspaces/<id>`) to the caller, so artifacts such as a `git format-patch`
 mbox or a `git bundle` never travel in reply text and cannot be truncated. The
 remote path is relative to the workspace; an absolute path must lie inside it.
 The flags may come before or after the path (`--` ends them). Without `-o` the
@@ -146,7 +163,7 @@ the mutation to avoid duplicate work.
 | --- | --- |
 | create | `board.call`: POST `/v1/projects/{id}/requests` |
 | steer | `board.call`: POST `/v1/projects/{id}/requests/{n}/continue` |
-| status | `board.call`: GET `/v1/projects/{id}/requests/{n}` |
+| status / wait | `board.call`: GET `/v1/projects/{id}/requests/{n}` |
 | output | Read the thread, then `sessions.read` for its current session |
 | answer | `board.call`: POST `/v1/projects/{id}/requests/{n}/answer` |
 | stop | Read the thread, then `sessions.stop` for its current session |
