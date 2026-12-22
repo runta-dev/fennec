@@ -3,7 +3,6 @@ package cli
 import (
 	"bufio"
 	"bytes"
-	"context"
 	"crypto/rand"
 	"errors"
 	"fmt"
@@ -15,17 +14,13 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
-	"fennec/internal/launcher"
 	"fennec/internal/wrapped"
 	"fennec/internal/wrapped/render"
 )
 
 const wrappedUsage = "usage: fen year [--yes] [--year <yyyy>] [--json | [--no-open] [--html [dir]] [--chrome <path>]] [--agent-line <agent>=<line>]... [--grok-line <line>]"
-
-const defaultAskAgentTimeout = 90 * time.Second
 
 // wrappedIO is what "fen year" talks to; tests replace it.
 type wrappedIO struct {
@@ -41,10 +36,6 @@ type wrappedIO struct {
 	writeDeck        func(r wrapped.Report, dir, chrome, name string, log io.Writer) error
 	collect          func(home string, opt wrapped.Options) wrapped.Report
 	detect           func(home string) []string
-	askTimeout       time.Duration
-	resolveAgent     func(agent string) bool
-	askAgent         func(ctx context.Context, agent, prompt string) (string, error)
-	onSkip           func(agent, reason, detail string)
 }
 
 // wrappedCommand builds the local year in review. It asks before reading;
@@ -58,17 +49,12 @@ func wrappedCommand(arguments []string, output io.Writer) error {
 	}
 	cache, _ := os.UserCacheDir()
 	host, _ := os.Hostname()
-	// One lookup for this whole run: the login shell is probed once, at most.
-	run := newWrappedPathResolver(home, os.Getenv)
 	return runWrapped(arguments, wrappedIO{
 		stdin: os.Stdin, stdout: output, stderr: os.Stderr,
 		stdinTTY: isTerminal(os.Stdin), outTTY: isTerminal(os.Stdout) || isTerminal(os.Stderr),
 		home: home, cacheDir: cache, getenv: os.Getenv, goos: runtime.GOOS, hostname: host,
 		open: openInBrowser, now: time.Now, chrome: render.FindChrome, writeDeck: render.Write,
 		collect: wrapped.Collect, detect: wrapped.Detect,
-		askTimeout:   defaultAskAgentTimeout,
-		resolveAgent: run.available,
-		askAgent:     run.ask,
 	})
 }
 
@@ -148,50 +134,11 @@ func writeWrappedConsent(w io.Writer, goos string) {
 	}
 }
 
-// writeAskConsent prints the optional consent explanation, then the
-// [Y/n] question last so it sits immediately above the input. The
-// AskPrompt block is wrapped in double quotes for display only; the
-// prompt sent to agents stays unquoted.
-func writeAskConsent(w io.Writer) {
-	fmt.Fprintln(w)
-	for _, line := range wrapped.AskIntro() {
-		fmt.Fprintln(w, line)
-	}
-	promptLines := strings.Split(wrapped.AskPrompt, "\n")
-	for i, line := range promptLines {
-		switch {
-		case i == 0 && i == len(promptLines)-1:
-			fmt.Fprintf(w, "\"%s\"\n", line)
-		case i == 0:
-			fmt.Fprintf(w, "\"%s\n", line)
-		case i == len(promptLines)-1:
-			fmt.Fprintf(w, "%s\"\n", line)
-		default:
-			fmt.Fprintln(w, line)
-		}
-	}
-	fmt.Fprintln(w, wrapped.AskCost)
-	fmt.Fprintln(w, wrapped.AskQuestion)
-}
-
-// confirmAskAgents asks the optional question. Enter, y or yes agrees;
-// n, no, anything else or end of input with no answer is no.
-func confirmAskAgents(in *bufio.Reader, w io.Writer) bool {
-	writeAskConsent(w)
-	answer, err := in.ReadString('\n')
-	a := strings.ToLower(strings.TrimSpace(answer))
-	if err != nil && a == "" {
-		return false
-	}
-	return a == "" || a == "y" || a == "yes"
-}
-
 func runWrapped(arguments []string, w wrappedIO) error {
 	f, err := parseWrapped(arguments, w.now().Year())
 	if err != nil {
 		return err
 	}
-	w = withWrappedRunLookup(w)
 	found := w.detect(w.home)
 	if len(found) == 0 {
 		return errors.New("No agent history found on this device, so there is nothing to wrap yet.\n" + supportedAgents)
@@ -211,12 +158,6 @@ func runWrapped(arguments []string, w wrappedIO) error {
 			return nil
 		}
 	}
-	// Asking agents costs their quota, so it needs its own yes every time:
-	// --yes and --json never ask and never start an agent. With no askable
-	// CLI on this device the question is skipped and the greeting card is
-	// omitted from the deck.
-	resolve := w.resolveAgent
-	askAgents := !f.yes && !f.json && w.stdinTTY && anyAskableCLI(resolve) && confirmAskAgents(in, w.stderr)
 	report := w.collect(w.home, wrapped.Options{Year: f.year, Location: time.Local})
 	if f.lines != nil {
 		if err := report.ApplyPasted(f.lines); err != nil {
@@ -233,9 +174,6 @@ func runWrapped(arguments []string, w wrappedIO) error {
 		return fmt.Errorf("No agent history could be read for %d, so there is nothing to wrap yet. Check that this account can read the agents' folders.", f.year)
 	}
 	reason := browserBlock(f.noOpen, w.getenv, w.goos, w.stdinTTY, w.outTTY)
-	if askAgents {
-		askLocalAgents(&report, w, nil)
-	}
 	if f.json {
 		data, err := wrapped.Encode(report)
 		if err != nil {
@@ -519,403 +457,4 @@ func (q quietLog) Write(p []byte) (int, error) {
 		}
 	}
 	return len(p), nil
-}
-
-// localAgentAvailable is a standalone check: it builds a fresh resolver, so
-// each call probes the login shell again and sees what is installed now.
-func localAgentAvailable(agent, home string, getenv func(string) string) bool {
-	return newWrappedPathResolver(home, getenv).available(agent)
-}
-
-// anyAskableCLI reports whether at least one agent with an ask mode has its
-// CLI on this device. Desktop-only installs do not count.
-func anyAskableCLI(resolve func(agent string) bool) bool {
-	if resolve == nil {
-		return false
-	}
-	for _, agent := range []string{"claude", "codex", "cursor", "pi"} {
-		if wrapped.Askable(agent) && resolve(agent) {
-			return true
-		}
-	}
-	return false
-}
-
-func agentDisplayName(agent string) string {
-	if name := wrapped.AgentName(agent); name != "" {
-		return name
-	}
-	return agent
-}
-
-func agentCLIName(agent string) string {
-	if agent == "cursor" {
-		return "cursor-agent"
-	}
-	return agent
-}
-
-// askProgress is called just before each agent model call (1-based index).
-type askProgress func(index, total int, agent string)
-
-// askLocalAgents walks the ranked agents and asks up to wrapped.MaxAskAgents
-// of them, each once, with wrapped.AskPrompt and nothing else: never the
-// name typed on the cover, which the page puts in front of each note
-// locally. Every agent that gives no note prints its reason on stderr; the
-// notes and the skips then refresh only the greeting card.
-func askLocalAgents(report *wrapped.Report, w wrappedIO, progress askProgress) {
-	w = withWrappedRunLookup(w)
-	resolve, ask := w.resolveAgent, w.askAgent
-	timeout := w.askTimeout
-	if timeout <= 0 {
-		timeout = defaultAskAgentTimeout
-	}
-	var candidates []string
-	for _, agent := range wrapped.RankAskCandidates(report.Agents, w.now()) {
-		if !wrapped.Askable(agent) {
-			continue
-		}
-		if !resolve(agent) {
-			fmt.Fprintf(w.stderr, "%s skipped: %s CLI not found\n", agentDisplayName(agent), agentCLIName(agent))
-			continue
-		}
-		candidates = append(candidates, agent)
-		if len(candidates) >= wrapped.MaxAskAgents {
-			break
-		}
-	}
-	var quotes []wrapped.AgentQuote
-	var skips []wrapped.AskSkip
-	skip := func(s wrapped.AskSkip, detail string) {
-		fmt.Fprintf(w.stderr, "%s skipped: %s\n", agentDisplayName(s.Agent), detail)
-		if w.onSkip != nil {
-			w.onSkip(s.Agent, s.Reason, detail)
-		}
-		skips = append(skips, s)
-	}
-	total := len(candidates)
-	for i, agent := range candidates {
-		if progress != nil {
-			progress(i+1, total, agent)
-		}
-		fmt.Fprintf(w.stderr, "Asking %s...\n", agentDisplayName(agent))
-		ctx, cancel := context.WithTimeout(context.Background(), timeout)
-		raw, err := ask(ctx, agent, wrapped.AskPrompt)
-		cancel()
-		line, rejected := wrapped.QuoteFromReply(raw, wrapped.ProjectNamesForAsk(*report))
-		if err == nil && line != "" && !looksSignedOut(raw) {
-			fmt.Fprintf(w.stderr, "%s signed your card.\n", agentDisplayName(agent))
-			quotes = append(quotes, wrapped.AgentQuote{Agent: agent, Line: line})
-			continue
-		}
-		s, detail := classifyAskSkip(agent, err, raw, rejected, timeout)
-		skip(s, detail)
-	}
-	report.ApplyAskResults(quotes, skips)
-}
-
-// askRunError is a finished ask process that failed, with what it printed.
-type askRunError struct {
-	err            error
-	stdout, stderr string
-	exitCode       int
-}
-
-func (e *askRunError) Error() string { return e.err.Error() }
-func (e *askRunError) Unwrap() error { return e.err }
-
-// withWrappedRunLookup fills in the agent lookup and the ask runner when the
-// caller gave none, with one resolver, so the run probes the login shell once.
-func withWrappedRunLookup(w wrappedIO) wrappedIO {
-	if w.resolveAgent != nil && w.askAgent != nil {
-		return w
-	}
-	run := newWrappedPathResolver(w.home, w.getenv)
-	if w.resolveAgent == nil {
-		w.resolveAgent = run.available
-	}
-	if w.askAgent == nil {
-		w.askAgent = run.ask
-	}
-	return w
-}
-
-// runLocalAgentAskWithExe runs "exe local-agent <agent> <args>" in a fresh
-// empty directory that is removed afterwards. Stdin is closed and the quote
-// comes from stdout only. The child gets its own session, so it has no
-// controlling terminal: an agent CLI that touches /dev/tty from a
-// background process group would otherwise be stopped by SIGTTOU or
-// SIGTTIN and sit there until the timeout. The whole group is killed on
-// timeout.
-func runLocalAgentAskWithExe(ctx context.Context, exe, agent, prompt string) (string, error) {
-	home, _ := os.UserHomeDir()
-	return runLocalAgentAskEnv(ctx, exe, agent, prompt, newWrappedPathResolver(home, os.Getenv).askEnv())
-}
-
-// runLocalAgentAskEnv is runLocalAgentAskWithExe with the child environment
-// given: a run passes the one built from its own resolver.
-func runLocalAgentAskEnv(ctx context.Context, exe, agent, prompt string, env []string) (string, error) {
-	tmpDir, err := os.MkdirTemp("", wrapped.AskTempDirPrefix)
-	if err != nil {
-		return "", err
-	}
-	defer os.RemoveAll(tmpDir)
-	args, ok := wrapped.AskAgentArgs(agent, prompt, tmpDir)
-	if !ok {
-		return "", fmt.Errorf("agent %q has no read-only ask mode", agent)
-	}
-	return runAskCommand(ctx, exe, append([]string{"local-agent", agent}, args...), tmpDir, env)
-}
-
-// runAgentAskBinary runs a resolved healthy agent binary directly in a fresh
-// empty working directory, using the same process-group isolation as
-// runLocalAgentAskEnv.
-func runAgentAskBinary(ctx context.Context, binary, agent, prompt string, env []string) (string, error) {
-	tmpDir, err := os.MkdirTemp("", wrapped.AskTempDirPrefix)
-	if err != nil {
-		return "", err
-	}
-	defer os.RemoveAll(tmpDir)
-	args, ok := wrapped.AskAgentArgs(agent, prompt, tmpDir)
-	if !ok {
-		return "", fmt.Errorf("agent %q has no read-only ask mode", agent)
-	}
-	return runAskCommand(ctx, binary, args, tmpDir, env)
-}
-
-func runAskCommand(ctx context.Context, name string, args []string, dir string, env []string) (string, error) {
-	cmd := exec.CommandContext(ctx, name, args...)
-	cmd.Dir = dir
-	// The service may run with launchd's minimal PATH; local-agent resolves the
-	// CLI from its own PATH, so it gets the same augmented one as detection.
-	cmd.Env = env
-	cmd.Stdin = nil
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	cmd.Cancel = func() error {
-		if cmd.Process == nil {
-			return nil
-		}
-		return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-	}
-	cmd.WaitDelay = 2 * time.Second
-	err := cmd.Run()
-	out := stdout.String()
-	if ctx.Err() != nil {
-		return out, ctx.Err()
-	}
-	if err != nil {
-		code := -1
-		var ee *exec.ExitError
-		if errors.As(err, &ee) {
-			code = ee.ExitCode()
-		}
-		return out, &askRunError{err: err, stdout: out, stderr: stderr.String(), exitCode: code}
-	}
-	return out, nil
-}
-
-// askSkipReason returns the classified skip code and redacted detail.
-func askSkipReason(agent string, err error, raw string, rejected bool, timeout time.Duration) (string, string) {
-	skip, detail := classifyAskSkip(agent, err, raw, rejected, timeout)
-	return skip.Reason, detail
-}
-
-// classifyAskSkip maps an agent ask failure to a structured AskSkip (card) and
-// a redacted single-line detail (terminal stderr and wrapped-launch.log).
-func classifyAskSkip(agent string, err error, raw string, rejected bool, timeout time.Duration) (wrapped.AskSkip, string) {
-	var ar *askRunError
-	errors.As(err, &ar)
-	all := raw
-	if ar != nil {
-		all = ar.stdout + "\n" + ar.stderr
-	} else if err != nil {
-		all = raw + "\n" + err.Error()
-	}
-	switch {
-	case errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled):
-		return wrapped.AskSkip{Agent: agent, Reason: wrapped.SkipTimeout}, "timed out after " + timeout.Round(time.Second).String()
-	case errors.Is(err, errBrokenCLIInstall) || (err != nil && looksBrokenInstall(all)):
-		return wrapped.AskSkip{Agent: agent, Reason: wrapped.SkipBrokenInstall}, exitLogDetail(ar, wrapped.SkipBrokenInstallLabel(agent))
-	case errors.Is(err, launcher.ErrNotInstalled) || (ar != nil && strings.Contains(ar.stderr, "is not installed")):
-		return wrapped.AskSkip{Agent: agent, Reason: wrapped.SkipNotFound}, agentCLIName(agent) + " CLI not found"
-	case err != nil && looksCLITooOld(all):
-		return wrapped.AskSkip{Agent: agent, Reason: wrapped.SkipCLITooOld}, exitLogDetail(ar, "CLI too old, update it")
-	case err != nil && looksModelUnavailable(all):
-		return wrapped.AskSkip{Agent: agent, Reason: wrapped.SkipModelUnavailable}, exitLogDetail(ar, "model unavailable")
-	case err != nil && looksRateLimited(all):
-		return wrapped.AskSkip{Agent: agent, Reason: wrapped.SkipRateLimited}, exitLogDetail(ar, "rate limited or out of quota")
-	case looksSignedOut(all):
-		return wrapped.AskSkip{Agent: agent, Reason: wrapped.SkipNotSignedIn}, "not signed in"
-	case err != nil && looksNetworkError(all):
-		return wrapped.AskSkip{Agent: agent, Reason: wrapped.SkipNetwork}, exitLogDetail(ar, "network error")
-	case err != nil && looksTimedOut(all):
-		return wrapped.AskSkip{Agent: agent, Reason: wrapped.SkipTimeout}, exitLogDetail(ar, "timed out")
-	case ar != nil:
-		first := firstNonEmptyLine(ar.stderr)
-		if first == "" {
-			first = firstNonEmptyLine(ar.stdout)
-		}
-		detail := fmt.Sprintf("exit %d", ar.exitCode)
-		if red := redactAskLine(first); red != "" {
-			detail += ": " + red
-		}
-		return wrapped.AskSkip{Agent: agent, Reason: wrapped.SkipFailed, Detail: wrapped.SanitizeSkipDetail(first)}, detail
-	case err != nil:
-		msg := err.Error()
-		return wrapped.AskSkip{Agent: agent, Reason: wrapped.SkipFailed, Detail: wrapped.SanitizeSkipDetail(msg)}, redactAskLine(msg)
-	case rejected:
-		return wrapped.AskSkip{Agent: agent, Reason: wrapped.SkipRejected}, "the note had numbers, dates or names, so it was left off the card"
-	}
-	return wrapped.AskSkip{Agent: agent, Reason: wrapped.SkipEmpty}, "returned empty output"
-}
-
-func exitLogDetail(ar *askRunError, label string) string {
-	if ar != nil {
-		return fmt.Sprintf("exit %d: %s", ar.exitCode, label)
-	}
-	return label
-}
-
-var (
-	askSpawnENOENTRe = regexp.MustCompile(`(?i)\bspawn\s+\S+[^\n]*\bENOENT\b`)
-	askHTTP429Re     = regexp.MustCompile(`(?i)\b(http|status|code|error)\s*[:=]?\s*429\b|\b429\s+too\s+many\b|"status"\s*:\s*429\b`)
-	askHTTP529Re     = regexp.MustCompile(`(?i)\b(http|status|code|error)\s*[:=]?\s*529\b|\b529\s+overloaded\b`)
-)
-
-func looksBrokenInstall(text string) bool {
-	if askSpawnENOENTRe.MatchString(text) {
-		return true
-	}
-	lower := strings.ToLower(text)
-	return strings.Contains(lower, "vendor") &&
-		(strings.Contains(lower, "binary") || strings.Contains(lower, "executable")) &&
-		(strings.Contains(lower, "missing") || strings.Contains(lower, "not found") || strings.Contains(lower, "enoent") || strings.Contains(lower, "no such file"))
-}
-
-func looksCLITooOld(text string) bool {
-	lower := strings.ToLower(text)
-	for _, s := range []string{
-		"unknown option", "unknown flag", "unrecognized option", "unrecognized flag",
-		"unexpected argument", "flag provided but not defined", "unsupported flag",
-		"unsupported option", "unknown command", "cli is too old", "cli too old",
-		"version is too old", "upgrade required",
-	} {
-		if strings.Contains(lower, s) {
-			return true
-		}
-	}
-	return false
-}
-
-func looksModelUnavailable(text string) bool {
-	lower := strings.ToLower(text)
-	for _, s := range []string{
-		"model_not_found", "model not found", "model is not available", "model unavailable",
-		"model is not supported", "unsupported model", "does not exist or you do not have access",
-		"do not have access to the model", "no access to model", "not have access to model",
-		"unknown model", "invalid model", "model is deprecated", "model has been deprecated",
-	} {
-		if strings.Contains(lower, s) {
-			return true
-		}
-	}
-	for _, line := range strings.Split(lower, "\n") {
-		if !strings.Contains(line, "model") {
-			continue
-		}
-		for _, bad := range []string{"unauthorized", "not allowed", "not enabled", "retired", "not available"} {
-			if strings.Contains(line, bad) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-func looksRateLimited(text string) bool {
-	if askHTTP429Re.MatchString(text) || askHTTP529Re.MatchString(text) {
-		return true
-	}
-	lower := strings.ToLower(text)
-	for _, s := range []string{
-		"rate limit", "rate_limit", "ratelimit", "too many requests",
-		"quota exceeded", "insufficient_quota", "out of quota", "usage limit",
-		"exceeded your current quota", "credit balance is too low", "out of credits",
-		"overloaded_error", "capacity exceeded",
-	} {
-		if strings.Contains(lower, s) {
-			return true
-		}
-	}
-	return false
-}
-
-func looksNetworkError(text string) bool {
-	lower := strings.ToLower(text)
-	for _, s := range []string{
-		"enotfound", "econnrefused", "econnreset", "ehostunreach", "enetunreach",
-		"eai_again", "etimedout", "fetch failed", "network error", "network unreachable",
-		"no internet", "getaddrinfo", "no such host", "connection refused",
-		"connection reset", "dial tcp", "socket hang up", "tls handshake",
-		"certificate verify failed", "unable to verify the first certificate",
-		"self-signed certificate",
-	} {
-		if strings.Contains(lower, s) {
-			return true
-		}
-	}
-	return strings.Contains(lower, "dns") &&
-		(strings.Contains(lower, "lookup") || strings.Contains(lower, "error") || strings.Contains(lower, "failed") || strings.Contains(lower, "resolve"))
-}
-
-func looksTimedOut(text string) bool {
-	lower := strings.ToLower(text)
-	for _, s := range []string{
-		"timed out", "timeout exceeded", "deadline exceeded",
-		"request timeout", "gateway timeout", "504 gateway",
-	} {
-		if strings.Contains(lower, s) {
-			return true
-		}
-	}
-	return false
-}
-
-// looksSignedOut reports an agent CLI's sign-in message. Claude prints its
-// own on stdout, so stdout and stderr are both checked. Avoids bare
-// "unauthorized", which misfires on model/plan/path permission errors and
-// normal agent replies.
-func looksSignedOut(text string) bool {
-	lower := strings.ToLower(text)
-	for _, s := range []string{
-		"not logged in", "please run /login", "please log in", "please login",
-		"not signed in", "login required", "authentication required",
-		"authentication failed", "invalid api key", "invalid_api_key",
-		"missing api key", "api key not found", "not authenticated",
-		"unauthenticated", "401 unauthorized", "status 401", "http 401",
-		"error 401", "status code 401", `"status":401`, `"status": 401`,
-	} {
-		if strings.Contains(lower, s) {
-			return true
-		}
-	}
-	return false
-}
-
-func firstNonEmptyLine(s string) string {
-	for _, line := range strings.Split(s, "\n") {
-		if t := strings.TrimSpace(line); t != "" {
-			return t
-		}
-	}
-	return ""
-}
-
-// redactAskLine keeps a stderr line safe for terminals and logs: no tokens,
-// cookies, bearer values, API keys, long secret-like strings, home paths, or
-// prompt text.
-func redactAskLine(s string) string {
-	return wrapped.RedactSkipLine(s)
 }

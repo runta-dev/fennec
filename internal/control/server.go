@@ -26,7 +26,7 @@ var (
 func isLongControlRPC(method string, params json.RawMessage) bool {
 	switch method {
 	case "sessions.wait", "desktop.settings.watch",
-		"hooks.execute", "wrapped.ask", "magpie.providers":
+		"hooks.execute", "magpie.providers":
 		return true
 	}
 	return false
@@ -150,9 +150,6 @@ func ServeWithDrain(ctx context.Context, draining <-chan struct{}, path string, 
 						budget = time.Minute
 					case "hooks.execute":
 						budget = hookbridge.MaxCallDuration
-					case "wrapped.ask":
-						// Sync ask can run up to three agent calls; SafetyCap matches the desktop ceiling.
-						budget = 15 * time.Minute
 					case "takeover.set":
 						// Confirm on a new cloud computer installs the agent, imports
 						// its sign-in and waits for its models; the app waits 60s.

@@ -36,8 +36,8 @@ case "$mode" in
       ./internal/terminalstream ./internal/connectivity ./internal/filewatch \
       ./internal/installation ./internal/sshcarrier ./internal/terminalstate \
       ./internal/updater ./internal/launcher ./internal/wrapped \
-      -run 'Liveness|CopyScript|IntroConsent|StageLabel|LoadingCopy|DesktopOptIn'
-    go test -count=1 ./internal/cli -run 'Wrapped(Open|Runner|AskConsent|Status)'
+      -run 'Liveness|CopyScript|IntroConsent|StageLabel|LoadingCopy|DesktopSuccess'
+    go test -count=1 ./internal/cli -run 'Wrapped(Open|Runner|Status)|DesktopRegenerate'
     go test -race -count=1 ./internal/cli -run '^TestMagpieCredential'
     go test -race -count=1 ./internal/setup -run '^TestKimi|^TestGateway'
     go test -race -count=1 ./internal/cloudops -run '^TestModelSwitchSyncsCatalogBeforeVerification$'

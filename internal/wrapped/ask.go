@@ -3,27 +3,17 @@ package wrapped
 import (
 	"net/url"
 	"regexp"
-	"sort"
 	"strings"
-	"time"
 	"unicode"
 	"unicode/utf8"
 )
 
 const (
-	// AskTempDirPrefix is the os.MkdirTemp prefix of the empty working
-	// directory an asked agent runs in.
-	AskTempDirPrefix = "fen-wrapped-ask-"
+	// Exclude sessions created by earlier versions from activity counts.
+	AskTempDirPrefix     = "fen-wrapped-ask-"
+	AskPromptMarker      = "[fen-wrapped-ask]"
+	historicalNotePrefix = "you're writing a short note for this user's year with agents"
 
-	// AskPromptMarker opened the prompts of earlier builds; sessions that
-	// start with it are still left out of the counts.
-	AskPromptMarker = "[fen-wrapped-ask]"
-
-	// AskRecentWindow is the recency cutoff used by RankAskCandidates.
-	AskRecentWindow = 30 * 24 * time.Hour
-
-	// MaxAskAgents caps both how many local agents are asked and how many
-	// notes appear on the card.
 	MaxAskAgents = 3
 
 	// MaxAgentQuoteRunes bounds an agent's note on the card.
@@ -264,7 +254,7 @@ var (
 	skipInlineJSONRe = regexp.MustCompile(`(\{[^}]*"[^"]+"\s*:.*|\[[^\]]*\{.*)`)
 	askPromptClauses = []string{
 		strings.ToLower(AskPromptMarker),
-		"you're writing a short note for this user's year with agents",
+		historicalNotePrefix,
 		"like signing a friend's greeting card",
 		"say how it feels to work with them",
 		"keep it general: no dates, numbers, project names",
@@ -370,96 +360,6 @@ func hasMeaningfulSkipWords(s string) bool {
 		}
 	}
 	return false
-}
-
-func lastUsedTime(s Stats) time.Time {
-	if !s.LastUsed.IsZero() {
-		return s.LastUsed.UTC()
-	}
-	if s.LastDate != "" {
-		if t, err := time.Parse(time.DateOnly, s.LastDate); err == nil {
-			return t.UTC()
-		}
-	}
-	return time.Time{}
-}
-
-func totalTokensOf(s Stats) int64 {
-	if s.Tokens == nil {
-		return 0
-	}
-	return s.Tokens.Total
-}
-
-// RankAskCandidates orders the agents with local usage (Sessions > 0) for
-// asking:
-//  1. Agents last used within AskRecentWindow of now come before older ones.
-//  2. Higher session count first.
-//  3. Higher total token count first.
-//  4. More recent last-used time first.
-//  5. Agent ID ascending for determinism.
-func RankAskCandidates(agents map[string]Stats, now time.Time) []string {
-	var ranked []string
-	for id, s := range agents {
-		if s.Sessions <= 0 {
-			continue
-		}
-		ranked = append(ranked, id)
-	}
-	cutoff := now.Add(-AskRecentWindow)
-	isRecent := func(s Stats) bool {
-		t := lastUsedTime(s)
-		return !t.IsZero() && !t.Before(cutoff)
-	}
-	sort.Slice(ranked, func(i, j int) bool {
-		ai, aj := ranked[i], ranked[j]
-		si, sj := agents[ai], agents[aj]
-		ri, rj := isRecent(si), isRecent(sj)
-		if ri != rj {
-			return ri
-		}
-		if si.Sessions != sj.Sessions {
-			return si.Sessions > sj.Sessions
-		}
-		ti, tj := totalTokensOf(si), totalTokensOf(sj)
-		if ti != tj {
-			return ti > tj
-		}
-		li, lj := lastUsedTime(si), lastUsedTime(sj)
-		if !li.Equal(lj) {
-			return li.After(lj)
-		}
-		return ai < aj
-	})
-	return ranked
-}
-
-// AskAgentArgs is the read-only, tool-free print-mode argv for agent,
-// passed after "local-agent <agent>", with workspace as the empty directory
-// it runs in. ok is false for agents with no verified mode of that kind.
-// No element is ever empty: Claude gets --tools= rather than --tools "".
-func AskAgentArgs(agent, prompt, workspace string) ([]string, bool) {
-	switch agent {
-	case "codex":
-		return []string{"exec", "--skip-git-repo-check", "--sandbox", "read-only", "--", prompt}, true
-	case "claude":
-		return []string{"-p", "--tools=", "--strict-mcp-config", "--no-session-persistence", "--", prompt}, true
-	case "pi":
-		return []string{"--print", "--no-session", "--no-tools", "--no-extensions", "--no-mcp", prompt}, true
-	case "cursor":
-		// --trust applies to --workspace, so the empty directory never shows
-		// a trust question.
-		return []string{"--workspace", workspace, "-p", "--mode", "ask", "--output-format", "text", "--trust", "--", prompt}, true
-	}
-	// grokbot is a desktop app with no CLI; grok, kimi and agy have no
-	// verified read-only, tool-free print mode.
-	return nil, false
-}
-
-// Askable reports whether agent has an ask mode at all.
-func Askable(agent string) bool {
-	_, ok := AskAgentArgs(agent, "", "")
-	return ok
 }
 
 var (
@@ -661,12 +561,8 @@ func isAskEncodedDir(name string) bool {
 	return isAskPath(name)
 }
 
-// askPromptHead is AskPrompt's first line; a session whose first message
-// starts with it is an ask's own session.
-var askPromptHead = strings.SplitN(AskPrompt, "\n", 2)[0]
-
-// isAskPrompt reports whether a user message is an ask's prompt.
+// isAskPrompt recognizes historical requests for year-end notes.
 func isAskPrompt(text string) bool {
 	text = strings.TrimSpace(text)
-	return strings.HasPrefix(text, AskPromptMarker) || strings.HasPrefix(text, askPromptHead)
+	return strings.HasPrefix(text, AskPromptMarker) || strings.HasPrefix(strings.ToLower(text), historicalNotePrefix)
 }

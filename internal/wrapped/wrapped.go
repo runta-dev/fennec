@@ -133,10 +133,7 @@ type Report struct {
 	Unreadable map[string]int `json:"unreadable_files,omitempty"`
 	// Pasted is set only by --agent-line.
 	Pasted []PastedLine `json:"pasted_lines,omitempty"`
-	// AskAsked is set when the person agreed to ask their agents and the
-	// ask ran. AgentQuotes are the notes it returned and AskSkipped the
-	// agents that returned none. Without it the greeting card is omitted
-	// from the deck (declined ask or no askable CLI).
+	// Keep signed cards readable in saved reports and the website sample.
 	AskAsked    bool         `json:"ask_asked,omitempty"`
 	AgentQuotes []AgentQuote `json:"agent_quotes,omitempty"`
 	AskSkipped  []AskSkip    `json:"ask_skipped,omitempty"`

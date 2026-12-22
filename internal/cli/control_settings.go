@@ -80,7 +80,6 @@ type desktopPreferences struct {
 	// WrappedReadConsent remembers its required consent to read local logs.
 	// WrappedSeen is what older panels saved on opening Wrapped; the gift icon
 	// no longer reads it (see WrappedGenerated).
-	// Asking agents is never remembered.
 	AgentsWrapped      bool `json:"agents_wrapped,omitempty"`
 	NoAgentsWrapped    bool `json:"no_agents_wrapped,omitempty"`
 	WrappedReadConsent bool `json:"wrapped_read_consent,omitempty"`

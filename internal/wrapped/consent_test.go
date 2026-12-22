@@ -34,9 +34,8 @@ func TestCopyScriptMatches(t *testing.T) {
 	if !bytes.Equal(got, want) {
 		t.Fatalf("%s is stale; regenerate it with WRAPPED_UPDATE_COPY=1 go test -run TestCopyScriptMatches ./internal/wrapped", copyScript)
 	}
-	checks := strings.Split(AskPrompt, "\n")
-	checks = append(checks, Title, Subtitle, IntroLine1, IntroLine2, IntroDetailsClosed, IntroDetailsOpen, IntroDetails, AskLabel, AskSub, PromptClosed, PromptOpen, OpenButton, LaterButton, AskButton,
-		GeneratingTitle, SuccessTitle, ReopenButton, RegenerateButton, RetryButton, ShowLogButton, FallbackCommand, StepFormat, AgentToken, AgentFallback)
+	checks := []string{Title, Subtitle, IntroLine1, IntroLine2, IntroDetailsClosed, IntroDetailsOpen, IntroDetails, OpenButton, LaterButton,
+		GeneratingTitle, SuccessTitle, ReopenButton, RegenerateButton, RetryButton, ShowLogButton, FallbackCommand, StepFormat}
 	for _, lines := range LoadingLines {
 		checks = append(checks, lines...)
 	}
@@ -50,7 +49,7 @@ func TestCopyScriptMatches(t *testing.T) {
 	}
 	// The desktop dialog never carries the terminal's question or cost line,
 	// removed ready-dialog keys, or an em-dash in its strings.
-	for _, s := range []string{AskQuestion, AskCost, "[y/N]", "[Y/n]", "askable", "ask_unavailable", `"open_again"`, `"done"`, "—"} {
+	for _, s := range []string{"ask_prompt", "ask_label", "[y/N]", "[Y/n]", "askable", "ask_unavailable", `"open_again"`, `"done"`, "—"} {
 		if strings.Contains(string(want), s) {
 			t.Errorf("copy file carries disallowed text %q", s)
 		}
@@ -65,14 +64,10 @@ func TestLoadingCopyIsExact(t *testing.T) {
 	want := map[string][]string{
 		StageDetect:  {"🔍 Sniffing around for your agent history…", "🔍 Counting every \"just one more fix\"…"},
 		StageCollect: {"📖 Tallying tokens. This may take a while, you were busy.", "📖 Figuring out which agent you secretly like best…"},
-		StageAsk:     {"💬 Asking your agents what they really think of you…", "💬 Cursor is choosing its words carefully…"},
 		StageRender:  {"🎨 Wrapping it up with a bow…", "🎨 Almost there, polishing the cards…"},
 	}
 	for stage, lines := range want {
 		got := append([]string(nil), LoadingLines[stage]...)
-		for i := range got {
-			got[i] = strings.ReplaceAll(got[i], AgentToken, "Cursor")
-		}
 		if strings.Join(got, "\n") != strings.Join(lines, "\n") {
 			t.Errorf("%s lines = %q, want %q", stage, got, lines)
 		}
@@ -80,10 +75,10 @@ func TestLoadingCopyIsExact(t *testing.T) {
 	if len(LoadingLines) != len(want) {
 		t.Errorf("unexpected stages in LoadingLines: %v", LoadingLines)
 	}
-	if AgentFallback != "Your agent" || StepFormat != "Step {n}/{total} · {name}" {
-		t.Errorf("fallback %q, step format %q", AgentFallback, StepFormat)
+	if StepFormat != "Step {n}/{total} · {name}" {
+		t.Errorf("step format %q", StepFormat)
 	}
-	steps := map[string]string{StageDetect: "Finding history", StageCollect: "Collecting history", StageAsk: "Asking agents", StageRender: "Writing your Year with Agents"}
+	steps := map[string]string{StageDetect: "Finding history", StageCollect: "Collecting history", StageRender: "Writing your Year with Agents"}
 	for stage, name := range steps {
 		if LoadingSteps[stage] != name {
 			t.Errorf("step name %s = %q", stage, LoadingSteps[stage])
@@ -131,12 +126,8 @@ func TestGeneratingLocallyTranslations(t *testing.T) {
 	}
 }
 
-// TestDesktopOptInCopy pins the short desktop opt-in strings.
-func TestDesktopOptInCopy(t *testing.T) {
-	if AskLabel != "Ask up to 3 of your agents for a short note about you" || AskSub != "Uses their own quota (a few thousand tokens)." ||
-		PromptClosed != "▸ See the prompt" || PromptOpen != "▾ See the prompt" {
-		t.Fatalf("opt-in copy: %q %q %q %q", AskLabel, AskSub, PromptClosed, PromptOpen)
-	}
+// TestDesktopSuccessCopy pins the actions shown after the report opens.
+func TestDesktopSuccessCopy(t *testing.T) {
 	if SuccessTitle != "🎁 Your Year with Agents is ready. Opened in your browser." || strings.Contains(SuccessTitle, "—") || ReopenButton != "Open" || RegenerateButton != "Regenerate" {
 		t.Fatalf("success copy: %q %q %q", SuccessTitle, ReopenButton, RegenerateButton)
 	}

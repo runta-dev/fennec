@@ -133,14 +133,6 @@ function find(root, selector) {
   return null;
 }
 
-const askBox = makeNode('input');
-const askLines = makeNode('span');
-askLines.className = 'wrapped-lines';
-const askLabelNode = Object.assign(makeNode('label'), { className: 'wrapped-ask-label' });
-const askSubNode = Object.assign(makeNode('span'), { className: 'wrapped-ask-sub' });
-const promptToggle = Object.assign(makeNode('button'), { className: 'wrapped-prompt-toggle' });
-const promptBlock = Object.assign(makeNode('pre'), { className: 'wrapped-prompt', hidden: true });
-askLines.append(askLabelNode, askSubNode, promptToggle, promptBlock);
 // Intro: bold line, local-only line, and the inline Details disclosure.
 const introNode = Object.assign(makeNode('div'), { className: 'wrapped-intro' });
 const intro1Strong = Object.assign(makeNode('strong'), { className: 'wrapped-intro-1-strong' });
@@ -156,12 +148,6 @@ detailsNode.addEventListener = (type, fn) => { detailsNode.listeners[type] = fn;
 // A user click on <summary> flips open, then the browser fires toggle.
 const clickDetails = () => { detailsNode.open = !detailsNode.open; detailsNode.listeners.toggle(); };
 introNode.append(intro1Strong, introText, detailsNode);
-const askItem = makeNode('label');
-askItem.setAttribute('data-item', 'ask');
-askItem.className = 'wrapped-item';
-askItem.append(askBox);
-askItem.append(askLines);
-askBox.className = 'wrapped-ask';
 
 const consentPane = makeNode('div');
 consentPane.setAttribute('data-pane', 'consent');
@@ -189,10 +175,6 @@ const dialogParts = {
   '[data-pane="loading"]': loadingPane,
   '[data-pane="error"]': errorPane,
   '[data-pane="success"]': successPane,
-  '.wrapped-ask-label': askLabelNode,
-  '.wrapped-ask-sub': askSubNode,
-  '.wrapped-prompt-toggle': promptToggle,
-  '.wrapped-prompt': promptBlock,
   '.wrapped-success-title': Object.assign(makeNode('strong'), { className: 'wrapped-success-title' }),
   '.wrapped-success-error': Object.assign(makeNode('p'), { className: 'wrapped-success-error', hidden: true }),
   '.wrapped-reopen': Object.assign(makeNode('button'), { className: 'wrapped-reopen' }),
@@ -203,9 +185,6 @@ const dialogParts = {
   '.wrapped-details': detailsNode,
   '.wrapped-details-text': detailsText,
   '.wrapped-sources': sourcesNode,
-  '[data-item="ask"]': askItem,
-  '[data-item="ask"] .wrapped-lines': askLines,
-  '.wrapped-ask': askBox,
   '.wrapped-open': makeNode('button'),
   '.wrapped-later': makeNode('button'),
   '.wrapped-error-later': makeNode('button'),
@@ -213,7 +192,7 @@ const dialogParts = {
   '.wrapped-show-log': makeNode('button')
 };
 
-consentPane.append(introNode, askItem, makeNode('div'));
+consentPane.append(introNode, makeNode('div'));
 loadingPane.append(dialogParts['.wrapped-generating'], dialogParts['.wrapped-wit'], dialogParts['.wrapped-step']);
 successPane.append(dialogParts['.wrapped-success-title'], dialogParts['.wrapped-close'], dialogParts['.wrapped-success-error'], dialogParts['.wrapped-regenerate'], dialogParts['.wrapped-reopen']);
 errorPane.append(dialogParts['.wrapped-error-title'], dialogParts['.wrapped-error-detail']);
@@ -346,11 +325,11 @@ assert.equal(giftBtn.hidden, false, 'header gift button reappears when switched 
 assert.deepEqual(sent, ['settings:{"agents_wrapped":true}'], 'turning on persists agents_wrapped:true');
 
 // Persisted off/on state from daemon settings view.
-windowObj.renderAgentsWrapped({ agents_wrapped: false, askable_agents: true });
+windowObj.renderAgentsWrapped({ agents_wrapped: false });
 assert.equal(card.hidden, false, 'settings card stays visible when persisted off');
 assert.equal(toggle.getAttribute('aria-checked'), 'false', 'switch reflects persisted off');
 assert.equal(giftBtn.hidden, true, 'header gift hidden when persisted off');
-windowObj.renderAgentsWrapped({ agents_wrapped: true, askable_agents: true });
+windowObj.renderAgentsWrapped({ agents_wrapped: true });
 assert.equal(toggle.getAttribute('aria-checked'), 'true', 'switch reflects persisted on');
 assert.equal(giftBtn.hidden, false, 'header gift visible when persisted on');
 assert.equal(windowObj.agentsWrappedState().enabled, true);
@@ -391,37 +370,16 @@ clickDetails();
 assert.equal(detailsSummary.textContent, '\u25b8 Details');
 clickDetails(); // left open: reopening the dialog collapses it again (checked below)
 
-// Desktop opt-in: short label, one muted sub-line, and a collapsed prompt disclosure.
-assert.equal(askLabelNode.textContent, 'Ask up to 3 of your agents for a short note about you');
-assert.equal(askSubNode.textContent, 'Uses their own quota (a few thousand tokens).');
-assert.equal(askLabelNode.textContent, copy.ask_label);
-assert.equal(askSubNode.textContent, copy.ask_sub);
-assert.equal(promptToggle.textContent, '\u25b8 See the prompt', 'disclosure starts collapsed');
-assert.equal(promptToggle.getAttribute('aria-expanded'), 'false');
-assert.equal(promptBlock.hidden, true, 'prompt hidden until expanded');
-assert.equal(promptBlock.textContent, '"' + copy.ask_prompt + '"');
-assert.equal(windowObj.agentsWrappedState().promptOpen, false);
-promptToggle.onclick();
-assert.equal(promptBlock.hidden, false, 'prompt visible once expanded');
-assert.equal(promptToggle.textContent, '\u25be See the prompt');
-assert.equal(promptToggle.getAttribute('aria-expanded'), 'true');
-promptToggle.onclick();
-assert.equal(promptBlock.hidden, true, 'collapses again');
-assert.equal(promptToggle.textContent, '\u25b8 See the prompt');
 // No terminal-only text in the desktop dialog or its copy.
-assert.equal('ask_question' in copy || 'ask_cost' in copy || 'ask_intro' in copy, false);
+assert.doesNotMatch(source + copySource + preview, /ask_prompt|ask_agents|wrapped-ask|See the prompt/);
 assert.ok(!/\[[yY]\/[nN]\]/.test(copySource + source), 'no [Y/n] or [y/N] line in the desktop dialog');
 assert.ok(!/installed agent CLIs/.test(copySource), 'no CLI-style question in desktop copy');
 const everyShownText = [];
 (function collect(n) { if (n.textContent) everyShownText.push(n.textContent); n.children.forEach(collect); })(consentPane);
 assert.ok(!everyShownText.some(t => /\[[yY]\/[nN]\]/.test(t)), 'no [Y/n] or [y/N] text shown in the consent page');
-assert.equal(askBox.checked, true, 'ask starts checked when askable');
-askBox.checked = false;
-assert.equal(askBox.checked, false, 'ask is a real toggle');
-askBox.checked = true;
 
 // Gift icon: unseen = colored emoji, no dot anywhere.
-windowObj.renderAgentsWrapped({ askable_agents: true });
+windowObj.renderAgentsWrapped({  });
 assertEmojiGift(giftBtn, 'unseen default uses colored gift emoji');
 assert.equal(windowObj.agentsWrappedState().giftIcon, 'emoji');
 assert.ok(!/wrapped-gift-dot/.test(source), 'wrapped.js never creates a gift-dot');
@@ -442,20 +400,19 @@ assert.equal(windowObj.agentsWrappedState().giftIcon, 'emoji');
 assertEmojiGift(giftBtn, 'after open the gift stays colored');
 assert.ok(!sent.some(m => m.includes('wrapped_seen')), 'open no longer posts wrapped_seen');
 // Saved opened and consent flags without a generated Year keep the color.
-windowObj.renderAgentsWrapped({ askable_agents: true, wrapped_seen: false, wrapped_read_consent: true });
+windowObj.renderAgentsWrapped({ wrapped_seen: false, wrapped_read_consent: true });
 assertEmojiGift(giftBtn, 'consent without a generated Year stays colored');
-windowObj.renderAgentsWrapped({ askable_agents: true, wrapped_read_consent: true });
+windowObj.renderAgentsWrapped({ wrapped_read_consent: true });
 assertEmojiGift(giftBtn, 'consent with no wrapped_seen stays colored');
 assert.equal(detailsNode.open, false, 'Details collapses again every time the dialog opens');
 assert.equal(detailsSummary.textContent, '\u25b8 Details');
 
 // Open keeps dialog open in loading; two rapid clicks start one run.
-assert.equal(askBox.checked, true, 'dialog open starts ask checked when askable');
 dialogParts['.wrapped-open'].onclick();
 assert.equal(dialog.open, true, 'dialog stays open while generating');
 assert.equal(dialog.getAttribute('data-state'), 'loading');
 assert.deepEqual(sent.filter(m => m.startsWith('wrapped-open:')), [
-  'wrapped-open:{"read_consent":true,"ask_agents":true}'
+  'wrapped-open:{"read_consent":true}'
 ]);
 assert.equal(windowObj.agentsWrappedState().opening, true);
 dialogParts['.wrapped-open'].onclick();
@@ -470,8 +427,8 @@ const wit = dialogParts['.wrapped-wit'];
 const step = dialogParts['.wrapped-step'];
 const witTimer = () => { const t = timers.find(x => x.ms === 3000); assert.ok(t, 'a ~3s rotation timer runs while loading'); return t; };
 assert.equal(timers.length, 1, 'one rotation timer while loading');
-function rotation(stage, wantLines, wantStep, agent) {
-  windowObj.renderWrappedProgress({ state: 'running', stage, ...(agent ? { agent_name: agent } : {}) });
+function rotation(stage, wantLines, wantStep) {
+  windowObj.renderWrappedProgress({ state: 'running', stage });
   assert.equal(dialog.getAttribute('data-state'), 'loading');
   assert.equal(timers.length, 1, 'stage change keeps a single rotation timer');
   const seen = [wit.textContent];
@@ -482,51 +439,33 @@ function rotation(stage, wantLines, wantStep, agent) {
   assert.deepEqual(seen, [wantLines[0], wantLines[1], wantLines[0]], stage + ' rotates only its own two lines');
   assert.equal(step.textContent, wantStep, stage + ' step line');
 }
-// Ask is on in this run (the checkbox was checked): 4 steps.
-rotation('detect', ['🔍 Sniffing around for your agent history\u2026', '🔍 Counting every "just one more fix"\u2026'], 'Step 1/4 \u00b7 Finding history');
-rotation('collect', ['📖 Tallying tokens. This may take a while, you were busy.', '📖 Figuring out which agent you secretly like best\u2026'], 'Step 2/4 \u00b7 Collecting history');
-rotation('ask', ['💬 Asking your agents what they really think of you\u2026', '💬 Your agent is choosing its words carefully\u2026'], 'Step 3/4 \u00b7 Asking agents');
-assert.ok(!wit.textContent.includes('Cursor') && !wit.textContent.includes('{agent}'), 'unknown agent never shows Cursor or the token');
-rotation('ask', ['💬 Asking your agents what they really think of you\u2026', '💬 Cursor is choosing its words carefully\u2026'], 'Step 3/4 \u00b7 Asking agents', 'Cursor');
-rotation('ask', ['💬 Asking your agents what they really think of you\u2026', '💬 Codex is choosing its words carefully\u2026'], 'Step 3/4 \u00b7 Asking agents', 'Codex');
-rotation('render', ['🎨 Wrapping it up with a bow\u2026', '🎨 Almost there, polishing the cards\u2026'], 'Step 4/4 \u00b7 Writing your Year with Agents');
-rotation('open', ['🎨 Wrapping it up with a bow\u2026', '🎨 Almost there, polishing the cards\u2026'], 'Step 4/4 \u00b7 Writing your Year with Agents');
+rotation('detect', ['🔍 Sniffing around for your agent history\u2026', '🔍 Counting every "just one more fix"\u2026'], 'Step 1/3 \u00b7 Finding history');
+rotation('collect', ['📖 Tallying tokens. This may take a while, you were busy.', '📖 Figuring out which agent you secretly like best\u2026'], 'Step 2/3 \u00b7 Collecting history');
+rotation('render', ['🎨 Wrapping it up with a bow\u2026', '🎨 Almost there, polishing the cards\u2026'], 'Step 3/3 \u00b7 Writing your Year with Agents');
+rotation('open', ['🎨 Wrapping it up with a bow\u2026', '🎨 Almost there, polishing the cards\u2026'], 'Step 3/3 \u00b7 Writing your Year with Agents');
 windowObj.renderWrappedProgress({ state: 'running', stage: 'unknown_stage' });
 assert.equal(wit.textContent, 'Generating locally\u2026', 'unknown stage falls back to copy.generating');
 context.translate = token => (token === '[[i18n:ui.wrapped_generating]]' ? 'Translated generating locally\u2026' : token);
 windowObj.renderWrappedProgress({ state: 'running', stage: 'other_unknown_stage' });
 assert.equal(wit.textContent, 'Translated generating locally\u2026', 'unknown stage translates when locale.js is loaded');
 delete context.translate;
-assert.equal(copy.loading_lines.ask[1], '💬 {agent} is choosing its words carefully\u2026');
 for (const line of Object.values(copy.loading_lines).flat()) assert.ok(!line.includes('\u2026\u2026'));
 
 // The stage and step come from wrapped.status, never from a timer: ticking the
 // rotation timer many times only alternates the two lines of the current stage.
-windowObj.renderWrappedProgress({ state: 'running', stage: 'collect', ask_agents: true });
+windowObj.renderWrappedProgress({ state: 'running', stage: 'collect' });
 for (let i = 0; i < 12; i++) witTimer().fn();
-assert.equal(step.textContent, 'Step 2/4 \u00b7 Collecting history', 'timer ticks never advance the stage');
+assert.equal(step.textContent, 'Step 2/3 \u00b7 Collecting history', 'timer ticks never advance the stage');
 assert.ok(copy.loading_lines.collect.includes(wit.textContent), 'timer ticks stay inside the current stage lines');
 assert.equal(windowObj.agentsWrappedState().stage, 'collect');
 // A later status moves the stage; the lines switch to that stage at once.
-windowObj.renderWrappedProgress({ state: 'running', stage: 'ask', agent_name: 'Codex', ask_agents: true });
-assert.equal(step.textContent, 'Step 3/4 \u00b7 Asking agents');
-assert.equal(windowObj.agentsWrappedState().stage, 'ask');
-assert.equal(wit.textContent, copy.loading_lines.ask[0]);
-// M follows the run's ask opt-in as the status reports it: 3 steps when off,
-// numbering contiguous (render is step 3, not 4).
-windowObj.renderWrappedProgress({ state: 'running', stage: 'collect', ask_agents: false });
-assert.equal(step.textContent, 'Step 2/3 \u00b7 Collecting history');
-windowObj.renderWrappedProgress({ state: 'running', stage: 'render', ask_agents: false });
-assert.equal(step.textContent, 'Step 3/3 \u00b7 Writing your Year with Agents');
-windowObj.renderWrappedProgress({ state: 'running', stage: 'render', ask_agents: true });
-assert.equal(step.textContent, 'Step 4/4 \u00b7 Writing your Year with Agents');
-// An ask stage always counts the ask step, even if the opt-in was not reported.
 windowObj.renderWrappedProgress({ state: 'running', stage: 'collect' });
-windowObj.renderWrappedProgress({ state: 'running', stage: 'ask' });
-assert.match(step.textContent, /^Step 3\/4 /);
+assert.equal(step.textContent, 'Step 2/3 \u00b7 Collecting history');
+windowObj.renderWrappedProgress({ state: 'running', stage: 'render' });
+assert.equal(step.textContent, 'Step 3/3 \u00b7 Writing your Year with Agents');
 // Back to this run's own opt-in (checked: 4 steps) for the rest of the test.
-windowObj.renderWrappedProgress({ state: 'running', stage: 'detect', ask_agents: true });
-assert.equal(step.textContent, 'Step 1/4 \u00b7 Finding history');
+windowObj.renderWrappedProgress({ state: 'running', stage: 'detect' });
+assert.equal(step.textContent, 'Step 1/3 \u00b7 Finding history');
 
 // Success: dialog stays open with the exact headline (no em-dash), close icon, and Regenerate / Open.
 const successTitleNode = dialogParts['.wrapped-success-title'];
@@ -611,27 +550,25 @@ assert.equal(consentPane.hidden, true, 'no first page before the ready state');
 assert.equal(successTitleNode.textContent, '🎁 Your Year with Agents is ready. Opened in your browser.');
 assert.deepEqual(sent.filter(m => m.startsWith('wrapped-refresh:')), ['wrapped-refresh:'], 'every open asks native for a fresh lookup');
 assert.equal(sent.filter(m => m.startsWith('wrapped-open:')).length, 0, 'ready state does not run anything');
-windowObj.renderWrappedRefresh({ askable_agents: true, ready: { path: '/tmp/x/index.html', generated_at: '2026-12-03T09:00:00Z' } });
+windowObj.renderWrappedRefresh({ ready: { path: '/tmp/x/index.html', generated_at: '2026-12-03T09:00:00Z' } });
 assert.equal(dialog.getAttribute('data-state'), 'success');
 // The page file is gone: the answer has no ready record, so the first page shows.
-windowObj.renderWrappedRefresh({ askable_agents: true, ready: null });
+windowObj.renderWrappedRefresh({ ready: null });
 assert.equal(dialog.getAttribute('data-state'), 'consent', 'missing file falls back to the initial screen');
 assert.equal(windowObj.agentsWrappedState().ready, false);
 assert.equal(consentPane.hidden, false);
-assert.equal(askBox.checked, true);
 dialog.close();
 // After an app restart the settings view carries the record (only while the file exists).
-windowObj.renderAgentsWrapped({ askable_agents: true, wrapped_seen: true, wrapped_ready: { path: '/tmp/x/index.html', generated_at: '2026-12-03T09:00:00Z' } });
+windowObj.renderAgentsWrapped({ wrapped_seen: true, wrapped_ready: { path: '/tmp/x/index.html', generated_at: '2026-12-03T09:00:00Z' } });
 entry.onclick();
 assert.equal(dialog.getAttribute('data-state'), 'success', 'persisted record shows ready after a restart');
 dialog.close();
-windowObj.renderAgentsWrapped({ askable_agents: true, wrapped_seen: true, wrapped_ready: null });
+windowObj.renderAgentsWrapped({ wrapped_seen: true, wrapped_ready: null });
 entry.onclick();
 assert.equal(dialog.getAttribute('data-state'), 'consent', 'no record or no file shows the initial screen');
 dialog.close();
-windowObj.renderAgentsWrapped({ askable_agents: true, wrapped_seen: true, wrapped_ready: { path: '/tmp/x/index.html', generated_at: '2026-12-03T09:00:00Z' } });
+windowObj.renderAgentsWrapped({ wrapped_seen: true, wrapped_ready: { path: '/tmp/x/index.html', generated_at: '2026-12-03T09:00:00Z' } });
 
-// Regenerate: back to consent with a NEW lookup; the old record and askable flag are not reused.
 entry.onclick();
 assert.equal(dialog.getAttribute('data-state'), 'success');
 sent.length = 0;
@@ -641,23 +578,13 @@ assert.equal(windowObj.agentsWrappedState().ready, false, 'old ready record forg
 assert.deepEqual(sent, ['wrapped-refresh:'], 'Regenerate triggers a new lookup and nothing else');
 assert.equal(dialogParts['.wrapped-open'].disabled, true, 'Open waits for the fresh lookup');
 // The fresh lookup still reports the old page (it exists until overwritten): ignored while regenerating.
-// It also says nothing is askable now: the stale "askable" flag is not reused.
-windowObj.renderWrappedRefresh({ askable_agents: false, ready: { path: '/tmp/x/index.html', generated_at: '2026-12-03T09:00:00Z' } });
+windowObj.renderWrappedRefresh({ ready: { path: '/tmp/x/index.html', generated_at: '2026-12-03T09:00:00Z' } });
 assert.equal(dialog.getAttribute('data-state'), 'consent', 'stays on the consent page');
 assert.equal(dialogParts['.wrapped-open'].disabled, false);
-assert.equal(windowObj.agentsWrappedState().askable, false);
 
-// Not askable: no ask block, no hint, no ask text at all; Open sends ask_agents:false.
-assert.equal(askItem.hidden, true, 'ask block hidden without an askable CLI');
-assert.equal(askBox.disabled, true, 'ask checkbox disabled without an askable CLI');
-assert.equal(askBox.checked, false);
-assert.ok(!/ask/i.test(visibleText(consentPane)), 'no ask text anywhere in the consent page: ' + visibleText(consentPane));
-assert.ok(!/ask-unavailable|ask_unavailable|askable agent/i.test(source + copySource), 'no hint element or copy for the missing CLI');
-assert.equal(consentPane.children.length, 3, 'no placeholder element beside the ask block');
 sent.length = 0;
 dialogParts['.wrapped-open'].onclick();
-assert.deepEqual(sent.filter(m => m.startsWith('wrapped-open:')), ['wrapped-open:{"read_consent":true,"ask_agents":false}']);
-// Without the ask opt-in the run has 3 steps.
+assert.deepEqual(sent.filter(m => m.startsWith('wrapped-open:')), ['wrapped-open:{"read_consent":true}']);
 assert.equal(step.textContent, 'Step 1/3 \u00b7 Finding history');
 windowObj.renderWrappedProgress({ state: 'running', stage: 'collect' });
 assert.equal(step.textContent, 'Step 2/3 \u00b7 Collecting history');
@@ -671,7 +598,7 @@ windowObj.renderWrappedProgress({ state: 'done', result: { path: '/tmp/y/index.h
 assert.equal(dialog.getAttribute('data-state'), 'success');
 assert.equal(windowObj.agentsWrappedState().readyPath, '/tmp/y/index.html', 'the second run replaces the record');
 // The fresh lookup after the second run now reports the new page.
-windowObj.renderWrappedRefresh({ askable_agents: false, ready: { path: '/tmp/y/index.html', generated_at: '2026-12-03T10:00:00Z' } });
+windowObj.renderWrappedRefresh({ ready: { path: '/tmp/y/index.html', generated_at: '2026-12-03T10:00:00Z' } });
 assert.equal(windowObj.agentsWrappedState().readyPath, '/tmp/y/index.html');
 closeBtn.onclick();
 assert.equal(dialog.open, false);
@@ -696,7 +623,7 @@ const regenerateThenBackOut = backOut => {
   regenerate.onclick();
   assert.equal(dialog.getAttribute('data-state'), 'consent');
   // The lookup answer still names the old page: ignored while regenerating.
-  windowObj.renderWrappedRefresh({ askable_agents: true, ready: readyY });
+  windowObj.renderWrappedRefresh({ ready: readyY });
   assert.equal(dialog.getAttribute('data-state'), 'consent');
   sent.length = 0;
   backOut();
@@ -708,19 +635,19 @@ const regenerateThenBackOut = backOut => {
   assertFreshFlow('after backing out');
   assert.equal(clears(), 0, 'opening the entry does not clear again');
   // Late or repeated answers that still report the old path (the page file still exists) do not revive it.
-  windowObj.renderWrappedRefresh({ askable_agents: true, ready: readyY });
+  windowObj.renderWrappedRefresh({ ready: readyY });
   assertFreshFlow('refresh with the old path');
-  windowObj.renderAgentsWrapped({ askable_agents: true, wrapped_seen: true, wrapped_ready: readyY });
+  windowObj.renderAgentsWrapped({ wrapped_seen: true, wrapped_ready: readyY });
   assertFreshFlow('settings view with the old path');
   // A refresh with no record (what the service answers after wrapped.clear) is the same.
-  windowObj.renderWrappedRefresh({ askable_agents: true, ready: null });
+  windowObj.renderWrappedRefresh({ ready: null });
   assertFreshFlow('refresh after wrapped.clear');
   // A later successful generate works as today, even to the same page path, and is ready again.
   dialogParts['.wrapped-open'].onclick();
   windowObj.renderWrappedProgress({ state: 'done', result: { path: readyY.path } });
   assert.equal(dialog.getAttribute('data-state'), 'success');
   assert.equal(windowObj.agentsWrappedState().readyPath, readyY.path);
-  windowObj.renderWrappedRefresh({ askable_agents: true, ready: readyY });
+  windowObj.renderWrappedRefresh({ ready: readyY });
   assert.equal(windowObj.agentsWrappedState().readyPath, readyY.path, 'a new run to the same path is accepted again');
   closeBtn.onclick();
   assert.equal(dialog.open, false);
@@ -739,7 +666,7 @@ entry.onclick();
 assert.equal(dialog.getAttribute('data-state'), 'success', 'Close then the entry again: still ready');
 assert.equal(windowObj.agentsWrappedState().ready, true);
 assert.deepEqual(successPane.children.filter(c => c.tag === 'button' && c !== closeBtn).map(c => c.textContent), ['Regenerate', 'Open']);
-windowObj.renderWrappedRefresh({ askable_agents: true, ready: readyY });
+windowObj.renderWrappedRefresh({ ready: readyY });
 assert.equal(dialog.getAttribute('data-state'), 'success');
 escapeDialog();
 entry.onclick();
@@ -755,27 +682,17 @@ windowObj.renderWrappedProgress({ state: 'done', result: { path: '/tmp/z/index.h
 escapeDialog();
 assert.equal(clears(), 0, 'a started run is not a back-out');
 windowObj.renderWrappedProgress({ state: 'done', result: { path: readyY.path } });
-windowObj.renderWrappedRefresh({ askable_agents: true, ready: readyY });
+windowObj.renderWrappedRefresh({ ready: readyY });
 entry.onclick();
 closeBtn.onclick();
 
-// Askable again: the block is back, checked by default, with the exact copy.
-
-windowObj.setAgentsWrappedAskable(false);
 entry.onclick();
 regenerate.onclick();
-windowObj.renderWrappedRefresh({ askable_agents: true, ready: { path: '/tmp/y/index.html' } });
-assert.equal(askItem.hidden, false, 'ask block shows when a CLI is askable');
-assert.equal(askBox.checked, true, 'checked by default when askable');
-assert.equal(askBox.disabled, false);
-assert.equal(askLabelNode.textContent, 'Ask up to 3 of your agents for a short note about you');
-assert.equal(askSubNode.textContent, 'Uses their own quota (a few thousand tokens).');
-assert.equal(promptBlock.hidden, true);
+windowObj.renderWrappedRefresh({ ready: { path: '/tmp/y/index.html' } });
 assert.ok(!/\[[yY]\/[nN]\]/.test(visibleText(consentPane)));
 
-// Error surfaces Retry + fallback chip + show log; Retry restores lastParams.
+// Error surfaces Retry + fallback chip + show log; Retry starts the report again.
 sent.length = 0;
-askBox.checked = false;
 dialogParts['.wrapped-open'].onclick();
 windowObj.renderWrappedFault('timeout', 'Timed out while Reading your agent history');
 assert.equal(dialog.getAttribute('data-state'), 'error');
@@ -785,21 +702,20 @@ assert.equal(dialogParts['.wrapped-retry'].textContent, copy.retry);
 assert.equal(dialogParts['.wrapped-show-log'].textContent, copy.show_log);
 dialogParts['.wrapped-retry'].onclick();
 assert.deepEqual(sent.filter(m => m.startsWith('wrapped-open:')), [
-  'wrapped-open:{"read_consent":true,"ask_agents":false}',
-  'wrapped-open:{"read_consent":true,"ask_agents":false}'
-], 'Retry restores unchecked ask choice from lastParams');
+  'wrapped-open:{"read_consent":true}',
+  'wrapped-open:{"read_consent":true}'
+], 'Retry requests a local report');
 windowObj.renderWrappedFault('timeout', 'Timed out again');
 dialogParts['.wrapped-error-later'].onclick();
-assert.equal(askBox.checked, true, 'error Not now resets ask checkbox to askable');
 sent.length = 0;
 windowObj.openAgentsWrapped();
 dialogParts['.wrapped-open'].onclick();
-windowObj.renderWrappedFault('timeout', 'Timed out with ask on');
+windowObj.renderWrappedFault('timeout', 'Timed out during collection');
 dialogParts['.wrapped-retry'].onclick();
 assert.deepEqual(sent.filter(m => m.startsWith('wrapped-open:')), [
-  'wrapped-open:{"read_consent":true,"ask_agents":true}',
-  'wrapped-open:{"read_consent":true,"ask_agents":true}'
-], 'Retry restores checked ask choice from lastParams');
+  'wrapped-open:{"read_consent":true}',
+  'wrapped-open:{"read_consent":true}'
+], 'Retry requests a local report');
 
 const outOfDate = windowObj.wrappedMapFault('method_not_found', 'unsupported');
 assert.match(outOfDate.title, /out of date/i);
@@ -813,17 +729,13 @@ assert.ok(preview.includes('<strong class="wrapped-generating">Generating locall
 assert.ok(!preview.includes('<strong class="wrapped-generating">Generating\u2026</strong>'), 'preview does not keep old bare Generating heading');
 assert.match(preview, /data-state="error"/);
 assert.match(preview, /data-state="success"/);
-assert.match(preview, /Step 3\/4 \u00b7 Asking agents/);
 assert.ok(copy.loading_lines.detect.some(l => preview.includes(l.replace(/"/g, '&quot;')) || preview.includes(l)), 'preview shows an exact detect line');
 assert.ok(preview.includes('🎁 Your Year with Agents is ready. Opened in your browser.'));
 assert.ok(!preview.includes('\u2014'), 'preview has no em-dash');
 assert.ok(!/wrapped-done|wrapped-open-again/.test(preview), 'preview has no Done or Open again buttons');
 assert.ok(preview.includes('<button type="button" class="wrapped-regenerate">Regenerate</button><button type="button" class="wrapped-reopen">Open</button>'), 'preview success footer has Regenerate then Open');
 assert.ok(preview.includes('class="icon ios-app-close wrapped-close" aria-label="Close"'), 'preview success pane has close button');
-assert.ok(preview.includes('See the prompt'));
 assert.ok(preview.includes('Regenerate'), 'preview shows Regenerate');
-assert.ok(!/askable|ask-unavailable/i.test(preview), 'preview has no missing-CLI hint');
-assert.match(preview, /no agent CLI found/, 'preview shows a first page without the ask block');
 assert.match(preview, /persisted ready/, 'preview shows the persisted ready state');
 for (const title of ['Timed out', 'No agent history', 'Fennec service is out of date, restart Fennec', 'Fennec is still starting', 'Permission needed', 'Could not open the page']) {
   assert.ok(preview.includes(title), 'preview shows error state: ' + title);
@@ -831,7 +743,7 @@ for (const title of ['Timed out', 'No agent history', 'Fennec service is out of 
 
 // Sticky footer: in every state the action buttons live in .wrapped-actions
 // beside (never inside) the scrolling .wrapped-body, so expanding Details or
-// the prompt can never push them out of the dialog.
+// the details cannot push them out of the dialog.
 function footerStructure(markup, label) {
   const stack = [];
   const panes = {};
@@ -876,14 +788,11 @@ assert.match(panelCss, /\.wrapped-dialog\{width:min\(420px,calc\(100vw - 28px\)\
 // Preview states for the intro, Details, and the footer.
 assert.ok(preview.includes('<details class="wrapped-details" open><summary>\u25be Details</summary>'), 'preview shows Details expanded');
 assert.ok(preview.includes('<details class="wrapped-details"><summary>\u25b8 Details</summary>'), 'preview shows Details collapsed');
-assert.ok(preview.includes('id="ask-1" checked'), 'preview default consent shot has ask checked');
-assert.ok(preview.includes('consent: ask unchecked') && preview.includes('id="ask-3">'), 'preview shows ask unchecked state');
 assert.ok(preview.includes(copy.intro_line1) && preview.includes(copy.intro_line2) && preview.includes(copy.details));
-assert.ok(/loading: detect/.test(preview) && /loading: ask/.test(preview) && /ready \/ success/.test(preview));
+assert.ok(/loading: detect/.test(preview) && /loading: collect/.test(preview) && /ready \/ success/.test(preview));
 assert.ok(!new RegExp('this ' + 'Mac|coding ' + 'agents').test(preview));
 
 assert.equal(windowObj.agentsWrappedState().stallNormalMs, 60_000);
-assert.equal(windowObj.agentsWrappedState().stallAskMs, 180_000);
 assert.equal(windowObj.agentsWrappedState().safetyCapMs, 15 * 60_000);
 
 // Off-season (SEASON_OPEN forced to false in a copy of the source): Year stays unavailable and openAgentsWrapped does nothing.
@@ -920,4 +829,4 @@ assert.equal(windowObj.agentsWrappedState().safetyCapMs, 15 * 60_000);
   assert.deepEqual(offSent, [], 'off-season openAgentsWrapped sends nothing');
 }
 
-console.log('PASS Your Year with Agents honest consent, ask opt-in, loading/error states, idempotent open, out-of-date mapping, ask stage text, gift emoji/line swap');
+console.log('PASS Your Year with Agents local consent, progress, errors, retry and reopen');

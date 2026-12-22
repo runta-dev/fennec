@@ -41,10 +41,8 @@ func desktopSettingsResponse(home string, prefs desktopPreferences, summary audi
 		// page counts, never opening or consenting. A recorded page counts for
 		// pages generated before WrappedGenerated existed.
 		"wrapped_seen": prefs.WrappedGenerated || prefs.WrappedLastOutput != "",
-		// askable_agents is live: hide the optional ask item when no CLI is here.
 		// wrapped_ready is the last generated page, only while its file exists.
-		"wrapped_ready":  wrappedReadyView(prefs.WrappedLastOutput, prefs.WrappedGeneratedAt),
-		"askable_agents": anyAskableCLI(newWrappedPathResolver(home, os.Getenv).available),
+		"wrapped_ready": wrappedReadyView(prefs.WrappedLastOutput, prefs.WrappedGeneratedAt),
 	}
 }
 

@@ -1,7 +1,6 @@
 package wrapped
 
 import (
-	"strconv"
 	"time"
 )
 
@@ -9,10 +8,8 @@ import (
 // Stall windows and the overall safety cap live here so Go tests and the
 // panel share the same numbers.
 const (
-	// StallNormal is how long the desktop may wait with no heartbeat outside ask.
+	// StallNormal is how long the desktop may wait with no heartbeat.
 	StallNormal = 60 * time.Second
-	// StallAsk is how long one agent model call may stay quiet before the desktop times out.
-	StallAsk = 180 * time.Second
 	// SafetyCap is the hard ceiling for one desktop Wrapped run (said in the code and the report).
 	SafetyCap = 15 * time.Minute
 )
@@ -21,37 +18,23 @@ const (
 const (
 	StageDetect  = "detect"
 	StageCollect = "collect"
-	StageAsk     = "ask"
 	StageRender  = "render"
 	StageOpen    = "open"
 )
 
 // StageLabel is the plain-words line for the dialog, or "" when unknown.
-func StageLabel(stage string, askIndex, askTotal int) string {
+func StageLabel(stage string) string {
 	switch stage {
 	case StageDetect:
 		return "Looking for your agents…"
 	case StageCollect:
 		return "Reading your agent history…"
-	case StageAsk:
-		if askTotal > 0 && askIndex > 0 {
-			return "Asking your agents for notes (" + strconv.Itoa(askIndex) + "/" + strconv.Itoa(askTotal) + ")…"
-		}
-		return "Asking your agents for notes…"
 	case StageRender:
 		return "Drawing your cards…"
 	case StageOpen:
 		return "Opening your Year with Agents…"
 	}
 	return ""
-}
-
-// StallWindow is the quiet period allowed for stage before a desktop timeout.
-func StallWindow(stage string) time.Duration {
-	if stage == StageAsk {
-		return StallAsk
-	}
-	return StallNormal
 }
 
 // Liveness decides whether a desktop wait should keep going.
@@ -62,7 +45,7 @@ type Liveness struct{}
 // "safety_cap" after SafetyCap. An empty code means keep waiting.
 func (Liveness) Check(now, started, lastBeat time.Time, stage string) (code, message string) {
 	if !started.IsZero() && now.Sub(started) >= SafetyCap {
-		label := StageLabel(stage, 0, 0)
+		label := StageLabel(stage)
 		if label == "" {
 			label = "Generating your Year with Agents…"
 		}
@@ -75,9 +58,8 @@ func (Liveness) Check(now, started, lastBeat time.Time, stage string) (code, mes
 	if started.IsZero() {
 		return "", ""
 	}
-	wait := StallWindow(stage)
-	if now.Sub(beat) >= wait {
-		label := StageLabel(stage, 0, 0)
+	if now.Sub(beat) >= StallNormal {
+		label := StageLabel(stage)
 		if label == "" {
 			label = "Generating your Year with Agents…"
 		}

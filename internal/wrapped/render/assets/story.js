@@ -125,7 +125,7 @@
     else if(k==='c5'){t=REVEAL+.35;beat();words('.pl');
       q('.sb').forEach(function(e){mark(e,'bp',t);t+=.2;});t+=1.25+1.5;rv('.hh',.1);
       each('.hlist .hi',.22);}
-    else if(k==='cn'){words('.q');rv('.nlead',.15);rv('.nsub',.2);each('.nboard .npatch',.22);each('.nhints .nskip',.12);rv('.nskip-rerun',.08);rv('.nfoot',.1);rv('.nask',.1);}
+    else if(k==='cn'){words('.q');rv('.nlead',.15);rv('.nsub',.2);each('.nboard .npatch',.22);each('.nhints .nskip',.12);rv('.nskip-rerun',.08);rv('.nfoot',.1);}
     else if(k==='cv'){words('.q');beat();each('.tips .tp',.3);rv('.note',0);}
     card._counts=counts;card._end=t+.9;
   }
@@ -349,22 +349,6 @@
     }
     saveAll().catch(exportError);});});
   pbs.forEach(function(pb){pb.addEventListener('click',function(e){e.stopPropagation();pb.blur();if(started)toggle();});});
-  // Ask my agents: only when the page is hosted by the Fennec app, which
-  // runs the ask with the stats already computed and re-renders the card.
-  // A plain browser has no way back to fen, so the button stays hidden.
-  var bridge=window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.fennec;
-  [].forEach.call(document.querySelectorAll('.nask'),function(ask){
-    var dlg=ask.parentNode.querySelector('.nconsent');if(!bridge||!dlg)return;
-    var agree=dlg.querySelector('.nagree'),go=dlg.querySelector('.ngo');
-    ask.hidden=false;
-    dlg.addEventListener('click',function(e){e.stopPropagation();});
-    dlg.addEventListener('keydown',function(e){e.stopPropagation();});
-    ask.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();
-      agree.checked=false;go.disabled=true;if(started&&!paused)toggle();dlg.showModal();});
-    agree.addEventListener('change',function(){go.disabled=!agree.checked;});
-    dlg.querySelector('.nlater').addEventListener('click',function(){dlg.close();});
-    go.addEventListener('click',function(){if(!agree.checked)return;dlg.close();ask.disabled=true;bridge.postMessage('wrapped-ask:{}');});
-  });
   var stage=document.getElementById('stage');
   stage.addEventListener('pointerdown',function(e){
     if(!started||e.target.closest('button,a,input,textarea,select'))return;

@@ -527,8 +527,6 @@ type view struct {
 		Notes            []signedNote
 		Skips            []skipHintView // one row per AskSkip; HTML only
 		Desktop          bool           // closing line says Regenerate, not "rerun fen year"
-		Ask              wrapped.Copy
-		AskPrompt        []string
 	}
 	Tokens struct {
 		Lead, Head, Unit, Footnote, Tagline string
@@ -893,8 +891,6 @@ func build(r wrapped.Report) view {
 				v.Notes.Notes = cardSignedNotes(c.Vars["notes"])
 			}
 			v.Notes.Skips = skipHintViews(r.AskSkipped)
-			v.Notes.Ask = wrapped.ConsentCopy()
-			v.Notes.AskPrompt = strings.Split(wrapped.AskPrompt, "\n")
 		case "models":
 			v.Models.Lead, v.Models.Name, v.Models.Tried, v.Models.Footnote = line(c, 0), line(c, 1), line(c, 2), c.Footnote
 			if periods, ok := c.Vars["time_periods"].([]wrapped.ModelPeriod); ok && len(periods) > 0 {

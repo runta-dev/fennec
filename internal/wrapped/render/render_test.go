@@ -72,9 +72,7 @@ func TestDeckIsLocalStory(t *testing.T) {
 		!strings.Contains(html, "URL.createObjectURL(blob)") || !strings.Contains(html, "URL.revokeObjectURL(u)") {
 		t.Fatal("save must use the in-page PNG, never a card file link")
 	}
-	// The ask consent shows the prompt verbatim, and the prompt says never "AI".
-	shown := regexp.MustCompile(`(?s)<pre class="nprompt">.*?</pre>`).ReplaceAllString(html, "")
-	if strings.Contains(html, "autoplay") || strings.Contains(html, "alpha") || regexp.MustCompile(`\bAI\b`).MatchString(shown) {
+	if strings.Contains(html, "autoplay") || strings.Contains(html, "alpha") || regexp.MustCompile(`\bAI\b`).MatchString(html) {
 		t.Fatal("autoplay, content or AI in page")
 	}
 	text := regexp.MustCompile(`(?s)<script>.*?</script>|<style>.*?</style>|<[^>]+>`).ReplaceAllString(html, " ")

@@ -98,7 +98,6 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
 	private var wrappedLastBeat = Date.distantPast
 	private var wrappedStage = ""
 	private let wrappedStallNormal: TimeInterval = 60
-	private let wrappedStallAsk: TimeInterval = 180
 	private let wrappedSafetyCap: TimeInterval = 15 * 60
     private var lastState: Data?
     private var accountEpoch = -1
@@ -1775,10 +1774,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             }
         }
     }
-    // Every time the dialog opens (and on Regenerate) the service is asked
-    // anew for the askable agents and the last generated page; nothing is
-    // cached here. A failure answers { ok: false } and the dialog keeps what
-    // it knew.
+    // Refresh the last generated page whenever the dialog opens.
     private func refreshAgentsWrapped() {
         guard controlReady else {
             render("renderWrappedRefresh", [["ok":false]])
@@ -1828,8 +1824,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             render("renderWrappedFault", ["safety_cap", "Timed out after 15 minutes while \(wrappedStageLabel(wrappedStage).trimmingCharacters(in: CharacterSet(charactersIn: "…")))"])
             return
         }
-        let stall = wrappedStage == "ask" ? wrappedStallAsk : wrappedStallNormal
-        if Date().timeIntervalSince(wrappedLastBeat) >= stall {
+        if Date().timeIntervalSince(wrappedLastBeat) >= wrappedStallNormal {
             finishWrappedOpen()
             render("renderWrappedFault", ["timeout", "Timed out while \(wrappedStageLabel(wrappedStage).trimmingCharacters(in: CharacterSet(charactersIn: "…")))"])
             return
@@ -1872,7 +1867,6 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         switch stage {
         case "detect": return "Looking for your agents…"
         case "collect": return "Reading your agent history…"
-        case "ask": return "Asking your agents for notes…"
         case "render": return "Drawing your cards…"
         case "open": return "Opening your Year with Agents…"
         default: return "Generating your Year with Agents…"
@@ -1937,10 +1931,8 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             NSWorkspace.shared.open(url)
             return
         }
-        // Your Year with Agents: panel consent posts wrapped-open; the in-app story
-        // page posts wrapped-ask. Open stays in-dialog until wrapped.status is done.
+        // Keep the consent dialog open until the local report is ready.
         if action.hasPrefix("wrapped-open:"),let data=String(action.dropFirst(13)).data(using:.utf8),let params=(try? JSONSerialization.jsonObject(with:data)) as? [String:Any] {openAgentsWrapped(params);return}
-        if action.hasPrefix("wrapped-ask:"),let data=String(action.dropFirst(12)).data(using:.utf8),let params=(try? JSONSerialization.jsonObject(with:data)) as? [String:Any] {mutate("wrapped.ask",params,timeout:Int(wrappedSafetyCap));return}
         if action == "wrapped-reopen:" {reopenAgentsWrapped();return}
         if action == "wrapped-refresh:" {refreshAgentsWrapped();return}
         if action == "wrapped-clear:" {clearAgentsWrapped();return}

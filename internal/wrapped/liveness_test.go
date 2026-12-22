@@ -31,12 +31,6 @@ func TestLivenessStallTimesOut(t *testing.T) {
 	if code, msg := live.Check(start.Add(StallNormal), start, start, StageCollect); code != "timeout" {
 		t.Fatalf("collect stall: code=%q msg=%q", code, msg)
 	}
-	if code, msg := live.Check(start.Add(StallAsk-time.Second), start, start, StageAsk); code != "" {
-		t.Fatalf("ask still inside window: %s %s", code, msg)
-	}
-	if code, msg := live.Check(start.Add(StallAsk), start, start, StageAsk); code != "timeout" {
-		t.Fatalf("ask stall: code=%q msg=%q", code, msg)
-	}
 	if _, msg := live.Check(start.Add(StallNormal), start, start, StageRender); msg == "" || msg == "Timed out while " {
 		t.Fatalf("timeout message should name the stage, got %q", msg)
 	}
@@ -47,16 +41,13 @@ func TestLivenessSafetyCap(t *testing.T) {
 	start := time.Unix(0, 0).UTC()
 	now := start.Add(SafetyCap)
 	// Fresh heartbeat must not bypass the 15 minute safety cap.
-	if code, msg := live.Check(now, start, now, StageAsk); code != "safety_cap" {
+	if code, msg := live.Check(now, start, now, StageRender); code != "safety_cap" {
 		t.Fatalf("code=%q msg=%q", code, msg)
 	}
 }
 
-func TestStageLabelAskIndex(t *testing.T) {
-	if got := StageLabel(StageAsk, 2, 3); got != "Asking your agents for notes (2/3)…" {
-		t.Fatalf("got %q", got)
-	}
-	if got := StageLabel(StageCollect, 0, 0); got != "Reading your agent history…" {
+func TestStageLabel(t *testing.T) {
+	if got := StageLabel(StageCollect); got != "Reading your agent history…" {
 		t.Fatalf("got %q", got)
 	}
 }

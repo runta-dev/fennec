@@ -20,7 +20,7 @@ import (
 // collection happens.
 func TestPropertyWrappedOpenReturnsAtOnceAndCoalesces(t *testing.T) {
 	proptest.Run(t, 12, func(t *testing.T, r *rand.Rand) {
-		f := newAskFake(t, "", false)
+		f := newReportFake(t, "", false)
 		started := make(chan struct{})
 		release := make(chan struct{})
 		var releaseOnce sync.Once
@@ -36,14 +36,14 @@ func TestPropertyWrappedOpenReturnsAtOnceAndCoalesces(t *testing.T) {
 			return report
 		}
 		runner := &wrappedRunner{io: f.io, logPath: filepath.Join(t.TempDir(), "wrapped-launch.log"), now: time.Now}
-		open := func(ask bool) (wrappedStatusView, error) {
+		open := func() (wrappedStatusView, error) {
 			type reply struct {
 				view any
 				err  error
 			}
 			replies := make(chan reply, 1)
 			go func() {
-				view, err := runner.open(context.Background(), json.RawMessage(fmt.Sprintf(`{"read_consent":true,"ask_agents":%t}`, ask)))
+				view, err := runner.open(context.Background(), json.RawMessage(`{"read_consent":true}`))
 				replies <- reply{view, err}
 			}()
 			select {
@@ -56,9 +56,8 @@ func TestPropertyWrappedOpenReturnsAtOnceAndCoalesces(t *testing.T) {
 				return wrappedStatusView{}, fmt.Errorf("wrapped.open waited for the run to finish")
 			}
 		}
-		firstAsk := r.Intn(2) == 0
-		first, err := open(firstAsk)
-		if err != nil || first.State != "running" || first.AskAgents != firstAsk {
+		first, err := open()
+		if err != nil || first.State != "running" {
 			t.Fatalf("first open: %+v %v", first, err)
 		}
 		select {
@@ -67,8 +66,8 @@ func TestPropertyWrappedOpenReturnsAtOnceAndCoalesces(t *testing.T) {
 			t.Fatal("the run never started collecting")
 		}
 		for i := r.Intn(5); i > 0; i-- {
-			again, err := open(r.Intn(2) == 0)
-			if err != nil || again.State != "running" || again.StartedAt != first.StartedAt || again.AskAgents != firstAsk {
+			again, err := open()
+			if err != nil || again.State != "running" || again.StartedAt != first.StartedAt {
 				t.Fatalf("open during the run: %+v %v, first %+v", again, err, first)
 			}
 		}

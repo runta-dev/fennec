@@ -3,158 +3,12 @@ package wrapped
 import (
 	"path/filepath"
 	"reflect"
-	"regexp"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 	"unicode/utf8"
 )
-
-func TestRankAskCandidates(t *testing.T) {
-	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
-	day := 24 * time.Hour
-
-	cases := []struct {
-		name   string
-		agents map[string]Stats
-		want   []string
-	}{
-		{
-			name: "recent window beats higher session count",
-			agents: map[string]Stats{
-				"claude": {Sessions: 500, Tokens: &Tokens{Total: 9_000_000}, LastUsed: now.Add(-AskRecentWindow - time.Second)},
-				"codex":  {Sessions: 2, Tokens: &Tokens{Total: 100}, LastUsed: now.Add(-5 * day)},
-				"pi":     {Sessions: 1, LastUsed: now.Add(-AskRecentWindow)}, // inclusive boundary
-			},
-			want: []string{"codex", "pi", "claude"},
-		},
-		{
-			name: "session count then tokens then last-used then name",
-			agents: map[string]Stats{
-				"cursor": {Sessions: 10, Tokens: &Tokens{Total: 500}, LastUsed: now.Add(-2 * day)},
-				"codex":  {Sessions: 10, Tokens: &Tokens{Total: 500}, LastUsed: now.Add(-1 * day)},
-				"claude": {Sessions: 10, Tokens: &Tokens{Total: 900}, LastUsed: now.Add(-10 * day)},
-				"pi":     {Sessions: 20, Tokens: nil, LastUsed: now.Add(-20 * day)},
-				"grok":   {Sessions: 10, Tokens: &Tokens{Total: 500}, LastUsed: now.Add(-1 * day)},
-				"agy":    {Sessions: 10, Tokens: &Tokens{Total: 500}, LastUsed: now.Add(-1 * day)},
-			},
-			want: []string{"pi", "claude", "agy", "codex", "grok", "cursor"},
-		},
-		{
-			name: "nil tokens loses to positive tokens on session tie",
-			agents: map[string]Stats{
-				"kimi":   {Sessions: 8, Tokens: nil, LastUsed: now.Add(-1 * day)},
-				"claude": {Sessions: 8, Tokens: &Tokens{Total: 1}, LastUsed: now.Add(-2 * day)},
-			},
-			want: []string{"claude", "kimi"},
-		},
-		{
-			name: "same tie-breaks apply outside recent window",
-			agents: map[string]Stats{
-				"grok":   {Sessions: 15, Tokens: &Tokens{Total: 100}, LastUsed: now.Add(-90 * day)},
-				"codex":  {Sessions: 15, Tokens: &Tokens{Total: 200}, LastUsed: now.Add(-120 * day)},
-				"claude": {Sessions: 30, Tokens: &Tokens{Total: 50}, LastUsed: now.Add(-150 * day)},
-				"pi":     {Sessions: 15, Tokens: &Tokens{Total: 100}, LastUsed: now.Add(-90 * day)},
-			},
-			want: []string{"claude", "codex", "grok", "pi"},
-		},
-		{
-			name: "zero-usage agents are excluded and LastDate acts as fallback",
-			agents: map[string]Stats{
-				"claude": {Sessions: 0, Tokens: &Tokens{Total: 999}, LastUsed: now},
-				"codex":  {Sessions: 4, LastDate: now.Add(-3 * day).Format(time.DateOnly)},
-				"pi":     {Sessions: 9, LastDate: now.Add(-60 * day).Format(time.DateOnly)},
-			},
-			want: []string{"codex", "pi"},
-		},
-		{
-			name: "determinism across identical entries",
-			agents: map[string]Stats{
-				"pi":     {Sessions: 5, Tokens: &Tokens{Total: 1000}, LastUsed: now.Add(-2 * day)},
-				"claude": {Sessions: 5, Tokens: &Tokens{Total: 1000}, LastUsed: now.Add(-2 * day)},
-				"codex":  {Sessions: 5, Tokens: &Tokens{Total: 1000}, LastUsed: now.Add(-2 * day)},
-				"cursor": {Sessions: 5, Tokens: &Tokens{Total: 1000}, LastUsed: now.Add(-2 * day)},
-			},
-			want: []string{"claude", "codex", "cursor", "pi"},
-		},
-	}
-
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			for run := 0; run < 20; run++ {
-				got := RankAskCandidates(tc.agents, now)
-				if !reflect.DeepEqual(got, tc.want) {
-					t.Fatalf("run %d: got %v, want %v", run, got, tc.want)
-				}
-			}
-		})
-	}
-}
-
-func TestAskAgentArgs(t *testing.T) {
-	const p, ws = "PROMPT", "/tmp/fen-wrapped-ask-1"
-	want := map[string][]string{
-		"codex":  {"exec", "--skip-git-repo-check", "--sandbox", "read-only", "--", p},
-		"claude": {"-p", "--tools=", "--strict-mcp-config", "--no-session-persistence", "--", p},
-		"pi":     {"--print", "--no-session", "--no-tools", "--no-extensions", "--no-mcp", p},
-		"cursor": {"--workspace", ws, "-p", "--mode", "ask", "--output-format", "text", "--trust", "--", p},
-	}
-	for agent, w := range want {
-		got, ok := AskAgentArgs(agent, p, ws)
-		if !ok || !reflect.DeepEqual(got, w) {
-			t.Errorf("%s: %q %v, want %q", agent, got, ok, w)
-		}
-		for i, arg := range got {
-			if arg == "" {
-				t.Errorf("%s: empty argv element at %d in %q", agent, i, got)
-			}
-		}
-		if !Askable(agent) {
-			t.Errorf("%s not askable", agent)
-		}
-	}
-	for _, agent := range []string{"grokbot", "grok", "kimi", "agy", "nope"} {
-		if args, ok := AskAgentArgs(agent, p, ws); ok || args != nil || Askable(agent) {
-			t.Errorf("%s should have no ask mode: %q", agent, args)
-		}
-	}
-}
-
-func TestAskPromptIsExactAndCarriesNoStats(t *testing.T) {
-	want := "You're writing a short note for this user's Year with Agents card, like signing a friend's greeting card.\n" +
-		"Say how it feels to work with them, in 1-2 warm sentences (at most 120 characters).\n" +
-		"Keep it general: no dates, numbers, project names, or code. Don't run tools or read files.\n" +
-		`Plain text, one line, no quotes or markdown. Say "agent", never "AI".`
-	if AskPrompt != want {
-		t.Fatalf("AskPrompt =\n%s\nwant\n%s", AskPrompt, want)
-	}
-	// The only digits are the prompt's own length rules.
-	if digits := regexp.MustCompile(`\d+`).FindAllString(AskPrompt, -1); !reflect.DeepEqual(digits, []string{"1", "2", "120"}) {
-		t.Fatalf("prompt digits %v", digits)
-	}
-	for _, leak := range []string{"Persona", "Traits", "session", "token", "Sprinter", AskPromptMarker} {
-		if strings.Contains(AskPrompt, leak) {
-			t.Errorf("prompt carries %q", leak)
-		}
-	}
-	got := AskConsent()
-	if got[len(got)-1] != AskCost || strings.Join(got[2:len(got)-1], "\n") != AskPrompt || !reflect.DeepEqual(got[:2], AskIntro()) {
-		t.Fatalf("AskConsent = %q", got)
-	}
-	if want := []string{"We'll ask up to 3 of your agents for a short note about working with you.", "This is the prompt we'll send:"}; !reflect.DeepEqual(AskIntro(), want) {
-		t.Fatalf("intro %q", AskIntro())
-	}
-	if AskQuestion != "Ask your agents to write you a note? Uses your installed agent CLIs and makes model calls. [Y/n]" {
-		t.Fatalf("question %q", AskQuestion)
-	}
-	if AskCost != "Each agent uses a small amount of its own quota (a few thousand tokens)." {
-		t.Fatalf("cost %q", AskCost)
-	}
-	if Title != "Your Year with Agents" || Subtitle != "Look back on how you worked with agents" {
-		t.Fatalf("title %q subtitle %q", Title, Subtitle)
-	}
-}
 
 func TestCleanAgentQuote(t *testing.T) {
 	cases := map[string]string{
@@ -297,11 +151,6 @@ func TestSkipHintRowsReasonTable(t *testing.T) {
 // Missing CLIs are not asked, so not_found is omitted from this matrix.
 func TestFriendlySkipAskableCLIFailures(t *testing.T) {
 	agents := []string{"claude", "codex", "cursor", "pi"}
-	for _, agent := range agents {
-		if !Askable(agent) {
-			t.Fatalf("%s should be askable", agent)
-		}
-	}
 	reasons := []string{SkipNotSignedIn, SkipTimeout, SkipEmpty, SkipRejected, SkipFailed}
 	for _, agent := range agents {
 		for _, reason := range reasons {
@@ -509,7 +358,7 @@ func TestLayoutSignedNotes(t *testing.T) {
 }
 
 func TestOwnSessionPromptMatches(t *testing.T) {
-	if !isAskPrompt(AskPrompt) || !isAskPrompt("  "+AskPrompt) || !isAskPrompt(AskPromptMarker+"\nold") {
+	if !isAskPrompt(askPromptClauses[1]) || !isAskPrompt("  "+askPromptClauses[1]) || !isAskPrompt(AskPromptMarker+"\nold") {
 		t.Fatal("ask prompt not recognized")
 	}
 	if isAskPrompt("Tell me about my Year with Agents card") {

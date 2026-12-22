@@ -451,18 +451,6 @@ body.single .start{position:static;width:1080px;height:1920px;inset:auto}
 .cn .n1 .nname{font-size:28px}
 .cn .n2 .nname{font-size:24px}
 .cn .n3 .nname{font-size:22px}
-.cn .nask{position:static;display:inline-block;margin-top:36px;padding:14px 26px;font:500 26px/1 inherit;color:#202020;background:#fff;border:1px solid var(--border);border-radius:999px;cursor:pointer}
-.cn .nask[hidden]{display:none}
-.cn .nconsent{width:min(560px,92vw);padding:22px 24px;border:1px solid var(--border);border-radius:12px;background:#fff;color:#202020;font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
-.cn .nconsent::backdrop{background:rgba(0,0,0,.35)}
-.cn .nconsent p{margin:6px 0 0;color:var(--muted)}
-.cn .nitem{display:flex;gap:10px;align-items:center;font-weight:600}
-.cn .nitem input{width:16px;height:16px;margin:0}
-.cn .nprompt{margin:8px 0 0;padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:var(--soft);font:13px/1.45 ui-monospace,Menlo,monospace;white-space:pre-wrap;color:#202020}
-.cn .nbtns{display:flex;gap:8px;justify-content:flex-end;margin-top:16px}
-.cn .nbtns button{padding:8px 14px;font:500 14px/1 inherit;border-radius:8px;border:1px solid var(--border);background:#fff;color:#202020;cursor:pointer}
-.cn .nbtns .ngo{background:#202020;border-color:#202020;color:#fff}
-.cn .nbtns .ngo:disabled{opacity:.4;cursor:default}
 
 /* Story entry animation. story.js adds these classes and the --d delays when
    a card is shown: text appears word by word at reading pace, key items

@@ -506,11 +506,7 @@ func buildCards(r Report) []Card {
 	return cards
 }
 
-// notesCard is the standalone greeting card the agents signed. It is omitted
-// when the person declined the ask or no askable CLI was present (AskAsked
-// stays false). An ask with no notes keeps the skipped copy and footnote;
-// otherwise it holds the notes plus a footnote for agents that returned none.
-// Notes never appear on the persona card.
+// notesCard renders the signed greeting from an existing report.
 func notesCard(r Report) (Card, bool) {
 	if !r.AskAsked {
 		return Card{}, false

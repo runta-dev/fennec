@@ -21,7 +21,7 @@ import (
 func TestWrappedOpenSurfacesFaultsAndLaunchLog(t *testing.T) {
 	home := t.TempDir()
 	logPath := filepath.Join(home, ".config", "fennec", "logs", "wrapped-launch.log")
-	f := newAskFake(t, "", false)
+	f := newReportFake(t, "", false)
 	r := &wrappedRunner{io: f.io, logPath: logPath, now: time.Now}
 
 	if _, err := r.open(context.Background(), json.RawMessage(`{}`)); errFaultCode(err) != "consent_required" {
@@ -63,7 +63,7 @@ func TestWrappedOpenSurfacesFaultsAndLaunchLog(t *testing.T) {
 }
 
 func TestWrappedOpenSurfacesBrowserError(t *testing.T) {
-	f := newAskFake(t, "", false)
+	f := newReportFake(t, "", false)
 	r := &wrappedRunner{io: f.io, logPath: filepath.Join(t.TempDir(), "wrapped-launch.log"), now: time.Now}
 	r.io.open = func(string) error { return errors.New("open blocked") }
 	if _, err := r.open(context.Background(), json.RawMessage(`{"read_consent":true}`)); err != nil {
@@ -85,7 +85,7 @@ func TestWrappedOpenSurfacesBrowserError(t *testing.T) {
 }
 
 func TestWrappedOpenIdempotentWhileRunning(t *testing.T) {
-	f := newAskFake(t, "", false)
+	f := newReportFake(t, "", false)
 	started := make(chan struct{})
 	release := make(chan struct{})
 	var collects atomic.Int32
@@ -104,7 +104,7 @@ func TestWrappedOpenIdempotentWhileRunning(t *testing.T) {
 		t.Fatal(err)
 	}
 	<-started
-	second, err := r.open(context.Background(), json.RawMessage(`{"read_consent":true,"ask_agents":true}`))
+	second, err := r.open(context.Background(), json.RawMessage(`{"read_consent":true}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,48 +119,6 @@ func TestWrappedOpenIdempotentWhileRunning(t *testing.T) {
 	}
 }
 
-func TestWrappedOpenAskOffSkipsModelCalls(t *testing.T) {
-	f := newAskFake(t, "", false)
-	r := &wrappedRunner{io: f.io, logPath: filepath.Join(t.TempDir(), "wrapped-launch.log"), now: time.Now}
-	if _, err := r.open(context.Background(), json.RawMessage(`{"read_consent":true,"ask_agents":false}`)); err != nil {
-		t.Fatal(err)
-	}
-	view := waitWrappedJob(r, 2*time.Second)
-	if view.State != "done" || len(f.asked) != 0 {
-		t.Fatalf("asked=%v view=%+v", f.asked, view)
-	}
-}
-
-func TestWrappedOpenReportsAskStage(t *testing.T) {
-	f := newAskFake(t, "", false)
-	sawAsk := make(chan struct{}, 1)
-	r := &wrappedRunner{io: f.io, logPath: filepath.Join(t.TempDir(), "wrapped-launch.log"), now: time.Now}
-	f.io.askAgent = func(_ context.Context, agent, prompt string) (string, error) {
-		f.asked = append(f.asked, agent)
-		view := r.snapshot()
-		if view.Stage == wrapped.StageAsk && view.AskIndex >= 1 {
-			select {
-			case sawAsk <- struct{}{}:
-			default:
-			}
-		}
-		return "Working with you feels easy and kind.\n", nil
-	}
-	r.io = f.io
-	if _, err := r.open(context.Background(), json.RawMessage(`{"read_consent":true,"ask_agents":true}`)); err != nil {
-		t.Fatal(err)
-	}
-	view := waitWrappedJob(r, 5*time.Second)
-	if view.State != "done" || len(f.asked) == 0 {
-		t.Fatalf("view=%+v asked=%v", view, f.asked)
-	}
-	select {
-	case <-sawAsk:
-	default:
-		t.Fatal("never observed ask stage while agents ran")
-	}
-}
-
 func TestWrappedStatusIdle(t *testing.T) {
 	r := &wrappedRunner{logPath: "/tmp/wrapped-launch.log"}
 	view, err := r.status(context.Background(), nil)
@@ -172,42 +130,22 @@ func TestWrappedStatusIdle(t *testing.T) {
 	}
 }
 
-func TestWrappedAskWriteSurfacesOpenError(t *testing.T) {
-	f := newAskFake(t, "", false)
-	r := &wrappedRunner{io: f.io, logPath: filepath.Join(t.TempDir(), "wrapped-launch.log"), now: time.Now}
-	if _, err := r.open(context.Background(), json.RawMessage(`{"read_consent":true}`)); err != nil {
-		t.Fatal(err)
-	}
-	if waitWrappedJob(r, 2*time.Second).State != "done" {
-		t.Fatal("setup open")
-	}
-	r.io.open = func(string) error { return errors.New("no browser") }
-	_, err := r.ask(context.Background(), nil)
-	if errFaultCode(err) != "open_failed" {
-		t.Fatalf("err=%v", err)
-	}
-	var fault *control.Fault
-	if !errors.As(err, &fault) || fault.Message == "" {
-		t.Fatalf("want fault message, got %v", err)
-	}
-}
-
 func TestWrappedRunnerReopenReusesLastPageWithoutRerun(t *testing.T) {
-	f := newAskFake(t, "", false)
+	f := newReportFake(t, "", false)
 	r := &wrappedRunner{io: f.io, logPath: filepath.Join(t.TempDir(), "wrapped-launch.log"), now: time.Now}
 
 	if _, err := r.reopen(context.Background(), nil); errFaultCode(err) != "not_open" {
 		t.Fatalf("reopen before any run: %v", err)
 	}
 
-	if _, err := r.open(context.Background(), json.RawMessage(`{"read_consent":true,"ask_agents":true}`)); err != nil {
+	if _, err := r.open(context.Background(), json.RawMessage(`{"read_consent":true}`)); err != nil {
 		t.Fatal(err)
 	}
 	view := waitWrappedJob(r, 5*time.Second)
 	if view.State != "done" || view.Result == nil {
 		t.Fatalf("setup open: %+v", view)
 	}
-	collected, asked, decks, opened := f.collected, len(f.asked), len(f.decks), len(f.opened)
+	collected, decks, opened := f.collected, len(f.decks), len(f.opened)
 
 	res, err := r.reopen(context.Background(), nil)
 	if err != nil {
@@ -226,8 +164,8 @@ func TestWrappedRunnerReopenReusesLastPageWithoutRerun(t *testing.T) {
 	if got := res.(wrappedResult).Path; got != view.Result.Path || filepath.Base(got) != "index.html" {
 		t.Fatalf("reopen path %q, want %q", got, view.Result.Path)
 	}
-	if f.collected != collected || len(f.asked) != asked || len(f.decks) != decks {
-		t.Fatalf("reopen re-ran: collect %d->%d ask %d->%d decks %d->%d", collected, f.collected, asked, len(f.asked), decks, len(f.decks))
+	if f.collected != collected || len(f.decks) != decks {
+		t.Fatalf("reopen re-ran: collect %d->%d decks %d->%d", collected, f.collected, decks, len(f.decks))
 	}
 	if after := r.snapshot(); after.State != "done" || after.Result == nil || after.Result.Path != view.Result.Path {
 		t.Fatalf("reopen changed the job: %+v", after)
@@ -235,7 +173,7 @@ func TestWrappedRunnerReopenReusesLastPageWithoutRerun(t *testing.T) {
 }
 
 func TestWrappedRunnerReopenSurfacesOpenErrors(t *testing.T) {
-	f := newAskFake(t, "", false)
+	f := newReportFake(t, "", false)
 	r := &wrappedRunner{io: f.io, logPath: filepath.Join(t.TempDir(), "wrapped-launch.log"), now: time.Now}
 	if _, err := r.open(context.Background(), json.RawMessage(`{"read_consent":true}`)); err != nil {
 		t.Fatal(err)
@@ -267,7 +205,7 @@ func TestWrappedRunnerReopenSurfacesOpenErrors(t *testing.T) {
 }
 
 func TestWrappedRunnerReopenIsIdempotentInFlight(t *testing.T) {
-	f := newAskFake(t, "", false)
+	f := newReportFake(t, "", false)
 	r := &wrappedRunner{io: f.io, logPath: filepath.Join(t.TempDir(), "wrapped-launch.log"), now: time.Now}
 	if _, err := r.open(context.Background(), json.RawMessage(`{"read_consent":true}`)); err != nil {
 		t.Fatal(err)
@@ -300,44 +238,8 @@ func TestWrappedRunnerReopenIsIdempotentInFlight(t *testing.T) {
 	}
 }
 
-func TestWrappedRunnerAskStageReportsAgentName(t *testing.T) {
-	f := newAskFake(t, "", false)
-	r := &wrappedRunner{io: f.io, logPath: filepath.Join(t.TempDir(), "wrapped-launch.log"), now: time.Now}
-	names := make(chan string, 8)
-	f.io.askAgent = func(_ context.Context, agent, prompt string) (string, error) {
-		names <- r.snapshot().AgentName
-		return "Working with you feels easy and kind.\n", nil
-	}
-	r.io = f.io
-	if _, err := r.open(context.Background(), json.RawMessage(`{"read_consent":true,"ask_agents":true}`)); err != nil {
-		t.Fatal(err)
-	}
-	if view := waitWrappedJob(r, 5*time.Second); view.State != "done" {
-		t.Fatalf("view=%+v", view)
-	}
-	close(names)
-	var got []string
-	for n := range names {
-		got = append(got, n)
-	}
-	if len(got) == 0 {
-		t.Fatal("no agent was asked")
-	}
-	for _, n := range got {
-		if n == "" {
-			t.Fatalf("agent_name empty while asking: %v", got)
-		}
-	}
-	if after := r.snapshot(); after.AgentName != "" {
-		t.Fatalf("agent_name should clear after the ask stage, got %q", after.AgentName)
-	}
-}
-
-func TestWrappedRunnerRefreshLooksUpAskableAnewAndReportsReady(t *testing.T) {
-	f := newAskFake(t, "", false)
-	var lookups atomic.Int32
-	askable := true
-	f.io.resolveAgent = func(string) bool { lookups.Add(1); return askable }
+func TestWrappedRunnerRefreshReportsReady(t *testing.T) {
+	f := newReportFake(t, "", false)
 	// The run goroutine still reads the clock for its launch-log record after
 	// the job reports done, so the fake clock must be safe to move concurrently.
 	var now atomic.Int64
@@ -353,15 +255,9 @@ func TestWrappedRunnerRefreshLooksUpAskableAnewAndReportsReady(t *testing.T) {
 		return v.(wrappedRefreshView)
 	}
 	first := refresh()
-	if !first.AskableAgents || first.Ready != nil {
+	if first.Ready != nil {
 		t.Fatalf("before any run: %+v", first)
 	}
-	askable = false
-	before := lookups.Load()
-	if got := refresh(); got.AskableAgents || lookups.Load() == before {
-		t.Fatalf("askable must be looked up on every refresh, not cached: %+v lookups %d->%d", got, before, lookups.Load())
-	}
-
 	if _, err := r.open(context.Background(), json.RawMessage(`{"read_consent":true}`)); err != nil {
 		t.Fatal(err)
 	}
@@ -404,8 +300,16 @@ func TestWrappedRunnerRefreshLooksUpAskableAnewAndReportsReady(t *testing.T) {
 	}
 }
 
+func TestWrappedOpenHasNoAgentRequestHandler(t *testing.T) {
+	handlers := map[string]control.Handler{}
+	registerWrappedControl(handlers, t.TempDir(), nil)
+	if _, ok := handlers["wrapped.ask"]; ok {
+		t.Fatal("the desktop must not be able to send prompts to coding agents")
+	}
+}
+
 func TestWrappedRunnerReadyRecordPersistsInDesktopSettings(t *testing.T) {
-	f := newAskFake(t, "", false)
+	f := newReportFake(t, "", false)
 	home := t.TempDir()
 	settings := newDesktopSettingsWithMagpie(home, func() bool { return false })
 	handlers := map[string]control.Handler{}
@@ -457,7 +361,7 @@ func TestWrappedRunnerReadyRecordPersistsInDesktopSettings(t *testing.T) {
 }
 
 func TestWrappedClearForgetsReadyRecordWhilePageFileStays(t *testing.T) {
-	f := newAskFake(t, "", false)
+	f := newReportFake(t, "", false)
 	home := t.TempDir()
 	settings := newDesktopSettingsWithMagpie(home, func() bool { return false })
 	handlers := map[string]control.Handler{}
@@ -530,12 +434,19 @@ func TestWrappedClearForgetsReadyRecordWhilePageFileStays(t *testing.T) {
 }
 
 func TestDesktopRegenerateOpensNewDocument(t *testing.T) {
-	f := newAskFake(t, "", false)
+	f := newReportFake(t, "", false)
 	f.io.writeDeck = render.WriteDesktop
 	r := &wrappedRunner{io: f.io, logPath: filepath.Join(t.TempDir(), "wrapped.log"), now: time.Now}
+	r.io.collect = func(home string, opt wrapped.Options) wrapped.Report {
+		report := f.io.collect(home, opt)
+		report.Total.Tokens = &wrapped.Tokens{Total: int64(f.collected) * 1_000_000}
+		_ = report.ApplyPasted(nil)
+		return report
+	}
 	var lastPath string
 	var lastDeck []byte
-	for i, request := range []string{`{"read_consent":true}`, `{"read_consent":true,"ask_agents":true}`} {
+	for i := range 2 {
+		request := `{"read_consent":true}`
 		if _, err := r.open(context.Background(), json.RawMessage(request)); err != nil {
 			t.Fatal(err)
 		}
@@ -558,154 +469,5 @@ func TestDesktopRegenerateOpensNewDocument(t *testing.T) {
 			}
 		}
 		lastPath, lastDeck = path, deck
-	}
-}
-
-func TestDesktopAppPathNeverShowsCLIRerunHint(t *testing.T) {
-	home := t.TempDir()
-	cache := t.TempDir()
-	r := newWrappedRunner(home)
-	r.newRun = nil
-	r.io.cacheDir = cache
-	r.io.chrome = func(string, string) string { return "" }
-	r.io.detect = func(string) []string { return []string{"claude"} }
-	r.io.collect = func(string, wrapped.Options) wrapped.Report {
-		rep := wrapped.Report{
-			Year: 2026,
-			Agents: map[string]wrapped.Stats{
-				"claude": {Sessions: 4, LastDate: "2026-12-01"},
-			},
-			Cards: []wrapped.Card{{ID: "cover", Lines: []string{"2026"}}},
-		}
-		return rep
-	}
-	r.io.resolveAgent = func(string) bool { return true }
-	r.io.askAgent = func(context.Context, string, string) (string, error) {
-		return "", &askRunError{err: errors.New("exit 1"), stderr: "Not logged in", exitCode: 1}
-	}
-	var opened []string
-	r.io.open = func(path string) error {
-		opened = append(opened, path)
-		return nil
-	}
-
-	if _, err := r.open(context.Background(), json.RawMessage(`{"read_consent":true,"ask_agents":true}`)); err != nil {
-		t.Fatal(err)
-	}
-	view := waitWrappedJob(r, 5*time.Second)
-	if view.State != "done" || view.Result == nil {
-		t.Fatalf("open: %+v", view)
-	}
-	assertNoFenYearInNotes := func(t *testing.T, pagePath string) {
-		t.Helper()
-		raw, err := os.ReadFile(pagePath)
-		if err != nil {
-			t.Fatal(err)
-		}
-		page := string(raw)
-		start := strings.Index(page, `<section class="card cn"`)
-		if start < 0 {
-			t.Fatalf("missing notes card in %s", pagePath)
-		}
-		end := strings.Index(page[start:], `</section>`)
-		if end < 0 {
-			t.Fatalf("unterminated notes card in %s", pagePath)
-		}
-		notesCard := page[start : start+end]
-		if !strings.Contains(notesCard, wrapped.SkipDesktopHint) {
-			t.Fatalf("notes card missing %q:\n%s", wrapped.SkipDesktopHint, notesCard)
-		}
-		if strings.Contains(strings.ToLower(notesCard), "fen year") {
-			t.Fatalf("notes card leaks CLI command:\n%s", notesCard)
-		}
-	}
-	assertNoFenYearInNotes(t, view.Result.Path)
-
-	// Reopening a CLI-written cached page must also drop "fen year".
-	cliReport := r.io.collect(home, wrapped.Options{Year: 2026})
-	cliReport.ApplyAskResults(nil, []wrapped.AskSkip{{Agent: "claude", Reason: wrapped.SkipNotSignedIn}})
-	pageDir := filepath.Dir(view.Result.Path)
-	if err := render.Write(cliReport, pageDir, "", "", &bytes.Buffer{}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.reopen(context.Background(), nil); err != nil {
-		t.Fatal(err)
-	}
-	if len(opened) < 2 {
-		t.Fatalf("expected reopen to open page, got %v", opened)
-	}
-	assertNoFenYearInNotes(t, opened[len(opened)-1])
-}
-
-func TestDesktopAppLogsRedactedSkipLines(t *testing.T) {
-	home := t.TempDir()
-	cache := t.TempDir()
-	r := newWrappedRunner(home)
-	r.newRun = nil
-	r.io.cacheDir = cache
-	r.io.chrome = func(string, string) string { return "" }
-	r.io.open = func(string) error { return nil }
-	r.io.detect = func(string) []string { return []string{"claude", "codex"} }
-	r.io.collect = func(string, wrapped.Options) wrapped.Report {
-		return wrapped.Report{
-			Year: 2026,
-			Agents: map[string]wrapped.Stats{
-				"claude": {Sessions: 5, LastDate: "2026-12-01"},
-				"codex":  {Sessions: 4, LastDate: "2026-12-01"},
-			},
-			Cards: []wrapped.Card{{ID: "cover", Lines: []string{"2026"}}},
-		}
-	}
-	r.io.resolveAgent = func(string) bool { return true }
-	r.io.askAgent = func(_ context.Context, agent, _ string) (string, error) {
-		if agent == "codex" {
-			return "", &askRunError{
-				err:      errors.New("exit 1"),
-				stderr:   "Error: spawn /usr/local/lib/node_modules/@openai/codex/vendor/aarch64-apple-darwin/codex/codex ENOENT",
-				exitCode: 1,
-			}
-		}
-		return "", &askRunError{
-			err:      errors.New("exit 2"),
-			stderr:   "Error: request failed Bearer sk-live-secret1234567890 at /Users/alice/.claude/creds.json " + wrapped.AskPrompt,
-			exitCode: 2,
-		}
-	}
-
-	if _, err := r.open(context.Background(), json.RawMessage(`{"read_consent":true,"ask_agents":true}`)); err != nil {
-		t.Fatal(err)
-	}
-	if view := waitWrappedJob(r, 5*time.Second); view.State != "done" {
-		t.Fatalf("open: %+v", view)
-	}
-	data, err := os.ReadFile(r.logPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var skips []wrappedSkipRecord
-	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
-		var rec wrappedSkipRecord
-		if err := json.Unmarshal([]byte(line), &rec); err == nil && rec.Event == "ask_skip" {
-			skips = append(skips, rec)
-		}
-	}
-	if len(skips) != 2 {
-		t.Fatalf("want 2 skip log lines, got %d:\n%s", len(skips), data)
-	}
-	rawLog := string(data)
-	for _, leak := range []string{"sk-live-secret1234567890", "/Users/alice", "creds.json", "greeting card", "/usr/local/lib", "node_modules"} {
-		if strings.Contains(rawLog, leak) {
-			t.Errorf("wrapped-launch.log leaks %q:\n%s", leak, rawLog)
-		}
-	}
-	byAgent := map[string]wrappedSkipRecord{}
-	for _, s := range skips {
-		byAgent[s.Agent] = s
-	}
-	if got := byAgent["claude"]; got.Reason != wrapped.SkipFailed || !strings.Contains(got.Detail, "[redacted]") || !strings.Contains(got.Detail, "[path]") {
-		t.Errorf("claude skip log = %+v", got)
-	}
-	if got := byAgent["codex"]; got.Reason != wrapped.SkipBrokenInstall || !strings.Contains(got.Detail, "Codex install is broken, reinstall it") {
-		t.Errorf("codex skip log = %+v", got)
 	}
 }
