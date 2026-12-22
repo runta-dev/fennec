@@ -4,8 +4,7 @@
 
 `fennec-terminal build-exec [--platform linux|any|macos] [--submodules] [--wait 10m] -- command args...`
 runs one heavy build or test where there is room (`internal/placement`,
-`internal/builddispatch`). Agents are told to use it whenever the user has
-worker computers (`internal/runtime/fennec_builds.md`).
+`internal/builddispatch`).
 
 - **Who can take it.** Every worker computer the user added (Computers ›
   Worker computers), not only the primary one. The Mac running Fennec takes

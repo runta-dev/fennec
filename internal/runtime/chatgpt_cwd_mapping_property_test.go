@@ -93,7 +93,7 @@ func TestPropertyChatGPTCwdRewriteMapsPathsAndFileURIsAlike(t *testing.T) {
 	})
 }
 
-// Each Mac directory gets one word-pair ~/.fen workspace with Fennec instructions naming it, shared by every connection, and any connection shows the Mac directory again.
+// Each Mac directory maps to one private session directory across connections.
 func TestPropertyChatGPTThreadsRunInNamedSessionDirectories(t *testing.T) {
 	proptest.Run(t, 25, func(t *testing.T, r *rand.Rand) {
 		home := t.TempDir()

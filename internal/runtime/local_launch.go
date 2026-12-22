@@ -294,6 +294,9 @@ func (runtime *LocalRuntime) Launch(ctx context.Context, request LocalLaunch) (_
 			if err != nil {
 				return LocalTerminal{}, err
 			}
+			if err := previousSessionTemplates.retire(cwd); err != nil {
+				return LocalTerminal{}, err
+			}
 		}
 		if request.Agent == "agy" && !request.NativeLogin {
 			// Fennec made this folder: trust it, as agy otherwise stops at

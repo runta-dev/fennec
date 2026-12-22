@@ -18,9 +18,8 @@ import (
 // ChatGPT.app sends its Mac project directory as every thread's cwd. On the
 // cloud computer that path does not exist, so commands fail and the agent
 // believes it runs on the Mac. NewChatGPTPathFilter gives each Mac directory
-// the same cloud session workspace a Fennec CLI launch gets: ~/.fen/<id> with
-// a private cloud directory. Requests carry
-// the cloud directory; responses show the Mac directory again so ChatGPT keeps
+// a private session directory at ~/.fen/<id>. Requests carry this path.
+// Responses show the Mac directory again so ChatGPT keeps
 // its project grouping.
 //
 // The filter understands the app-server WebSocket stream: it removes the zstd
@@ -213,7 +212,7 @@ func (filter *chatgptPathFilter) cloudPath(path string) (string, bool) {
 	if !filepath.IsAbs(path) || strings.HasPrefix(path, filepath.Join(filter.home, ".fen")+"/") {
 		return "", false
 	}
-	cloud, err := filter.workspace(path)
+	cloud, err := filter.sessionDirectory(path)
 	return cloud, err == nil
 }
 
@@ -227,7 +226,7 @@ func (filter *chatgptPathFilter) toMac(message []byte) []byte {
 		defer filter.pathsMu.Unlock()
 		mac, ok := filter.paths[path]
 		if !ok && strings.HasPrefix(path, filepath.Join(filter.home, ".fen")+"/") {
-			// Another connection may have created this workspace since.
+			// Another connection may have created this directory since.
 			filter.paths = loadChatGPTPaths(filter.home)
 			mac, ok = filter.paths[path]
 		}
@@ -235,16 +234,16 @@ func (filter *chatgptPathFilter) toMac(message []byte) []byte {
 	})
 }
 
-// chatgptWorkspaceMu serializes name allocation across ChatGPT connections,
+// chatgptDirectoryMu serializes name allocation across ChatGPT connections,
 // which each hold their own copy of the path map.
-var chatgptWorkspaceMu sync.Mutex
+var chatgptDirectoryMu sync.Mutex
 
-// workspaceID returns the cloud session name for a Mac directory: a word pair
+// sessionDirectoryID returns the cloud session name for a Mac directory: a word pair
 // like every other Fennec session (~/.fen/desert-true), allocated once and
 // remembered, so reopening a thread reuses its directory.
-func (filter *chatgptPathFilter) workspaceID(mac string) (string, error) {
-	chatgptWorkspaceMu.Lock()
-	defer chatgptWorkspaceMu.Unlock()
+func (filter *chatgptPathFilter) sessionDirectoryID(mac string) (string, error) {
+	chatgptDirectoryMu.Lock()
+	defer chatgptDirectoryMu.Unlock()
 	paths := loadChatGPTPaths(filter.home)
 	for cloud, known := range paths {
 		if known == mac && filepath.Dir(cloud) == filepath.Join(filter.home, ".fen") && sessionid.Memorable(filepath.Base(cloud)) {
@@ -273,9 +272,9 @@ func (filter *chatgptPathFilter) workspaceID(mac string) (string, error) {
 	return "", fmt.Errorf("cloud session name allocation exhausted")
 }
 
-// workspace prepares the cloud session directory for a Mac directory.
-func (filter *chatgptPathFilter) workspace(mac string) (string, error) {
-	id, err := filter.workspaceID(mac)
+// sessionDirectory prepares the cloud session directory for a Mac directory.
+func (filter *chatgptPathFilter) sessionDirectory(mac string) (string, error) {
+	id, err := filter.sessionDirectoryID(mac)
 	if err != nil {
 		return "", err
 	}

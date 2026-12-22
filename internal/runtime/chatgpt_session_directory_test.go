@@ -8,9 +8,9 @@ import (
 	"fennec/internal/sessionid"
 )
 
-// ChatGPT's cloud workspaces use the same word-pair names as every other
+// ChatGPT's cloud directories use the same word-pair names as every other
 // Fennec session (~/.fen/desert-true) and stay stable per Mac directory.
-func TestChatGPTWorkspacesUseSessionNames(t *testing.T) {
+func TestChatGPTDirectoriesUseSessionNames(t *testing.T) {
 	home := t.TempDir()
 	open := func() *chatgptPathFilter {
 		local, _ := net.Pipe()
@@ -18,26 +18,26 @@ func TestChatGPTWorkspacesUseSessionNames(t *testing.T) {
 		return NewChatGPTPathFilter(local, home, "").(*chatgptPathFilter)
 	}
 	first := open()
-	cloud, err := first.workspace("/Users/me/repos/mockuplabs")
+	cloud, err := first.sessionDirectory("/Users/me/repos/mockuplabs")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if filepath.Dir(cloud) != filepath.Join(home, ".fen") || !sessionid.Memorable(filepath.Base(cloud)) {
-		t.Fatalf("workspace %q is not ~/.fen/<word>-<word>", cloud)
+		t.Fatalf("session directory %q is not ~/.fen/<word>-<word>", cloud)
 	}
 	// Another connection (ChatGPT reconnected) reuses it and maps it back.
 	second := open()
-	again, err := second.workspace("/Users/me/repos/mockuplabs")
+	again, err := second.sessionDirectory("/Users/me/repos/mockuplabs")
 	if err != nil || again != cloud {
-		t.Fatalf("workspace not reused: %q %v", again, err)
+		t.Fatalf("session directory not reused: %q %v", again, err)
 	}
 	third := open()
 	if mac, ok := mapBack(third, cloud); !ok || mac != "/Users/me/repos/mockuplabs" {
 		t.Fatalf("cloud path not mapped back: %q %v", mac, ok)
 	}
-	other, err := first.workspace("/Users/me/repos/other")
+	other, err := first.sessionDirectory("/Users/me/repos/other")
 	if err != nil || other == cloud {
-		t.Fatalf("distinct directories share a workspace: %q %v", other, err)
+		t.Fatalf("distinct directories share a session directory: %q %v", other, err)
 	}
 }
 
