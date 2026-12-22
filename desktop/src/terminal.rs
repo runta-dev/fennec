@@ -183,6 +183,8 @@ pub struct TerminalView {
     typed_at: Cell<Option<Instant>>,
     /// Scrolled this gesture, in lines, toward the next whole one.
     scrolled: Point<f32>,
+    /// The scroll-to-bottom glide: when it began and how many rows it had to go.
+    jump: Option<(Instant, u64)>,
     /// Search UI and query belong to this terminal view, not the window. Each
     /// terminal in a tab therefore keeps its own query and match position.
     search_open: bool,
@@ -375,6 +377,7 @@ impl TerminalView {
             shown_in: Cell::new(0),
             typed_at: Cell::new(None),
             scrolled: point(0.0, 0.0),
+            jump: None,
             search_open: false,
             search_keys: false,
             search_query: String::new(),
@@ -1107,8 +1110,28 @@ impl TerminalView {
         }
     }
 
+    /// One frame of the scroll-to-bottom glide: the rows still to go shrink
+    /// along the curve, and the view lands exactly on the bottom at the end.
+    fn glide_to_bottom(&mut self, window: &mut Window) {
+        let Some((since, start)) = self.jump else { return };
+        let left = self.scroll_metrics().map_or(0, |m| m.from_bottom);
+        let t = since.elapsed().as_secs_f32() / JUMP_GLIDE.as_secs_f32();
+        if left == 0 || t >= 1.0 {
+            self.jump = None;
+            self.grid.borrow_mut().vt.scroll_to_bottom();
+            return;
+        }
+        let target = (start as f32 * (1.0 - JUMP_CURVE.at(t))).round() as u64;
+        if left > target {
+            self.grid.borrow_mut().vt.scroll_viewport((left - target) as isize);
+        }
+        window.request_animation_frame();
+    }
+
     fn scroll(&mut self, ev: &ScrollWheelEvent, _w: &mut Window, cx: &mut Context<Self>) {
         cx.stop_propagation();
+        // Scrolling by hand takes over from a glide to the bottom.
+        self.jump = None;
         let mut g = self.grid.borrow_mut();
         let steps = scroll_delta_steps(&mut self.scrolled, ev.delta, ev.touch_phase, g.cell, g.vt.cols, g.vt.rows, crate::settings::get().terminal_scroll_speed);
         let n = steps.y.unsigned_abs() as usize;
@@ -2537,8 +2560,18 @@ impl EntityInputHandler for TerminalView {
     }
 }
 
+/// The scroll-to-bottom glide: 300 ms on the curve the old channel button used.
+const JUMP_GLIDE: Duration = Duration::from_millis(300);
+const JUMP_CURVE: crate::app::motion::Bezier = crate::app::motion::Bezier(0.2, 0.0, 0.0, 1.0);
+
+/// The strip along the terminal's bottom that centres the scroll-to-bottom button.
+fn h_flex_centered_row() -> Div {
+    div().absolute().left_0().right_0().bottom(px(12.0)).h(px(32.0)).flex().justify_center().items_center()
+}
+
 impl Render for TerminalView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.glide_to_bottom(window);
         self.publish_scroll_if_changed(cx);
         crate::bench::count(&crate::bench::TERMINAL);
         let terminal_focused = self.focus.is_focused(window);
@@ -2586,10 +2619,9 @@ impl Render for TerminalView {
             language,
         );
         let address = self.address.clone();
-        // The round scroll-to-bottom button shows while history is scrolled up;
-        // it sits above the ended note when that shows in the same corner.
+        // The round scroll-to-bottom button shows, centred along the bottom,
+        // while history is scrolled up.
         let scrolled_up = self.scroll_metrics().is_some_and(|m| m.from_bottom > 0);
-        let jump_bottom = if ended.is_some() { 44.0 } else { 12.0 };
 
         div()
             .id(SharedString::from(format!("term-{}", self.address)))
@@ -2901,13 +2933,11 @@ impl Render for TerminalView {
             })
             .when(scrolled_up, |d| {
                 d.child(
+                    h_flex_centered_row().child(
                     div()
                         .id("terminal-jump-bottom")
                         .debug_selector(|| "terminal-jump-bottom".to_owned())
                         .group("terminal-jump")
-                        .absolute()
-                        .right(px(20.0))
-                        .bottom(px(jump_bottom))
                         .size(px(32.0))
                         .rounded_full()
                         .flex()
@@ -2928,12 +2958,19 @@ impl Render for TerminalView {
                         .active(|s| s.bg(crate::ui::c("f_field")))
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .on_click(cx.listener(|this, _, _, cx| {
-                            this.scroll_history(ScrollTarget::Bottom, cx);
+                            let rows = this.scroll_metrics().map_or(0, |m| m.from_bottom);
+                            if rows == 0 || crate::ui::reduce_motion() {
+                                this.scroll_history(ScrollTarget::Bottom, cx);
+                            } else {
+                                this.jump = Some((Instant::now(), rows));
+                                cx.notify();
+                            }
                         }))
                         .child(
                             crate::ui::icon("arrow-down", 15.0, crate::ui::c("f_muted"))
                                 .group_hover("terminal-jump", |s| s.text_color(crate::ui::c("f_text"))),
                         ),
+                    ),
                 )
             })
     }
