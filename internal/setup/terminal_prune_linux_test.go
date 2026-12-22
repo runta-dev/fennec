@@ -12,7 +12,7 @@ func TestPruneTerminalBinariesProtectsCurrentRunningAndRecent(t *testing.T) {
 	home, proc := t.TempDir(), t.TempDir()
 	now := time.Now()
 	root := filepath.Join(home, ".local/fennec/terminal")
-	for _, name := range []string{"a", "b", "c", "d", "e", "x"} {
+	for _, name := range []string{"a", "b", "c", "d", "x"} {
 		directory := filepath.Join(root, strings.Repeat(name, 64))
 		if err := os.MkdirAll(directory, 0700); err != nil {
 			t.Fatal(err)
@@ -33,9 +33,6 @@ func TestPruneTerminalBinariesProtectsCurrentRunningAndRecent(t *testing.T) {
 	if err := os.Symlink(filepath.Join(root, strings.Repeat("a", 64), "fennec-server"), filepath.Join(bin, "fennec-server")); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(filepath.Join(root, strings.Repeat("e", 64), "fennec-server"), filepath.Join(bin, "fennec-terminal")); err != nil {
-		t.Fatal(err)
-	}
 	if err := os.Mkdir(filepath.Join(proc, "123"), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +42,7 @@ func TestPruneTerminalBinariesProtectsCurrentRunningAndRecent(t *testing.T) {
 	if err := pruneTerminalBinaries(home, proc, now); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"a", "b", "c", "d", "e", "x"} {
+	for _, name := range []string{"a", "b", "c", "d", "x"} {
 		_, err := os.Stat(filepath.Join(root, strings.Repeat(name, 64)))
 		if name == "c" {
 			if !os.IsNotExist(err) {

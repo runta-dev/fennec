@@ -20,12 +20,6 @@ func pruneTerminalBinaries(home, proc string, now time.Time) error {
 		return err
 	}
 	keep := map[string]bool{filepath.Dir(current): true}
-	// An older Mac may have activated a different build for its own clients.
-	if legacy, err := filepath.EvalSymlinks(filepath.Join(home, ".local/fennec/bin/fennec-terminal")); err == nil {
-		keep[filepath.Dir(legacy)] = true
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
 	processes, err := os.ReadDir(proc)
 	if err != nil {
 		return err

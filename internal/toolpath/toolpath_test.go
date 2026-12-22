@@ -3,9 +3,35 @@ package toolpath
 import (
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 )
+
+func TestRemoteServerOnlyUsesCanonicalPath(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "cloud home")
+	bin := filepath.Join(home, ".local/fennec/bin")
+	if err := os.MkdirAll(bin, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bin, "fennec-terminal"), []byte("#!/bin/sh\necho old\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	run := func() ([]byte, error) {
+		cmd := exec.Command("sh", "-c", "exec "+RemoteServer+" list")
+		cmd.Env = []string{"HOME=" + home}
+		return cmd.Output()
+	}
+	if out, err := run(); err == nil || len(out) != 0 {
+		t.Fatalf("invoked obsolete CLI: %q, %v", out, err)
+	}
+	if err := os.WriteFile(filepath.Join(bin, "fennec-server"), []byte("#!/bin/sh\necho \"$1\"\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := run(); err != nil || string(out) != "list\n" {
+		t.Fatalf("server invocation: %q, %v", out, err)
+	}
+}
 
 func TestJoinOrdersFennecThenInheritedThenToolchains(t *testing.T) {
 	got := Join("/home/u", "/usr/local/sbin:/usr/bin:/bin")

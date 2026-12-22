@@ -239,14 +239,12 @@ async function resolveCDPEndpoint() {
     } catch {}
   }
   const bins = [];
-  const override = process.env.FENNEC_SERVER_BIN || process.env.FENNEC_TERMINAL_BIN;
-  if (override) {
-    bins.push(override);
+  if (process.env.FENNEC_SERVER_BIN) {
+    bins.push(process.env.FENNEC_SERVER_BIN);
   } else {
-    const dir = path.join(home, ".local", "fennec", "bin");
-    const installed = ["fennec-server", "fennec-terminal"].map(name => path.join(dir, name)).find(bin => fs.existsSync(bin));
-    if (installed) bins.push(installed);
-    bins.push("fennec-server", "fennec-terminal");
+    const installed = path.join(home, ".local", "fennec", "bin", "fennec-server");
+    if (fs.existsSync(installed)) bins.push(installed);
+    bins.push("fennec-server");
   }
   let lastErr = null;
   for (const bin of bins) {

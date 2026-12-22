@@ -983,10 +983,8 @@ func CleanOldTerminalBinaries(cfg Config, activePaths []string) StepResult {
 		return res
 	}
 	keep := map[string]bool{}
-	for _, name := range []string{"fennec-server", "fennec-terminal"} {
-		if target, err := os.Readlink(filepath.Join(cfg.Home, ".local", "fennec", "bin", name)); err == nil {
-			keep[filepath.Clean(filepath.Dir(target))] = true
-		}
+	if target, err := os.Readlink(filepath.Join(cfg.Home, ".local", "fennec", "bin", "fennec-server")); err == nil {
+		keep[filepath.Clean(filepath.Dir(target))] = true
 	}
 	now := cfg.Now()
 	for _, e := range entries {

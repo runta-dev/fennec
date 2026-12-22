@@ -77,14 +77,14 @@ func startFakeCloud(t *testing.T) *fakeCloud {
 }
 
 // installOld puts a binary on the fake cloud as the active terminal service.
-func (c *fakeCloud) installOld(t *testing.T, name string, data []byte) string {
+func (c *fakeCloud) installOld(t *testing.T, data []byte) string {
 	sum := sha256.Sum256(data)
 	version := hex.EncodeToString(sum[:])
 	dir := filepath.Join(c.home, ".local/fennec/terminal", version)
 	os.MkdirAll(dir, 0o700)
-	os.WriteFile(filepath.Join(dir, name), data, 0o700)
+	os.WriteFile(filepath.Join(dir, "fennec-server"), data, 0o700)
 	os.MkdirAll(filepath.Join(c.home, ".local/fennec/bin"), 0o700)
-	os.Symlink(filepath.Join(dir, name), filepath.Join(c.home, ".local/fennec/bin", name))
+	os.Symlink(filepath.Join(dir, "fennec-server"), filepath.Join(c.home, ".local/fennec/bin/fennec-server"))
 	return version
 }
 
@@ -127,23 +127,21 @@ func installedBytes(t *testing.T, c *fakeCloud) []byte {
 
 // An upgrade sends a small patch against the binary already on the cloud.
 func TestTerminalUpgradeSendsPatch(t *testing.T) {
-	for _, name := range []string{"fennec-server", "fennec-terminal"} {
-		for _, staleLink := range []bool{false, true} {
-			t.Run(fmt.Sprintf("%s/stale_link_%t", name, staleLink), func(t *testing.T) {
-				testTerminalUpgradeSendsPatch(t, name, staleLink)
-			})
-		}
+	for _, staleLink := range []bool{false, true} {
+		t.Run(fmt.Sprintf("stale_link_%t", staleLink), func(t *testing.T) {
+			testTerminalUpgradeSendsPatch(t, staleLink)
+		})
 	}
 }
 
-func testTerminalUpgradeSendsPatch(t *testing.T, name string, staleLink bool) {
+func testTerminalUpgradeSendsPatch(t *testing.T, staleLink bool) {
 	cache := useTerminalCache(t)
 	self, _ := os.Executable()
 	old, new := terminalBuilds(t, "#!/bin/sh\nFENNEC_TEST_APPLY_PATCH=\"$2\" exec '"+self+"' -test.run=TestHelperApplyPatch")
 	cloud := startFakeCloud(t)
-	cloud.installOld(t, name, old)
+	cloud.installOld(t, old)
 	if staleLink {
-		link := filepath.Join(cloud.home, ".local/fennec/bin", name)
+		link := filepath.Join(cloud.home, ".local/fennec/bin/fennec-server")
 		if err := os.Remove(link); err != nil {
 			t.Fatal(err)
 		}
@@ -151,7 +149,7 @@ func testTerminalUpgradeSendsPatch(t *testing.T, name string, staleLink bool) {
 			t.Fatal(err)
 		}
 	}
-	os.WriteFile(filepath.Join(cache, name+"-linux-"+archOf(t, cloud)), old, 0o600)
+	os.WriteFile(filepath.Join(cache, "fennec-server-linux-"+archOf(t, cloud)), old, 0o600)
 	artifacts := t.TempDir()
 	os.WriteFile(filepath.Join(artifacts, "fennec-server-linux-amd64"), new, 0o700)
 	os.WriteFile(filepath.Join(artifacts, "fennec-server-linux-arm64"), new, 0o700)
@@ -175,7 +173,7 @@ func TestTerminalUpgradeFallsBackToFullUpload(t *testing.T) {
 	cache := useTerminalCache(t)
 	old, new := terminalBuilds(t, "#!/bin/sh\nexit 1")
 	cloud := startFakeCloud(t)
-	cloud.installOld(t, "fennec-server", old)
+	cloud.installOld(t, old)
 	os.WriteFile(filepath.Join(cache, "fennec-server-linux-"+archOf(t, cloud)), old, 0o600)
 	artifacts := t.TempDir()
 	os.WriteFile(filepath.Join(artifacts, "fennec-server-linux-amd64"), new, 0o700)

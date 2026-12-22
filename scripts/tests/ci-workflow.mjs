@@ -35,8 +35,7 @@ test("nightly runs main on existing machines and preserves failures", () => {
   assert.match(nightly, /cron: '30 18 \* \* \*'/);
   assert.match(nightly, /runs-on: \[self-hosted, Linux, X64, fennec-ci\]/);
   assert.match(nightly, /runs-on: \[self-hosted, macOS, ARM64, fennec-nightly\]/);
-  assert.match(nightly, /server=\$\(command -v fennec-server \|\| command -v fennec-terminal\)/);
-  assert.match(nightly, /"\$server" build-exec --platform linux --wait 30m -- sh scripts\/check-linux.sh/);
+  assert.match(nightly, /fennec-server build-exec --platform linux --wait 30m -- sh scripts\/check-linux.sh/);
   for (const mode of ["package", "platform", "desktop"]) {
     assert.match(nightly, new RegExp(`sh scripts/check-macos.sh ${mode}`));
   }

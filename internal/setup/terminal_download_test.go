@@ -110,13 +110,16 @@ done
 			if !bytes.Equal(installed, data) {
 				t.Fatal("unverified binary activated")
 			}
+			link := filepath.Join(cloud.home, ".local/fennec/bin/fennec-server")
+			oldLink := filepath.Join(cloud.home, ".local/fennec/bin/fennec-terminal")
 			checkLinks := func() {
 				t.Helper()
-				for _, name := range []string{"fennec-server", "fennec-terminal"} {
-					target, err := os.Readlink(filepath.Join(cloud.home, ".local/fennec/bin", name))
-					if activate && (err != nil || target != matches[0]) || !activate && !os.IsNotExist(err) {
-						t.Fatalf("%s activation=%t, target=%q, error=%v", name, activate, target, err)
-					}
+				target, err := os.Readlink(link)
+				if activate && (err != nil || target != matches[0]) || !activate && !os.IsNotExist(err) {
+					t.Fatalf("activation=%t, target=%q, error=%v", activate, target, err)
+				}
+				if _, err := os.Lstat(oldLink); !os.IsNotExist(err) {
+					t.Fatalf("unexpected old CLI entry: %v", err)
 				}
 			}
 			checkLinks()
@@ -136,7 +139,7 @@ done
 			}
 			if scenario == "download" {
 				os.Remove(filepath.Join(mock, "args"))
-				if err := os.Remove(filepath.Join(cloud.home, ".local/fennec/bin/fennec-terminal")); err != nil {
+				if err := os.Rename(link, oldLink); err != nil {
 					t.Fatal(err)
 				}
 				if err := InstallTerminalBinary(context.Background(), cloud.client, artifacts); err != nil {

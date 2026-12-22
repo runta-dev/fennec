@@ -6,13 +6,12 @@ import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 
-function publish(context, version, prerelease, args = [], { fen = false, tamperFen = false, tamperApp = false, terminal = false, legacy = false, tamperTerminal = false, omitTerminal = false } = {}) {
+function publish(context, version, prerelease, args = [], { fen = false, tamperFen = false, tamperApp = false, terminal = false, tamperTerminal = false, omitTerminal = false } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'fennec-r2-test-'));
   context.after(() => rmSync(dir, { recursive: true, force: true }));
   mkdirSync(join(dir, 'bin'));
   mkdirSync(join(dir, 'assets'));
   const files = [`Fennec-${version}-macos-arm64.dmg`, `Fennec-${version}-macos-arm64.zip`, 'provenance.json'];
-  if (legacy) files.push('fennec-terminal-linux-amd64.gz', 'fennec-terminal-linux-arm64.gz');
   if (terminal) files.push('fennec-server-linux-amd64.gz', 'fennec-server-linux-arm64.gz');
   const sums = files.map(name => {
     const data = `fixture for ${name}`;
@@ -92,15 +91,6 @@ test('Linux terminal artifacts and checksums precede the release pointer', conte
       assert.ok(command.includes('--content-type application/gzip'), command);
     }
   }
-});
-
-test('syncing a previous release preserves its original Linux artifact names', context => {
-  const { result, puts } = publish(context, '0.5.37', false, [], { legacy: true });
-  assert.equal(result.status, 0, result.stderr);
-  for (const arch of ['amd64', 'arm64']) {
-    assert.ok(puts.includes(`/fennec/v0.5.37/fennec-terminal-linux-${arch}.gz`));
-  }
-  assert.doesNotMatch(puts, /fennec-server-linux/);
 });
 
 test('a corrupted Linux artifact blocks all R2 publication', context => {

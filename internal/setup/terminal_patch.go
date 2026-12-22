@@ -76,15 +76,6 @@ func ApplyTerminalPatch(oldPath string, r io.Reader, w io.Writer) error {
 	return err
 }
 
-// The previous Mac installation may have cached the patch dictionary under its old name.
-func readTerminalCache(dir, arch string) ([]byte, error) {
-	data, err := os.ReadFile(filepath.Join(dir, "fennec-server-linux-"+arch))
-	if os.IsNotExist(err) {
-		return os.ReadFile(filepath.Join(dir, "fennec-terminal-linux-"+arch))
-	}
-	return data, err
-}
-
 // cachedTerminalBinary returns the cached binary for arch when its digest is
 // version.
 func cachedTerminalBinary(arch, version string) []byte {
@@ -92,7 +83,7 @@ func cachedTerminalBinary(arch, version string) []byte {
 	if dir == "" || !terminalVersionPattern.MatchString(version) {
 		return nil
 	}
-	data, err := readTerminalCache(dir, arch)
+	data, err := os.ReadFile(filepath.Join(dir, "fennec-server-linux-"+arch))
 	if err != nil {
 		return nil
 	}

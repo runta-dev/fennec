@@ -86,7 +86,7 @@ func installTerminalBinary(ctx context.Context, artifacts string, open func(cont
 	version := hex.EncodeToString(digest[:])
 	cachedVersion := ""
 	if directory := terminalCacheDir(); directory != "" {
-		if cached, err := readTerminalCache(directory, arch); err == nil {
+		if cached, err := os.ReadFile(filepath.Join(directory, "fennec-server-linux-"+arch)); err == nil {
 			cachedVersion = fmt.Sprintf("%x", sha256.Sum256(cached))
 		}
 	}
@@ -99,10 +99,8 @@ if [ -x "$bin" ] && printf '%%s  %%s\n' '%s' "$bin" | sha256sum -c - >/dev/null 
  printf 'already_installed\n'
 else
  rm -f "$bin" "$root"/.upload-*
- current=$(readlink "$HOME/.local/fennec/bin/fennec-server" 2>/dev/null || readlink "$HOME/.local/fennec/bin/fennec-terminal" 2>/dev/null || true)
- cached_dir="$HOME/.local/fennec/terminal/%s"
- cached="$cached_dir/fennec-server"
- [ -x "$cached" ] || cached="$cached_dir/fennec-terminal"
+ current=$(readlink "$HOME/.local/fennec/bin/fennec-server" 2>/dev/null || true)
+ cached="$HOME/.local/fennec/terminal/%s/fennec-server"
  if [ -x "$cached" ] && printf '%%s  %%s\n' '%s' "$cached" | sha256sum -c - >/dev/null 2>&1; then
   current="$cached"
  fi
@@ -148,11 +146,8 @@ fi
 	if old := cachedTerminalBinary(arch, current); old != nil && current != version {
 		if patch, err := EncodeTerminalPatch(old, data); err == nil && len(patch) < len(data)/2 {
 			mode = "patch"
-			decode := fmt.Sprintf(`previous_dir="$HOME/.local/fennec/terminal/%s"
-previous="$previous_dir/fennec-server"
-[ -x "$previous" ] || previous="$previous_dir/fennec-terminal"
-"$previous" apply-patch "$previous"`, current)
-			if _, err := run(installScript(decode), patch); err == nil {
+			previous := fmt.Sprintf(`"$HOME/.local/fennec/terminal/%s/fennec-server"`, current)
+			if _, err := run(installScript(previous+" apply-patch "+previous), patch); err == nil {
 				rememberTerminalBinary(arch, data)
 				return nil
 			}
@@ -184,22 +179,22 @@ func terminalDownloadCommand(version, arch string) string {
 	return fmt.Sprintf(`curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --connect-timeout 5 --max-time 30 --speed-limit 1024 --speed-time 5 'https://runfennec.com/download/fennec/v%s/fennec-server-linux-%s.gz' -o "$staged.gz" && gzip -dc "$staged.gz"`, version, arch)
 }
 
-// Older phones and existing agent hooks still invoke fennec-terminal.
-// Each link points directly to the verified build so older clients can
-// also recover its digest from the target directory.
+// Publish the verified build before retiring the old installer-owned link.
 const activateServerLinks = `bin_dir="$HOME/.local/fennec/bin"
 mkdir -p "$bin_dir"
 chmod 700 "$bin_dir"
-for name in fennec-server fennec-terminal; do
- if [ "$(readlink "$bin_dir/$name" 2>/dev/null || true)" != "$bin" ]; then
-  tmp_link="$bin_dir/.terminal-ready-$$"
-  rm -f "$tmp_link"
-  ln -s "$bin" "$tmp_link"
-  mv -f "$tmp_link" "$bin_dir/$name"
- fi
-done
+if [ "$(readlink "$bin_dir/fennec-server" 2>/dev/null || true)" != "$bin" ]; then
+ tmp_link="$bin_dir/.terminal-ready-$$"
+ rm -f "$tmp_link"
+ ln -s "$bin" "$tmp_link"
+ mv -f "$tmp_link" "$bin_dir/fennec-server"
+fi
 entry="$HOME/.local/bin/fennec-escalate"
 if [ ! -e "$entry" ] || [ -L "$entry" ]; then mkdir -p "$HOME/.local/bin"; ln -sfn "$bin_dir/fennec-server" "$entry"; fi
+legacy="$bin_dir/fennec-terminal"
+case "$(readlink "$legacy" 2>/dev/null || true)" in
+ "$HOME/.local/fennec/terminal/"*/fennec-server|"$HOME/.local/fennec/terminal/"*/fennec-terminal) unlink "$legacy" ;;
+esac
 `
 
 const installTemplate = `set -eu

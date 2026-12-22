@@ -71,7 +71,7 @@ func TestInstalledTerminalStartsExactPrewarmedBinary(t *testing.T) {
 func TestInstalledTerminalSwitchesLinkBeforeServe(t *testing.T) {
 	home, artifacts := t.TempDir(), t.TempDir()
 	data := []byte(`#!/bin/sh
-[ "$HOME/.local/fennec/bin/fennec-terminal" -ef "$0" ] || exit 1
+[ ! -L "$HOME/.local/fennec/bin/fennec-terminal" ] || exit 1
 printf 'link:%s' "$(readlink "$HOME/.local/fennec/bin/fennec-server")"
 `)
 	for _, arch := range []string{"amd64", "arm64"} {
@@ -81,7 +81,7 @@ printf 'link:%s' "$(readlink "$HOME/.local/fennec/bin/fennec-server")"
 	}
 	digest := fmt.Sprintf("%x", sha256.Sum256(data))
 	binary := filepath.Join(home, ".local/fennec/terminal", digest, "fennec-server")
-	previous := filepath.Join(home, ".local/fennec/terminal/previous/fennec-server")
+	previous := filepath.Join(home, ".local/fennec/terminal/previous/fennec-terminal")
 	link := filepath.Join(home, ".local/fennec/bin/fennec-server")
 	core := filepath.Join(home, ".local/bin/herdr-core")
 	for _, dir := range []string{filepath.Dir(binary), filepath.Dir(previous), filepath.Dir(link), filepath.Dir(core)} {
@@ -96,6 +96,9 @@ printf 'link:%s' "$(readlink "$HOME/.local/fennec/bin/fennec-server")"
 	}
 	// A prewarmed upgrade: the link still names the running version.
 	if err := os.Symlink(previous, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(previous, filepath.Join(home, ".local/fennec/bin/fennec-terminal")); err != nil {
 		t.Fatal(err)
 	}
 	script, err := InstalledTerminalCommand(artifacts, 11)

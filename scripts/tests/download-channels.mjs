@@ -162,7 +162,6 @@ test('download paths count against the meta, file, and cloud budgets', () => {
     'computer-use/v0.1.0/Computer-Use-0.1.0-full.zip.sha256': 'meta', 'fennec/v0.5.39/provenance.json': 'meta',
     'fennec/v0.5.39/Fennec-0.5.39-macos-arm64.dmg': 'file', 'fennec/v0.5.39/Fennec-0.5.39-macos-arm64.zip': 'file',
     'fen/v0.5.39/fen-0.5.39-linux-arm64.tar.gz': 'file',
-    'fennec/v0.5.38/fennec-terminal-linux-amd64.gz': 'cloud',
     'fennec/v0.5.39/fennec-server-linux-amd64.gz': 'cloud', 'fennec/v0.5.39/fennec-server-linux-arm64.gz': 'cloud',
   };
   for (const [path, budget] of Object.entries(cases)) assert.equal(downloadBudget(path.split('/')), budget, path);
@@ -279,7 +278,6 @@ test('github mode sends every download to the same file on GitHub without R2 or 
   const env = await guardEnv(850);
   const cases = {
     'fennec/v0.5.39/Fennec-0.5.39-macos-arm64.zip': 'https://github.com/runta-dev/fennec/releases/download/v0.5.39/Fennec-0.5.39-macos-arm64.zip',
-    'fennec/v0.5.38/fennec-terminal-linux-arm64.gz': 'https://github.com/runta-dev/fennec/releases/download/v0.5.38/fennec-terminal-linux-arm64.gz',
     'fennec/v0.5.39/fennec-server-linux-amd64.gz': 'https://github.com/runta-dev/fennec/releases/download/v0.5.39/fennec-server-linux-amd64.gz',
     'fen/v0.5.39/fen-0.5.39-SHA256SUMS': 'https://github.com/runta-dev/fennec/releases/download/v0.5.39/fen-0.5.39-SHA256SUMS',
     'computer-use/v0.1.0/Computer-Use-0.1.0.dmg': 'https://github.com/runta-dev/fennec/releases/download/fennec-cua-v0.1.0/Computer-Use-0.1.0.dmg',

@@ -14,10 +14,8 @@ import (
 	"strings"
 )
 
-// RemoteServer is a quoted shell word for clients that can connect before
-// the cloud computer has been upgraded. Select the executable before running
-// it so a failed operation is never replayed under the other name.
-const RemoteServer = `"$HOME/.local/fennec/bin/$(if [ -x "$HOME/.local/fennec/bin/fennec-server" ]; then echo fennec-server; else echo fennec-terminal; fi)"`
+// RemoteServer is the quoted path to the cloud CLI in remote shell commands.
+const RemoteServer = `"$HOME/.local/fennec/bin/fennec-server"`
 
 // ShellExport is the PATH assignment for POSIX shell scripts that run with
 // HOME set. It has the same order as Join. Fennec's directories come first

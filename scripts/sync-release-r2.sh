@@ -61,14 +61,9 @@ args=()
 for f in "${files[@]}"; do args+=(-p "$f"); done
 gh release download "$tag" -R "$repo" -D "$work" "${args[@]}"
 cd "$work"
-if [[ "$product" == fennec ]]; then
-  # Historical releases keep their original artifact names and checksums.
-  for name in fennec-server fennec-terminal; do
-    if grep -Eq "  $name-linux-(amd64|arm64)\.gz$" SHA256SUMS; then
-      files+=("$name-linux-amd64.gz" "$name-linux-arm64.gz")
-      gh release download "$tag" -R "$repo" -D "$work" --clobber -p "$name-linux-amd64.gz" -p "$name-linux-arm64.gz"
-    fi
-  done
+if [[ "$product" == fennec ]] && grep -Eq '  fennec-server-linux-(amd64|arm64)\.gz$' SHA256SUMS; then
+  files+=(fennec-server-linux-amd64.gz fennec-server-linux-arm64.gz)
+  gh release download "$tag" -R "$repo" -D "$work" --clobber -p fennec-server-linux-amd64.gz -p fennec-server-linux-arm64.gz
 fi
 for f in "${files[@]}"; do [[ -s "$f" ]] || { echo "Missing $f in $tag" >&2; exit 1; }; done
 # Every downloaded file SHA256SUMS lists must match it.

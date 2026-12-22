@@ -46,8 +46,7 @@ async function endpoint() {
 async function wakeBrowserEndpoint(): Promise<string> {
   const sock=join(home,".fen/computer/service.sock");
   try { const response=await fetch("http://computer.fennec/cdp",{unix:sock,signal:AbortSignal.timeout(20000)} as any); if(response.ok){const info:any=await response.json(); if(info?.ws_url)return info.ws_url;} } catch {}
-  const server=join(home,".local/fennec/bin/fennec-server");
-  const bin=existsSync(server)?server:join(home,".local/fennec/bin/fennec-terminal");
+  const bin=join(home,".local/fennec/bin/fennec-server");
   try { const proc=Bun.spawnSync([bin,"computer","cdp"],{stdout:"pipe",stderr:"ignore",timeout:25000}); if(proc.exitCode===0){const info=JSON.parse(new TextDecoder().decode(proc.stdout)); if(info?.ws_url)return info.ws_url;} } catch {}
   return "";
 }

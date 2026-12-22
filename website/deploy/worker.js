@@ -58,7 +58,7 @@ const PRODUCTS = {
 //   cloud  fennec-server-linux-*.gz from any other address, same as meta.
 export const DOWNLOAD_LIMITS = { meta: 3000, file: 300, cloud: 3000 };
 export const DOWNLOAD_PERIOD = 60;
-const CLOUD_BINARY = /^fennec-(?:server|terminal)-linux-(amd64|arm64)\.gz$/;
+const CLOUD_BINARY = /^fennec-server-linux-(amd64|arm64)\.gz$/;
 const SMALL_FILE = /(^|-)SHA256SUMS$|\.sha256$|\.json$/;
 
 // downloadBudget names the budget a /download/ request counts against.
