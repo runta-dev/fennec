@@ -77,7 +77,7 @@ func TestChatGPTPathFilterMovesThreadsIntoSessionDirectories(t *testing.T) {
 	if filepath.Dir(cloud) != filepath.Join(home, ".fen") {
 		t.Fatal("cwd not moved to a session directory", cloud)
 	}
-	checkDeviceNote(t, cloud, "- Mac starting directory \"/Users/developer/repos/mockuplabs\"\n")
+	checkDeviceNote(t, cloud, "- Mac starting directory `/Users/developer/repos/mockuplabs`\n")
 	var start map[string]any
 	want := map[string]any{"id": float64(1), "method": "thread/start", "params": map[string]any{"cwd": cloud, "model": "zai/glm-5.3"}}
 	if json.Unmarshal(message.payload, &start) != nil || !reflect.DeepEqual(start, want) {

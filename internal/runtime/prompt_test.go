@@ -70,7 +70,7 @@ func TestNewSessionOnlyAddsDeviceNote(t *testing.T) {
 						if !slices.Contains(args, "FENNEC_SESSION_DIR="+cwd) {
 							t.Fatal("missing session directory")
 						}
-						checkDeviceNote(t, cwd, "- Mac starting directory \"/Users/me/Project\"\n")
+						checkDeviceNote(t, cwd, "- Mac starting directory `/Users/me/Project`\n")
 						spawned = true
 						return json.Marshal(LocalTerminal{Address: "t1", State: "live"})
 					}

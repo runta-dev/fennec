@@ -20,7 +20,7 @@ func checkDeviceNote(t *testing.T, cwd, details string) {
 	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0600 {
 		t.Fatalf("unexpected AGENTS.md permissions %v (%v)", info, err)
 	}
-	want := fmt.Sprintf("# Fennec devices\n\n- Cloud directory %q\n", cwd) + details +
+	want := fmt.Sprintf("# Fennec devices\n\n- Cloud directory `%s`\n", cwd) + details +
 		"- Current configuration via `fennec-server context`\n"
 	if data, err := os.ReadFile(filepath.Join(cwd, "AGENTS.md")); err != nil || string(data) != want {
 		t.Fatalf("AGENTS.md = %q (%v), want %q", data, err, want)
@@ -40,9 +40,9 @@ func TestSessionDeviceNoteShowsOnlyConfiguredLocations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const details = "- Local Mac SSH alias \"desk-mac\" (also a worker)\n" +
-		"- Mac starting directory \"/Users/me/My Project\"\n" +
-		"- Worker SSH aliases \"linux\", \"builder\" (primary)\n"
+	const details = "- Local Mac SSH alias `desk-mac` (also a worker)\n" +
+		"- Mac starting directory `/Users/me/My Project`\n" +
+		"- Worker SSH aliases `linux`, `builder` (primary)\n"
 	checkDeviceNote(t, cwd, details)
 	filter := &chatgptPathFilter{home: home, device: req.Device, paths: map[string]string{}}
 	cloud, err := filter.sessionDirectory(req.LocalDirectory)
@@ -58,6 +58,19 @@ func TestSessionDeviceNoteShowsOnlyConfiguredLocations(t *testing.T) {
 	}
 	if _, err := os.Lstat(filepath.Join(cloud, "AGENTS.md")); !os.IsNotExist(err) {
 		t.Fatalf("recreated a deleted note: %v", err)
+	}
+}
+
+func TestSessionDeviceNoteKeepsPathsInOneCodeSpan(t *testing.T) {
+	home := t.TempDir()
+	req := LocalLaunch{ID: "green-hill", Agent: "codex", LocalDirectory: "/Users/me/\"project\" `a`/dir``"}
+	cwd, err := prepareSessionDirectory(home, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkDeviceNote(t, cwd, "- Mac starting directory ``` /Users/me/\"project\" `a`/dir`` ```\n")
+	if got := deviceNoteCode("/home/a\r\n- extra line"); got != "`/home/a\\r\\n- extra line`" {
+		t.Fatalf("path split the device note: %q", got)
 	}
 }
 

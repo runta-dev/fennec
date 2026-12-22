@@ -78,9 +78,9 @@ func sessionDeviceNote(home, cwd string, request LocalLaunch) string {
 	info := sessionContext{CloudDirectory: cwd, MacDirectory: request.LocalDirectory}
 	info.loadDevices(home, request.Device)
 	var note strings.Builder
-	fmt.Fprintf(&note, "# Fennec devices\n\n- Cloud directory %q\n", info.CloudDirectory)
+	fmt.Fprintf(&note, "# Fennec devices\n\n- Cloud directory %s\n", deviceNoteCode(info.CloudDirectory))
 	if info.MacAlias != "" {
-		fmt.Fprintf(&note, "- Local Mac SSH alias %q", info.MacAlias)
+		fmt.Fprintf(&note, "- Local Mac SSH alias %s", deviceNoteCode(info.MacAlias))
 		if info.MacAsWorker {
 			note.WriteString(" (also a worker)")
 		}
@@ -88,7 +88,7 @@ func sessionDeviceNote(home, cwd string, request LocalLaunch) string {
 	}
 	// Launches without a Mac project may use "/" as a placeholder.
 	if info.MacDirectory != "" && info.MacDirectory != "/" {
-		fmt.Fprintf(&note, "- Mac starting directory %q\n", info.MacDirectory)
+		fmt.Fprintf(&note, "- Mac starting directory %s\n", deviceNoteCode(info.MacDirectory))
 	}
 	if len(info.Workers) > 0 {
 		note.WriteString("- Worker SSH aliases ")
@@ -96,7 +96,7 @@ func sessionDeviceNote(home, cwd string, request LocalLaunch) string {
 			if i > 0 {
 				note.WriteString(", ")
 			}
-			fmt.Fprintf(&note, "%q", alias)
+			note.WriteString(deviceNoteCode(alias))
 			if alias == info.PrimaryWorker {
 				note.WriteString(" (primary)")
 			}
@@ -105,4 +105,25 @@ func sessionDeviceNote(home, cwd string, request LocalLaunch) string {
 	}
 	note.WriteString("- Current configuration via `fennec-server context`\n")
 	return note.String()
+}
+
+// Keep each value on one line. A Markdown code span needs a delimiter longer
+// than any run of backticks in the path, with padding to separate adjacent ticks.
+func deviceNoteCode(value string) string {
+	value = strings.ReplaceAll(value, "\r", `\r`)
+	value = strings.ReplaceAll(value, "\n", `\n`)
+	width, run := 1, 0
+	for _, r := range value {
+		if r == '`' {
+			run++
+			width = max(width, run+1)
+		} else {
+			run = 0
+		}
+	}
+	if width == 1 {
+		return "`" + value + "`"
+	}
+	fence := strings.Repeat("`", width)
+	return fence + " " + value + " " + fence
 }

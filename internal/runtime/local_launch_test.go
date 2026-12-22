@@ -52,7 +52,7 @@ func TestNativeLaunchPreservesIdentityAndContext(t *testing.T) {
 	if cloudCWD != filepath.Join(backend.Home, ".fen", request.ID) {
 		t.Fatal("wrong agent cwd", cloudCWD)
 	}
-	checkDeviceNote(t, cloudCWD, "- Mac starting directory \"/local/project with spaces\"\n")
+	checkDeviceNote(t, cloudCWD, "- Mac starting directory `/local/project with spaces`\n")
 	if _, err := os.Stat(filepath.Join(cloudCWD, ".fennec-local-context.json")); !os.IsNotExist(err) {
 		t.Fatal("unexpected separate agent context file", err)
 	}

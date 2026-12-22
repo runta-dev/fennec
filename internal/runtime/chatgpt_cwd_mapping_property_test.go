@@ -136,7 +136,7 @@ func TestPropertyChatGPTThreadsRunInNamedSessionDirectories(t *testing.T) {
 			if filepath.Dir(cloud) != filepath.Join(home, ".fen") || !sessionid.Memorable(filepath.Base(cloud)) {
 				t.Fatalf("step %d: %s runs in %q, not ~/.fen/<word>-<word>", step, mac, cloud)
 			}
-			checkDeviceNote(t, cloud, fmt.Sprintf("- Mac starting directory %q\n", mac))
+			checkDeviceNote(t, cloud, fmt.Sprintf("- Mac starting directory `%s`\n", mac))
 			for _, kept := range []string{cloud + "/sub", "relative/" + proptest.Word(r, 4)} {
 				if got := cwdOf(sender.toCloud([]byte(fmt.Sprintf(`{"id":1,"params":{"cwd":%q}}`, kept)))); got != kept {
 					t.Fatalf("step %d: cwd %q rewritten to %q", step, kept, got)
