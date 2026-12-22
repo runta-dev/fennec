@@ -32,7 +32,7 @@ func TestPropertySilentOnlineWorkersAreBusyNotOffline(t *testing.T) {
 			silentOnline = silentOnline || w.Online
 			workers = append(workers, w)
 		}
-		for _, w := range Rank(workers, "") {
+		for _, w := range Rank(workers) {
 			want := "offline"
 			if w.Online {
 				want = "busy"
@@ -44,9 +44,6 @@ func TestPropertySilentOnlineWorkersAreBusyNotOffline(t *testing.T) {
 		plan := Decide(cloudAt(13+uint64(r.Intn(3)), 20+float64(r.Intn(70))), PlatformLinux, workers, Need{Platform: PlatformAny})
 		if silentOnline && (plan.Destination != Deferred || plan.Reason != ReasonWorkersBusy) {
 			t.Fatalf("busy cloud with a silent online worker: %+v", plan)
-		}
-		if assigned := AssignThread(workers); (assigned.Alias != "") != silentOnline {
-			t.Fatalf("thread assigned to %q with silent online worker present=%v", assigned.Alias, silentOnline)
 		}
 	})
 }

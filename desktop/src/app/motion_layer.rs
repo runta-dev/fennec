@@ -1,26 +1,11 @@
-//! FEN-368: what moves while nobody touches the window (activity spinners,
-//! the channel's typing dots) is painted by this layer, not by the panes it
-//! sits over.
-//!
-//! The rail, the channel's message list and the project details pane are
-//! cached views (`panes.rs`): a frame reuses what they drew unless their
-//! state changed. An animation inside one would request a frame for that
-//! pane, and notifying a view marks it dirty, so the whole pane would be
-//! built, laid out and painted again 120 times a second. Instead a pane
-//! draws an empty slot of the right size where a spinner or the dots go,
-//! and the slot reports its place when the pane is laid out. This layer, an
-//! uncached view painted right after the panes (under menus and dialogs),
-//! paints the moving part into each slot and asks for the next frame. Such
-//! a frame renders only the window's own view and this layer; the panes are
-//! replayed.
+//! Render spinners and loading indicators independently of the cached session window.
 //!
 //! FEN-398: skeletons' veils (`skeleton.rs`) are painted here too, but they
 //! ask for their next frame on a ~30 fps timer, not every display frame.
 //!
 //! FEN-392: the window's own view is cached too (`root.rs`): with no menu
 //! or dialog open, this layer is a child of the root, beside the window, so
-//! a frame of it renders nothing but the layer. The window's own spinners
-//! (the session tab row) use slots as well (`PaneId::Window`). The layer
+//! a frame of it renders nothing but the layer. The layer
 //! asks for at most 30 frames a second (a timer, not the display's 120 Hz),
 //! and pauses while the window isn't visible at all (hidden, minimized,
 //! fully occluded, or in a hidden Space), while continuing to animate when
@@ -36,34 +21,17 @@ use gpui_base::input::native_caret::{self, Caret};
 use gpui::{fill, ContentMask, Hsla, TransformationMatrix, WeakEntity};
 use std::cell::RefCell;
 
-/// Which cached pane a slot belongs to.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum PaneId {
-    Rail,
-    Channel,
-    List,
-    /// The window's own view (`FennecWindow::render`), cached by the root.
-    Window,
-}
-
 /// FEN-392: frames of the layer while something moves: 30 a second.
 const FRAME: std::time::Duration = std::time::Duration::from_millis(33);
 
 #[derive(Clone, Copy)]
 enum Kind {
     Spinner(Hsla),
-    /// Painted by its function; the bool: it is the channel's typing dots,
-    /// which macOS draws natively (FEN-392).
-    Painted(fn(Bounds<Pixels>, &mut Window), bool),
-    /// FEN-384: the channel's waiting fox: its paint (whether it wants the
-    /// next frame) and whether it can be seen at all.
-    Mascot(fn(Bounds<Pixels>, &mut Window) -> bool, fn() -> bool),
     /// FEN-398: a skeleton's veil: the surface colour and corner radius.
     Veil(Hsla, f32),
 }
 
 struct Slot {
-    pane: PaneId,
     kind: Kind,
     bounds: Bounds<Pixels>,
     mask: ContentMask<Pixels>,
@@ -72,13 +40,7 @@ struct Slot {
 #[derive(Default)]
 struct Slots {
     slots: Vec<Slot>,
-    occluded: Option<std::rc::Rc<std::cell::Cell<bool>>>,
-    /// The panes the window drew this frame: a pane left out (another
-    /// route, the details pane closed) keeps its slots until it draws
-    /// again, but they aren't painted.
-    present: Vec<PaneId>,
-    /// The pane being built now, which the slots made meanwhile belong to.
-    building: Option<PaneId>,
+    building: bool,
     /// FEN-392: when the next frame is asked for, if it is.
     tick: Option<std::time::Instant>,
     /// The root draws the layer, beside the window's view (`root.rs`).
@@ -98,33 +60,14 @@ pub(crate) fn handle() -> Option<WeakEntity<MotionLayer>> {
     LAYER.with(|l| l.borrow().clone())
 }
 
-/// The window starts a frame: no pane is drawn yet.
-pub(crate) fn begin_frame() {
-    SLOTS.with(|s| s.borrow_mut().present.clear());
-}
-
-pub(crate) fn set_occluded(occluded: Option<std::rc::Rc<std::cell::Cell<bool>>>) {
-    SLOTS.with(|slots| slots.borrow_mut().occluded = occluded);
-}
-
-/// The window draws `pane` this frame.
-pub(crate) fn present(pane: PaneId) {
+/// The window reports fresh animation slots on each layout.
+pub(crate) fn building(active: bool) {
     SLOTS.with(|s| {
         let mut s = s.borrow_mut();
-        if !s.present.contains(&pane) {
-            s.present.push(pane);
+        if active {
+            s.slots.clear();
         }
-    });
-}
-
-/// `pane` is built again: its old slots go, the new build lays out its own.
-pub(crate) fn building(pane: Option<PaneId>) {
-    SLOTS.with(|s| {
-        let mut s = s.borrow_mut();
-        if let Some(pane) = pane {
-            s.slots.retain(|slot| slot.pane != pane);
-        }
-        s.building = pane;
+        s.building = active;
     });
 }
 
@@ -140,16 +83,16 @@ pub(crate) fn at_root() -> bool {
 /// A slot of `size` the layer paints `kind` into. Outside a cached pane it
 /// is drawn in place (`fallback`), as before.
 fn slot(size: Size<Pixels>, kind: Kind, fallback: impl FnOnce() -> AnyElement) -> AnyElement {
-    let Some(pane) = SLOTS.with(|s| s.borrow().building) else { return fallback() };
-    slot_canvas(pane, kind).w(size.width).h(size.height).flex_none().into_any_element()
+    if !SLOTS.with(|s| s.borrow().building) { return fallback() };
+    slot_canvas(kind).w(size.width).h(size.height).flex_none().into_any_element()
 }
 
 /// An empty element that, once laid out, hands its place to the layer.
-fn slot_canvas(pane: PaneId, kind: Kind) -> impl Styled + IntoElement {
+fn slot_canvas(kind: Kind) -> impl Styled + IntoElement {
     canvas(
         move |bounds, window, _| {
             let mask = window.content_mask();
-            SLOTS.with(|s| s.borrow_mut().slots.push(Slot { pane, kind, bounds, mask }));
+            SLOTS.with(|s| s.borrow_mut().slots.push(Slot { kind, bounds, mask }));
         },
         |_, _, _, _| {},
     )
@@ -158,10 +101,10 @@ fn slot_canvas(pane: PaneId, kind: Kind) -> impl Styled + IntoElement {
 /// FEN-398: a skeleton's veil over the whole of its parent (`skeleton::pulse`),
 /// painted by the layer in a cached pane, in place elsewhere.
 pub(crate) fn veil(surface: Hsla, radius: f32) -> AnyElement {
-    let Some(pane) = SLOTS.with(|s| s.borrow().building) else {
+    if !SLOTS.with(|s| s.borrow().building) {
         return super::skeleton::veil_in_place(surface, radius);
     };
-    slot_canvas(pane, Kind::Veil(surface, radius)).absolute().inset_0().into_any_element()
+    slot_canvas(Kind::Veil(surface, radius)).absolute().inset_0().into_any_element()
 }
 
 /// `ui::activity_spinner`, for a cached pane.
@@ -170,29 +113,6 @@ pub(crate) fn spinner(id: impl Into<ElementId>) -> AnyElement {
     slot(size(px(ui::SPINNER_SIZE), px(ui::SPINNER_SIZE)), Kind::Spinner(c("working")), move || {
         ui::activity_spinner(id)
     })
-}
-
-/// FEN-372's typing dots (`bubbles::typing_dots`): painted by `paint` on every frame,
-/// or drawn natively on macOS (`native_motion.rs`).
-pub(crate) fn typing_dots(
-    size: Size<Pixels>,
-    paint: fn(Bounds<Pixels>, &mut Window),
-    fallback: impl FnOnce() -> AnyElement,
-) -> AnyElement {
-    slot(size, Kind::Painted(paint, true), fallback)
-}
-
-/// FEN-384: the channel's waiting fox (`main_channel/waiting.rs`), painted
-/// by `paint` on the layer's frames while it says it moves; `shown` is
-/// false once it has faded out, so it then holds back nothing (macOS's
-/// native spinners). Outside a cached pane, `fallback` is drawn in place.
-pub(crate) fn mascot(
-    size: Size<Pixels>,
-    paint: fn(Bounds<Pixels>, &mut Window) -> bool,
-    shown: fn() -> bool,
-    fallback: impl FnOnce() -> AnyElement,
-) -> AnyElement {
-    slot(size, Kind::Mascot(paint, shown), fallback)
 }
 
 /// The layer itself: an empty view whose paint draws the slots.
@@ -221,11 +141,6 @@ fn in_viewport(bounds: Bounds<Pixels>, mask: Bounds<Pixels>) -> bool {
 }
 
 fn paint(layer: &WeakEntity<MotionLayer>, window: &mut Window, cx: &mut App) {
-    if SLOTS.with(|slots| slots.borrow().occluded.as_ref().is_some_and(|covered| covered.get())) {
-        #[cfg(target_os = "macos")]
-        super::native_motion::clear();
-        return;
-    }
     // FEN-634: keep animating whenever the window is visible (even when
     // unfocused); pause only when minimized, fully occluded or hidden.
     let visible = window.is_visible() || crate::shot::background();
@@ -235,11 +150,10 @@ fn paint(layer: &WeakEntity<MotionLayer>, window: &mut Window, cx: &mut App) {
     // natively and this layer asks for no frames at all.
     #[cfg(target_os = "macos")]
     if at_root() {
-        if let Some(mut items) = native_items() {
-            items.extend(caret_items(&carets));
-            if super::native_motion::sync(window, &items, visible, still) {
-                return;
-            }
+        let mut items = native_items();
+        items.extend(caret_items(&carets));
+        if super::native_motion::sync(window, &items, visible, still) {
+            return;
         }
     }
     #[cfg(target_os = "macos")]
@@ -251,13 +165,9 @@ fn paint(layer: &WeakEntity<MotionLayer>, window: &mut Window, cx: &mut App) {
         for slot in s
             .slots
             .iter()
-            .filter(|slot| s.present.contains(&slot.pane) && in_viewport(slot.bounds, slot.mask.bounds))
+            .filter(|slot| in_viewport(slot.bounds, slot.mask.bounds))
         {
-            // A still spinner (Reduce motion) needs no frames; the typing
-            // dots pulse their opacity even then (FEN-372).
-            // The waiting fox says itself (FEN-384: still with Reduce motion).
-            moving |= !still && !matches!(slot.kind, Kind::Mascot(..))
-                || matches!(slot.kind, Kind::Painted(..));
+            moving |= !still;
             window.with_content_mask(Some(slot.mask.clone()), |window| match slot.kind {
                 Kind::Spinner(color) => {
                     let turn = if still { 0.0 } else { ui::spinner_phase() };
@@ -275,8 +185,6 @@ fn paint(layer: &WeakEntity<MotionLayer>, window: &mut Window, cx: &mut App) {
                         cx,
                     );
                 }
-                Kind::Painted(paint, _) => paint(slot.bounds, window),
-                Kind::Mascot(paint, _) => moving |= paint(slot.bounds, window),
                 Kind::Veil(color, radius) => {
                     veiled = true;
                     crate::bench::cause("skeleton");
@@ -392,23 +300,17 @@ fn frame_in(layer: &WeakEntity<MotionLayer>, after: std::time::Duration, cx: &mu
     .detach();
 }
 
-/// The present slots as native layers, or None when one can't be (a
-/// painted slot other than the typing dots).
 #[cfg(target_os = "macos")]
-fn native_items() -> Option<Vec<super::native_motion::Item>> {
+fn native_items() -> Vec<super::native_motion::Item> {
     use super::native_motion::{Item, Look};
     SLOTS.with(|s| {
         let s = s.borrow();
         s.slots
             .iter()
-            .filter(|slot| s.present.contains(&slot.pane) && in_viewport(slot.bounds, slot.mask.bounds))
-            // FEN-384: a waiting fox that has faded out is nothing to draw.
-            .filter(|slot| !matches!(slot.kind, Kind::Mascot(_, shown) if !shown()))
+            .filter(|slot| in_viewport(slot.bounds, slot.mask.bounds))
             .map(|slot| {
                 let look = match slot.kind {
                     Kind::Spinner(color) => Look::Spinner { color, phase: ui::spinner_phase() as f64, period: 0.9 },
-                    // FEN-384: the layer draws the waiting fox itself.
-                    Kind::Painted(..) | Kind::Mascot(..) => return None,
                     Kind::Veil(color, radius) => Look::Veil {
                         color,
                         radius: radius as f64,
@@ -417,7 +319,7 @@ fn native_items() -> Option<Vec<super::native_motion::Item>> {
                         clock: super::skeleton::veil_clock(),
                     },
                 };
-                Some(Item { look, bounds: slot.bounds, mask: slot.mask.bounds })
+                Item { look, bounds: slot.bounds, mask: slot.mask.bounds }
             })
             .collect()
     })

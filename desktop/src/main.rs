@@ -204,9 +204,6 @@ fn main() {
         .with_assets(ui::Assets)
         .run(move |cx| {
             gpui_base::init(cx);
-            if !preview::active() {
-                sound::prewarm();
-            }
             settings::load_bundled_fonts(cx);
             keys::install_user(cx);
             let system_dark = matches!(

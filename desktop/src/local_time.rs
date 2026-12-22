@@ -1,10 +1,6 @@
-//! Board times in the user's own time zone (THI-119).
-//!
-//! The board stores RFC 3339 times in UTC (`2026-11-25T07:30:57.553Z`).
-//! Everything the desktop shows goes through here so a user in Singapore
-//! sees 15:30, not 07:30. A string that doesn't parse is shown as is.
+//! Format RFC 3339 timestamps in the local time zone.
 
-use chrono::{DateTime, Datelike, Local, TimeZone};
+use chrono::{DateTime, Local, TimeZone};
 
 fn parse<Tz: TimeZone>(at: &str, tz: &Tz) -> Option<DateTime<Tz>> {
     DateTime::parse_from_rfc3339(at).ok().map(|t| t.with_timezone(tz))
@@ -17,46 +13,7 @@ where
     parse(at, tz).map_or_else(|| at.to_owned(), |t| t.format(fmt).to_string())
 }
 
-/// FEN-983: a short date ("Nov 6" in English, numeric month-day in zh-CN) in the app's language.
-pub fn month_day<D: Datelike>(d: &D) -> String {
-    month_day_in(d, crate::i18n::language())
-}
-
-fn month_day_in<D: Datelike>(d: &D, language: &str) -> String {
-    if language == "zh-CN" {
-        format!("{}\u{6708}{}\u{65e5}", d.month(), d.day())
-    } else {
-        format!("{} {}", MONTHS[d.month0() as usize], d.day())
-    }
-}
-
-/// FEN-1135: a day heading for the Activities timeline in the app's language:
-/// "Mon Dec 7" in English, localized month-day + weekday in zh-CN. Days outside `this_year`
-/// carry the year ("Mon Dec 7, 2025", or year-month-day + weekday in zh-CN).
-pub fn day_heading<D: Datelike>(d: &D, this_year: i32) -> String {
-    day_heading_in(d, this_year, crate::i18n::language())
-}
-
-fn day_heading_in<D: Datelike>(d: &D, this_year: i32, language: &str) -> String {
-    let weekday = d.weekday().num_days_from_monday() as usize;
-    let other_year = d.year() != this_year;
-    if language == "zh-CN" {
-        let year = if other_year { format!("{}\u{5e74}", d.year()) } else { String::new() };
-        format!("{year}{} {}", month_day_in(d, language), WEEKDAYS_ZH[weekday])
-    } else {
-        let year = if other_year { format!(", {}", d.year()) } else { String::new() };
-        format!("{} {}{year}", WEEKDAYS[weekday], month_day_in(d, language))
-    }
-}
-
-const WEEKDAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-const WEEKDAYS_ZH: [&str; 7] = [
-    "\u{5468}\u{4e00}", "\u{5468}\u{4e8c}", "\u{5468}\u{4e09}", "\u{5468}\u{56db}",
-    "\u{5468}\u{4e94}", "\u{5468}\u{516d}", "\u{5468}\u{65e5}",
-];
-const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
-/// `YYYY-MM-DD HH:MM`, for a knowledge entry.
+/// Local reset time for a subscription limit.
 pub fn stamp(at: &str) -> String {
     format_in(at, &Local, "%Y-%m-%d %H:%M")
 }
@@ -64,54 +21,6 @@ pub fn stamp(at: &str) -> String {
 /// `YYYY-MM-DD`, the local date.
 pub fn day(at: &str) -> String {
     format_in(at, &Local, "%Y-%m-%d")
-}
-
-/// FEN-300: in the main channel, a time shows between two messages this many
-/// minutes apart (or on different days), like a chat app, not on each one.
-const CHAT_GAP_MINUTES: i64 = 10;
-
-/// Whether a time goes between a message sent at `prev` and the next at `at`.
-pub fn chat_gap(prev: &str, at: &str) -> bool {
-    chat_gap_in(prev, at, &Local)
-}
-
-fn chat_gap_in<Tz: TimeZone>(prev: &str, at: &str, tz: &Tz) -> bool {
-    match (parse(prev, tz), parse(at, tz)) {
-        (Some(a), Some(b)) => {
-            a.date_naive() != b.date_naive() || (b - a).num_minutes().abs() >= CHAT_GAP_MINUTES
-        }
-        _ => false,
-    }
-}
-
-/// The time between messages: "Today 7:31 PM", "Yesterday 7:31 PM", the
-/// weekday within the last week, the date before that (with the year when
-/// it isn't this year). Chinese uses the 24-hour clock.
-pub fn chat_divider(at: &str) -> String {
-    chat_divider_in(at, &Local::now(), crate::i18n::language())
-}
-
-fn chat_divider_in<Tz: TimeZone>(at: &str, now: &DateTime<Tz>, language: &str) -> String
-where
-    Tz::Offset: std::fmt::Display,
-{
-    let Some(t) = parse(at, &now.timezone()) else { return at.to_owned() };
-    let text = |key: &str| crate::i18n::text_in(key, language);
-    let time = if language == "zh-CN" { t.format("%H:%M") } else { t.format("%-I:%M %p") }.to_string();
-    let line = match (now.date_naive() - t.date_naive()).num_days() {
-        // A clock a little ahead of this one still reads as today.
-        ..=0 => text("chat_today"),
-        1 => text("chat_yesterday"),
-        2..=6 => text("chat_weekday")
-            .replace("{weekday}", &text(&format!("weekday_{}", t.weekday().number_from_monday()))),
-        _ if t.year() == now.year() => text("chat_date"),
-        _ => text("chat_date_year"),
-    };
-    line.replace("{month}", &t.format("%b").to_string())
-        .replace("{m}", &t.month().to_string())
-        .replace("{day}", &t.day().to_string())
-        .replace("{year}", &t.year().to_string())
-        .replace("{time}", &time)
 }
 
 #[cfg(test)]
@@ -140,46 +49,5 @@ mod tests {
     fn leaves_unparseable_text_alone() {
         assert_eq!(format_in("", &sgt(), "%H:%M"), "");
         assert_eq!(format_in("yesterday", &sgt(), "%H:%M"), "yesterday");
-    }
-
-    #[test]
-    fn chat_times_show_between_messages_far_apart() {
-        let tz = sgt();
-        assert!(!chat_gap_in("2026-11-25T07:30:00Z", "2026-11-25T07:39:59Z", &tz));
-        assert!(chat_gap_in("2026-11-25T07:30:00Z", "2026-11-25T07:40:00Z", &tz));
-        // Two minutes apart, but across local midnight (16:00Z is 00:00 SGT).
-        assert!(chat_gap_in("2026-11-25T15:59:00Z", "2026-11-25T16:01:00Z", &tz));
-        assert!(!chat_gap_in("", "2026-11-25T16:01:00Z", &tz));
-    }
-
-    #[test]
-    fn chat_dividers_read_like_a_chat_app() {
-        let now = sgt().with_ymd_and_hms(2026, 12, 1, 9, 0, 0).unwrap();
-        let at = |s| chat_divider_in(s, &now, "en-US");
-        assert_eq!(at("2026-12-01T00:05:00Z"), "Today 8:05 AM");
-        assert_eq!(at("2026-11-30T11:31:00Z"), "Yesterday 7:31 PM");
-        assert_eq!(at("2026-11-27T11:31:00Z"), "Friday 7:31 PM");
-        assert_eq!(at("2026-11-20T11:31:00Z"), "Nov 20 7:31 PM");
-        assert_eq!(at("2025-11-20T11:31:00Z"), "Nov 20, 2025 7:31 PM");
-        assert_eq!(chat_divider_in("2026-11-30T11:31:00Z", &now, "zh-CN"), "\u{6628}\u{5929} 19:31");
-        assert_eq!(chat_divider_in("2025-11-20T11:31:00Z", &now, "zh-CN"), "2025\u{5e74}11\u{6708}20\u{65e5} 19:31");
-        assert_eq!(at("soon"), "soon");
-    }
-
-    #[test]
-    fn short_dates_follow_the_apps_language() {
-        let d = chrono::NaiveDate::from_ymd_opt(2026, 11, 6).unwrap();
-        assert_eq!(month_day_in(&d, "en-US"), "Nov 6");
-        assert_eq!(month_day_in(&d, "zh-CN"), "11\u{6708}6\u{65e5}");
-    }
-
-    #[test]
-    fn day_headings_name_the_weekday_and_add_other_years() {
-        let d = chrono::NaiveDate::from_ymd_opt(2026, 12, 7).unwrap();
-        assert_eq!(day_heading_in(&d, 2026, "en-US"), "Mon Dec 7");
-        assert_eq!(day_heading_in(&d, 2026, "zh-CN"), "12\u{6708}7\u{65e5} \u{5468}\u{4e00}");
-        let old = chrono::NaiveDate::from_ymd_opt(2025, 12, 7).unwrap();
-        assert_eq!(day_heading_in(&old, 2026, "en-US"), "Sun Dec 7, 2025");
-        assert_eq!(day_heading_in(&old, 2026, "zh-CN"), "2025\u{5e74}12\u{6708}7\u{65e5} \u{5468}\u{65e5}");
     }
 }

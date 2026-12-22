@@ -10,10 +10,6 @@ impl Root {
     pub(crate) fn new(app: Entity<FennecWindow>) -> Self {
         Root { app }
     }
-
-    pub(crate) fn app(&self) -> &Entity<FennecWindow> {
-        &self.app
-    }
 }
 
 impl Render for Root {

@@ -96,13 +96,8 @@ pub(crate) struct Swap {
     /// What the current value looks like at rest (live: listeners, motion
     /// layer slots).
     steady: Option<AnyElement>,
-    /// A plain copy of a value (no listeners, no motion layer slots: a
-    /// spinner in place): the old value fading out, and the new one fading
-    /// in when `enter_ghost`.
+    /// A static copy of the old value for the crossfade.
     ghost: Rc<dyn Fn(&str) -> AnyElement>,
-    enter_ghost: bool,
-    /// The old value keeps to the right edge (a badge at a row's end).
-    end: bool,
     motion: SwapMotion,
     root: Option<Div>,
 }
@@ -119,33 +114,12 @@ pub(crate) fn swap(
         value: value.into(),
         steady: Some(steady.into_any_element()),
         ghost: Rc::new(ghost),
-        enter_ghost: false,
-        end: false,
         motion: TEXT,
         root: Some(div().relative().flex().flex_col()),
     }
 }
 
-/// A line of text: `style` dresses the text box (size, colour, truncation).
-pub(crate) fn swap_text(id: impl Into<SharedString>, text: impl Into<SharedString>, style: fn(Div) -> Div) -> Swap {
-    let text = text.into();
-    swap(id, text.clone(), style(div()).child(text), move |s| style(div()).child(SharedString::from(s.to_owned())).into_any_element())
-}
-
 impl Swap {
-    /// The new value fades in as its ghost, not as `steady` (`steady`
-    /// holds something that can't fade, like a native spinner).
-    pub(crate) fn enter_ghost(mut self) -> Self {
-        self.enter_ghost = true;
-        self
-    }
-
-    /// The old value keeps to the right edge while it fades.
-    pub(crate) fn end(mut self) -> Self {
-        self.end = true;
-        self
-    }
-
     pub(crate) fn motion(mut self, motion: SwapMotion) -> Self {
         self.motion = motion;
         self
@@ -251,9 +225,9 @@ impl Element for Swap {
                     window.request_animation_frame();
                 }
                 let (old_opacity, new_opacity, below) = motion().at(elapsed);
-                let entering = if self.enter_ghost { (self.ghost)(&value) } else { steady };
+                let entering = steady;
                 let leaving = div().absolute().top_0().opacity(old_opacity).child((self.ghost)(&old));
-                let leaving = if self.end { leaving.right_0() } else { leaving.left_0().right_0() };
+                let leaving = leaving.left_0().right_0();
                 // Keep `entering` at child index 0 (matching the `None` branch)
                 // so GPUI preserves stateful children like `ScrollHandle` across
                 // the end of the reveal crossfade (FEN-584).

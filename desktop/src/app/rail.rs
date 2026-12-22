@@ -353,12 +353,7 @@ impl FennecWindow {
             .filter(|p| !p.is_empty())
             .map(String::as_str)
             .unwrap_or(&s.directory);
-        let label = sessions::directory_label(path);
-        let title = match sessions::agent_title(s) {
-            Some(title) => title.to_owned(),
-            None if label.is_empty() => s.name.clone(),
-            None => label,
-        };
+        let title = sessions::session_title(s, path);
         let icon = match sessions::agent_icon(&s.agent) {
             Some(_) => RowIcon::Agent(s.agent.clone()),
             None => RowIcon::Program,

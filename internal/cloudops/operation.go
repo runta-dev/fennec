@@ -1,7 +1,5 @@
-// Package cloudops routes the operations the Mac sends to the cloud computer
-// over the resident channel to the package that owns each one: sessions to
-// runtime, preparation and accounts to setup, the Mac link to localssh, and
-// threads to the thread scheduler. runtime itself only runs sessions (FEN-81).
+// Package cloudops routes session, setup, subscription and connectivity
+// operations over the resident channel.
 package cloudops
 
 import (

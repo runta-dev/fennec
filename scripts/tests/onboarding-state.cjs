@@ -235,7 +235,7 @@ console.log('PASS full-screen sign-in splash and inline post-sign-in setup hando
   console.log('PASS onboarding stays hidden for signed-in users outside first-time setup');
 }
 
-// 7. Billing-restricted onboarding and Desktop credit_notice open the Runta
+// 7. Billing-restricted onboarding opens the Runta
 // dashboard plans/billing pages in the browser instead of the in-app plan view.
 {
   const sent = [];
@@ -269,10 +269,5 @@ console.log('PASS full-screen sign-in splash and inline post-sign-in setup hando
   localNodes['#onboarding-action-btn'].onclick();
   assert.equal(plansOpened, 0, 'onboarding active-plan action avoids in-app plan view');
   assert.equal(sent.pop(), 'open-billing', 'onboarding active-plan user opens <dashboard>/billing');
-  const mainChannel = fs.readFileSync('desktop/src/app/main_channel.rs', 'utf8');
-  const creditNotice = mainChannel.slice(mainChannel.indexOf('fn credit_notice('), mainChannel.indexOf('fn archived_project_bar('));
-  assert.ok(creditNotice.includes('"/usage?view=plans"') && creditNotice.includes('cx.open_url(&plans_url)'), 'Desktop credit_notice opens <dashboard>/usage?view=plans in browser');
-  assert.ok(creditNotice.includes('"/billing"') && creditNotice.includes('cx.open_url(&billing_url)'), 'Desktop credit_notice keeps opening <dashboard>/billing for add credits');
-  assert.ok(!creditNotice.includes('billing-plans'), 'Desktop credit_notice no longer opens in-app billing-plans');
-  console.log('PASS onboarding and Desktop credit_notice open Runta dashboard plans/billing in browser');
+  console.log('PASS onboarding opens Runta dashboard plans/billing in browser');
 }

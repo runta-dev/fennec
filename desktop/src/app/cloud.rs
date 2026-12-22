@@ -730,7 +730,6 @@ mod attach_error_tests {
             directory: String::new(),
             internal: false,
             state: crate::sessions::State::Idle,
-            activity: String::new(),
             since_ms: 0,
             runtime_id: "rt_legacy".into(),
         };

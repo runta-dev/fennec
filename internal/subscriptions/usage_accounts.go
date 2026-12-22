@@ -1,7 +1,6 @@
 package subscriptions
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -10,18 +9,9 @@ import (
 	"sort"
 	"strings"
 	"sync"
-	"time"
 
 	"fennec/internal/filewatch"
 )
-
-// FEN-472 (#839): an account added or removed in Magpie shows in Usages in
-// seconds. The Mac's stores reach this computer's Magpie (~/.config/magpie)
-// on every change (cli/magpie_credential_sync.go); here the set of accounts
-// in them is watched (inotify, no timer while nothing changes), and a change
-// of the set makes the next usage read ask Magpie to read every account
-// again rather than answer from its minute-old copy, and wakes the clients
-// waiting on it (GET /v1/usage/wait/{stamp}).
 
 // accountSet is the accounts in Magpie's stores as one stamp: the agent and
 // id of each signed-in account and each plugin sign-in's key. Magpie
@@ -34,9 +24,6 @@ type accountSet struct {
 	sig   string // the files' signatures the stamp was taken at
 	key   string
 	names []string // what key is of (accountNames)
-
-	watch sync.Once
-	gen   chan struct{} // closed when the stamp changes
 }
 
 func magpieAccounts() *accountSet {
@@ -48,12 +35,12 @@ func magpieAccounts() *accountSet {
 	return newAccountSet(filepath.Join(dir, "logins.json"), filepath.Join(dir, "plugin-auth.json"), filepath.Join(dir, "providers.json"))
 }
 
-// newAccountSet watches the stores; providers is optional ("" in tests that
+// newAccountSet tracks the stores; providers is optional ("" in tests that
 // don't need it): which providers are switched off (#866: Devin switched on).
 func newAccountSet(logins, plugins string, providers ...string) *accountSet {
 	paths := []string{logins, plugins}
 	paths = append(paths, providers...)
-	return &accountSet{paths: paths, gen: make(chan struct{})}
+	return &accountSet{paths: paths}
 }
 
 // stamp is the accounts' stamp now. Reading the stores happens only when
@@ -84,19 +71,6 @@ func (a *accountSet) stampNames() (string, []string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return key, a.names
-}
-
-// bump wakes the waiters as a change of the stamp does: a reading the
-// reader took again of the same accounts (FEN-472 #929).
-func (a *accountSet) bump() {
-	if a == nil {
-		return
-	}
-	a.changed() // the watch, so gen is the one waiters hold
-	a.mu.Lock()
-	close(a.gen)
-	a.gen = make(chan struct{})
-	a.mu.Unlock()
 }
 
 // newProviders are the Magpie providers that gained an account or were
@@ -208,28 +182,4 @@ func namesKey(names []string) string {
 		sum.Write([]byte(n + "\n"))
 	}
 	return hex.EncodeToString(sum.Sum(nil))[:16]
-}
-
-// changed is closed when the stamp next changes. The watch starts with the
-// first caller and lives as long as the process; it sleeps in the kernel
-// (a stat of the two files a minute is its safety net).
-func (a *accountSet) changed() <-chan struct{} {
-	a.watch.Do(func() {
-		events := filewatch.Watch(context.Background(), a.paths, time.Minute)
-		last := a.stamp()
-		go func() {
-			for range events {
-				if now := a.stamp(); now != last {
-					last = now
-					a.mu.Lock()
-					close(a.gen)
-					a.gen = make(chan struct{})
-					a.mu.Unlock()
-				}
-			}
-		}()
-	})
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return a.gen
 }

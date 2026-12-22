@@ -25,8 +25,6 @@ pub struct Session {
     /// (`fennec.login`) or a run nobody is at (`fennec.background`, FEN-773).
     pub internal: bool,
     pub state: State,
-    /// What the agent says it is doing now (herdr-core's `status.msg`).
-    pub activity: String,
     /// When the status last changed, in ms since the epoch.
     pub since_ms: u64,
     /// Authoritative runtime identity this session came from.
@@ -70,11 +68,11 @@ fn is_desktop_shell(s: &Session) -> bool {
 /// The row title of a session: a cloud agent's own
 /// title (FEN-1125), else its working directory's name, else its session
 /// name (FEN-749).
-pub fn other_session_title(session: &Session) -> String {
+pub fn session_title(session: &Session, path: &str) -> String {
     if let Some(title) = agent_title(session) {
         return title.to_owned();
     }
-    let label = directory_label(&session.directory);
+    let label = directory_label(path);
     if label.is_empty() {
         session.name.clone()
     } else {
@@ -186,13 +184,6 @@ pub fn from_terminals(terminals: &[Value]) -> Vec<Session> {
                     .iter()
                     .any(|k| labels[*k].as_str().is_some_and(|v| !v.is_empty())),
                 state,
-                activity: t["status"]["msg"]
-                    .as_str()
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                    .or_else(|| background_working(t))
-                    .unwrap_or_default()
-                    .to_owned(),
                 since_ms: t["status_ms"]
                     .as_u64()
                     .or_else(|| t["created_ms"].as_u64())
@@ -364,7 +355,6 @@ mod activity_tests {
         t["records"] = json!({"bnye50fsb": {"app": "claude-code", "state": "working", "title": "Wait for THI-150"}});
         let s = &from_terminals(&[t.clone()])[0];
         assert_eq!(s.state, State::Working);
-        assert_eq!(s.activity, "Wait for THI-150");
         t["records"] = json!({"bnye50fsb": {"state": "done"}});
         assert_eq!(from_terminals(&[t])[0].state, State::Idle);
     }
@@ -457,7 +447,7 @@ mod other_session_tests {
         );
         let other: Vec<_> = visible_sessions(&sessions)
             .iter()
-            .map(|s| (s.name.clone(), other_session_title(s)))
+            .map(|s| (s.name.clone(), session_title(s, &s.directory)))
             .collect();
         assert_eq!(
             other,
@@ -484,7 +474,7 @@ mod other_session_tests {
                 10,
             );
             t["title"] = json!(title);
-            other_session_title(&from_terminals(&[t])[0])
+            session_title(&from_terminals(&[t])[0], "")
         };
         assert_eq!(
             titled(
@@ -502,6 +492,6 @@ mod other_session_tests {
         // A Mac shell keeps its folder name.
         let mut local = terminal("t9", "desktop-1", "/Users/me/site", json!({}), "idle", 10);
         local["title"] = json!("zsh");
-        assert_eq!(other_session_title(&from_terminals(&[local])[0]), "site");
+        assert_eq!(session_title(&from_terminals(&[local])[0], "/site"), "site");
     }
 }

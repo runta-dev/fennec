@@ -73,13 +73,9 @@ rules, with native event delivery, shared `herdr.seen` acknowledgements and clic
 notifications. Shell titles never determine agent identity. The daemon is local;
 recognition does not require cloud availability or model inference.
 
-Desktop plays no notification sounds and shows no finish toasts: Herdr's bundled
-audio was removed in FEN-312, when the project's owner agent took over telling the
-person that a thread finished.
-
 The context menus use Herdr's 31 px rows, 14 px icons, 5 px padding and theme
 roles. `assets/icons/context-rename.svg` is its workspace-chrome `square-pen.svg`.
-Projects, sessions and terminal tabs accept right-click or Control-click; menu
+Sessions and terminal tabs accept right-click or Control-click; menu
 items retain the clicked target independently of the current selection.
 
 Local graphical shells clear inherited `NO_COLOR` before entering the user's

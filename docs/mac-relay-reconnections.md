@@ -47,25 +47,6 @@ FENNEC_RELAY_END=2026-12-05T02:57:58+08:00 \
 
 A future end is rejected with `status: unknown` and `window_not_finished`.
 The rolling daily command does not replace or reset this first fixed window.
-This script does not install a schedule; the owner agent installs daily monitoring.
-
-To compute the companion Mac board-sync stability reading (`mac.offline_*`) on
-an archived `mac.log` for a fixed window, run:
-
-```sh
-go run ./scripts/perf-guard stability \
-  -log-file /path/to/mac.log \
-  -end 2026-12-06T02:57:58+08:00 -window 24h -out mac-offline.json
-```
-
-Because board-sync failure state is process-local (an exiting daemon cannot emit
-`recovered`, and a healthy successor does not emit `recovered`), the stability
-analyzer splits open episodes at each `fennec daemon starting:` boundary instead
-of stitching intervals across processes (FEN-1050). A shutdown-side failure
-closed by `fennec daemon starting:` within 10 s, or a startup
-`channel ready=false` failure starting within 10 s after `fennec daemon starting:`
-(without `api.runta.com` or `network is offline` errors), is attributed to a
-planned restart rather than an unexpected offline episode.
 
 The development installer now compares the complete artifact with the actual
 installed bundle under its installation lock before trusting ancestry markers.

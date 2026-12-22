@@ -7,7 +7,7 @@ import (
 
 // FEN-902: the Mac's sign-ins reach the cloud computer (and its Magpie)
 // unless the person signed the agent out there; a Mac without Magpie used
-// to upload nothing, which left the owner agent with no model.
+// to upload nothing, leaving the gateway without an available model.
 func TestShouldSyncAgentToCloudUnlessOptedOut(t *testing.T) {
 	dir := t.TempDir()
 	home := t.TempDir()

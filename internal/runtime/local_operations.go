@@ -16,7 +16,7 @@ func ValidSessionID(id string) bool {
 }
 
 // Read returns a session's screen. With paint, a live terminal's screen comes
-// as the terminal draws it, colors included: a thread shows it.
+// as the terminal draws it, including colors.
 func (r *LocalRuntime) Read(ctx context.Context, address, id string, paint bool) (json.RawMessage, error) {
 	if IsCodexAppServerAddress(address) {
 		return r.readCodexAppServerSession(ctx, address, id)

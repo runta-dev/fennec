@@ -12,10 +12,7 @@ const LOW: f64 = 15.0;
 #[serde(default)]
 pub(crate) struct Usage {
     pub providers: Vec<ProviderUsage>,
-    pub read_at: String,
     pub error: String,
-    /// The accounts' stamp (FEN-472 #839), to wait on.
-    pub accounts: String,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
@@ -64,7 +61,7 @@ pub(crate) struct UsageWindow {
     pub aside: bool,
 }
 
-/// One account as the tab shows it; `windows` empty and `readable` false
+/// One account in the usage popover; `windows` empty and `readable` false
 /// for one that can't be read now.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Account {
@@ -1140,6 +1137,26 @@ mod tests {
             left,
             resets_at: at.into(),
         }
+    }
+
+    #[test]
+    fn status_bar_uses_the_lowest_relevant_remaining_percentage() {
+        let mut aside = window("Other Models", 0.0, "");
+        aside.aside = true;
+        let usage = Usage {
+            providers: vec![
+                ProviderUsage {
+                    provider: "codex".into(),
+                    windows: vec![aside, window("5 hours", 88.0, ""), window("7 days", 7.5, "")],
+                    ..Default::default()
+                },
+                ProviderUsage { provider: "claude".into(), error: "offline".into(), ..Default::default() },
+            ],
+            ..Default::default()
+        };
+        let rows = accounts(&usage);
+        assert_eq!(super::limiting(&rows[0]), Some(&win("7 days", 7.5, "")));
+        assert_eq!(super::limiting(&rows[1]), None);
     }
 
     #[test]

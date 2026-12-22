@@ -5,11 +5,9 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fennec/internal/tailnet"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -94,7 +92,6 @@ func Survey(ctx context.Context, home, macDevice string, sample Sampler) (*tailn
 type Lease struct {
 	Alias   string    `json:"alias"`
 	Session string    `json:"session,omitempty"`
-	Ref     string    `json:"ref,omitempty"`
 	Started time.Time `json:"started"`
 }
 
@@ -171,7 +168,7 @@ func ActiveByAlias(home string) map[string][]Lease {
 	return out
 }
 
-// InUse annotates a tailnet status with the requests whose builds run on
+// InUse annotates a tailnet status with the sessions whose builds run on
 // each worker now, for the Computers page (FEN-771).
 func InUse(home string, status *tailnet.Status) {
 	active := ActiveByAlias(home)
@@ -182,97 +179,12 @@ func InUse(home string, status *tailnet.Status) {
 		}
 		seen := map[string]bool{}
 		for _, lease := range active[c.Alias] {
-			if lease.Ref != "" && !seen[lease.Ref] {
-				seen[lease.Ref] = true
-				c.InUse = append(c.InUse, lease.Ref)
+			if lease.Session != "" && !seen[lease.Session] {
+				seen[lease.Session] = true
+				c.InUse = append(c.InUse, lease.Session)
 			}
 		}
 	}
-}
-
-// Assignment is what dispatch decided for one session (one run of a
-// thread): which request it works on and the worker its heavy steps prefer.
-type Assignment struct {
-	Session string    `json:"session"`
-	Ref     string    `json:"ref,omitempty"`
-	Worker  string    `json:"worker,omitempty"`
-	Name    string    `json:"name,omitempty"`
-	At      time.Time `json:"at"`
-}
-
-var sessionName = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
-
-func assignmentPath(home, session string) (string, error) {
-	if !sessionName.MatchString(session) {
-		return "", errors.New("invalid session")
-	}
-	return filepath.Join(Root(home), "sessions", session+".json"), nil
-}
-
-// SaveAssignment records a session's assignment.
-func SaveAssignment(home string, a Assignment) error {
-	path, err := assignmentPath(home, a.Session)
-	if err != nil {
-		return err
-	}
-	if err = os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		return err
-	}
-	data, err := json.Marshal(a)
-	if err != nil {
-		return err
-	}
-	tmp := path + "." + randomID()
-	if err = os.WriteFile(tmp, data, 0600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
-}
-
-// LoadAssignment reads a session's assignment; the zero value when none.
-func LoadAssignment(home, session string) Assignment {
-	var a Assignment
-	path, err := assignmentPath(home, session)
-	if err != nil {
-		return a
-	}
-	data, err := os.ReadFile(path)
-	if err == nil {
-		json.Unmarshal(data, &a)
-	}
-	return a
-}
-
-// assignmentAge is how long a session's assignment is kept.
-const assignmentAge = 14 * 24 * time.Hour
-
-// Prune removes assignments of sessions older than assignmentAge.
-func Prune(home string, now time.Time) {
-	dir := filepath.Join(Root(home), "sessions")
-	entries, _ := os.ReadDir(dir)
-	for _, entry := range entries {
-		if info, err := entry.Info(); err == nil && info.Mode().IsRegular() && now.Sub(info.ModTime()) > assignmentAge {
-			os.Remove(filepath.Join(dir, entry.Name()))
-		}
-	}
-}
-
-// recentAssignments counts the threads given to each worker within window,
-// so dispatch spreads new threads.
-func recentAssignments(home string, window time.Duration, now time.Time) map[string]int {
-	out := map[string]int{}
-	entries, _ := os.ReadDir(filepath.Join(Root(home), "sessions"))
-	for _, entry := range entries {
-		info, err := entry.Info()
-		if err != nil || now.Sub(info.ModTime()) > window || !strings.HasSuffix(entry.Name(), ".json") {
-			continue
-		}
-		a := LoadAssignment(home, strings.TrimSuffix(entry.Name(), ".json"))
-		if a.Worker != "" {
-			out[a.Worker]++
-		}
-	}
-	return out
 }
 
 func randomID() string {

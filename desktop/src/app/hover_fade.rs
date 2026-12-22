@@ -69,12 +69,6 @@ fn set(key: SharedString, hovered: bool, now: Instant, instant: bool) {
     });
 }
 
-/// Drops `key`'s hover, e.g. when its button goes away under the pointer
-/// (a clicked Mark done), so it doesn't come back hovered.
-pub fn forget(key: &str) {
-    FADES.with(|f| f.borrow_mut().remove(key));
-}
-
 /// Paints `button`'s fill as `fill(amount)`, fading `amount` between 0 (rest)
 /// and 1 (hovered) as the pointer comes and goes. Use it in place of a
 /// `.hover(|s| s.bg(..))`; an `.active()` press style still applies on top.

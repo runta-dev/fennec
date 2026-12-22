@@ -28,19 +28,17 @@ const (
 
 // Reasons recorded with a decision.
 const (
-	ReasonCloudHasRoom   = "cloud_has_capacity"
-	ReasonCloudBusy      = "cloud_busy"
-	ReasonPlatform       = "platform"
-	ReasonWorkersBusy    = "workers_busy"
-	ReasonNoWorker       = "no_worker_online"
-	ReasonNoPlatform     = "no_compatible_worker"
-	ReasonWorkerFailed   = "worker_failed_fallback"
-	ReasonCloudUnknown   = "cloud_metrics_unavailable"
-	ReasonThreadAssigned = "thread_assigned"
+	ReasonCloudHasRoom = "cloud_has_capacity"
+	ReasonCloudBusy    = "cloud_busy"
+	ReasonPlatform     = "platform"
+	ReasonWorkersBusy  = "workers_busy"
+	ReasonNoWorker     = "no_worker_online"
+	ReasonNoPlatform   = "no_compatible_worker"
+	ReasonWorkerFailed = "worker_failed_fallback"
+	ReasonCloudUnknown = "cloud_metrics_unavailable"
 	// ReasonReserved: a worker busy only on CPU/load took the one reserved
 	// run (the main batch lane, FEN-829).
-	ReasonReserved       = "reserved_lane"
-	ReasonThreadNoWorker = "thread_no_worker"
+	ReasonReserved = "reserved_lane"
 )
 
 // Worker is one computer that can take work, as last sampled.
@@ -66,9 +64,6 @@ type Worker struct {
 // Need is what a piece of work asks of its computer.
 type Need struct {
 	Platform string
-	// Prefer is the worker the thread was given at dispatch: it wins a
-	// near tie, so its checkout and build caches stay warm.
-	Prefer string
 }
 
 // Plan is a placement decision: where to run, why, and the workers to try
@@ -196,10 +191,8 @@ func compatible(platform, os string) bool {
 	}
 }
 
-// Rank fills in each worker's state and score and orders them: workers
-// with room first (most room first; the preferred worker wins within one
-// point), then busy, then offline.
-func Rank(workers []Worker, prefer string) []Worker {
+// Rank fills in each worker's state and score and orders them by available capacity.
+func Rank(workers []Worker) []Worker {
 	out := make([]Worker, len(workers))
 	copy(out, workers)
 	for i := range out {
@@ -211,9 +204,6 @@ func Rank(workers []Worker, prefer string) []Worker {
 			w.State, w.Score = "offline", 0
 		case HasRoom(*w):
 			w.State, w.Score = "ready", score(*w)
-			if prefer != "" && w.Alias == prefer {
-				w.Score++
-			}
 		default:
 			w.State = "busy"
 			w.Score = -w.Metrics.Load1/float64(w.Metrics.CPUCount) - float64(w.Active)
@@ -258,7 +248,7 @@ func Decide(cloud *tailnet.Metrics, cloudOS string, workers []Worker, need Need)
 			fit = append(fit, w)
 		}
 	}
-	ranked := Rank(fit, need.Prefer)
+	ranked := Rank(fit)
 	var ready []Worker
 	online := 0
 	for _, w := range ranked {
@@ -284,15 +274,4 @@ func Decide(cloud *tailnet.Metrics, cloudOS string, workers []Worker, need Need)
 		return Plan{Destination: Cloud, Reason: ReasonNoWorker, Order: ranked}
 	}
 	return Plan{Destination: Unavailable, Reason: ReasonNoPlatform, Order: ranked}
-}
-
-// AssignThread picks the worker a new thread's heavy steps prefer: the
-// online worker with the most room, counting what it already runs, else
-// the least busy online one. It returns "" when no worker is online.
-func AssignThread(workers []Worker) Worker {
-	ranked := Rank(workers, "")
-	if len(ranked) == 0 || ranked[0].State == "offline" {
-		return Worker{}
-	}
-	return ranked[0]
 }

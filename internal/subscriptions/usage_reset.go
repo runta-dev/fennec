@@ -60,7 +60,6 @@ func (s Store) ResetSubscriptionUsage(ctx context.Context, in UsageResetRequest)
 	}
 	usage.askMagpieAgain("codex", in.Account)
 	updated := usage.fresh(work)
-	usage.accounts.bump()
 	return UsageResetResult{Code: code, Usage: updated}, nil
 }
 

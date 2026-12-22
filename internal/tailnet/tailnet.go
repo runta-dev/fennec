@@ -100,7 +100,7 @@ type Computer struct {
 	// Detail says in words what failed while adding; it is never saved.
 	Detail  string   `json:"detail,omitempty"`
 	Metrics *Metrics `json:"metrics,omitempty"`
-	// InUse names the requests (FEN-771) whose builds or tests run on this
+	// InUse names the sessions whose builds or tests run on this
 	// computer right now; the cloud computer fills it in from its placement
 	// records. It is never saved.
 	InUse []string `json:"in_use,omitempty"`

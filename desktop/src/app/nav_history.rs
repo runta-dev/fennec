@@ -56,10 +56,6 @@ impl History {
         }
         Some(place)
     }
-
-    pub(crate) fn clear(&mut self) {
-        *self = Self::default();
-    }
 }
 
 impl FennecWindow {

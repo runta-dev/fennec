@@ -2,14 +2,12 @@ package placement
 
 import (
 	"context"
-	"errors"
 	"fennec/internal/tailnet"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
-	"time"
 )
 
 func mac(cpu, load float64, usedGiB uint64) *tailnet.Metrics {
@@ -42,7 +40,6 @@ func TestDecide(t *testing.T) {
 		{"low cloud memory offloads", cloudAt(13, 20), []Worker{idleMac}, Need{Platform: PlatformAny}, "mini", ReasonCloudBusy, "mini"},
 		{"high cloud CPU offloads", cloudAt(6, 95), []Worker{idleMac}, Need{Platform: PlatformAny}, "mini", ReasonCloudBusy, "mini"},
 		{"most room first", cloudAt(13, 20), []Worker{idleMac, idleLinux}, Need{Platform: PlatformAny}, "box", ReasonCloudBusy, "box"},
-		{"preferred worker wins a near tie", cloudAt(13, 20), []Worker{idleMac, idleLinux}, Need{Platform: PlatformAny, Prefer: "mini"}, "mini", ReasonCloudBusy, "mini"},
 		{"Linux-only skips macOS", cloudAt(13, 20), []Worker{idleMac, idleLinux}, Need{Platform: PlatformLinux}, "box", ReasonCloudBusy, "box"},
 		{"busy workers defer", cloudAt(13, 20), []Worker{busyMac, offline}, Need{Platform: PlatformAny}, Deferred, ReasonWorkersBusy, ""},
 		{"offline workers fall back to cloud", cloudAt(13, 20), []Worker{offline}, Need{Platform: PlatformAny}, Cloud, ReasonNoWorker, ""},
@@ -106,11 +103,11 @@ func TestOSOf(t *testing.T) {
 
 func TestLeasesCountAndExpire(t *testing.T) {
 	home := t.TempDir()
-	release, err := Acquire(home, Lease{Alias: "mini", Ref: "FEN-1"})
+	release, err := Acquire(home, Lease{Alias: "mini", Session: "session-1"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := Acquire(home, Lease{Alias: "mini", Ref: "FEN-2"})
+	second, err := Acquire(home, Lease{Alias: "mini", Session: "session-2"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +116,7 @@ func TestLeasesCountAndExpire(t *testing.T) {
 	}
 	status := tailnet.Status{Devices: []tailnet.Device{{ID: "a", Computer: &tailnet.Computer{Alias: "mini"}}, {ID: "b", Computer: &tailnet.Computer{Alias: "box"}}}}
 	InUse(home, &status)
-	if strings.Join(status.Devices[0].Computer.InUse, ",") != "FEN-1,FEN-2" || status.Devices[1].Computer.InUse != nil {
+	if strings.Join(status.Devices[0].Computer.InUse, ",") != "session-1,session-2" || status.Devices[1].Computer.InUse != nil {
 		t.Fatalf("in use %+v %+v", status.Devices[0].Computer, status.Devices[1].Computer)
 	}
 	release()
@@ -183,67 +180,11 @@ func TestSurveyLeavesThisMacOutUnlessTurnedOn(t *testing.T) {
 	}
 }
 
-func TestDispatchThreadSpreadsAndRecords(t *testing.T) {
-	home := t.TempDir()
-	registerWorkers(t, home, `[{"id":"n1","name":"Mac mini","alias":"mini"},{"id":"n2","name":"Build box","alias":"box"},{"id":"n3","name":"Laptop","alias":"laptop"}]`)
-	sample := func(_ context.Context, _, alias string) (*tailnet.Metrics, error) {
-		switch alias {
-		case "":
-			return cloudAt(10, 30), nil
-		case "mini":
-			return mac(10, 2, 20), nil
-		case "box":
-			return linux(10, 2, 8), nil
-		}
-		return nil, errors.New("offline")
-	}
-	got := map[string]int{}
-	for i := 0; i < 6; i++ {
-		session := "s" + string(rune('a'+i))
-		record := DispatchThread(context.Background(), home, "", session, "FEN-9", sample)
-		got[record.Destination]++
-		if a := LoadAssignment(home, session); a.Ref != "FEN-9" || a.Worker != record.Destination {
-			t.Fatalf("assignment %+v for %+v", a, record)
-		}
-	}
-	if got["laptop"] != 0 || got["mini"] == 0 || got["box"] == 0 {
-		t.Fatalf("threads not spread over online workers: %v", got)
-	}
-	records, err := Read(home, time.Time{})
-	if err != nil || len(records) != 6 {
-		t.Fatalf("%d records, %v", len(records), err)
-	}
-	tallies := Stats(records)
-	total := 0
-	for _, tally := range tallies {
-		total += tally.Threads
-		if tally.Destination == "laptop" {
-			t.Fatal("offline worker counted")
-		}
-	}
-	if total != 6 {
-		t.Fatalf("stats %+v", tallies)
-	}
-}
-
-func TestDispatchThreadWithoutWorkers(t *testing.T) {
-	home := t.TempDir()
-	record := DispatchThread(context.Background(), home, "", "solo", "FEN-1", func(context.Context, string, string) (*tailnet.Metrics, error) {
-		return cloudAt(4, 10), nil
-	})
-	if record.Destination != Cloud || record.Reason != ReasonThreadNoWorker {
-		t.Fatalf("%+v", record)
-	}
-}
-
 func TestOnlineButSilentWorkerIsBusy(t *testing.T) {
 	silent := Worker{Alias: "mini", OS: PlatformMacOS, Online: true}
 	plan := Decide(cloudAt(13, 20), PlatformLinux, []Worker{silent}, Need{Platform: PlatformAny})
 	if plan.Destination != Deferred || plan.Reason != ReasonWorkersBusy {
 		t.Fatalf("a worker Tailscale sees online but that did not answer in time: %+v", plan)
-	}
-	if w := AssignThread([]Worker{silent}); w.Alias != "mini" {
-		t.Fatalf("thread not given to the online worker: %+v", w)
 	}
 }
 
@@ -253,7 +194,7 @@ func TestPendingDevInstallBlocksNormalAndReservedBuilds(t *testing.T) {
 	if HasRoom(worker) || ReservedRoom(worker) {
 		t.Fatal("pending installation must block both admission lanes")
 	}
-	if got := Rank([]Worker{worker}, "")[0].State; got != "busy" {
+	if got := Rank([]Worker{worker})[0].State; got != "busy" {
 		t.Fatalf("pending worker state = %q, want busy", got)
 	}
 	worker.Metrics.DevInstallPending = false

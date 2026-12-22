@@ -1,18 +1,6 @@
 # Cloud disk guard
 
-`cloud-disk-sweep.timer` runs the installed guard every 15 minutes. The
-`cloud-disk-sweep` wrapper and the monitor invoke the same binary.
-
-Worktree names accept request suffixes such as `fennec-fen787f`,
-`fennec-fen787-check`, and `fennec-fen-787`. Removing a checkout requires a
-finished request, clean Git status, no commits absent from remote-tracking
-branches, and no active process paths. Rebuildable outputs in finished
-worktrees may still be reclaimed while unpushed source is retained.
-
-Temporary files bearing a FEN request number require a known finished status,
-including files under `/tmp/claude-0` and names matching build-temp prefixes.
-Unknown or unfinished requests are retained regardless of age or disk pressure.
-Finished request files retain the one-hour grace period and open-path protection.
+`cloud-disk-sweep.timer` runs the installed guard every 15 minutes. The guard preserves session data under `~/.fen` and leaves project checkouts in place.
 
 Go build caches and Cargo targets under `~/.cache/fen*` share the existing
 budgets with the default caches: Go 2 GiB (512 MiB under pressure), Cargo 6 GiB
@@ -42,14 +30,6 @@ the build dispatcher. Build the deployment artifact on Linux, atomically replace
 `/root/.local/bin/cloud-disk-guard`, and verify the timer/service executable path
 and installed binary build information. No desktop app rebuild is needed for
 changes confined to this guard.
-
-Caches of done threads under `~/.fen` (FEN-1251): `~/.fen` stays protected, but
-a directory carrying a valid `CACHEDIR.TAG` inside the workspace folder of a
-done thread (`~/.fen/workspaces/<workspace>/<folder named for the thread>`) or
-inside a session folder whose every request is done is removed once untouched
-for an hour and unused. Running, review and needs-you threads, untagged data,
-session records, symlinks and caches inside checkouts with uncommitted changes
-are kept.
 
 Under critical pressure (≥90%, <3 GiB free, or `--force`) two more regenerable
 caches go (FEN-1251). `agent_versions`: old agent installations in

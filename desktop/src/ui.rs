@@ -21,9 +21,6 @@ pub trait Hairline: Styled + Sized {
     fn sep_b(self) -> Self {
         self.border_b(px(HAIRLINE)).border_color(c("f_sep"))
     }
-    fn sep_l(self) -> Self {
-        self.border_l(px(HAIRLINE)).border_color(c("f_sep"))
-    }
     fn sep_r(self) -> Self {
         self.border_r(px(HAIRLINE)).border_color(c("f_sep"))
     }
@@ -273,16 +270,6 @@ pub fn icon(name: &str, size: f32, color: Hsla) -> Svg {
         .text_color(color)
 }
 
-/// A flat vector SVG layer sized to `width × height` (used for file-format thumbnails).
-pub fn icon_rect(name: &str, width: f32, height: f32, color: Hsla) -> Svg {
-    svg()
-        .path(SharedString::from(format!("icons/{name}.svg")))
-        .w(px(width))
-        .h(px(height))
-        .flex_none()
-        .text_color(color)
-}
-
 /// FEN-749 (#3035), FEN-875: how much of its square an icon's artwork fills
 /// (longest side including stroke), measured from the files, so rows can draw
 /// every artwork at one size without overflowing its box: Lucide outline
@@ -397,23 +384,9 @@ pub fn selection_ring() -> Vec<BoxShadow> {
     }]
 }
 
-/// `above` composited over `below`, both possibly translucent (CSS "over").
-/// `Hsla::blend` keeps `below`'s alpha, which is wrong for a translucent fill.
-pub fn over(below: Hsla, above: Hsla) -> Hsla {
-    let (b, a) = (Rgba::from(below), Rgba::from(above));
-    let alpha = a.a + b.a * (1.0 - a.a);
-    if alpha <= 0.0 {
-        return below;
-    }
-    let mix = |x: f32, y: f32| (y * a.a + x * b.a * (1.0 - a.a)) / alpha;
-    Hsla::from(Rgba { r: mix(b.r, a.r), g: mix(b.g, a.g), b: mix(b.b, a.b), a: alpha })
-}
-
 /// FEN-370: every clickable answers a press, instantly (Grok scales buttons to
 /// .98 for 50 ms; GPUI can't scale a div, so the background steps instead).
 /// The ladder, in both themes: rest → hover `f_line` → press `f_text` 12%.
-pub const PRESS_OPACITY: f32 = 0.85;
-
 pub fn press_bg() -> Hsla {
     c("f_text").opacity(0.12)
 }
@@ -440,7 +413,6 @@ pub mod tab_tier {
     pub const RAIL: isize = 3;
     pub const RAIL_TOP: isize = 4;
     pub const RAIL_FOOT: isize = 5;
-    pub const OVERLAY: isize = 6;
 }
 
 /// FEN-677: the keyboard focus ring: a quiet 1 px edge in the text color,
@@ -498,16 +470,6 @@ pub fn round_shape(id: impl Into<ElementId>, size: f32) -> Stateful<Div> {
         .flex()
         .items_center()
         .justify_center()
-}
-
-/// Circular controls keep a fixed square hit area and a fully round hover/press.
-/// Send and composer quote dismissal intentionally use this exception (FEN-797).
-pub fn circular_shape(id: impl Into<ElementId>, size: f32) -> Stateful<Div> {
-    round_shape(id, size).rounded_full()
-}
-
-pub fn send_shape(id: impl Into<ElementId>, size: f32) -> Stateful<Div> {
-    circular_shape(id, size)
 }
 
 fn icon_button_sized(id: impl Into<ElementId>, name: &str, glyph_size: f32) -> Stateful<Div> {
@@ -575,25 +537,6 @@ mod control_shape_tests {
         for size in [15.0, 20.0, 28.0, 36.0, 50.0] {
             assert!(control_radius(size) < size / 2.0);
         }
-    }
-}
-
-#[cfg(test)]
-mod over_tests {
-    use super::over;
-    use gpui::{hsla, Rgba};
-
-    #[test]
-    fn over_composites_translucent_colors_like_css() {
-        // FEN-426: Grok's dark sheen (white 3%) over the agent fill (text 4.7%).
-        let fill = hsla(0.0, 0.0, 0.98, 0.047);
-        let top = Rgba::from(over(fill, hsla(0.0, 0.0, 1.0, 0.03)));
-        assert!((top.a - (0.03 + 0.047 * 0.97)).abs() < 1e-4);
-        assert!(top.r > 0.98 && top.r <= 1.0);
-        // Nothing over it leaves it as it was; an opaque top replaces it.
-        let same = Rgba::from(over(fill, hsla(0.0, 0.0, 1.0, 0.0)));
-        assert!((same.a - 0.047).abs() < 1e-4);
-        assert!((Rgba::from(over(fill, hsla(0.0, 0.0, 0.0, 1.0))).a - 1.0).abs() < 1e-6);
     }
 }
 

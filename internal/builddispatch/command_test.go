@@ -347,16 +347,12 @@ func TestMacOSStepGoesToAMacEvenWhenTheCloudIsIdle(t *testing.T) {
 	}
 }
 
-func TestSessionPrefersItsAssignedWorkerAndNamesItsRequest(t *testing.T) {
+func TestWorkerCommandRecordsItsSession(t *testing.T) {
 	s := newSimulation(t)
 	s.set("", tight)
 	s.set("mini", idle["mini"])
-	s.set("box", idle["box"])
-	if err := placement.SaveAssignment(s.home, placement.Assignment{Session: "sess1", Ref: "FEN-771", Worker: "mini"}); err != nil {
-		t.Fatal(err)
-	}
 	_, _, _, record := s.run("--platform", "any")
-	if record.Destination != "mini" || record.Ref != "FEN-771" || record.Session != "sess1" {
+	if record.Destination != "mini" || record.Session != "sess1" {
 		t.Fatalf("%+v", record)
 	}
 }
@@ -468,7 +464,7 @@ func TestReservedLaneRunsOnALoadedWorkerOnce(t *testing.T) {
 }
 
 // FEN-851: git worktrees of the same repository must share one worker build
-// cache key so per-thread worktrees do not multiply full mirrors and targets.
+// cache key so worktrees do not multiply full mirrors and targets.
 func TestWorktreesShareWorkerCacheKey(t *testing.T) {
 	mainRepo := filepath.Join(t.TempDir(), "fennec")
 	if err := os.MkdirAll(mainRepo, 0755); err != nil {

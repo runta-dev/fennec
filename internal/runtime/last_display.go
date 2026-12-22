@@ -7,11 +7,8 @@ import (
 	"regexp"
 )
 
-// A thread agent starts with nobody attached, so herdr-core would answer its
-// OSC 10/11 color queries with Ghostty's dark defaults and Codex would draw a
-// dark composer under a light theme (FEN-33). The terminal stream server keeps
-// the colors the user's terminal last reported here, and launches pass them as
-// herdr-core's "display".
+// A session can start before a terminal attaches. Pass its last reported
+// colors to herdr-core so OSC 10/11 queries match the terminal theme.
 
 // LastDisplayFile is where those colors are kept.
 func LastDisplayFile(home string) string {

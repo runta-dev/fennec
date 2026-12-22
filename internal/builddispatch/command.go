@@ -145,15 +145,14 @@ func (executor runner) command(ctx context.Context, home string, args []string, 
 	default:
 		return 1, fmt.Errorf("--platform must be linux, macos or any")
 	}
-	assignment := placement.LoadAssignment(home, executor.session)
 	begin := executor.now()
-	record := placement.Record{At: begin, Kind: "command", Session: executor.session, Ref: assignment.Ref, Platform: *platform}
+	record := placement.Record{At: begin, Kind: "command", Session: executor.session, Platform: *platform}
 	defer func() {
 		record.ExitCode, record.Failed = code, resultErr != nil || code != 0
 		record.DurationMS = executor.now().Sub(begin).Milliseconds()
 		_ = placement.Append(home, record)
 	}()
-	need := placement.Need{Platform: *platform, Prefer: assignment.Worker}
+	need := placement.Need{Platform: *platform}
 	var plan placement.Plan
 	for {
 		cloud, workers := placement.Survey(ctx, home, executor.device, executor.sample)
@@ -176,7 +175,7 @@ func (executor runner) command(ctx context.Context, home string, args []string, 
 			plan.Reason = placement.ReasonWorkersBusy
 		}
 		if *reserve && plan.Destination == placement.Deferred {
-			for _, worker := range placement.Rank(workers, "") {
+			for _, worker := range placement.Rank(workers) {
 				if worker.Alias != *workerAlias || !placement.ReservedRoom(worker) {
 					continue
 				}
@@ -187,7 +186,7 @@ func (executor runner) command(ctx context.Context, home string, args []string, 
 				}
 			}
 		}
-		record.Cloud, record.Workers = cloud, placement.Rank(workers, need.Prefer)
+		record.Cloud, record.Workers = cloud, placement.Rank(workers)
 		record.Destination, record.Reason = plan.Destination, plan.Reason
 		left := begin.Add(*wait).Sub(executor.now())
 		if plan.Destination != placement.Deferred || left <= 0 {
@@ -219,7 +218,7 @@ func (executor runner) command(ctx context.Context, home string, args []string, 
 			fmt.Fprintf(stderr, "fennec: can't sync this source to a worker computer: %v\n", snapshotErr)
 			break
 		}
-		release, err := placement.Acquire(home, placement.Lease{Alias: worker.Alias, Session: executor.session, Ref: assignment.Ref})
+		release, err := placement.Acquire(home, placement.Lease{Alias: worker.Alias, Session: executor.session})
 		if err != nil {
 			return 1, err
 		}
@@ -359,7 +358,7 @@ var unsafeKey = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
 
 // key names a repository's shared cache directory on a worker: all git
 // worktrees of the same repository reuse one mirror and slot pool instead of
-// duplicating full mirrors and build caches per thread worktree (FEN-851).
+// duplicating full mirrors and build caches per worktree (FEN-851).
 func (s source) key() string {
 	root := s.commonDir
 	if root == "" {

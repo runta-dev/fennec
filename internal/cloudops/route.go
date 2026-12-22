@@ -46,7 +46,7 @@ func Operate(ctx context.Context, r *runtime.LocalRuntime, o Operation) (json.Ra
 		} else {
 			status = tailnet.ReadStatus(ctx, r.Home, o.Tailnet != nil && o.Tailnet.Probe)
 		}
-		// Which requests build on each worker now (FEN-771).
+		// Include the sessions running builds on each worker.
 		placement.InUse(r.Home, &status)
 		return json.Marshal(status)
 	case "tailnet_login":

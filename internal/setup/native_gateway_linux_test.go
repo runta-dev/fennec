@@ -11,11 +11,7 @@ import (
 	"fennec/internal/gateway"
 )
 
-// FEN-902: native agents keep their own accounts, but the owner agent
-// answers only through the cloud computer's Magpie, which serves those same
-// sign-ins. Switching agents to native must leave an installed gateway on;
-// it used to write gateway-enabled=false, and the health timer then drained
-// Magpie, leaving the owner with nothing to answer with.
+// Switching native sign-ins must preserve the installed Magpie gateway.
 func TestNativeAgentModeKeepsTheGatewayOn(t *testing.T) {
 	home := t.TempDir()
 	units := t.TempDir()

@@ -20,8 +20,7 @@ worker computers (`internal/runtime/fennec_builds.md`).
   same memory headroom, CPU below 70%, load per CPU below 0.8, at least 10 GiB
   of free disk, and a free slot: one per six cores and 16 GiB, at least one,
   counted from this cloud computer's live leases. Workers with room are tried
-  by spare cores and memory, minus builds already sent there; the worker the
-  thread was given at dispatch wins a near tie.
+  by spare cores and memory, minus builds already sent there.
 - **Busy, offline, failing.** All compatible workers busy: wait, sampling
   every 30 s up to `--wait`, then exit 75 with nothing run. No compatible
   worker online: run on the cloud computer under the shared build group
@@ -48,21 +47,15 @@ worker computers (`internal/runtime/fennec_builds.md`).
   credentials or environment variables are copied. On the worker, Cargo
   defaults to two jobs and Go to `-p=2`, keeping explicit settings. Each slot's
   `lock.<n>` holds its shell's pid; a lock whose pid is gone is taken over.
-- **Dispatch.** When a thread's run starts on the cloud computer
-  (`threadrunner.StartRun`), the agent session stays there (FEN-179) and
-  dispatch records the worker its builds prefer: the online worker with the
-  most room, counting threads given to it in the last two hours. It runs after
-  the session is up, so it never delays a start.
-- **Records.** Every thread dispatch and build-exec decision is one line in
+- **Records.** Every build-exec decision is one line in
   `~/.local/state/fennec/placement/decisions.jsonl` (rotated at 16 MiB to
-  `decisions.1.jsonl`): time, kind, session, request, destination, reason,
+  `decisions.1.jsonl`): time, kind, session, destination, reason,
   platform, the cloud's and every worker's sample and state, workers tried,
   wait, whether it started, exit status and duration. Arguments and output are
   never stored. `fennec-terminal placement-stats [--since 24h] [--json]`
-  counts threads and commands per computer with the average load each had when
+  counts commands per computer with the average load each had when
   picked. Leases of running builds are in `placement/active/` (flock held
-  while running); the Computers page shows "Working on FEN-n" on a worker from
-  them. FEN-763's `build-dispatch.jsonl` is no longer written.
+  while running); the Computers page lists the sessions using each worker. FEN-763's `build-dispatch.jsonl` is no longer written.
 - **Not covered.** Raw shell builds that bypass `build-exec`, old sessions'
   instructions, and moving a whole agent session to another computer.
 
@@ -78,13 +71,6 @@ overcommit. Monitor `MemAvailable`, swap usage and `/proc/pressure/memory`.
 RSS summed across processes double-counts shared pages; also record PSS from
 `/proc/PID/smaps_rollup` and include child processes when attributing services.
 
-The thread scheduler releases Claude/Codex terminals after a delivered request
-has remained in review for 30 minutes and the labelled terminal has reported
-done for at least 30 minutes. Working, blocked, background-active, needs-user,
-manual and uncertain terminals are preserved. Request status, history and
-agent conversation files remain; a follow-up uses the existing resume path.
-This applies on each scheduler's own computer, without closing the request.
-
 To remove the swap buffer, first ensure enough available RAM to read its used
 pages back, then stop and disable `var-lib-fennec-swapfile.swap`, remove its
 unit and `/var/lib/fennec/swapfile`, and run `systemctl daemon-reload`.
@@ -95,7 +81,7 @@ Never run swapoff while memory is under pressure.
 Agents share one machine, so their compiles are capped together (FEN-754).
 `fennec-terminal workload-exec`, which starts every agent and command
 stream, sets `CARGO_BUILD_JOBS` and adds Go's `-p` to `GOFLAGS` unless they
-are already set (also in `go env -w`'s file). The thread service moves
+are already set (also in `go env -w`'s file). The session service moves
 compilers started under `/sys/fs/cgroup/fennec/workload` (cargo, rustc,
 clippy-driver, go and its compile/link, make, cc/ld, zig and so on) into
 `/sys/fs/cgroup/fennec/build` within a second and sets their

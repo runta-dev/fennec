@@ -274,28 +274,4 @@ func TestProvidersInTheirOrder(t *testing.T) {
 	if got, want := order([]string{"cursor", "codex"}), "cursor/,codex/,codex/revoked,claude/,claude/x,zai/,kimi-code/"; got != want {
 		t.Fatalf("set order %v, want %s", got, want)
 	}
-	if ProviderRank("codex") != 0 || ProviderRank("claude") != 1 || ProviderRank("zai") != len(ProviderOrder) {
-		t.Fatal("ranks")
-	}
-}
-
-func TestSubscriptionUsageSourcesDoNotShareWorkspaceCache(t *testing.T) {
-	var healthy, unavailable atomic.Int32
-	unavailable.Store(http.StatusServiceUnavailable)
-	first, firstReads := fakeMagpie(t, &healthy, nil)
-	second, secondReads := fakeMagpie(t, &unavailable, nil)
-	readFirst := NewSubscriptionUsageSource(first.URL + "/v1/magpie/quotas")
-	readSecond := NewSubscriptionUsageSource(second.URL + "/v1/magpie/quotas")
-	ctx := context.Background()
-	if got := readFirst(ctx); got.Error != "" || len(got.Providers) == 0 {
-		t.Fatalf("first workspace: %+v", got)
-	}
-	if got := readSecond(ctx); got.Error == "" || len(got.Providers) != 0 {
-		t.Fatalf("unavailable workspace reused another workspace's accounts: %+v", got)
-	}
-	readFirst(ctx)
-	readSecond(ctx)
-	if firstReads.Load() != 1 || secondReads.Load() != 1 {
-		t.Fatal("each workspace must retain its own bounded cache")
-	}
 }

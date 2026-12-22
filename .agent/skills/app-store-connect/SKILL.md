@@ -64,8 +64,6 @@ The ordinary read contains text and signed screenshot links; keep its output pri
 leave the monitor cadence empty. `--interval SECONDS` overrides the scope's interval
 (30..86400, default 300). Supply `--state FILE`, or let the monitor provide
 `FENNEC_TRIGGER_STATE`; the default file there is `app-store-connect.json`.
-An owner agent can use the same `--scope-file` and JSON Lines monitor convention
-as the Discord skill. This script does not create or change monitor declarations.
 
 On a new checkpoint, historical records are emitted once. Add `--baseline` to
 quietly mark the first complete snapshot seen; later passes still emit new IDs.

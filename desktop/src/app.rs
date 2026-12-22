@@ -59,7 +59,6 @@ pub struct FennecWindow {
     /// FEN-392: counts `update_terminals` calls (`start_layout` looks again only after one).
     terminals_gen: u64,
     cloud_generation: u64,
-    cloud_task: Option<Task<()>>,
     cloud_views: HashMap<String, String>,
     /// FEN-468: each cloud view's state file (`FENNEC_VIEW_STATE`) and the
     /// state last written to it (true: hidden).
@@ -150,6 +149,7 @@ impl FennecWindow {
         Self::build_with_preferences(requests, window, cx, true, app_preferences)
     }
 
+    #[cfg(test)]
     fn build(
         requests: async_channel::Receiver<crate::mods::Request>,
         window: &mut Window,
@@ -199,25 +199,13 @@ impl FennecWindow {
         // FEN-468 / FEN-735: keep cloud views live whenever the window is
         // visible (even when unfocused, matching FEN-634); hold output only
         // when occluded, minimized, in a hidden Space, or not the shown tab.
-        // FEN-1041: invalidate in-flight telemetry timers when backgrounded or
-        // minimized/hidden, matching iOS FEN-1039.
         subs.push(cx.observe_window_activation(window, |this, window, _| {
             this.sync_view_states(window);
-            if !window.is_window_active() {
-                crate::telemetry::set_timing_active(false);
-            } else if window.is_visible() {
-                crate::telemetry::set_timing_active(true);
-            }
         }));
         // FEN-634: pause motion animations when occluded/minimized/hidden and resume immediately on reveal.
         subs.push(
             cx.observe_window_visibility(window, |this, visibility, window, cx| {
                 this.sync_view_states(window);
-                if !visibility.is_visible() {
-                    crate::telemetry::set_timing_active(false);
-                } else if window.is_window_active() {
-                    crate::telemetry::set_timing_active(true);
-                }
                 motion_layer::on_visibility_change(window, visibility, cx);
             }),
         );
@@ -255,7 +243,6 @@ impl FennecWindow {
             terminals_shown: 0,
             terminals_gen: 0,
             cloud_generation: 0,
-            cloud_task: None,
             cloud_views: HashMap::new(),
             view_states: HashMap::new(),
             old_views_retired: false,
@@ -1445,7 +1432,6 @@ impl Render for FennecWindow {
         // when the window was notified, not for a spinner's frame.
         let _render_time = crate::bench::timed(&crate::bench::WINDOW_US);
         crate::terminal::next_frame();
-        motion_layer::begin_frame();
         self.retire_old_views(cx);
         self.sync_view_states(window);
         // FEN-424: every `.hover()` background fades in and out over Grok
@@ -1467,8 +1453,7 @@ impl Render for FennecWindow {
         });
         // Spinners in the window's own tree (the session tab row) are
         // painted by the motion layer too.
-        motion_layer::present(motion_layer::PaneId::Window);
-        motion_layer::building(Some(motion_layer::PaneId::Window));
+        motion_layer::building(true);
         crate::settings::arm_theme_fade();
         if crate::settings::theme_fading() {
             window.request_animation_frame();
@@ -1487,7 +1472,7 @@ impl Render for FennecWindow {
         let rail = self.rail(window, cx).into_any_element();
         let status = self.usage_status(window, cx).into_any_element();
         let usage_popover = self.usage_popover(window, cx);
-        motion_layer::building(None);
+        motion_layer::building(false);
         let motion_layer = self.motion.clone();
         let context_menu = self.context_menu_view(window, cx);
         let root = v_flex()
@@ -1709,7 +1694,7 @@ impl Render for FennecWindow {
                         .child(t("keyboard_prefix")),
                 )
             });
-        motion_layer::building(None);
+        motion_layer::building(false);
         root
     }
 }

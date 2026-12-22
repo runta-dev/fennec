@@ -20,10 +20,9 @@ import (
 // (Stats).
 type Record struct {
 	At time.Time `json:"at"`
-	// Kind: "thread" (a run was dispatched) or "command" (build-exec).
+	// Kind is "command" for build-exec records. Older entries may use other kinds.
 	Kind        string           `json:"kind"`
 	Session     string           `json:"session,omitempty"`
-	Ref         string           `json:"ref,omitempty"`
 	Destination string           `json:"destination"`
 	Name        string           `json:"name,omitempty"`
 	Reason      string           `json:"reason"`
@@ -97,7 +96,6 @@ func Read(home string, since time.Time) ([]Record, error) {
 type Tally struct {
 	Destination string `json:"destination"`
 	Name        string `json:"name,omitempty"`
-	Threads     int    `json:"threads"`
 	Commands    int    `json:"commands"`
 	Failed      int    `json:"failed"`
 	// Load seen on that computer when it was picked, averaged.
@@ -112,14 +110,10 @@ type Tally struct {
 func Stats(records []Record) []Tally {
 	byDest := map[string]*Tally{}
 	for _, r := range records {
-		dest := r.Destination
-		if r.Kind == "thread" {
-			// A thread's agent runs on the cloud computer; Destination is
-			// the worker its heavy steps prefer.
-			if dest == "" {
-				dest = Cloud
-			}
+		if r.Kind != "command" {
+			continue
 		}
+		dest := r.Destination
 		t := byDest[dest]
 		if t == nil {
 			t = &Tally{Destination: dest}
@@ -128,11 +122,7 @@ func Stats(records []Record) []Tally {
 		if r.Name != "" {
 			t.Name = r.Name
 		}
-		if r.Kind == "thread" {
-			t.Threads++
-		} else {
-			t.Commands++
-		}
+		t.Commands++
 		if r.Failed {
 			t.Failed++
 		}
@@ -161,7 +151,7 @@ func Stats(records []Record) []Tally {
 		out = append(out, *t)
 	}
 	sort.Slice(out, func(i, j int) bool {
-		if a, b := out[i].Threads+out[i].Commands, out[j].Threads+out[j].Commands; a != b {
+		if a, b := out[i].Commands, out[j].Commands; a != b {
 			return a > b
 		}
 		return out[i].Destination < out[j].Destination
@@ -177,19 +167,19 @@ func WriteStats(w io.Writer, records []Record, asJSON bool) error {
 		encoder.SetIndent("", "  ")
 		return encoder.Encode(tallies)
 	}
-	fmt.Fprintf(w, "%-28s %8s %9s %7s %8s %8s %7s\n", "destination", "threads", "commands", "failed", "cpu%", "mem%", "load1")
+	fmt.Fprintf(w, "%-28s %9s %7s %8s %8s %7s\n", "destination", "commands", "failed", "cpu%", "mem%", "load1")
 	for _, t := range tallies {
 		name := t.Destination
 		if t.Name != "" && t.Name != name {
 			name += " (" + t.Name + ")"
 		}
-		fmt.Fprintf(w, "%-28s %8d %9d %7d %8.1f %8.1f %7.2f\n", name, t.Threads, t.Commands, t.Failed, t.CPUPercent, t.MemPercent, t.Load1)
+		fmt.Fprintf(w, "%-28s %9d %7d %8.1f %8.1f %7.2f\n", name, t.Commands, t.Failed, t.CPUPercent, t.MemPercent, t.Load1)
 	}
 	return nil
 }
 
 // StatsCommand is `fennec-terminal placement-stats [--since 24h] [--json]`:
-// each computer's share of dispatched threads and build-exec commands, with
+// each computer's share of build-exec commands, with
 // the average load it had when picked.
 func StatsCommand(home string, args []string, w io.Writer) error {
 	flags := flag.NewFlagSet("placement-stats", flag.ContinueOnError)

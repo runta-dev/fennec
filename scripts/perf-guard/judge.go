@@ -25,71 +25,10 @@ type Budget struct {
 	Label string
 }
 
-// budgets are the full Desktop, Menubar, cloud-board local, and Mac→cloud
-// network thresholds (FEN-600, FEN-648).
 var budgets = []Budget{
-	// UI — Desktop
-	{"desktop.cold_start_ms", "ui_desktop", 3000, 300, "ms", "Desktop: cold start to interactive"},
-	{"desktop.open_channel_ms", "ui_desktop", 200, 20, "ms", "Desktop: open channel (warm cache)"},
-	{"desktop.open_channel_cold_ms", "ui_desktop", 300, 30, "ms", "Desktop: open channel (cold cache)"},
-	{"desktop.open_channel_first_ms", "ui_desktop", 300, 30, "ms", "Desktop: first visit (no local channel data)"},
-	{"desktop.system_input_to_pixels_ms", "ui_desktop", 100, 10, "ms", "Desktop: system input to compositor pixels"},
-	{"desktop.switch_project_ms", "ui_desktop", 200, 20, "ms", "Desktop: switch project"},
-	{"desktop.send_to_bubble_ms", "ui_desktop", 200, 20, "ms", "Desktop: send (Enter to screen)"},
-	{"desktop.open_thread_ms", "ui_desktop", 300, 30, "ms", "Desktop: open thread detail"},
-	{"desktop.scroll_worst_frame_ms", "ui_desktop", 50, 8, "ms", "Desktop: scroll long channel (worst frame)"},
-	{"desktop.scroll_p95_frame_ms", "ui_desktop", 16.7, 3, "ms", "Desktop: scroll long channel (p95 frame)"},
-	{"desktop.tab_monitors_ms", "ui_desktop", 250, 25, "ms", "Desktop: open Monitors"},
-	{"desktop.tab_routines_ms", "ui_desktop", 250, 25, "ms", "Desktop: open Routines"},
-	{"desktop.tab_sessions_ms", "ui_desktop", 250, 25, "ms", "Desktop: open Sessions"},
-	{"desktop.tab_usages_ms", "ui_desktop", 250, 25, "ms", "Desktop: open Usages"},
-	{"desktop.open_settings_ms", "ui_desktop", 200, 20, "ms", "Desktop: open Settings"},
-	{"desktop.form_submit_ms", "ui_desktop", 200, 20, "ms", "Desktop: form submit"},
-	{"desktop.idle_animation_frames_per_s", "ui_desktop", 0.5, 0.5, "fps", "Desktop: idle animation frames/s"},
-	{"desktop.idle_main_cpu_pct", "ui_desktop", 3, 1, "%", "Desktop: idle main-thread CPU %"},
-
 	// UI — Menubar
 	{"menubar.popup_cold_ms", "ui_menubar", 1500, 150, "ms", "Menubar: cold WebView to interactive"},
 	{"menubar.popup_open_ms", "ui_menubar", 200, 20, "ms", "Menubar: popup open to interactive"},
-
-	// Network — Cloud-local server processing (no WAN)
-	{"board.project_list_ms", "net_cloud_local", 100, 10, "ms", "Cloud local: project list"},
-	{"board.channel_page_ms", "net_cloud_local", 80, 10, "ms", "Cloud local: channel first page"},
-	{"board.older_page_ms", "net_cloud_local", 80, 10, "ms", "Cloud local: channel older page"},
-	{"board.thread_list_ms", "net_cloud_local", 150, 15, "ms", "Cloud local: thread list"},
-	{"board.thread_detail_ms", "net_cloud_local", 100, 10, "ms", "Cloud local: thread detail"},
-	{"board.post_message_ms", "net_cloud_local", 300, 15, "ms", "Cloud local: post message"},
-	{"board.wait_wakes_ms", "net_cloud_local", 50, 10, "ms", "Cloud local: wake channel long poll"},
-	{"board.mark_done_ms", "net_cloud_local", 150, 15, "ms", "Cloud local: Mark done status change"},
-	{"board.routines_ms", "net_cloud_local", 100, 10, "ms", "Cloud local: Routines read"},
-
-	// Cloud browser in a message — on the cloud computer, no WAN: input into
-	// TigerVNC → page paints → update decoded (scripts/computer-latency, FEN-708)
-	{"computer.local_key_to_pixels_ms", "net_cloud_local", 100, 15, "ms", "Cloud browser (cloud only): key to pixels"},
-	{"computer.local_click_to_pixels_ms", "net_cloud_local", 150, 20, "ms", "Cloud browser (cloud only): click to repainted page"},
-
-	// Network — Mac local daemon & Mac → cloud end-to-end (skipped if Mac offline)
-	{"mac.local_daemon_ms", "net_mac_local", 50, 10, "ms", "Mac local: daemon replica read"},
-	{"mac.ttfb_ms", "net_mac_cloud", 800, 120, "ms", "Mac → cloud: TTFB (channel head)"},
-	{"mac.network_rtt_ms", "net_mac_cloud", 800, 120, "ms", "Mac → cloud: network RTT (excl. local daemon)"},
-	{"mac.channel_head_ms", "net_mac_cloud", 1000, 150, "ms", "Mac → cloud: channel head"},
-	{"mac.project_list_ms", "net_mac_cloud", 1000, 150, "ms", "Mac → cloud: project list"},
-	{"mac.channel_page_ms", "net_mac_cloud", 1000, 150, "ms", "Mac → cloud: channel first page"},
-	{"mac.older_page_ms", "net_mac_cloud", 1000, 150, "ms", "Mac → cloud: channel older page"},
-	{"mac.thread_list_ms", "net_mac_cloud", 1000, 150, "ms", "Mac → cloud: thread list"},
-	{"mac.thread_detail_ms", "net_mac_cloud", 1000, 150, "ms", "Mac → cloud: thread detail"},
-	{"mac.send_round_trip_ms", "net_mac_cloud", 1000, 150, "ms", "Mac → cloud: send confirmation RTT"},
-	{"mac.mark_done_round_trip_ms", "net_mac_cloud", 1000, 150, "ms", "Mac → cloud: Mark done RTT"},
-	{"mac.routines_ms", "net_mac_cloud", 1000, 150, "ms", "Mac → cloud: Routines read"},
-	// FEN-708: the person's keys/clicks in the cloud browser to pixels on the
-	// Mac, through the real resident stream while agents share the egress.
-	{"mac.computer_key_to_pixels_ms", "net_mac_cloud", 600, 100, "ms", "Mac → cloud browser: key to pixels"},
-	{"mac.computer_click_to_pixels_ms", "net_mac_cloud", 1000, 150, "ms", "Mac → cloud browser: click to repainted page"},
-
-	// Mac connection stability (FEN-726, trailing 24h daemon logs; skipped if Mac offline)
-	{"mac.offline_episodes_24h", "mac_stability", 10, 3, "count", "Mac stability: unexpected offline episodes (24h)"},
-	{"mac.offline_max_duration_s", "mac_stability", 30, 10, "s", "Mac stability: longest offline episode (24h)"},
-	{"mac.offline_recovery_p95_s", "mac_stability", 15, 5, "s", "Mac stability: auto-recovery time (p95, 24h)"},
 
 	// Main batch build pipeline on Jarvis (O3·KR1, FEN-829): trailing 24h of
 	// the batch build log; every sample, so the judge's p95 is the KR's p95.
@@ -144,52 +83,6 @@ type Finding struct {
 	CompareValue  float64 `json:"compare_value_ms,omitempty"`
 }
 
-// desktopMetrics folds the desktop suite's samples into metrics.
-func desktopMetrics(report map[string]any) map[string][]float64 {
-	out := map[string][]float64{}
-	names := map[string]string{
-		"send":        "desktop.send_to_bubble_ms",
-		"open":        "desktop.open_channel_ms",
-		"open_cold":   "desktop.open_channel_cold_ms",
-		"open_first":  "desktop.open_channel_first_ms",
-		"switch":      "desktop.switch_project_ms",
-		"thread":      "desktop.open_thread_ms",
-		"sessions":    "desktop.tab_sessions_ms",
-		"monitors":    "desktop.tab_monitors_ms",
-		"routines":    "desktop.tab_routines_ms",
-		"usages":      "desktop.tab_usages_ms",
-		"settings":    "desktop.open_settings_ms",
-		"form_submit": "desktop.form_submit_ms",
-		"cold_start":  "desktop.cold_start_ms",
-	}
-	samples, _ := report["samples"].([]any)
-	for _, raw := range samples {
-		s, _ := raw.(map[string]any)
-		op, _ := s["operation"].(string)
-		if op == "open_first" && (report["first_visit_complete"] != true || s["cached"] != false) {
-			continue
-		}
-		ms, _ := s["milliseconds"].(float64)
-		if op == "scroll" {
-			out["desktop.scroll_worst_frame_ms"] = append(out["desktop.scroll_worst_frame_ms"], ms)
-			if p95, ok := s["frame_p95_ms"].(float64); ok {
-				out["desktop.scroll_p95_frame_ms"] = append(out["desktop.scroll_p95_frame_ms"], p95)
-			}
-		} else if name, ok := names[op]; ok {
-			out[name] = append(out[name], ms)
-		}
-	}
-	if idle, ok := report["idle"].(map[string]any); ok {
-		if v, ok := idle["animation_frames_per_s"].(float64); ok {
-			out["desktop.idle_animation_frames_per_s"] = []float64{v}
-		}
-		if v, ok := idle["main_thread_cpu_pct"].(float64); ok {
-			out["desktop.idle_main_cpu_pct"] = []float64{v}
-		}
-	}
-	return out
-}
-
 type stringListFlag []string
 
 func (s *stringListFlag) String() string { return strings.Join(*s, ",") }
@@ -230,12 +123,6 @@ func loadReports(inputs []string) (map[string][]float64, []string, []map[string]
 		if f, ok := report["failure"].(string); ok && f != "" {
 			notes = append(notes, fmt.Sprintf("%s: %s", report["kind"], f))
 		}
-		if report["kind"] == "desktop" {
-			for k, v := range desktopMetrics(report) {
-				values[k] = append(values[k], v...)
-			}
-			continue
-		}
 		metrics, _ := report["metrics"].(map[string]any)
 		for name, m := range metrics {
 			list, _ := m.(map[string]any)["values"].([]any)
@@ -247,137 +134,6 @@ func loadReports(inputs []string) (map[string][]float64, []string, []map[string]
 		}
 	}
 	return values, notes, provenance
-}
-
-// desktopMetricOp maps a desktop.* metric back to the `perf-guard desktop -only`
-// operation name needed to re-measure it on a baseline commit.
-var desktopMetricOp = map[string]string{
-	"desktop.cold_start_ms":               "cold_start",
-	"desktop.open_channel_ms":             "open",
-	"desktop.open_channel_cold_ms":        "open_cold",
-	"desktop.switch_project_ms":           "switch",
-	"desktop.send_to_bubble_ms":           "send",
-	"desktop.open_thread_ms":              "thread",
-	"desktop.scroll_worst_frame_ms":       "scroll",
-	"desktop.scroll_p95_frame_ms":         "scroll",
-	"desktop.tab_monitors_ms":             "tabs",
-	"desktop.tab_routines_ms":             "tabs",
-	"desktop.tab_sessions_ms":             "tabs",
-	"desktop.tab_usages_ms":               "tabs",
-	"desktop.open_settings_ms":            "settings",
-	"desktop.form_submit_ms":              "form",
-	"desktop.idle_animation_frames_per_s": "idle",
-	"desktop.idle_main_cpu_pct":           "idle",
-}
-
-// CandidatePlan describes metrics that would trigger a 2nd-consecutive >20%
-// median regression and therefore need a same-fixture comparison against a
-// baseline or parent commit before judging (FEN-676).
-type CandidatePlan struct {
-	Metrics        []string `json:"metrics,omitempty"`
-	BaselineCommit string   `json:"baseline_commit,omitempty"`
-	DesktopOps     []string `json:"desktop_ops,omitempty"`
-	HasOpenFirst   bool     `json:"has_open_first,omitempty"`
-	HasInput       bool     `json:"has_input,omitempty"`
-	HasMenubar     bool     `json:"has_menubar,omitempty"`
-	HasBoard       bool     `json:"has_board,omitempty"`
-}
-
-func computeCandidates(history []Run, values map[string][]float64, source string) CandidatePlan {
-	var plan CandidatePlan
-	if len(history) == 0 {
-		return plan
-	}
-	prev := history[len(history)-1]
-	opSeen := map[string]bool{}
-	for _, b := range budgets {
-		raw := values[b.Metric]
-		if len(raw) == 0 {
-			continue
-		}
-		v := append([]float64(nil), raw...)
-		sort.Float64s(v)
-		med := median(v)
-		p95 := percentile(v, 0.95)
-		if p95 > b.Limit {
-			// Over absolute p95 budget always fails regardless of data changes.
-			continue
-		}
-		base := baseline(history, b.Metric)
-		if math.IsNaN(base) || !(med > base*1.20 && med-base > b.Slack) {
-			continue
-		}
-		if !wasSlow(prev, b.Metric) {
-			continue
-		}
-		plan.Metrics = append(plan.Metrics, b.Metric)
-		if plan.BaselineCommit == "" {
-			if good := lastGood(history, b.Metric, b); good != "" && good != source {
-				plan.BaselineCommit = good
-			}
-		}
-		switch {
-		case b.Metric == "desktop.open_channel_first_ms":
-			plan.HasOpenFirst = true
-		case b.Metric == "desktop.system_input_to_pixels_ms":
-			plan.HasInput = true
-		case strings.HasPrefix(b.Metric, "desktop."):
-			if op, ok := desktopMetricOp[b.Metric]; ok && !opSeen[op] {
-				opSeen[op] = true
-				plan.DesktopOps = append(plan.DesktopOps, op)
-			}
-		case strings.HasPrefix(b.Metric, "menubar."):
-			plan.HasMenubar = true
-		case strings.HasPrefix(b.Metric, "board."):
-			plan.HasBoard = true
-		}
-	}
-	return plan
-}
-
-func candidates(args []string) error {
-	fs := flag.NewFlagSet("candidates", flag.ExitOnError)
-	dir := fs.String("results", "", "results directory containing history.jsonl")
-	source := fs.String("source", "", "commit this run measured")
-	format := fs.String("format", "json", "output format: json or shell")
-	fs.Parse(args)
-	inputs := fs.Args()
-	if *dir == "" || len(inputs) == 0 {
-		return fmt.Errorf("usage: candidates -results DIR -source SHA [-format json|shell] report.json...")
-	}
-	values, _, _ := loadReports(inputs)
-	history := readHistory(filepath.Join(*dir, "history.jsonl"))
-	plan := computeCandidates(history, values, *source)
-	switch *format {
-	case "shell":
-		if len(plan.Metrics) == 0 {
-			return nil
-		}
-		fmt.Printf("CMP_COUNT=%d\n", len(plan.Metrics))
-		fmt.Printf("CMP_SHA=%s\n", plan.BaselineCommit)
-		fmt.Printf("CMP_DESKTOP_OPS=%s\n", strings.Join(plan.DesktopOps, ","))
-		fmt.Printf("CMP_OPEN_FIRST=%d\n", boolInt(plan.HasOpenFirst))
-		fmt.Printf("CMP_INPUT=%d\n", boolInt(plan.HasInput))
-		fmt.Printf("CMP_MENUBAR=%d\n", boolInt(plan.HasMenubar))
-		fmt.Printf("CMP_BOARD=%d\n", boolInt(plan.HasBoard))
-	case "json":
-		if len(plan.Metrics) == 0 {
-			fmt.Println("{}")
-			return nil
-		}
-		enc, _ := json.Marshal(plan)
-		fmt.Println(string(enc))
-	default:
-		return fmt.Errorf("unknown format %q", *format)
-	}
-	return nil
-}
-
-func boolInt(b bool) int {
-	if b {
-		return 1
-	}
-	return 0
 }
 
 func judge(args []string) error {
@@ -411,8 +167,7 @@ func judge(args []string) error {
 	for _, b := range budgets {
 		v := values[b.Metric]
 		if len(v) == 0 {
-			// Mac probe needs the Mac online; it doesn't fail the run.
-			if strings.HasPrefix(b.Metric, "mac.") || strings.HasPrefix(b.Metric, "build.") {
+			if strings.HasPrefix(b.Metric, "build.") {
 				run.Skipped = append(run.Skipped, b.Metric)
 			} else {
 				run.Failed = append(run.Failed, Finding{Metric: b.Metric, Label: b.Label, Kind: "missing"})
@@ -660,7 +415,7 @@ func summary(run Run, notes []string) string {
 		}
 	}
 	if len(run.Skipped) > 0 {
-		fmt.Fprintf(&b, "\nSkipped (Mac offline): `%s`", strings.Join(run.Skipped, "`, `"))
+		fmt.Fprintf(&b, "\nSkipped (no build samples): `%s`", strings.Join(run.Skipped, "`, `"))
 	}
 	for _, n := range notes {
 		fmt.Fprintf(&b, "\nNote: %s", n)

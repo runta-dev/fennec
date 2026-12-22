@@ -81,12 +81,6 @@ pub fn text_in(key: &str, language: &str) -> String {
         .to_owned()
 }
 
-/// With `{name}` placeholders filled.
-pub fn tf(key: &str, args: &[(&str, &str)]) -> String {
-    args.iter()
-        .fold(t(key), |s, (k, v)| s.replace(&format!("{{{k}}}"), v))
-}
-
 #[cfg(test)]
 mod tests {
     use super::{CATALOG, override_for};
@@ -100,7 +94,7 @@ mod tests {
         }
     }
 
-    /// Every literal `t("…")` / `tf("…")` key in the window's source names a
+    /// Every literal `t("…")` key in the window's source names a
     /// catalog row. `t` adds the `desktop.` prefix itself, so a key written
     /// with it would show the raw key.
     #[test]
@@ -120,21 +114,20 @@ mod tests {
         let mut missing = Vec::new();
         for path in files {
             let source = std::fs::read_to_string(&path).unwrap();
-            for call in ["t(\"", "tf(\""] {
-                for (at, _) in source.match_indices(call) {
-                    let before = source[..at].chars().next_back();
-                    if before.is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '.' || c == ':') {
-                        continue;
-                    }
-                    let line = &source[source[..at].rfind('\n').map_or(0, |i| i + 1)..at];
-                    if line.trim_start().starts_with("//") {
-                        continue;
-                    }
-                    let rest = &source[at + call.len()..];
-                    let key = &rest[..rest.find('"').unwrap()];
-                    if CATALOG[format!("desktop.{key}")].is_null() {
-                        missing.push(format!("{}: {key}", path.display()));
-                    }
+            let call = "t(\"";
+            for (at, _) in source.match_indices(call) {
+                let before = source[..at].chars().next_back();
+                if before.is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '.' || c == ':') {
+                    continue;
+                }
+                let line = &source[source[..at].rfind('\n').map_or(0, |i| i + 1)..at];
+                if line.trim_start().starts_with("//") {
+                    continue;
+                }
+                let rest = &source[at + call.len()..];
+                let key = &rest[..rest.find('"').unwrap()];
+                if CATALOG[format!("desktop.{key}")].is_null() {
+                    missing.push(format!("{}: {key}", path.display()));
                 }
             }
         }

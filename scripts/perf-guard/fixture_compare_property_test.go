@@ -13,7 +13,7 @@ import (
 // also more than 20% and the slack slower than the baseline commit measured
 // on the same fixture; otherwise it passes as a data change.
 func TestPropertySameFixtureComparisonSeparatesDataFromCode(t *testing.T) {
-	const metric = "desktop.open_channel_ms"
+	const metric = "menubar.popup_open_ms"
 	var slack float64
 	for _, b := range budgets {
 		if b.Metric == metric {

@@ -17,11 +17,8 @@ func TestSessionExitTelemetry(t *testing.T) {
 	r := telemetrytest.Start(t)
 	mark := time.Now().Add(-time.Minute)
 	at := func(d time.Duration) int64 { return mark.Add(d).UnixMilli() }
-	row := func(agent, request, reason string, code, signal any, created, finished int64) map[string]any {
+	row := func(agent, reason string, code, signal any, created, finished int64) map[string]any {
 		labels := map[string]string{"fennec.session": "s-" + agent, "fennec.agent": agent}
-		if request != "" {
-			labels["fennec.request"] = request
-		}
 		out := map[string]any{"reason": reason, "created_ms": created, "labels": labels, "title": "secret title", "cwd": "/secret/dir", "argv": []string{"agy", "secret prompt"}}
 		if finished > 0 {
 			out["finished_ms"], out["state"] = finished, "finished"
@@ -35,12 +32,12 @@ func TestSessionExitTelemetry(t *testing.T) {
 		return out
 	}
 	raw, _ := json.Marshal(map[string]any{"terminals": []any{
-		row("agy", "", "exited", nil, 9, at(-time.Hour), at(time.Second)),
-		row("codex", "FEN-1", "exited", 0, nil, at(0), at(2*time.Second)),
-		row("mystery", "", "brand_new_reason", 1, nil, at(0), at(3*time.Second)),
-		row("claude", "", "exited", 0, nil, at(-time.Hour), at(-time.Second)),
-		row(ShellAgent, "", "exited", 0, nil, at(0), at(4*time.Second)),
-		row("claude", "", "", nil, nil, at(0), 0),
+		row("agy", "exited", nil, 9, at(-time.Hour), at(time.Second)),
+		row("codex", "exited", 0, nil, at(0), at(2*time.Second)),
+		row("mystery", "brand_new_reason", 1, nil, at(0), at(3*time.Second)),
+		row("claude", "exited", 0, nil, at(-time.Hour), at(-time.Second)),
+		row(ShellAgent, "exited", 0, nil, at(0), at(4*time.Second)),
+		row("claude", "", nil, nil, at(0), 0),
 	}})
 	next := reportSessionExits(raw, mark)
 	if next.UnixMilli() != at(4*time.Second) {

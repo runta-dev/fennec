@@ -71,7 +71,7 @@ func fakeMagpieRefresh(t *testing.T) (*httptest.Server, *atomic.Int32, *atomic.I
 	return srv, &reads, &refreshes
 }
 
-func TestAccountChangeRefreshesMagpieAndWakesWaiters(t *testing.T) {
+func TestAccountChangeRefreshesMagpieOnNextRead(t *testing.T) {
 	dir := t.TempDir()
 	logins, plugins := filepath.Join(dir, "logins.json"), filepath.Join(dir, "plugin-auth.json")
 	writeStore(t, logins, `[{"agent":"claude","id":"a","user":"x"}]`)
@@ -90,31 +90,10 @@ func TestAccountChangeRefreshesMagpieAndWakesWaiters(t *testing.T) {
 		t.Fatalf("reads %d refreshes %d", reads.Load(), refreshes.Load())
 	}
 
-	// A client waits on the stamp; an account is added on the Mac.
-	got := make(chan Usage, 1)
-	start := time.Now()
-	go func() { got <- u.wait(ctx, first.Accounts, 20*time.Second) }()
-	time.Sleep(50 * time.Millisecond)
-	added := time.Now()
 	writeStore(t, logins, `[{"agent":"claude","id":"a","user":"x"},{"agent":"claude","id":"new","user":"y"}]`)
-	select {
-	case v := <-got:
-		if v.Accounts == first.Accounts || refreshes.Load() != 1 || reads.Load() != 2 {
-			t.Fatalf("after the add: stamp %q, refreshes %d, reads %d", v.Accounts, refreshes.Load(), reads.Load())
-		}
-		t.Logf("account added to waiter answered: %v (waited %v)", time.Since(added), time.Since(start))
-	case <-time.After(5 * time.Second):
-		t.Fatal("the waiter wasn't woken by the added account")
-	}
-	// An old stamp answers at once; the current one waits out its time.
-	if v := u.wait(ctx, "stale", 20*time.Second); v.Accounts == "stale" {
-		t.Fatal("stale stamp")
-	}
-	cur := u.accounts.stamp()
-	t0 := time.Now()
-	u.wait(ctx, cur, 100*time.Millisecond)
-	if d := time.Since(t0); d < 90*time.Millisecond {
-		t.Fatalf("an unchanged stamp answered after %v", d)
+	v := u.read(ctx)
+	if v.Accounts == first.Accounts || refreshes.Load() != 1 || reads.Load() != 2 {
+		t.Fatalf("after the add: stamp %q, refreshes %d, reads %d", v.Accounts, refreshes.Load(), reads.Load())
 	}
 }
 
@@ -140,7 +119,7 @@ func TestAccountStampFollowsProvidersSwitchedOff(t *testing.T) {
 // FEN-472 (#929): Devin switched off then on 11 s later. The provider
 // switched on is asked for by itself; Magpie's reading still lacked it
 // (its refresh limit), so after the gap it is asked for again and the
-// waiters are woken with a reading that has it.
+// next read after the retry includes it.
 func TestProviderSwitchedBackOnIsReadAgain(t *testing.T) {
 	dir := t.TempDir()
 	logins, plugins, providers := filepath.Join(dir, "logins.json"), filepath.Join(dir, "plugin-auth.json"), filepath.Join(dir, "providers.json")
@@ -180,14 +159,17 @@ func TestProviderSwitchedBackOnIsReadAgain(t *testing.T) {
 	if len(on.Providers) != 0 || on.Accounts == off.Accounts || first.Accounts != on.Accounts {
 		t.Fatalf("on: %+v", on)
 	}
-	start := time.Now()
-	v := u.wait(ctx, on.Accounts, 5*time.Second)
+	deadline := time.Now().Add(5 * time.Second)
+	v := u.read(ctx)
+	for len(v.Providers) == 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+		v = u.read(ctx)
+	}
+	mu.Lock()
+	defer mu.Unlock()
 	if len(v.Providers) != 1 || v.Providers[0].Provider != "devin" {
 		t.Fatalf("after the retry: %+v (asked %v)", v, asked)
 	}
-	t.Logf("devin back after %v; refreshes asked %q", time.Since(start), asked)
-	mu.Lock()
-	defer mu.Unlock()
 	if len(asked) < 3 || asked[1] != "devin" || asked[2] != "devin" {
 		t.Fatalf("refreshes %q", asked)
 	}

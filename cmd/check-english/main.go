@@ -20,26 +20,22 @@ import (
 )
 
 var fixtures = map[string]string{
-	"scripts/thread-metrics.py":                            "patterns that match Chinese thread messages (FEN-815)",
-	"ios/FennecUITests/UsagesUITests.swift":                "localized Usages and project menu assertions (FEN-940)",
+	"ios/FennecUITests/UsagesUITests.swift":                "localized usage assertions (FEN-940)",
 	"desktop/src/terminal/drag_paths.rs":                   "upstream herdr-app multilingual path fixtures",
 	"desktop/src/terminal.rs":                              "upstream herdr-app multilingual shaping fixtures",
 	"desktop/src/vt.rs":                                    "upstream herdr-app multilingual terminal fixtures",
 	"desktop/src/links.rs":                                 "upstream herdr-app multilingual file URL fixture",
 	"website/deploy/push.test.js":                          "Chinese push payload fixture (FEN-830)",
-	"scripts/qa/ios-push.sh":                               "Chinese push sent in simulator acceptance (FEN-830)",
-	"ios/FennecTests/FennecTests.swift":                    "multilingual chat preview and Markdown fixtures",
+	"ios/FennecTests/FennecTests.swift":                    "multilingual session fixtures",
 	"ios/FennecUITests/ScreenTourUITests.swift":            "Unicode user-authored session titles in UI screenshots",
 	"docs/agent-text-audit/probes/title_probe_test.go.txt": "the FEN-888 long Chinese failure line the title probe files",
 	"scripts/tests/session-status.cjs":                     "Unicode user-authored session titles",
 	"scripts/tests/terminal-bridge.cjs":                    "UTF-8 split across terminal frames",
 	"internal/proptest/proptest.go":                        "multilingual and multibyte pieces for generated property-test input",
-
-	"cmd/check-english/main.go":                      "monitor terminology policy checks for zh-CN translations",
-	"cmd/record-composer/scenarios.go":               "CJK IME typing recording scenarios",
-	"internal/predict/pitui.go":                      "CJK closing punctuation set for line wrapping",
-	"ios/FennecUITests/AccountDeletionUITests.swift": "localized zh-CN account deletion UI assertions",
-	"ios/FennecUITests/TelemetryUITests.swift":       "localized zh-CN telemetry settings UI assertions",
+	"cmd/record-composer/scenarios.go":                     "CJK IME typing recording scenarios",
+	"internal/predict/pitui.go":                            "CJK closing punctuation set for line wrapping",
+	"ios/FennecUITests/AccountDeletionUITests.swift":       "localized zh-CN account deletion UI assertions",
+	"ios/FennecUITests/TelemetryUITests.swift":             "localized zh-CN telemetry settings UI assertions",
 }
 
 // Only the explicit documentation selector may use native language labels in
@@ -377,33 +373,6 @@ func menubarTranslations(c localization.Catalog) error {
 	return nil
 }
 
-var routineWordPattern = regexp.MustCompile(`(?i)\broutines?\b`)
-
-func monitorTranslations(c localization.Catalog) error {
-	keys := make([]string, 0, len(c.Messages))
-	for key := range c.Messages {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
-	for _, key := range keys {
-		if key == "desktop.monitor_routines" {
-			continue
-		}
-		row := c.Messages[key]
-		for locale, value := range row {
-			if routineWordPattern.MatchString(value) || strings.Contains(value, "\u4f8b\u884c") {
-				return fmt.Errorf("native/macos/UI/translations.json: %s[%s] still uses legacy routine terminology: %q", key, locale, value)
-			}
-		}
-	}
-	if row, ok := c.Messages["desktop.ingestions"]; ok {
-		if row["en-US"] != "Monitors" || row["zh-CN"] != "\u76d1\u63a7" {
-			return fmt.Errorf("native/macos/UI/translations.json: desktop.ingestions must be Monitors / \u76d1\u63a7, got %q / %q", row["en-US"], row["zh-CN"])
-		}
-	}
-	return nil
-}
-
 func run() error {
 	var failures []error
 	raw, err := os.ReadFile("native/macos/UI/translations.json")
@@ -418,9 +387,6 @@ func run() error {
 		failures = append(failures, err)
 	}
 	if err := menubarTranslations(catalog); err != nil {
-		failures = append(failures, err)
-	}
-	if err := monitorTranslations(catalog); err != nil {
 		failures = append(failures, err)
 	}
 	files, err := exec.Command("git", "ls-files", "-z", "--cached", "--others", "--exclude-standard").Output()

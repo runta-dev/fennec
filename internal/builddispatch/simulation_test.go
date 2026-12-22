@@ -59,19 +59,6 @@ func TestSimulatedMultiWorkerUser(t *testing.T) {
 		}
 		fmt.Fprintf(&table, "%-34s %-11s %-24s %-9s %-6s %-5d %s\n", step.name, record.Destination, record.Reason, strings.Join(record.Tried, ","), (time.Duration(record.WaitedMS) * time.Millisecond).String(), code, avail)
 	}
-	// Six new threads while both workers are up and the laptop is offline:
-	// dispatch spreads their preferred worker by room and threads held.
-	s.set("mini", idle["mini"])
-	s.set("box", idle["box"])
-	sample := s.runner().sample
-	threads := map[string]int{}
-	for i := 0; i < 6; i++ {
-		record := placement.DispatchThread(t.Context(), s.home, "", fmt.Sprintf("thread%d", i), fmt.Sprintf("SIM-%d", i), sample)
-		threads[record.Destination]++
-	}
-	if threads["mini"] == 0 || threads["box"] == 0 || threads["laptop"] != 0 {
-		t.Fatalf("threads %v", threads)
-	}
 	records, err := placement.Read(s.home, time.Time{})
 	if err != nil {
 		t.Fatal(err)

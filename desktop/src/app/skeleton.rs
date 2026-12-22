@@ -140,22 +140,9 @@ impl Failures {
         self.0.contains_key(key)
     }
 
-    #[cfg(test)]
-    pub(crate) fn clear(&mut self) {
-        self.0.clear();
-    }
-
     /// Failing for `FAILED_AFTER` or longer: the list shows `failed()`.
     pub(crate) fn shown(&self, key: &str) -> bool {
         self.0.get(key).is_some_and(|since| since.elapsed() >= FAILED_AFTER)
-    }
-
-    /// Tests: as if `key` had been failing for `by` already.
-    #[cfg(test)]
-    pub(crate) fn backdate(&mut self, key: &str, by: std::time::Duration) {
-        if let Some(since) = self.0.get_mut(key) {
-            *since -= by;
-        }
     }
 }
 

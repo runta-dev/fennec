@@ -1,4 +1,4 @@
-//! FEN-392: on macOS the motion layer's spinners, typing dots and skeleton
+//! FEN-392: on macOS the motion layer's spinners and skeleton
 //! veils are Core Animation layers over the window's Metal layer, animated
 //! by the window server, as a browser runs a CSS animation: the app draws
 //! no frames for them at all.
@@ -13,13 +13,13 @@
 //!
 //! The native layers are drawn over everything gpui draws, so they are
 //! used only while nothing floats over the panes (`FennecWindow::
-//! overlay_open`: menus, dialogs, the Sessions summary panel): then the
+//! overlay_open`: menus, dialogs, usage details): then the
 //! motion layer paints in gpui again, under them, and `clear` hides these.
 //! Animations start at the same phase as the gpui ones (one clock each), so
 //! a switch between the two doesn't jump. They keep running while the window
 //! is visible (even when unfocused) and pause via `container.speed = 0` when
 //! the window is occluded, minimized or in a hidden Space (FEN-634); with
-//! Reduce motion the spinner holds still, the dots only brighten and the
+//! Reduce motion the spinner holds still and the
 //! veils don't breathe, as in gpui.
 //!
 //! FEN-464: a focused input's caret too (`native_caret`): on for a moment
@@ -43,8 +43,6 @@ pub(crate) enum Look {
     /// `programs/activity-spinner.svg`: a faint ring and a quarter arc
     /// turning once per `period` seconds.
     Spinner { color: Hsla, phase: f64, period: f64 },
-    /// FEN-372's three typing dots (`bubbles::typing_dots`).
-    Dots { color: Hsla, clock: f64, dot: f64, gap: f64 },
     /// FEN-398's skeleton veil: the surface colour breathing over the bars.
     Veil { color: Hsla, radius: f64, low: f64, period: f64, clock: f64 },
     /// FEN-464: an input's caret, on until `solid_at` (`clock_of`), then
@@ -93,7 +91,6 @@ fn key(item: &Item, scale: f32) -> Key {
     let c = |h: Hsla| [h.h.to_bits(), h.s.to_bits(), h.l.to_bits(), h.a.to_bits()];
     let (kind, color, extra) = match item.look {
         Look::Spinner { color, period, .. } => (0, c(color), [(period as f32).to_bits(), 0]),
-        Look::Dots { color, dot, gap, .. } => (1, c(color), [(dot as f32).to_bits(), (gap as f32).to_bits()]),
         Look::Veil { color, radius, low, .. } => (2, c(color), [(radius as f32).to_bits(), (low as f32).to_bits()]),
         Look::Caret { color, solid_at } => {
             let ms = (solid_at * 1000.0).round() as i64 as u64;
@@ -435,29 +432,6 @@ unsafe fn make(item: &Item, still: bool, scale: f32) -> Retained<AnyObject> {
                 }
                 let _: () = msg_send![&*clip, addSublayer: &*shape];
             }
-            Look::Dots { color, clock, dot, gap } => {
-                let period = if still { 1.6 } else { 1.4 };
-                for (i, lead) in [0.32f64, 0.16, 0.0].into_iter().enumerate() {
-                    let frame = rect(inner.origin.x + i as f64 * (dot + gap), inner.origin.y, dot, dot);
-                    let layer = shape_layer(frame, scale);
-                    let path = CGPathCreateMutable();
-                    CGPathAddEllipseInRect(path, std::ptr::null(), rect(0.0, 0.0, dot, dot));
-                    let _: () = msg_send![&*layer, setPath: path];
-                    CGPathRelease(path);
-                    set_color(&layer, "fill", color);
-                    // Keyframes 0/30/60/100%: .35 / 1 / .35 / .35, rising 2 px at 30%.
-                    let times = [0.0, 0.3, 0.6, 1.0];
-                    let offset = clock + lead;
-                    let o = keyframes("opacity", &times, &[0.35, 1.0, 0.35, 0.35], "easeInEaseOut", period, offset);
-                    add(&layer, &o, "pulse");
-                    if !still {
-                        let y = keyframes("transform.translation.y", &times, &[0.0, -2.0, 0.0, 0.0], "easeInEaseOut", period, offset);
-                        add(&layer, &y, "lift");
-                    }
-                    let _: () = msg_send![&*layer, setOpacity: 0.35f32];
-                    let _: () = msg_send![&*clip, addSublayer: &*layer];
-                }
-            }
             Look::Veil { color, radius, low, period, clock } => {
                 let layer: Retained<AnyObject> = msg_send![class!(CALayer), new];
                 let _: () = msg_send![&*layer, setFrame: inner];
@@ -525,7 +499,6 @@ mod tests {
             let items = |dx: f32| {
                 vec![
                     Item { look: Look::Spinner { color, phase: 0.3, period: 0.9 }, bounds: at(10.0 + dx, 12.0), mask: at(0.0, 400.0) },
-                    Item { look: Look::Dots { color, clock: 3.2, dot: 6.0, gap: 4.0 }, bounds: at(40.0 + dx, 26.0), mask: at(0.0, 400.0) },
                     Item {
                         look: Look::Veil { color, radius: 4.0, low: 0.45, period: 1.6, clock: 2.0 },
                         bounds: at(90.0 + dx, 120.0),
@@ -540,7 +513,7 @@ mod tests {
             };
             for (visible, still) in [(true, false), (true, true), (false, false)] {
                 native.sync(&items(0.0), visible, still, 2.0);
-                assert_eq!(native.layers.len(), 4);
+                assert_eq!(native.layers.len(), 3);
                 let kept = native.layers[0].1.clone();
                 native.sync(&items(0.0), visible, still, 2.0);
                 assert!(std::ptr::eq(&*kept, &*native.layers[0].1), "an unmoved slot keeps its layer");

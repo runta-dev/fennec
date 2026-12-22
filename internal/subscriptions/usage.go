@@ -122,8 +122,7 @@ type Usage struct {
 	// Error is why Magpie couldn't be read; Providers then hold the last
 	// good reading, if any.
 	Error string `json:"error,omitempty"`
-	// Accounts stamps the set of accounts the reading is of; a client
-	// waits for it to change (GET /v1/usage/wait/{accounts}).
+	// Accounts identifies the set of accounts included in this reading.
 	Accounts string `json:"accounts,omitempty"`
 }
 
@@ -219,23 +218,6 @@ func parseMagpieQuotas(body []byte) ([]ProviderUsage, error) {
 	return out, nil
 }
 
-// ProviderOrder ranks the agents FEN-491's multi-agent dispatch has never
-// given work (dispatch.go in agents/owner): Codex, then Claude, then the
-// others (#800). The Usages tab no longer uses it: since FEN-650 it lists
-// accounts in the model order the person sets in Settings (model_order.go).
-var ProviderOrder = []string{"codex", "claude"}
-
-// ProviderRank is a provider's place in ProviderOrder; providers not in it
-// come after, all with the same rank (so Magpie's order holds among them).
-func ProviderRank(provider string) int {
-	for i, p := range ProviderOrder {
-		if p == provider {
-			return i
-		}
-	}
-	return len(ProviderOrder)
-}
-
 // sortProviders orders accounts by the model order (ModelRank of order, the
 // person's from Settings; nil is DefaultModelOrder) and, within one
 // provider, the readable ones before those that can't be read (signed out,
@@ -326,13 +308,6 @@ var usage = func() *usageReader {
 	return u
 }()
 
-// NewSubscriptionUsageSource reuses quota parsing and caching for an isolated
-// service gateway. It never reads the process owner's account stores.
-func NewSubscriptionUsageSource(endpoint string) func(context.Context) Usage {
-	reader := newUsageReader(endpoint)
-	return reader.read
-}
-
 func newUsageReader(url string) *usageReader {
 	dialer := &net.Dialer{Timeout: 2 * time.Second}
 	return &usageReader{
@@ -400,7 +375,7 @@ func (u *usageReader) read(ctx context.Context) Usage {
 // the reader took a reading without it and kept it. Now each provider that
 // gained an account or was switched on is asked for by itself (Magpie's
 // limit is per card), and one still missing from the reading is asked for
-// again once the limit has passed, and the waiters woken with it.
+// again once the limit has passed. The next read then bypasses the cache.
 func (u *usageReader) refresh(done chan struct{}, stamp string, names []string, fresh bool, added []string) {
 	if fresh {
 		if len(added) == 0 {
@@ -424,7 +399,6 @@ func (u *usageReader) refresh(done chan struct{}, stamp string, names []string, 
 				u.mu.Lock()
 				u.at = time.Time{} // read again on the next ask
 				u.mu.Unlock()
-				u.accounts.bump()
 			})
 		}
 	}
@@ -515,24 +489,6 @@ type Store struct{ Home string }
 var ErrInvalid = errors.New("invalid usage reset")
 
 func (Store) SubscriptionUsage(ctx context.Context) Usage { return usage.read(ctx) }
-func (Store) WaitSubscriptionUsage(ctx context.Context, stamp string, wait time.Duration) Usage {
-	return usage.wait(ctx, stamp, wait)
-}
-func (u *usageReader) wait(ctx context.Context, stamp string, wait time.Duration) Usage {
-	if u.accounts != nil && stamp != "" {
-		changed := u.accounts.changed() // before the look, so no change is missed
-		if u.accounts.stamp() == stamp {
-			t := time.NewTimer(wait)
-			defer t.Stop()
-			select {
-			case <-changed:
-			case <-t.C:
-			case <-ctx.Done():
-			}
-		}
-	}
-	return u.read(ctx)
-}
 
 var DefaultModelOrder = []string{"claude", "codex"}
 

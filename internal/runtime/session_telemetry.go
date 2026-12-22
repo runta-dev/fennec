@@ -15,8 +15,8 @@ import (
 // FEN-1115: the last step of the funnel (sign in → an agent's run location
 // switched to the cloud computer → agent sessions on the cloud computer) is
 // counted here, on the cloud computer, where every agent session runs however
-// it was started: a Mac's agent command, Desktop, iOS, Codex Desktop or a
-// thread. The always-on resident reports each new launch record as
+// it was started: a Mac's agent command, Desktop, iOS or Codex Desktop.
+// The always-on resident reports each new launch record as
 // cloud_session_started and, once an hour, how many agent sessions are
 // running as cloud_sessions_active. Only the kind of session and counts are
 // sent: never the agent, folder, prompt, title or session ID.
@@ -142,7 +142,7 @@ func withAttempt(fields telemetry.Fields, labels map[string]string) telemetry.Fi
 	return fields
 }
 
-// launchKind is the step of a cloud session: interactive (a person's agent
+// launchKind distinguishes interactive and background agent sessions.
 func launchKind(launch LocalLaunch) string {
 	switch {
 	case launch.Agent == ShellAgent || launch.Agent == "":
@@ -171,8 +171,7 @@ func runningSessionKinds(raw json.RawMessage) map[string]int {
 		if row.Labels["fennec.session"] == "" || agent == "" || agent == ShellAgent || row.State == "finished" || row.FinishedMS > 0 {
 			continue
 		}
-		kind := "interactive"
-		counts[kind]++
+		counts["interactive"]++
 	}
 	return counts
 }
@@ -212,8 +211,8 @@ func writeSessionMark(path string, at time.Time) {
 // FEN-1254: cloud_session_exited says how each agent session on the cloud
 // computer ended, from the facts Herdr keeps for a finished terminal (it
 // keeps finished terminals for a day, and this looks every 30 seconds): the
-// agent, its exit code or signal, Herdr's reason, how long it ran and
-// whether it was a person's session or a thread's. Never the title, folder,
+// agent, its exit code or signal, Herdr's reason, and how long it ran.
+// Never the title, folder,
 // command line, output or session ID. These reason fields are on every exit,
 // so a session that ends within its first minute (FEN-1316) is told apart by
 // duration_ms with op, exit_code and status beside it.
