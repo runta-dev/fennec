@@ -34,10 +34,17 @@ func ContinueThread(ctx context.Context, runtime *r.LocalRuntime, store board.St
 	return terminal, continued, err
 }
 
+// launchInput belongs to one CloudExecutor.Start call. Only that call can
+// carry its unused delivery reservation from a failed resume into a paste.
+type launchInput struct {
+	prompt      board.Prompt
+	reservedRun string
+}
+
 // continueThread is ContinueThread that, given the run's prompt, hands it to
 // a freshly launched agent on its command line when it can (launchPrompt).
 // delivered reports that it did: the prompt must not be typed again.
-func continueThread(ctx context.Context, runtime *r.LocalRuntime, store board.Store, project string, number int, prompt *board.Prompt) (terminal r.LocalTerminal, continued, delivered bool, err error) {
+func continueThread(ctx context.Context, runtime *r.LocalRuntime, store board.Store, project string, number int, input *launchInput) (terminal r.LocalTerminal, continued, delivered bool, err error) {
 	root := filepath.Join(runtime.Home, ".fen/board/session-locks")
 	if err := os.MkdirAll(root, 0700); err != nil {
 		return r.LocalTerminal{}, false, false, err
@@ -172,7 +179,9 @@ func continueThread(ctx context.Context, runtime *r.LocalRuntime, store board.St
 		// FEN-862: the run handle names this terminal's session, which every
 		// run continued in it is bound to.
 		launch.ThreadRun = board.RunHandle{Project: project, Number: number, Agent: agent, Session: id}.String()
-		launch.Prompt = launchPrompt(store, request, agent, prompt, continued)
+		if input != nil {
+			launch.Prompt = launchPrompt(store, request, agent, &input.prompt, continued)
+		}
 		if launch.Prompt != "" {
 			// Journalled like a typed delivery, so nothing types it again.
 			if err = beginDelivery(store, request.Session); err != nil {
@@ -185,13 +194,17 @@ func continueThread(ctx context.Context, runtime *r.LocalRuntime, store board.St
 		terminal, err = runtime.Launch(ctx, launch)
 		if errors.Is(err, r.ErrResumeUnavailable) {
 			log.Printf("thread resume %s/%d agent=%s session=%s: starting fresh: %v", project, number, agent, previous, err)
-			// The earlier run never got a conversation (FEN-11: its input was
-			// refused). Nothing launched yet, so start fresh with the full
-			// thread instead of failing the follow-up for good.
+			// No conversation could be safely resumed. Nothing launched yet,
+			// so start fresh with the full thread.
 			launch.ResumeFrom, continued = "", false
 			launch.Device = store.Routing().Device
 			if launch.Prompt != "" {
-				launch.Prompt = launchPrompt(store, request, agent, prompt, false)
+				launch.Prompt = launchPrompt(store, request, agent, &input.prompt, false)
+				if launch.Prompt == "" {
+					// The short follow-up claimed this run, but resume failed
+					// before spawn and the full prompt needs terminal.send.
+					input.reservedRun = request.Session
+				}
 				_ = board.RecordSent(store.Home, id, launch.Prompt)
 			}
 			terminal, err = runtime.Launch(ctx, launch)

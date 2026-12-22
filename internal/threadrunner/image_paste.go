@@ -37,10 +37,10 @@ func PasteRequestImages(ctx context.Context, store board.Store, query func(conte
 
 // SendRequest journals both text and images, so reconnects cannot submit twice.
 func SendRequest(ctx context.Context, store board.Store, query func(context.Context, string, any) (json.RawMessage, error), terminal string, request board.Request, prompt string) error {
-	return sendRequest(ctx, store, query, terminal, request, prompt, nil)
+	return sendRequest(ctx, store, query, terminal, request, prompt, "", nil)
 }
 
-func sendRequest(ctx context.Context, store board.Store, query func(context.Context, string, any) (json.RawMessage, error), terminal string, request board.Request, prompt string, verify func(context.Context) error) (err error) {
+func sendRequest(ctx context.Context, store board.Store, query func(context.Context, string, any) (json.RawMessage, error), terminal string, request board.Request, prompt, reservedRun string, verify func(context.Context) error) (err error) {
 	defer func() {
 		if err != nil {
 			err = fmt.Errorf("%w: %w", ErrInputUnconfirmed, err)
@@ -71,19 +71,22 @@ func sendRequest(ctx context.Context, store board.Store, query func(context.Cont
 		request.Messages = messages
 	}
 	images := board.RequestAttachments(request)
-	root := filepath.Join(store.Home, ".fen/board/deliveries")
-	if err := os.MkdirAll(root, 0700); err != nil {
-		return err
-	}
 	marker := deliveryMarker(store, request.Session)
+	reserved := reservedRun != ""
+	if reserved && reservedRun != request.Session {
+		return board.ErrConflict
+	}
 	if data, err := os.ReadFile(marker); err == nil {
 		if string(data) == "done" {
 			return nil
 		}
-		// Pending is an ambiguous delivery (lost send reply or fen restart
-		// mid-confirm). Do not type or press Enter again; the person may be
-		// editing the draft. fen session status surfaces a visible placeholder.
-		return fmt.Errorf("image paste outcome needs confirmation")
+		// Only the call that reserved a never-launched command line can
+		// continue here. A lost reply or restart must never replay input.
+		if !reserved || string(data) != "pending" {
+			return errors.New("input may already be in the session. Check before retrying")
+		}
+	} else if reserved || !os.IsNotExist(err) {
+		return err
 	}
 	if request.Agent == "kimi" {
 		if err := waitForKimiInput(ctx, query, terminal); err != nil {
@@ -95,16 +98,10 @@ func sendRequest(ctx context.Context, store board.Store, query func(context.Cont
 		return err
 	}
 	// A lost submit reply must not resubmit a request after reconnect/restart.
-	file, err := os.OpenFile(marker, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-	if err != nil {
-		return err
-	}
-	if _, err = file.WriteString("pending"); err == nil {
-		err = file.Sync()
-	}
-	file.Close()
-	if err != nil {
-		return err
+	if !reserved {
+		if err := beginDelivery(store, request.Session); err != nil {
+			return err
+		}
 	}
 	text := requestDeliveryText(images, paths, prompt)
 	if verify != nil {
@@ -127,7 +124,7 @@ func sendRequest(ctx context.Context, store board.Store, query func(context.Cont
 		return err
 	}
 	mark(ctx, "confirm")
-	return os.WriteFile(marker, []byte("done"), 0600)
+	return finishDelivery(store, request.Session)
 }
 
 // deliveryMarker journals one run's input delivery: "pending" while it is

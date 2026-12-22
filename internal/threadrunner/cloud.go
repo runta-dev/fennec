@@ -49,7 +49,8 @@ func (c CloudExecutor) List(ctx context.Context) ([]Session, error) {
 	return out, nil
 }
 func (c CloudExecutor) Start(ctx context.Context, p board.Project, request board.Request, prompt board.Prompt) error {
-	terminal, continued, delivered, err := continueThread(ctx, c.Runtime, c.Store, p.ID, request.Number, &prompt)
+	input := launchInput{prompt: prompt}
+	terminal, continued, delivered, err := continueThread(ctx, c.Runtime, c.Store, p.ID, request.Number, &input)
 	if err != nil {
 		return err
 	}
@@ -65,7 +66,7 @@ func (c CloudExecutor) Start(ctx context.Context, p board.Project, request board
 	if continued {
 		request = board.ResumeRequestInput(request)
 	}
-	return sendRequest(ctx, c.Store, c.Runtime.Query, terminal.Address, request, prompt.For(continued), func(checkCtx context.Context) error {
+	return sendRequest(ctx, c.Store, c.Runtime.Query, terminal.Address, request, prompt.For(continued), input.reservedRun, func(checkCtx context.Context) error {
 		return verifyDelivery(checkCtx, c.Store, c.Runtime.Query, p.ID, orig, terminal.Address)
 	})
 }
