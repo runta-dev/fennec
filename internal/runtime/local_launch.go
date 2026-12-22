@@ -294,9 +294,6 @@ func (runtime *LocalRuntime) Launch(ctx context.Context, request LocalLaunch) (_
 			if err != nil {
 				return LocalTerminal{}, err
 			}
-			if err := previousSessionTemplates.retire(cwd); err != nil {
-				return LocalTerminal{}, err
-			}
 		}
 		if request.Agent == "agy" && !request.NativeLogin {
 			// Fennec made this folder: trust it, as agy otherwise stops at
@@ -417,8 +414,12 @@ func (runtime *LocalRuntime) Launch(ctx context.Context, request LocalLaunch) (_
 		bin, _ := clipboardbridge.Bin(runtime.Home, request.ID)
 		command = append([]string{"env", clipboardbridge.SessionEnv + "=" + request.ID, "XDG_SESSION_TYPE=wayland", "PATH=" + bin + ":" + toolpath.Join(runtime.Home, os.Getenv("PATH"))}, command...)
 	}
-	if request.Device != "" && !request.NativeLogin {
-		command = append([]string{"env", "FENNEC_MAC_DEVICE=" + request.Device}, command...)
+	if !request.NativeLogin {
+		env := []string{"env", "FENNEC_SESSION_DIR=" + cwd}
+		if request.Device != "" {
+			env = append(env, "FENNEC_MAC_DEVICE="+request.Device)
+		}
+		command = append(env, command...)
 	}
 	if err := ctx.Err(); err != nil {
 		return LocalTerminal{}, err

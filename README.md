@@ -223,6 +223,14 @@ Then remove the `# >>> Fennec CLI integration >>>` block from your shell startup
 
 </details>
 
+### Cloud session context
+
+Run `fennec-terminal context` on the cloud computer to print the session directory,
+the Mac starting directory and SSH alias when available, and the configured
+worker aliases and primary worker as JSON. This reads local configuration without
+contacting the computers. `$FENNEC_SESSION_DIR` keeps the launch directory
+available after changing directories in a cloud terminal.
+
 ### For Agent (Grok Bot, Muse, Dots &amp; other personal agents)
 
 Send the prompt below to your personal agent (Grok Bot, Muse, Dots) or any agent that can run shell commands. It installs `fen` and sends you a sign-in link to approve.

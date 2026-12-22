@@ -36,6 +36,12 @@ import (
 // parsed items drop a cache made by another version and read the log again.
 const Version = 8
 
+// Upload links a file path in a user turn to its session-scoped preview.
+type Upload struct {
+	Path string `json:"path"`
+	Ref  string `json:"ref"`
+}
+
 // Item is one entry in the conversation. Consecutive tool items are grouped
 // by the client into one collapsed step.
 type Item struct {
@@ -48,6 +54,8 @@ type Item struct {
 	Time int64  `json:"time,omitempty"` // Unix milliseconds
 	// Images attached to a user message, as data: URLs.
 	Images []string `json:"images,omitempty"`
+	// Populated by the cloud log reader from upload receipts, never by the agent.
+	Uploads []Upload `json:"uploads,omitempty"`
 	// For user: sent while the agent worked, to steer the running turn.
 	Steer bool `json:"steer,omitempty"`
 	// For end: how long the agent worked, in milliseconds, when it says, and

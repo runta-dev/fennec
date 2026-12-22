@@ -20,19 +20,9 @@ import (
 	"fennec/internal/terminalstream"
 )
 
-// PreviewParts is a shared parser for live/cached agent messages and uploaded
-// attachment references. Only explicit Markdown preview references are rendered.
+// PreviewParts parses explicit references in live and cached messages.
 func PreviewParts(text string) string {
 	data, _ := json.Marshal(preview.Parse(text))
-	return string(data)
-}
-
-func PreviewAttachment(session, ref, title string) string {
-	attachment := preview.Reference{Session: session, Ref: ref, Title: title}
-	if !attachment.Valid() {
-		return ""
-	}
-	data, _ := json.Marshal(attachment)
 	return string(data)
 }
 

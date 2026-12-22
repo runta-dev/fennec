@@ -38,7 +38,7 @@ final class SessionStore {
 
         /// Records what the session log holds now, before the message is sent.
         mutating func rebase(on session: Session) {
-            if case .user(let text) = message.kind {
+            if let text = message.agentInput {
                 previousMatches = SessionStore.matchingPrompts(text, in: session.transcriptItems)
             }
             logPath = session.transcriptPath
@@ -86,7 +86,7 @@ final class SessionStore {
     /// Drops the optimistic copy of a sent message once the session log shows it.
     /// `path` is the log the items came from.
     func reconcilePendingSend(_ id: String, items: [TranscriptItem], path: String? = nil) {
-        guard let pending = pendingSends[id], case .user(let text) = pending.message.kind,
+        guard let pending = pendingSends[id], let text = pending.message.agentInput,
               matchingPrompts(text, in: items) > pending.previousMatches else { return }
         let key = Self.promptKey(text)
         let echoes = items.filter { $0.kind == "user" && Self.promptKey($0.text) == key }
@@ -492,11 +492,24 @@ struct TranscriptItem: Codable, Hashable {
     var tool: String?
     var time: Int64?
     var images: [String]?
+    var uploads: [MessageUpload]? = nil
     /// For "user": sent while the agent worked (Claude Code says so).
     var steer: Bool?
     /// For "end": milliseconds the agent says it worked, and why it stopped.
     var duration: Int64?
     var reason: String?
+
+    /// Only hide a trailing path if the echo matches its upload receipt.
+    /// The transcript parser collapses repeated spaces in filenames.
+    var userContent: (text: String, uploads: [MessageUpload]) {
+        guard let uploads, !uploads.isEmpty else { return (text, []) }
+        var lines = text.components(separatedBy: "\n")
+        for upload in uploads.reversed() {
+            guard let line = lines.popLast(), !upload.path.isEmpty,
+                  line == upload.path || line == SessionStore.promptKey(upload.path) else { return (text, []) }
+        }
+        return (lines.joined(separator: "\n"), uploads)
+    }
 }
 
 struct TranscriptChunk: Decodable {
@@ -704,7 +717,7 @@ extension SessionStore {
             sessions[index].transcriptLoaded = true
             sessions[index].transcriptError = (error as NSError).localizedDescription
         case .success(let json):
-            guard let data = json.data(using: .utf8), let chunk = try? JSONDecoder().decode(TranscriptChunk.self, from: data) else { return }
+            guard let data = json.data(using: .utf8), var chunk = try? JSONDecoder().decode(TranscriptChunk.self, from: data) else { return }
             var updated = sessions[index]
             // The agent moved to another log (e.g. a new conversation): start over from its tail.
             // Keep what is shown until the new read replaces it in one step
@@ -720,6 +733,16 @@ extension SessionStore {
             }
             updated.transcriptVersion = chunk.version ?? updated.transcriptVersion
             if chunk.reset { updated.messages = []; updated.transcriptItems = [] }
+            // Older cloud readers return the paths alone. Keep the receipts
+            // already received by this phone alongside the matching echo.
+            if let message = pendingSends[id]?.message, !message.uploads.isEmpty, let input = message.agentInput {
+                let key = Self.promptKey(input)
+                for index in chunk.items.indices where chunk.items[index].kind == "user" && chunk.items[index].uploads == nil {
+                    if Self.promptKey(chunk.items[index].text) == key {
+                        chunk.items[index].uploads = message.uploads
+                    }
+                }
+            }
             for item in chunk.items { Self.append(item, to: &updated) }
             updated.transcriptItems += chunk.items
             reconcilePendingSend(id, items: updated.transcriptItems, path: chunk.path ?? updated.transcriptPath)
@@ -768,8 +791,9 @@ extension SessionStore {
             }
             // Claude Code can record a message sent mid-turn twice: when it is
             // queued and beside the next tool result. Keep one.
+            let (text, uploads) = item.userContent
             if let index = session.messages.indices.suffix(12).last(where: {
-                if case .user(let text) = session.messages[$0].kind { return text == item.text } else { return false }
+                session.messages[$0].kind == .user(text) && session.messages[$0].uploads == uploads
             }), !item.text.isEmpty {
                 if session.messages[index].images.isEmpty && session.messages[index].imageRefs.isEmpty {
                     session.messages[index].images = images
@@ -777,7 +801,7 @@ extension SessionStore {
                 }
                 return
             }
-            session.messages.append(.init(kind: .user(item.text), time: time, images: images, imageRefs: refs, steer: item.steer ?? false))
+            session.messages.append(.init(kind: .user(text), time: time, images: images, imageRefs: refs, uploads: uploads, steer: item.steer ?? false))
             if let time { session.turnStarted = time }
         case "agent":
             session.messages.append(.init(kind: .agent(item.text), time: time))

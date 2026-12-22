@@ -200,6 +200,7 @@ with open(root/(request['id']+'.lock'),'a') as lock:
  # session the PATH computed above (Fennec bins plus Go and Rust toolchains).
  if command[0]=='env':command.insert(1,'PATH='+os.environ['PATH'])
  else:command=['env','PATH='+os.environ['PATH']]+command
+ command.insert(1,'FENNEC_SESSION_DIR='+request['cwd'])
  args=['herdr-core','run','--bg','--no-parent','--outlive-parent','--json','--cwd',request['cwd'],'--label','fennec.session='+request['id'],'--label','fennec.agent='+request['agent'],'--']+command
  launched=subprocess.run(args,capture_output=True,text=True,timeout=80)
  if launched.returncode:raise SystemExit('Herdr launch failed; inspect before retrying')

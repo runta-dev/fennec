@@ -118,6 +118,11 @@ token. Cloud snapshots live under `~/.local/fennec/previews/<session>/<ref>`.
 Uploads remain under the session's `uploads/<uploadID>/<name>` directory.
 Upload UUIDs are idempotent and conflicting content is rejected.
 
+For file attachments in iOS chat, the agent receives the user's text and the
+uploaded file paths. Preview references stay in the app and the upload receipts.
+The cloud reader matches trailing paths to receipts in the same session and
+returns the cards in a separate `uploads` field on the transcript item.
+
 Go coverage includes private transport registration/download, immutable snapshots,
 traversal rejection, cache reuse after restart without a network connection,
 download integrity, and legacy/new reference parsing. Native compilation and

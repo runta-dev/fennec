@@ -686,6 +686,9 @@ struct MessageView: View {
         case .user(let text):
             VStack(alignment: .trailing, spacing: 6) {
                 if !message.images.isEmpty || !message.imageRefs.isEmpty { PastedImages(images: message.images, refs: message.imageRefs) }
+                ForEach(message.uploads, id: \.path) { upload in
+                    SessionFileCard(ref: upload.ref, initialTitle: URL(fileURLWithPath: upload.path).lastPathComponent)
+                }
                 ForEach(Array(PreviewPart.parse(text).enumerated()), id: \.offset) { _, part in
                 if let ref = part.ref { SessionFileCard(ref: ref, sourceSession: part.session) }
                 else if let text = part.text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {

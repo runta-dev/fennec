@@ -4,9 +4,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"fennec/internal/preview"
 	"fennec/internal/transcript"
 )
 
@@ -74,6 +77,52 @@ func TestLongLineIsReadAgainNotSkipped(t *testing.T) {
 	_, _, _, position, _ = ParseKeptLines([]byte(huge), 0, MaxLine)
 	if position != MaxLine {
 		t.Fatalf("huge line not stepped over: %d", position)
+	}
+}
+
+func TestUploadPreviewsStaySeparateFromUserText(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	const session = "green-hill"
+	if err := os.MkdirAll(filepath.Join(home, ".fen", session), 0700); err != nil {
+		t.Fatal(err)
+	}
+	store := preview.Store{Home: home}
+	var uploads []transcript.Upload
+	for i, name := range []string{"Report  1.txt", "résumé.csv"} {
+		upload, err := store.UploadFile(session, fmt.Sprintf("%032x", i), name, strings.NewReader("file"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		uploads = append(uploads, transcript.Upload{Path: upload.Path, Ref: upload.Preview.Ref})
+	}
+	paths := uploads[0].Path + "\n" + uploads[1].Path
+	for _, tc := range []struct {
+		text string
+		want []transcript.Upload
+	}{
+		{"Read these\n" + paths, uploads},
+		{paths, uploads},
+		{"Just text", nil},
+		{paths + "\nkeep this line", nil},
+		{uploads[1].Path + ".other", nil},
+		{strings.ReplaceAll(paths, session, "other-place"), nil},
+		{paths + "\n" + `{"ref":"` + uploads[1].Ref + `"}`, nil},
+	} {
+		path := filepath.Join(home, "log.jsonl")
+		line := fmt.Sprintf(`{"type":"user","message":{"role":"user","content":%q}}`+"\n", tc.text)
+		if err := os.WriteFile(path, []byte(line), 0600); err != nil {
+			t.Fatal(err)
+		}
+		raw, err := Local().ReadPath("t1", session, path, -1)
+		var chunk struct{ Items []transcript.Item }
+		if err != nil || json.Unmarshal([]byte(raw), &chunk) != nil || len(chunk.Items) != 1 {
+			t.Fatalf("read %q: %s (%v)", tc.text, raw, err)
+		}
+		item := chunk.Items[0]
+		if item.Text != strings.ReplaceAll(tc.text, "Report  1", "Report 1") || !slices.Equal(item.Uploads, tc.want) {
+			t.Fatalf("unexpected transcript for %q: %s", tc.text, raw)
+		}
 	}
 }
 

@@ -86,6 +86,11 @@ enum Location: String, Codable {
     case cloud, mac
 }
 
+struct MessageUpload: Codable, Hashable {
+    var path: String
+    var ref: String
+}
+
 struct ChatMessage: Identifiable, Hashable {
     enum Kind: Hashable {
         case user(String)
@@ -111,11 +116,19 @@ struct ChatMessage: Identifiable, Hashable {
     /// Pasted images still on the cloud computer (chatlog ImageRef): the
     /// chat loads without them and fetches each one when it shows it.
     var imageRefs: [String] = []
+    var uploads: [MessageUpload] = []
     /// A message the agent recorded as sent while it worked (Claude Code).
     var steer = false
 }
 
 extension ChatMessage {
+    /// Native terminal agents need paths. The preview references stay in the UI.
+    var agentInput: String? {
+        guard case .user(let text) = kind else { return nil }
+        if uploads.isEmpty { return text }
+        return ((text.isEmpty ? [] : [text]) + uploads.map(\.path)).joined(separator: "\n")
+    }
+
     var isReply: Bool { if case .agent = kind { return true } else { return false } }
     var isUser: Bool { if case .user = kind { return true } else { return false } }
     var isCompaction: Bool { if case .compacted = kind { return true } else { return false } }

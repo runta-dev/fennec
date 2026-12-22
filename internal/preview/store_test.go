@@ -126,6 +126,49 @@ func TestUploadsIdempotentBoundedAndPrivate(t *testing.T) {
 	}
 }
 
+func TestUploadReceiptRequiresMatchingSessionAndPath(t *testing.T) {
+	store, _ := fixture(t)
+	const session = "amber-cedar"
+	id := strings.Repeat("a", 32)
+	upload, err := store.UploadFile(session, id, "example.txt", strings.NewReader("file"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := store.UploadReceipt(session, id); err != nil || got != upload {
+		t.Fatalf("receipt: %+v, %v", got, err)
+	}
+	for _, invalid := range []string{"../" + id, id + "/..", strings.Repeat("b", 32)} {
+		if _, err := store.UploadReceipt(session, invalid); err == nil {
+			t.Fatalf("accepted %q", invalid)
+		}
+	}
+	receipt := filepath.Join(filepath.Dir(upload.Path), ".receipt.json")
+	original, err := os.ReadFile(receipt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, data := range []string{"{", strings.ReplaceAll(string(original), session, "other-place"), strings.ReplaceAll(string(original), upload.Preview.Ref, "bad")} {
+		if err := os.WriteFile(receipt, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.UploadReceipt(session, id); err == nil {
+			t.Fatal("accepted invalid receipt")
+		}
+	}
+	if err := os.WriteFile(upload.Path, original, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(receipt); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("example.txt", receipt); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.UploadReceipt(session, id); err == nil {
+		t.Fatal("followed symlink to a receipt")
+	}
+}
+
 type failingReader struct{}
 
 func (failingReader) Read([]byte) (int, error) { return 0, io.ErrUnexpectedEOF }

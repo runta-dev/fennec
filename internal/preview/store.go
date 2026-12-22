@@ -354,6 +354,50 @@ func (s Store) Open(session, ref string) (*os.File, Metadata, error) {
 	return file, metadata, nil
 }
 
+// UploadReceipt looks up an upload by its own session and ID. A path printed
+// in a transcript must never select an arbitrary file to read.
+func (s Store) UploadReceipt(session, id string) (Upload, error) {
+	if !uploadPattern.MatchString(id) {
+		return Upload{}, ErrInvalid
+	}
+	workspace, err := s.workspace(session)
+	if err != nil {
+		return Upload{}, err
+	}
+	defer workspace.Close()
+	uploads, err := openDirectory(workspace, "uploads")
+	if err != nil {
+		return Upload{}, err
+	}
+	defer uploads.Close()
+	dir, err := openDirectory(uploads, id)
+	if err != nil {
+		return Upload{}, err
+	}
+	defer dir.Close()
+	const maxReceipt = 8192
+	before, err := dir.Lstat(".receipt.json")
+	if err != nil || !before.Mode().IsRegular() || before.Size() > maxReceipt {
+		return Upload{}, ErrInvalid
+	}
+	file, err := dir.OpenFile(".receipt.json", os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return Upload{}, err
+	}
+	defer file.Close()
+	if info, err := file.Stat(); err != nil || !os.SameFile(before, info) {
+		return Upload{}, ErrInvalid
+	}
+	data, err := io.ReadAll(io.LimitReader(file, maxReceipt+1))
+	var upload Upload
+	if err != nil || len(data) > maxReceipt || json.Unmarshal(data, &upload) != nil ||
+		!RefPattern.MatchString(upload.Preview.Ref) || !validName(upload.Preview.Name) ||
+		upload.Path != filepath.Join(s.Home, ".fen", session, "uploads", id, upload.Preview.Name) {
+		return Upload{}, ErrInvalid
+	}
+	return upload, nil
+}
+
 // UploadFile is idempotent for an upload ID and its bytes/name. Retrying a lost
 // response cannot overwrite another upload, or silently replace existing data.
 func (s Store) UploadFile(session, id, name string, source io.Reader) (Upload, error) {

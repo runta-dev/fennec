@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -16,7 +17,7 @@ import (
 	"github.com/gorilla/websocket"
 )
 
-func startFakeCodexAppServer(t *testing.T, socketPath string, initial []codexAppServerThread) (func() []string, func()) {
+func startFakeCodexAppServer(t *testing.T, socketPath string, initial []codexAppServerThread, onRequest func(string, json.RawMessage)) (func() []string, func()) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(socketPath), 0700); err != nil {
 		t.Fatal(err)
@@ -50,6 +51,9 @@ func startFakeCodexAppServer(t *testing.T, socketPath string, initial []codexApp
 			}
 			if json.Unmarshal(data, &req) != nil || req.ID == nil {
 				continue
+			}
+			if onRequest != nil {
+				onRequest(req.Method, req.Params)
 			}
 			mu.Lock()
 			methods = append(methods, req.Method)
@@ -168,7 +172,20 @@ func TestCodexAppServerListReadSendStop(t *testing.T) {
 	ephemeral := codexAppServerThread{ID: ephemeralID, Name: "temp", Ephemeral: true, Source: "vscode"}
 	cliDup := codexAppServerThread{ID: cliDupID, Name: "dup", Cwd: "/root/.fen/existing", Source: "cli"}
 
-	methods, stopServer := startFakeCodexAppServer(t, sock, []codexAppServerThread{th, ephemeral, cliDup})
+	methods, stopServer := startFakeCodexAppServer(t, sock, []codexAppServerThread{th, ephemeral, cliDup}, func(method string, params json.RawMessage) {
+		var got map[string]any
+		if method == "thread/resume" {
+			if json.Unmarshal(params, &got) != nil || len(got) != 1 || got["threadId"] == nil {
+				t.Errorf("unexpected resume instructions: %s", params)
+			}
+		}
+		if method == "turn/start" {
+			want := map[string]any{"threadId": tid, "input": []any{map[string]any{"type": "text", "text": literalPrompt}}}
+			if json.Unmarshal(params, &got) != nil || !reflect.DeepEqual(got, want) {
+				t.Errorf("changed user message: %s", params)
+			}
+		}
+	})
 	defer stopServer()
 
 	rt := &LocalRuntime{
@@ -228,8 +245,11 @@ func TestCodexAppServerListReadSendStop(t *testing.T) {
 	if calls := methods(); !slices.Contains(calls, "thread/resume") || slices.Contains(calls, "turn/start") {
 		t.Fatalf("unexpected calls on locked conversation: %v", calls)
 	}
-	if _, err := rt.Send(context.Background(), appRow.Address, wantID, "continue"); err != nil {
+	if _, err := rt.Send(context.Background(), appRow.Address, wantID, literalPrompt); err != nil {
 		t.Fatalf("Send: %v", err)
+	}
+	if !slices.Contains(methods(), "turn/start") {
+		t.Fatal("no turn sent")
 	}
 
 	stopped, err := rt.Stop(context.Background(), appRow.Address, wantID)
@@ -297,7 +317,7 @@ func TestCodexAppServerAttachDisablesUpdateCheck(t *testing.T) {
 		Name:   "Attach test",
 		Cwd:    cwd,
 		Source: "vscode",
-	}})
+	}}, nil)
 	defer stopServer()
 
 	fakeBinDir := filepath.Join(home, ".local/fennec/agents/bin")

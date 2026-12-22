@@ -135,6 +135,9 @@ func run() (int, error) {
 	if err != nil {
 		return 1, err
 	}
+	if len(os.Args) == 2 && os.Args[1] == "context" {
+		return 0, cloudruntime.WriteSessionContext(home, os.Stdout)
+	}
 	if len(os.Args) == 2 && os.Args[1] == "sftp-stdio" {
 		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
 		defer stop()

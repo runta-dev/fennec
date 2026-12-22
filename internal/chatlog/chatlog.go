@@ -32,12 +32,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"fennec/internal/preview"
 	"fennec/internal/transcript"
 )
 
@@ -342,15 +346,50 @@ func (r *Reader) readLimit(address, sessionID, path string, offset, limit int64)
 	if offset >= 0 && size < offset {
 		return r.Read(address, sessionID, -1) // the log was replaced or truncated
 	}
-	if r.LazyImages {
-		for i := range items {
-			for j := range items[i].Images {
-				items[i].Images[j] = ImageRef(path, items[i].ID, j)
-			}
-		}
-	}
+	r.attachments(sessionID, path, items)
 	result, err := json.Marshal(map[string]any{"items": items, "offset": position, "reset": offset < 0, "path": path, "version": transcript.Version})
 	return string(result), err
+}
+
+// Keep the native echo intact for delivery confirmation and older clients.
+// Only trailing paths with matching receipts are attachment cards. The
+// fallback reader on a phone cannot look them up on its own filesystem.
+func (r *Reader) attachments(sessionID, path string, items []transcript.Item) {
+	home, _ := os.UserHomeDir()
+	store := preview.Store{Home: home}
+	prefix := filepath.Join(home, ".fen", sessionID, "uploads") + "/"
+	for i := range items {
+		item := &items[i]
+		if r.LazyImages {
+			for j := range item.Images {
+				item.Images[j] = ImageRef(path, item.ID, j)
+			}
+		}
+		if !r.local || home == "" || item.Kind != "user" || !strings.Contains(item.Text, prefix) {
+			continue
+		}
+		text := item.Text
+		for len(item.Uploads) < 8 {
+			n := strings.LastIndexByte(text, '\n') + 1
+			line := text[n:]
+			rest, ok := strings.CutPrefix(line, prefix)
+			if !ok {
+				break
+			}
+			id, _, _ := strings.Cut(rest, "/")
+			upload, err := store.UploadReceipt(sessionID, id)
+			// transcript.userItem collapses whitespace in each line.
+			if err != nil || strings.Join(strings.Fields(upload.Path), " ") != line {
+				break
+			}
+			item.Uploads = append(item.Uploads, transcript.Upload{Path: upload.Path, Ref: upload.Preview.Ref})
+			if n == 0 {
+				break
+			}
+			text = text[:n-1]
+		}
+		slices.Reverse(item.Uploads)
+	}
 }
 
 // isAgyTranscriptPath reports whether path is an Antigravity CLI transcript.

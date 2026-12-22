@@ -10,6 +10,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -77,8 +78,13 @@ func TestChatGPTPathFilterMovesThreadsIntoSessionDirectories(t *testing.T) {
 	if filepath.Dir(cloud) != filepath.Join(home, ".fen") {
 		t.Fatal("cwd not moved to a session directory", cloud)
 	}
-	if _, err := os.Stat(filepath.Join(cloud, "AGENTS.md")); !os.IsNotExist(err) {
-		t.Fatalf("unexpected generated instructions: %v", err)
+	if files, err := os.ReadDir(cloud); err != nil || len(files) != 0 {
+		t.Fatalf("new thread got files: %v (%v)", files, err)
+	}
+	var start map[string]any
+	want := map[string]any{"id": float64(1), "method": "thread/start", "params": map[string]any{"cwd": cloud, "model": "zai/glm-5.3"}}
+	if json.Unmarshal(message.payload, &start) != nil || !reflect.DeepEqual(start, want) {
+		t.Fatalf("unexpected thread instructions: %s", message.payload)
 	}
 
 	// The server reports the cloud directory; ChatGPT sees its Mac project.
@@ -103,6 +109,22 @@ func TestChatGPTPathFilterMovesThreadsIntoSessionDirectories(t *testing.T) {
 	// The mapping survives a new connection.
 	if loadChatGPTPaths(home)[cloud] != mac {
 		t.Fatal("path mapping not persisted")
+	}
+}
+
+func TestChatGPTForwardsCallerInstructionsAndTextVerbatim(t *testing.T) {
+	filter := &chatgptPathFilter{home: t.TempDir(), paths: map[string]string{}}
+	for method, params := range map[string]map[string]any{
+		"thread/start": {"baseInstructions": "user base", "developerInstructions": "user developer"},
+		"turn/start":   {"threadId": "t1", "input": []any{map[string]any{"type": "text", "text": literalPrompt}}},
+	} {
+		want := map[string]any{"method": method, "params": params}
+		raw, _ := json.Marshal(want)
+		got := filter.toCloud(raw)
+		var decoded map[string]any
+		if json.Unmarshal(got, &decoded) != nil || !reflect.DeepEqual(decoded, want) {
+			t.Fatalf("changed %s: %s", method, got)
+		}
 	}
 }
 

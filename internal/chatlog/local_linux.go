@@ -474,13 +474,7 @@ func localReadLimit(r *Reader, address, sessionID, path string, offset, limit in
 	}
 	f.Close()
 
-	if r.LazyImages {
-		for i := range items {
-			for j := range items[i].Images {
-				items[i].Images[j] = ImageRef(path, items[i].ID, j)
-			}
-		}
-	}
+	r.attachments(sessionID, path, items)
 	result, err := json.Marshal(map[string]any{
 		"items":   items,
 		"offset":  endPosition,

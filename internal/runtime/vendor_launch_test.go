@@ -80,10 +80,10 @@ func TestVendorLaunchRespectsMagpieSupport(t *testing.T) {
 			if _, err := backend.Launch(context.Background(), request); err != nil {
 				t.Fatal(err)
 			}
-			if len(command) < 5 || command[0] != "env" || command[1] != "FENNEC_MAC_DEVICE="+request.Device {
+			if len(command) < 6 || command[0] != "env" || command[1] != "FENNEC_SESSION_DIR="+filepath.Join(home, ".fen", request.ID) || command[2] != "FENNEC_MAC_DEVICE="+request.Device {
 				t.Fatalf("missing device for build dispatch: %v", command)
 			}
-			command = command[2:]
+			command = command[3:]
 			if id == "cursor" && (command[0] != filepath.Join(home, ".local/fennec/bin/fennec-terminal") || command[1] != "native-agent" || command[2] != id) {
 				t.Fatal(command)
 			}

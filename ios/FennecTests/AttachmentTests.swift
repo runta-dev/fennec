@@ -9,6 +9,39 @@ import WebKit
 
 @MainActor
 final class AttachmentTests: XCTestCase {
+    func testUploadPreviewsStayOutOfAgentInputAndSurviveReplay() throws {
+        let uploads = [
+            MessageUpload(path: "/cloud/uploads/first/My  file.txt", ref: "pv_" + String(repeating: "a", count: 32)),
+            MessageUpload(path: "/cloud/uploads/second/data.csv", ref: "pv_" + String(repeating: "b", count: 32))
+        ]
+        let body = "Review these files"
+        let message = ChatMessage(kind: .user(body), time: .now, uploads: uploads)
+        let input = try XCTUnwrap(message.agentInput)
+        XCTAssertEqual(input, body + "\n" + uploads[0].path + "\n" + uploads[1].path)
+        let filesOnly = try XCTUnwrap(ChatMessage(kind: .user(""), uploads: uploads).agentInput)
+        XCTAssertEqual(filesOnly, uploads.map(\.path).joined(separator: "\n"))
+        XCTAssertEqual(TranscriptItem(kind: "user", text: filesOnly, uploads: uploads).userContent.text, "")
+        XCTAssertEqual(TranscriptItem(kind: "user", text: filesOnly).userContent.text, filesOnly)
+        XCTAssertEqual(ChatMessage(kind: .user("  verbatim\n")).agentInput, "  verbatim\n")
+
+        let store = SessionStore.demo()
+        var session = store.sessions[0]
+        session.messages = []
+        let item = TranscriptItem(kind: "user", text: SessionStore.promptKey(input), time: Int64(Date.now.timeIntervalSince1970 * 1000), uploads: uploads)
+        let replayed = try JSONDecoder().decode(TranscriptItem.self, from: JSONEncoder().encode(item))
+        store.pendingSends[session.id] = .init(message: message, previousMatches: 0)
+        store.reconcilePendingSend(session.id, items: [replayed])
+        XCTAssertNil(store.pendingSends[session.id])
+        SessionStore.append(replayed, to: &session)
+        SessionStore.append(replayed, to: &session)
+        XCTAssertEqual(session.messages.count, 1)
+        XCTAssertEqual(session.messages.first?.kind, .user(body))
+        XCTAssertEqual(session.messages.first?.uploads, uploads)
+        let mismatched = TranscriptItem(kind: "user", text: "keep\nthese lines", uploads: uploads)
+        XCTAssertEqual(mismatched.userContent.text, mismatched.text)
+        XCTAssertTrue(mismatched.userContent.uploads.isEmpty)
+    }
+
     func testFEN796AudioDecodesAndOnlyOneAttachmentPlays() async throws {
         let bundle = Bundle(for: AttachmentTests.self)
         let names = ["01-ear-perk", "02-amber-bell", "03-fox-call", "04-sand-step", "05-dune-glow", "06-tail-flick"]

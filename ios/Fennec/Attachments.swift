@@ -190,7 +190,7 @@ extension SessionStore {
         Task {
             var submitted = false
             do {
-                var paths: [String] = []
+                var uploads: [MessageUpload] = []
                 for attachment in attachments where !attachment.isImage {
                     let uploaded: UploadedAttachment
                     if let existing = attachment.uploaded { uploaded = existing }
@@ -203,11 +203,11 @@ extension SessionStore {
                             attachmentDrafts[id]?[index].uploaded = uploaded
                         }
                     }
-                    paths.append(uploaded.path)
-                    paths.append(FennecmobilePreviewAttachment(id, uploaded.preview.ref, uploaded.preview.title.isEmpty ? uploaded.preview.name : uploaded.preview.title))
+                    uploads.append(MessageUpload(path: uploaded.path, ref: uploaded.preview.ref))
                 }
-                let prompt = ([text].filter { !$0.isEmpty } + paths).joined(separator: "\n")
-                pendingSends[id]?.message.kind = .user(prompt)
+                guard pendingSends[id]?.message.id == messageID else { return }
+                pendingSends[id]?.message.uploads = uploads
+                guard let prompt = pendingSends[id]?.message.agentInput else { return }
                 if let current = self.session(id) { pendingSends[id]?.rebase(on: current) }
                 let imagePaths = attachments.filter(\.isImage).map { $0.url.path }
                 let json = String(data: try JSONEncoder().encode(imagePaths), encoding: .utf8)!
