@@ -249,42 +249,67 @@ pub(crate) fn percent(left: f64) -> String {
     format!("{p:.0}%")
 }
 
-/// Time until renewal, in the current UI language.
-pub(crate) fn reset_label(at: &str) -> String {
-    reset_label_in(at, chrono::Utc::now(), crate::i18n::language())
+#[derive(Default)]
+struct ResetLabels {
+    full: String,
+    countdown: String,
 }
 
-/// When a window renews, as time from now (#755): hours and minutes under
-/// a day ("Resets in 3h 40m"), days and hours after ("Resets in 1d 20h",
-/// FEN-653: never rounded to "2d"), never seconds. "" for a window with no
-/// renewal time.
-fn reset_label_in(at: &str, now: DateTime<chrono::Utc>, language: &str) -> String {
+fn reset_labels(at: &str) -> ResetLabels {
+    reset_labels_in(at, chrono::Utc::now(), crate::i18n::language())
+}
+
+/// Use the same whole minutes for the status bar and its tooltip. Above a
+/// day show days and hours (FEN-653: never round "1d 20h" to "2d").
+fn reset_labels_in(at: &str, now: DateTime<chrono::Utc>, language: &str) -> ResetLabels {
     let Ok(t) = DateTime::parse_from_rfc3339(at) else {
-        return String::new();
+        return ResetLabels::default();
     };
     let text = |key: &str| crate::i18n::text_in(key, language);
+    let unit = |key: &str, n: i64| text(key).replace("{n}", &n.to_string()).replace(' ', "");
     let minutes = (t.with_timezone(&chrono::Utc) - now).num_minutes();
     match minutes {
-        ..=0 => text("usage_resets_soon"),
-        1..=59 => text("usage_resets_in_m").replace("{m}", &minutes.to_string()),
+        ..=0 => {
+            let full = text("usage_resets_soon");
+            ResetLabels {
+                countdown: full.clone(),
+                full,
+            }
+        }
+        1..=59 => ResetLabels {
+            full: text("usage_resets_in_m").replace("{m}", &minutes.to_string()),
+            countdown: unit("minutes", minutes),
+        },
         60..=1439 => {
             let (h, m) = (minutes / 60, minutes % 60);
             if m == 0 {
-                text("usage_resets_in_h").replace("{h}", &h.to_string())
+                ResetLabels {
+                    full: text("usage_resets_in_h").replace("{h}", &h.to_string()),
+                    countdown: unit("hours", h),
+                }
             } else {
-                text("usage_resets_in_hm")
-                    .replace("{h}", &h.to_string())
-                    .replace("{m}", &m.to_string())
+                ResetLabels {
+                    full: text("usage_resets_in_hm")
+                        .replace("{h}", &h.to_string())
+                        .replace("{m}", &m.to_string()),
+                    countdown: unit("hours", h) + &unit("minutes", m),
+                }
             }
         }
         _ => {
             let (d, h) = (minutes / 1440, minutes % 1440 / 60);
             if h == 0 {
-                text("usage_resets_in_d").replace("{d}", &d.to_string())
+                ResetLabels {
+                    full: text("usage_resets_in_d").replace("{d}", &d.to_string()),
+                    countdown: unit("days", d),
+                }
             } else {
-                text("usage_resets_in_dh")
-                    .replace("{d}", &d.to_string())
-                    .replace("{h}", &h.to_string())
+                ResetLabels {
+                    full: text("usage_resets_in_dh")
+                        .replace("{d}", &d.to_string())
+                        .replace("{h}", &h.to_string()),
+                    countdown: unit("days", d) + &unit("hours", h),
+                }
             }
         }
     }
@@ -324,16 +349,6 @@ const STATUS_PAD: f32 = 10.0;
 const ACCOUNT_GAP: f32 = 12.0;
 const ITEM_GAP: f32 = 6.0;
 const METER_WIDTH: f32 = 48.0;
-
-// Keep the full wording in the tooltip and popover. Only tighten the units
-// in the single-line status bar.
-fn compact_reset(label: &str, language: &str) -> String {
-    match language {
-        "en-US" => label.replace("d ", "d").replace("h ", "h"),
-        "zh-CN" => label.replace(' ', ""),
-        _ => label.to_owned(),
-    }
-}
 
 // A compact account shows what is left of its 7 days, or its limiting window
 // when it has no week (Cursor's pools). The complete breakdown and reset
@@ -491,12 +506,11 @@ impl FennecWindow {
                     window_label(&w.name),
                     t("usage_left").replace("{percent}", &share)
                 ));
-                let reset = reset_label(&w.resets_at);
-                if !reset.is_empty() {
-                    let countdown = compact_reset(&reset, crate::i18n::language());
+                let ResetLabels { full, countdown } = reset_labels(&w.resets_at);
+                if !countdown.is_empty() {
                     width += ITEM_GAP + text_width(&countdown);
                     group = group.child(countdown);
-                    tip.push_str(&format!(" · {reset}"));
+                    tip.push_str(&format!(" · {full}"));
                 }
             } else {
                 width += text_width("—");
@@ -961,7 +975,7 @@ fn window_view(id: String, w: &Win, controls: Option<AnyElement>) -> AnyElement 
     let renewal_id = id.clone();
     let low = w.left < LOW;
     let fill = if low { c("bug") } else { c("orange") };
-    let reset = reset_label(&w.resets_at);
+    let reset = reset_labels(&w.resets_at).full;
     let at: SharedString = reset_at_local(&w.resets_at).into();
     v_flex()
         .debug_selector(move || format!("{window_id}-window"))
@@ -1157,7 +1171,7 @@ pub(in crate::app) fn open_menubar_panel(_agent: Option<&str>) {}
 mod tests {
     use super::{
         Account, ProviderUsage, Usage, UsageResets, UsageWindow, Win, accounts, percent,
-        reset_count_label, reset_label_in, retry_after, window_label_in,
+        reset_count_label, reset_labels_in, retry_after, window_label_in,
     };
     use chrono::TimeZone;
 
@@ -1219,20 +1233,20 @@ mod tests {
     }
 
     #[test]
-    fn status_countdown_keeps_the_label_and_compacts_the_units() {
+    fn status_countdown_shows_only_the_duration() {
         let now = chrono::Utc.with_ymd_and_hms(2026, 12, 1, 16, 0, 0).unwrap();
-        let label = |at: &str, language: &str| {
-            super::compact_reset(&reset_label_in(at, now, language), language)
-        };
-        assert_eq!(label("2026-12-04T18:00:00Z", "en-US"), "Resets in 3d2h");
-        assert_eq!(label("2026-12-01T19:04:00Z", "en-US"), "Resets in 3h4m");
-        assert_eq!(label("2026-12-01T16:05:00Z", "en-US"), "Resets in 5m");
+        let label = |at: &str, language: &str| reset_labels_in(at, now, language).countdown;
+        assert_eq!(label("2026-12-04T18:00:00Z", "en-US"), "3d2h");
+        assert_eq!(label("2026-12-04T16:00:00Z", "en-US"), "3d");
+        assert_eq!(label("2026-12-01T19:04:00Z", "en-US"), "3h4m");
+        assert_eq!(label("2026-12-01T19:00:00Z", "en-US"), "3h");
+        assert_eq!(label("2026-12-01T16:05:00Z", "en-US"), "5m");
         assert_eq!(label("2026-12-01T16:00:10Z", "en-US"), "Resets soon");
         assert_eq!(label("", "en-US"), "");
         assert_eq!(label("invalid", "en-US"), "");
         assert_eq!(
             label("2026-12-04T18:00:00Z", "zh-CN"),
-            "3\u{5929}2\u{5c0f}\u{65f6}\u{540e}\u{91cd}\u{7f6e}"
+            "3\u{5929}2\u{5c0f}\u{65f6}"
         );
     }
 
@@ -1498,7 +1512,7 @@ mod tests {
         let now = chrono::Utc
             .with_ymd_and_hms(2026, 12, 1, 16, 0, 30)
             .unwrap();
-        let en = |at: &str| reset_label_in(at, now, "en-US");
+        let en = |at: &str| reset_labels_in(at, now, "en-US").full;
         assert_eq!(en("2026-12-01T19:40:30Z"), "Resets in 3h 40m");
         assert_eq!(en("2026-12-01T19:00:30Z"), "Resets in 3h");
         assert_eq!(en("2026-12-01T16:41:00Z"), "Resets in 40m");
@@ -1512,19 +1526,19 @@ mod tests {
         assert_eq!(en(""), "");
         let zh = |key: &str| crate::i18n::text_in(key, "zh-CN");
         assert_eq!(
-            reset_label_in("2026-12-01T19:40:30Z", now, "zh-CN"),
+            reset_labels_in("2026-12-01T19:40:30Z", now, "zh-CN").full,
             zh("usage_resets_in_hm")
                 .replace("{h}", "3")
                 .replace("{m}", "40")
         );
         assert_eq!(
-            reset_label_in("2026-12-03T12:00:30Z", now, "zh-CN"),
+            reset_labels_in("2026-12-03T12:00:30Z", now, "zh-CN").full,
             zh("usage_resets_in_dh")
                 .replace("{d}", "1")
                 .replace("{h}", "20")
         );
         assert_eq!(
-            reset_label_in("2026-12-02T16:00:30Z", now, "zh-CN"),
+            reset_labels_in("2026-12-02T16:00:30Z", now, "zh-CN").full,
             zh("usage_resets_in_d").replace("{d}", "1")
         );
     }
