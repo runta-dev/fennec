@@ -11,7 +11,7 @@ use gpui::*;
 use gpui_base::{h_flex, v_flex};
 use serde_json::{Value, json};
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::ops::Range;
 use std::path::Path;
 use std::rc::Rc;
@@ -229,11 +229,14 @@ struct Tooltip {
     name: String,
     image: Option<Arc<Image>>,
     text: String,
-    detail: String,
+    status: Option<String>,
     _load: Task<()>,
 }
 
 impl Tooltip {
+    const TEXT_LINES: usize = 7;
+    const LINE_HEIGHT: f32 = 18.;
+
     fn new(file: File, cx: &mut Context<Self>) -> Self {
         let name = file.name().to_owned();
         let load = cx.spawn(async move |this, cx| {
@@ -249,20 +252,12 @@ impl Tooltip {
                             .as_str()
                             .unwrap_or_default()
                             .lines()
-                            .take(7)
+                            .take(Self::TEXT_LINES)
                             .collect::<Vec<_>>()
                             .join("\n");
-                        let bytes = state["metadata"]["size"].as_u64().unwrap_or_default();
-                        let size = if bytes >= 1 << 20 {
-                            format!("{:.1} MB", bytes as f64 / 1048576.0)
-                        } else if bytes >= 1024 {
-                            format!("{:.1} KB", bytes as f64 / 1024.0)
-                        } else {
-                            format!("{bytes} B")
-                        };
-                        this.detail = format!("{size}  ·  {}", t("sandbox_open"));
+                        this.status = None;
                     }
-                    Err(key) => this.detail = t(key),
+                    Err(key) => this.status = Some(t(key)),
                 }
                 cx.notify();
             });
@@ -271,7 +266,7 @@ impl Tooltip {
             name,
             image: None,
             text: String::new(),
-            detail: t("loading"),
+            status: Some(t("loading")),
             _load: load,
         }
     }
@@ -312,26 +307,46 @@ impl Render for Tooltip {
             .when(self.image.is_none() && !self.text.is_empty(), |d| {
                 d.child(
                     div()
+                        .debug_selector(|| "sandbox-preview-text".into())
                         .w_full()
-                        .max_h(px(130.))
-                        .overflow_hidden()
+                        .line_height(px(Self::LINE_HEIGHT))
+                        .line_clamp(Self::TEXT_LINES)
+                        .max_h(px(Self::LINE_HEIGHT * Self::TEXT_LINES as f32))
                         .text_size(px(12.))
                         .child(self.text.clone()),
                 )
             })
-            .child(
-                div()
-                    .text_size(px(11.5))
-                    .text_color(c("f_muted"))
-                    .child(self.detail.clone()),
-            )
+            .when_some(self.status.clone(), |d, status| {
+                d.child(
+                    div()
+                        .text_size(px(12.))
+                        .text_color(c("f_muted"))
+                        .child(status),
+                )
+            })
+    }
+}
+
+// Half-open terminal cell ranges, before and after substituting the file.
+// The hidden part of a wrapped link has an empty display range.
+#[derive(Clone, Debug, PartialEq)]
+struct Replacement {
+    raw: Range<usize>,
+    shown: Range<usize>,
+}
+
+fn display_column(edits: &[Replacement], x: usize) -> usize {
+    match edits.iter().rev().find(|edit| edit.raw.start <= x) {
+        Some(edit) if x < edit.raw.end => edit.shown.start,
+        Some(edit) => edit.shown.end + (x - edit.raw.end),
+        None => x,
     }
 }
 
 struct Row {
     source: Rc<Vec<vt::Cell>>,
     candidates: Vec<u16>,
-    masked: Option<(Vec<(u16, u16)>, Rc<Vec<vt::Cell>>)>,
+    compacted: Option<(Vec<Replacement>, Rc<Vec<vt::Cell>>)>,
 }
 
 impl Row {
@@ -354,31 +369,87 @@ impl Row {
         Self {
             source: source.clone(),
             candidates,
-            masked: None,
+            compacted: None,
         }
     }
 
     // The terminal reuses shaped glyphs by row identity. Keep that property
     // when the only movement on screen is a cursor or a spinner elsewhere.
-    fn mask(&mut self, spans: Vec<(u16, u16)>) -> Rc<Vec<vt::Cell>> {
-        if let Some((previous, cells)) = &self.masked
-            && *previous == spans
+    fn compact(&mut self, edits: Vec<Replacement>) -> Rc<Vec<vt::Cell>> {
+        if let Some((previous, cells)) = &self.compacted
+            && *previous == edits
         {
             return cells.clone();
         }
-        let mut cells = self.source.as_ref().clone();
-        for &(start, end) in &spans {
-            for c in &mut cells[start as usize..=end as usize] {
-                c.text.clear();
-                c.underline = None;
-                c.strike = false;
-                c.wide = false;
-            }
+        let mut cells = Vec::with_capacity(self.source.len());
+        let mut from = 0;
+        for edit in &edits {
+            cells.extend_from_slice(&self.source[from..edit.raw.start]);
+            cells.resize(
+                edit.shown.end,
+                vt::Cell {
+                    bg: self.source[edit.raw.start].bg,
+                    ..Default::default()
+                },
+            );
+            from = edit.raw.end;
         }
+        cells.extend_from_slice(&self.source[from..]);
+        cells.resize_with(self.source.len(), Default::default);
         let cells = Rc::new(cells);
-        self.masked = Some((spans, cells.clone()));
+        self.compacted = Some((edits, cells.clone()));
         cells
     }
+}
+
+// Codex may hard-wrap a link at a hyphen well before the terminal's edge.
+// A matching pair of parentheses gives us an unambiguous end even when the
+// VT considers the second line a separate word. Keep the original grid intact.
+fn wrapped_label(rows: &[Row], y: usize, x: usize) -> Option<LinkHit> {
+    let start = x.checked_sub(1)?;
+    if rows[y].source[start].text != "(" || rows[y].source[x].text != "s" {
+        return None;
+    }
+    let mut target = String::new();
+    let mut spans = Vec::new();
+    let mut depth = 0;
+    for (row, line) in rows.iter().enumerate().skip(y).take(32) {
+        let cells = &line.source;
+        let occupied = |c: &vt::Cell| !c.text.trim().is_empty();
+        let a = if row == y {
+            x
+        } else {
+            cells.iter().position(occupied)?
+        };
+        let b = cells.iter().rposition(occupied)?;
+        let left = if row == y { start } else { a };
+        for (col, cell) in cells.iter().enumerate().take(b + 1).skip(a) {
+            match cell.text.as_str() {
+                ")" if depth == 0 => {
+                    if link_range(&target, 0, vt::LinkScan::Joined)?.end != target.len() {
+                        return None;
+                    }
+                    spans.push((row as u16, left as u16, col as u16));
+                    return Some(LinkHit { target, spans });
+                }
+                "(" => depth += 1,
+                ")" => depth -= 1,
+                "" if col > 0 && cells[col - 1].wide => continue,
+                text if text.trim().is_empty() => return None,
+                _ => {}
+            }
+            target.push_str(&cell.text);
+            if target.len() > 3 * 4096 {
+                return None;
+            }
+        }
+        spans.push((
+            row as u16,
+            left as u16,
+            (b + usize::from(cells[b].wide)).min(cells.len() - 1) as u16,
+        ));
+    }
+    None
 }
 
 pub(crate) struct Pane {
@@ -430,10 +501,17 @@ impl Pane {
                 let Some(mut hit) = vt.link_at(x, y as u16, link_range) else {
                     continue;
                 };
-                let Some(path) = artifact_path(&hit.target, &self.source.session) else {
+                if !hit.target.starts_with(PREFIX)
+                    || hit.spans.iter().any(|&(row, a, b)| {
+                        a > b
+                            || self
+                                .rows
+                                .get(row as usize)
+                                .is_none_or(|line| b as usize >= line.source.len())
+                    })
+                {
                     continue;
-                };
-                hit.target = path;
+                }
                 // Codex prints "label (sandbox:/...)". Hide just its paired
                 // delimiters so the closing parenthesis doesn't float away.
                 if let (Some(&(y0, a, _)), Some(&(y1, _, b))) =
@@ -447,12 +525,49 @@ impl Pane {
                 {
                     hit.spans.first_mut().unwrap().1 -= 1;
                     hit.spans.last_mut().unwrap().2 += 1;
+                } else if let Some(whole) = wrapped_label(&self.rows, y, x as usize)
+                    && whole.target.starts_with(&hit.target)
+                {
+                    hit = whole;
                 }
+                let Some(path) = artifact_path(&hit.target, &self.source.session) else {
+                    continue;
+                };
+                hit.target = path;
                 if !self.hits.contains(&hit) {
                     self.hits.push(hit);
                 }
             }
         }
+    }
+
+    fn edits(&self, row: u16) -> &[Replacement] {
+        self.rows
+            .get(row as usize)
+            .and_then(|r| r.compacted.as_ref())
+            .map_or(&[], |(edits, _)| edits.as_slice())
+    }
+
+    // Pointer coordinates and ordinary links still refer to VT source cells.
+    pub fn source_column(&self, row: u16, x: u16) -> u16 {
+        let col = x as usize;
+        match self.edits(row).iter().rev().find(|e| e.shown.start <= col) {
+            Some(e) if e.shown.contains(&col) => e.raw.start as u16,
+            Some(e) => (e.raw.end + col - e.shown.end).min(u16::MAX as usize) as u16,
+            None => x,
+        }
+    }
+
+    pub fn display_spans(&self, spans: &mut vt::Spans) {
+        spans.retain_mut(|(row, start, end)| {
+            let edits = self.edits(*row);
+            if edits.iter().any(|e| e.raw.contains(&(*start as usize))) {
+                return false;
+            }
+            *start = display_column(edits, *start as usize) as u16;
+            *end = display_column(edits, *end as usize) as u16;
+            true
+        });
     }
 
     pub fn prepaint(
@@ -476,46 +591,75 @@ impl Pane {
                     .zip(&frame.rows)
                     .any(|(row, cells)| !Rc::ptr_eq(&row.source, cells))
             {
+                self.rows.clear();
+                self.hits.clear();
                 return elements;
             }
         } else {
             self.scan(vt, frame);
         }
         if self.hits.is_empty() || vt.selection_positions().is_some() {
+            for row in &mut self.rows {
+                row.compacted = None;
+            }
             return elements;
         }
-        let mut masks: HashMap<u16, Vec<(u16, u16)>> = HashMap::new();
+        let mut changes = vec![Vec::<Replacement>::new(); self.rows.len()];
         for hit in &self.hits {
+            // Search and selection use the original glyphs and coordinates.
             if hit.spans.iter().any(|&(y, a, b)| {
                 frame
                     .cursor
                     .is_some_and(|cur| cur.y == y && (a..=b).contains(&cur.x))
-                    || frame
-                        .search_spans
-                        .iter()
-                        .any(|s| s.row == y && s.end >= a && s.start <= b)
+                    || frame.search_spans.iter().any(|s| s.row == y)
+                    || changes[y as usize]
+                        .last()
+                        .is_some_and(|e| e.raw.end > a as usize)
             }) {
                 continue;
             }
-            let Some(&(y, a, b)) = hit.spans.iter().max_by_key(|&&(_, a, b)| b - a) else {
+
+            // Lay out the chip once. Earlier chips may have freed enough room
+            // to bring the entire name back onto the first line.
+            let options = hit
+                .spans
+                .iter()
+                .map(|&(y, a, b)| {
+                    let cells = &self.rows[y as usize].source;
+                    let start = display_column(&changes[y as usize], a as usize);
+                    let end = b as usize + 1;
+                    let limit = if cells[end..].iter().all(|c| c.text.trim().is_empty()) {
+                        cells.len()
+                    } else {
+                        end
+                    };
+                    (y, start..limit)
+                })
+                .collect::<Vec<_>>();
+            let available = options
+                .iter()
+                .map(|(_, room)| room.len())
+                .max()
+                .unwrap_or(0);
+            if available == 0 {
                 continue;
-            };
-            // Blank only the rendered copy. All other text keeps its terminal
-            // coordinates, including any punctuation or another link to the right.
-            for &(row, start, end) in &hit.spans {
-                masks.entry(row).or_default().push((start, end));
             }
             let file = File {
                 source: self.source.clone(),
                 path: hit.target.clone(),
             };
-            let anchor = origin + point(cell.width * a as f32, cell.height * y as f32);
-            let width = cell.width * (b - a + 1) as f32;
+            let (first_y, first_x, _) = hit.spans[0];
             let mut chip = self
-                .chip(file, y, a, cell.height, width, view.clone())
+                .chip(
+                    file,
+                    first_y,
+                    first_x,
+                    cell.height,
+                    cell.width * available as f32,
+                    view.clone(),
+                )
                 .into_any_element();
-            chip.prepaint_as_root(
-                anchor,
+            let measured = chip.layout_as_root(
                 size(
                     AvailableSpace::MaxContent,
                     AvailableSpace::Definite(cell.height),
@@ -523,10 +667,42 @@ impl Pane {
                 window,
                 cx,
             );
+            let width = ((f32::from(measured.width) / f32::from(cell.width)).ceil() as usize)
+                .clamp(1, available);
+            let &(y, ref room) = options
+                .iter()
+                .find(|(_, room)| room.len() >= width)
+                .unwrap();
+            chip.prepaint_at(
+                origin + point(cell.width * room.start as f32, cell.height * y as f32),
+                window,
+                cx,
+            );
             elements.push(chip);
+            for (&(row, a, b), (_, room)) in hit.spans.iter().zip(&options) {
+                let used = if row == y { width } else { 0 };
+                changes[row as usize].push(Replacement {
+                    raw: a as usize..b as usize + 1,
+                    shown: room.start..room.start + used,
+                });
+            }
         }
-        for (row, spans) in masks {
-            frame.rows[row as usize] = self.rows[row as usize].mask(spans);
+        for (y, (row, edits)) in self.rows.iter_mut().zip(changes).enumerate() {
+            if edits.is_empty() {
+                row.compacted = None;
+                continue;
+            }
+            if let Some(cur) = frame.cursor.as_mut().filter(|cur| cur.y as usize == y) {
+                cur.x = display_column(&edits, cur.x as usize).min(row.source.len() - 1) as u16;
+            }
+            if let Some((x, _)) = frame
+                .cursor_cell
+                .as_mut()
+                .filter(|(_, cy)| *cy as usize == y)
+            {
+                *x = display_column(&edits, *x as usize).min(row.source.len() - 1) as u16;
+            }
+            frame.rows[y] = row.compact(edits);
         }
         elements
     }
@@ -612,7 +788,7 @@ impl Pane {
 
 #[cfg(test)]
 mod tests {
-    use super::{Pane, Source, Vt, artifact_path};
+    use super::{Pane, Replacement, Source, Vt, artifact_path, display_column};
     use crate::terminal::TerminalView;
     use gpui::{Modifiers, MouseButton, point, px};
     use serde_json::json;
@@ -655,20 +831,35 @@ mod tests {
         let frame = vt.frame();
         pane.scan(&vt, &frame);
         assert_eq!(pane.hits.len(), 2);
-        let spans: Vec<_> = pane
-            .hits
-            .iter()
-            .map(|h| {
-                let (_, a, b) = h.spans[0];
-                (a, b)
-            })
-            .collect();
-        let masked = pane.rows[0].mask(spans.clone());
+        let mut edits = Vec::new();
+        for hit in &pane.hits {
+            let (_, a, b) = hit.spans[0];
+            let start = display_column(&edits, a as usize);
+            edits.push(Replacement {
+                raw: a as usize..b as usize + 1,
+                shown: start..start + 8,
+            });
+        }
+        let compacted = pane.rows[0].compact(edits.clone());
         assert_eq!(
-            masked.iter().map(|c| c.text.as_str()).collect::<String>(),
+            compacted
+                .iter()
+                .map(|c| c.text.as_str())
+                .collect::<String>(),
             ", then ."
         );
-        assert!(std::rc::Rc::ptr_eq(&masked, &pane.rows[0].mask(spans)));
+        assert_eq!(compacted[8].text, ",");
+        assert_eq!(compacted[10].text, "t");
+        assert_eq!(compacted[23].text, ".");
+        let raw = pane.source_column(0, 10);
+        assert_eq!(frame.rows[0][raw as usize].text, "t");
+        let mut spans = vec![(0, raw, raw + 3)];
+        pane.display_spans(&mut spans);
+        assert_eq!(spans, [(0, 10, 13)]);
+        assert!(std::rc::Rc::ptr_eq(
+            &compacted,
+            &pane.rows[0].compact(edits)
+        ));
         assert_eq!(frame.rows[0][0].text, "s");
         for uri in [
             "sandbox:/etc/passwd",
@@ -680,6 +871,85 @@ mod tests {
         ] {
             assert!(artifact_path(uri, "amber-cedar").is_none(), "{uri}");
         }
+    }
+
+    #[gpui::test]
+    fn inline_files_close_gaps_and_rejoin_a_hard_wrapped_name(cx: &mut gpui::TestAppContext) {
+        let pane = Pane::with_source(Source {
+            session: "amber-cedar".into(),
+            runtime: String::new(),
+            call: |_, _| unreachable!(),
+            open: |_| unreachable!(),
+        });
+        cx.update(gpui_base::init);
+        let _window = cx.open_window(gpui::size(px(1800.), px(300.)), |_, cx| {
+            let mut term = TerminalView::attach(crate::hc::offline(), "t1".into(), (160, 10), cx);
+            term.sandbox_links = Some(pane.clone());
+            let text = concat!(
+                "\u{56fe}\u{7247} (sandbox:/mnt/data/new-session-comparison.png)",
+                " \u{b7} \u{7f51}\u{9875} (sandbox:/mnt/data/new-session.html)",
+                " \u{b7} \u{6587}\u{6863} (\x1b[4msandbox:/mnt/data/fennec-\x1b[0m\r\n",
+                "  \x1b[4mpreview.pdf\x1b[0m)\r\n",
+            );
+            term.ingest([crate::hc::Stream::Data(text.as_bytes().to_vec())], cx);
+            term
+        });
+        cx.run_until_parked();
+        let pane = pane.borrow();
+        assert_eq!(pane.hits.len(), 3, "{:?}", pane.hits);
+        assert_eq!(pane.hits[2].target, "/mnt/data/fennec-preview.pdf");
+        assert_eq!(pane.hits[2].spans.len(), 2);
+        let (edits, cells) = pane.rows[0].compacted.as_ref().unwrap();
+        assert_eq!(edits.len(), 3);
+        assert_eq!(edits[0].shown.start, 5);
+        assert!(
+            edits
+                .iter()
+                .all(|e| !e.shown.is_empty() && e.shown.len() < e.raw.len()),
+            "{edits:?}"
+        );
+        for pair in edits.windows(2) {
+            assert_eq!(pair[1].shown.start - pair[0].shown.end, 8);
+        }
+        assert_eq!(
+            cells.iter().map(|c| c.text.as_str()).collect::<String>(),
+            "\u{56fe}\u{7247}  \u{b7} \u{7f51}\u{9875}  \u{b7} \u{6587}\u{6863} "
+        );
+        let (tail, cells) = pane.rows[1].compacted.as_ref().unwrap();
+        assert!(tail[0].shown.is_empty());
+        assert!(
+            cells
+                .iter()
+                .all(|c| c.text.trim().is_empty() && c.underline.is_none())
+        );
+    }
+
+    #[gpui::test]
+    fn text_preview_fits_seven_complete_lines_without_a_footer(cx: &mut gpui::TestAppContext) {
+        const TEXT: &str = "Heading\n\nFirst\nSecond\nThird\n\nLast line";
+        let file = super::File {
+            path: "/mnt/data/notes.txt".into(),
+            source: std::rc::Rc::new(Source {
+                session: "amber-cedar".into(),
+                runtime: "test-runtime".into(),
+                call: |method, _| {
+                    assert_eq!(method, "preview.sandbox");
+                    Ok(
+                        json!({"metadata":{"ref":"notes","name":"notes.txt","kind":"text","size":242},"text":TEXT}),
+                    )
+                },
+                open: |_| unreachable!(),
+            }),
+        };
+        cx.update(gpui_base::init);
+        let (tip, cx) = cx.add_window_view(|_, cx| super::Tooltip::new(file, cx));
+        cx.run_until_parked();
+        tip.read_with(cx, |tip, _| {
+            assert!(tip.status.is_none());
+            assert_eq!(tip.text, TEXT);
+        });
+        let body = cx.debug_bounds("sandbox-preview-text").unwrap();
+        assert_eq!(body.size.height, px(7. * 18.));
     }
 
     #[gpui::test]
@@ -710,6 +980,7 @@ mod tests {
         let tip = cx.new(|cx| super::Tooltip::new(file, cx));
         cx.run_until_parked();
         tip.read_with(cx, |tip, _| {
+            assert!(tip.status.is_none());
             let image = tip.image.as_ref().expect("missing thumbnail");
             assert_eq!(image.format, gpui::ImageFormat::Webp);
             let decoded = image::load_from_memory(&image.bytes).unwrap();
@@ -761,7 +1032,7 @@ mod tests {
             term.sandbox_links = Some(pane);
             term.ingest(
                 [crate::hc::Stream::Data(
-                    b"Preview (sandbox:/mnt/data/new-session.html)\r\n".to_vec(),
+                    b"Image (sandbox:/mnt/data/a.png) Page (sandbox:/mnt/data/new-\r\n  session.html)\r\n".to_vec(),
                 )],
                 cx,
             );

@@ -1142,7 +1142,7 @@ impl TerminalView {
         }
         let up = steps.y > 0;
         if g.vt.mouse_tracking() {
-            let ((x, y), size) = mouse_at(&g, ev.position);
+            let ((x, y), size) = mouse_at(&g, self.source_position(&g, ev.position));
             let out = scroll_mouse_bytes(&mut g.vt, steps, ev.modifiers, x, y, size);
             if let Some(ch) = g.channel {
                 g.core.input(ch, &out);
@@ -1222,7 +1222,7 @@ impl TerminalView {
             MouseButton::Middle => GHOSTTY_MOUSE_BUTTON_MIDDLE,
             _ => GHOSTTY_MOUSE_BUTTON_UNKNOWN,
         });
-        let ((x, y), size) = mouse_at(&g, pos);
+        let ((x, y), size) = mouse_at(&g, self.source_position(&g, pos));
         let any = !g.buttons_down.is_empty();
         let bytes = g.vt.encode_mouse(action, b, mouse_mods(mods), x, y, size, any);
         if let Some(ch) = g.channel {
@@ -1236,17 +1236,28 @@ impl TerminalView {
         self.grid.borrow().hover.is_some()
     }
 
+    /// Text following a file badge is displayed to the left of its VT cells.
+    fn source_position(&self, g: &Grid, mut pos: Point<Pixels>) -> Point<Pixels> {
+        if let Some(links) = &self.sandbox_links {
+            let (x, y) = local(g, pos);
+            let (col, row) = ((x / f32::from(g.cell.width)) as u16, (y / f32::from(g.cell.height)) as u16);
+            let source = links.borrow().source_column(row, col);
+            pos.x += g.cell.width * (source as f32 - col as f32);
+        }
+        pos
+    }
+
     /// The link at a window position, and where it shows.
     fn link_at(&self, pos: Point<Pixels>) -> Option<(LinkTarget, vt::Spans)> {
         let g = self.grid.borrow();
-        let (x, y) = local(&g, pos);
+        let (x, y) = local(&g, self.source_position(&g, pos));
         let (col, row) = (x / f32::from(g.cell.width), y / f32::from(g.cell.height));
         let active = self.link_handlers.borrow();
         let cwd = self.cwd.as_deref();
         let remote = self.address.contains('/');
         let mut target = None;
         use vt::LinkScan;
-        let hit = g.vt.link_at(col as u16, row as u16, |text, at, scan| {
+        let mut hit = g.vt.link_at(col as u16, row as u16, |text, at, scan| {
             if scan == LinkScan::Unresolved && active.is_empty() {
                 return None;
             }
@@ -1270,6 +1281,12 @@ impl TerminalView {
             target = Some(LinkTarget::Terminal(address));
             Some(range)
         })?;
+        if let Some(links) = &self.sandbox_links {
+            links.borrow().display_spans(&mut hit.spans);
+            if hit.spans.is_empty() {
+                return None;
+            }
+        }
         // OSC 8 bypasses text detection. The URI is already the full destination.
         let target = target.or_else(|| links::resolve(&hit.target, cwd).click(remote, &active).map(LinkTarget::External))?;
         Some((target, hit.spans))
@@ -1322,7 +1339,7 @@ impl TerminalView {
     /// Selecting with the mouse (when the program doesn't take it).
     fn select(&mut self, step: Select, pos: Point<Pixels>, cx: &mut Context<Self>) {
         let mut g = self.grid.borrow_mut();
-        let (x, y) = local(&g, pos);
+        let (x, y) = local(&g, self.source_position(&g, pos));
         let (cw, ch) = (f32::from(g.cell.width), f32::from(g.cell.height));
         let (col, row) = ((x / cw) as u16, (y / ch) as u16);
         let height = ch * g.vt.rows as f32;

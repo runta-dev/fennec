@@ -274,7 +274,6 @@
     "desktop.minutes": {"en-US": "{n}m", "zh-CN": "{n} 分钟"},
     "desktop.name": {"en-US": "Name", "zh-CN": "名称"},
     "desktop.new_session": {"en-US": "New session", "zh-CN": "新建会话"},
-    "desktop.sandbox_open": {"en-US": "Click to open locally", "zh-CN": "点击在本机打开"},
     "desktop.sandbox_unavailable": {"en-US": "File unavailable. Check the link or try again", "zh-CN": "暂时无法获取文件，请检查链接或重试"},
     "desktop.sandbox_too_large": {"en-US": "This file exceeds the 64 MB limit", "zh-CN": "文件超过 64 MB 限制"},
     "desktop.sandbox_open_failed": {"en-US": "Couldn’t open the local file", "zh-CN": "无法在本机打开文件"},
