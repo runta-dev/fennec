@@ -1,4 +1,4 @@
-// Package builddispatch is `fennec-server build-exec`: it runs one heavy
+// Package builddispatch implements `fennec-server run`. It runs one heavy
 // build or test command on the cloud computer while it has room, and
 // otherwise on the worker computer with the most room (FEN-763, FEN-771).
 // The caller's source, uncommitted and untracked files included, is synced
@@ -29,11 +29,11 @@ import (
 	"time"
 )
 
-// ExitDeferred is build-exec's exit status when no computer had room
+// ExitDeferred is the exit status of `fennec-server run` when no computer had room
 // within --wait: nothing ran, try again later (EX_TEMPFAIL).
 const ExitDeferred = 75
 
-// ExitRelayTimeout is build-exec's exit status when the Mac relay stopped
+// ExitRelayTimeout is the exit status of `fennec-server run` when the Mac relay stopped
 // the build at its time limit (the timeout(1) convention), instead of the
 // bare 130 the killed process group leaves (FEN-1225).
 const ExitRelayTimeout = 124
@@ -52,7 +52,7 @@ type runner struct {
 	sleep  func(ctx context.Context, d time.Duration) error
 	now    func() time.Time
 	device string
-	// session is the agent session calling build-exec, if any.
+	// session is the agent session calling `fennec-server run`, if any.
 	session string
 	poll    time.Duration
 	cloudOS string
@@ -86,7 +86,7 @@ func sleep(ctx context.Context, d time.Duration) error {
 	}
 }
 
-// ExitCode is build-exec's process exit status: its own code (75 when it
+// ExitCode is the status of `fennec-server run` (75 when it
 // deferred, the command's status otherwise), with err printed. A generic
 // error exit would hide 75 from the agent waiting on it.
 func ExitCode(code int, err error, stderr io.Writer) int {
@@ -99,7 +99,7 @@ func ExitCode(code int, err error, stderr io.Writer) int {
 	return code
 }
 
-// Command is `fennec-server build-exec [flags] -- command args...`.
+// Command is `fennec-server run [flags] -- command args...`.
 func Command(ctx context.Context, home string, args []string, stdout, stderr io.Writer) (int, error) {
 	// Its own short-lived SSH master: one handshake for the prepare, push and
 	// run steps, and never stuck behind the alias's shared master.
@@ -114,20 +114,31 @@ func Command(ctx context.Context, home string, args []string, stdout, stderr io.
 }
 
 func (executor runner) command(ctx context.Context, home string, args []string, stdout, stderr io.Writer) (code int, resultErr error) {
-	flags := flag.NewFlagSet("build-exec", flag.ContinueOnError)
-	flags.SetOutput(stderr)
+	const usage = "fennec-server run [flags] -- <command> [args...]"
+	flags := flag.NewFlagSet("fennec-server run", flag.ContinueOnError)
+	// The caller reports errors once. Explicit help goes to stdout.
+	flags.SetOutput(io.Discard)
 	platform := flags.String("platform", placement.PlatformLinux, "where the command can run: linux, macos, or any")
 	portable := flags.Bool("portable", false, "same as --platform any")
 	submodules := flags.Bool("submodules", false, "check out submodules on the worker")
 	wait := flags.Duration("wait", 10*time.Minute, "how long to wait for a computer with room")
 	workerAlias := flags.String("worker", "", "restrict execution to this already-configured worker alias")
 	flags.String("worker-dir", "", "ignored: the source is synced automatically")
-	if err := flags.Parse(args); err != nil {
-		return 1, err
+	if err := flags.Parse(args); errors.Is(err, flag.ErrHelp) {
+		fmt.Fprintln(stdout, usage)
+		fmt.Fprintln(stdout, "\nRun a command on the cloud computer or an available worker.")
+		fmt.Fprintln(stdout, "Fennec waits for capacity and syncs the working tree when it selects a worker.")
+		fmt.Fprintln(stdout, "\nExample\n  fennec-server run --platform macos -- go test ./...")
+		fmt.Fprintln(stdout, "\nFlags")
+		flags.SetOutput(stdout)
+		flags.PrintDefaults()
+		return 0, nil
+	} else if err != nil {
+		return 1, fmt.Errorf("%w\n%s", err, usage)
 	}
 	command := flags.Args()
 	if len(command) == 0 {
-		return 1, fmt.Errorf("usage: build-exec [--platform linux|macos|any] [--submodules] [--wait 10m] -- command args...")
+		return 1, fmt.Errorf("missing command\n%s", usage)
 	}
 	if *portable {
 		*platform = placement.PlatformAny

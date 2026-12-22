@@ -32,7 +32,7 @@ jobs:
           go-version-file: go.mod
           cache: false
       - if: inputs.run_tests
-        run: fennec-server build-exec --platform linux --wait 30m -- go test -race ./internal/cloudimage ./cmd/fennec-cloud ./internal/byoc/...
+        run: fennec-server run --platform linux --wait 30m -- go test -race ./internal/cloudimage ./cmd/fennec-cloud ./internal/byoc/...
       # A job that dies (the runner ran out of disk) never runs the buildx
       # post step, so its builder and BuildKit state volume (GBs) stay and
       # make the next run run out of disk too (FEN-1251). This host has one
@@ -134,13 +134,13 @@ jobs:
         env:
           FENNEC_BYOC_IMAGE: fennec-cloud:verify
           FENNEC_BYOC_BOOTSTRAP: '1'
-        run: fennec-server build-exec --platform linux --wait 30m -- go test -count=1 -v ./deploy/byoc
+        run: fennec-server run --platform linux --wait 30m -- go test -count=1 -v ./deploy/byoc
       - name: End to end without agent credentials
         if: inputs.run_tests
         env:
           FENNEC_BYOC_E2E: '1'
           FENNEC_BYOC_IMAGE: fennec-cloud:verify
-        run: fennec-server build-exec --platform linux --wait 30m -- go test -count=1 -timeout=20m -v -run '^TestEndToEnd$' ./deploy/byoc
+        run: fennec-server run --platform linux --wait 30m -- go test -count=1 -timeout=20m -v -run '^TestEndToEnd$' ./deploy/byoc
 
   publish:
     needs: verify

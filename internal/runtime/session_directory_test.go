@@ -21,7 +21,8 @@ func checkDeviceNote(t *testing.T, cwd, details string) {
 		t.Fatalf("unexpected AGENTS.md permissions %v (%v)", info, err)
 	}
 	want := fmt.Sprintf("# Fennec devices\n\n- Cloud directory `%s`\n", cwd) + details +
-		"- Current configuration via `fennec-server context`\n"
+		"- Current configuration via `fennec-server context`\n" +
+		"- `fennec-server run [--platform linux|macos|any] -- <command>` selects an available host and syncs source when using a worker.\n"
 	if data, err := os.ReadFile(filepath.Join(cwd, "AGENTS.md")); err != nil || string(data) != want {
 		t.Fatalf("AGENTS.md = %q (%v), want %q", data, err, want)
 	}

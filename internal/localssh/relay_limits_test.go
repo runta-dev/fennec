@@ -11,7 +11,7 @@ func TestRelayExecLimitFor(t *testing.T) {
 		t.Fatalf("ordinary command limit = %s", got)
 	}
 	if got := relayExecLimitFor(BuildExecPrefix + "sh -c 'make'"); got != BuildExecLimit {
-		t.Fatalf("build-exec limit = %s", got)
+		t.Fatalf("worker command limit = %s", got)
 	}
 	if got := relayExecLimitFor("echo " + BuildExecPrefix); got != 10*time.Minute {
 		t.Fatalf("prefix must start the command, got %s", got)

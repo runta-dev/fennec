@@ -69,7 +69,7 @@ func run() (int, error) {
 	if len(os.Args) >= 2 && os.Args[1] == "mac-relay-report" {
 		return 0, relayreport.Command(os.Args[2:], os.Stdout)
 	}
-	if len(os.Args) >= 2 && os.Args[1] == "build-exec" {
+	if len(os.Args) >= 2 && os.Args[1] == "run" {
 		home, err := os.UserHomeDir()
 		if err != nil {
 			return 1, err

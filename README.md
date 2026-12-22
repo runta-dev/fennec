@@ -236,6 +236,12 @@ worker aliases and primary worker as JSON. This reads local configuration withou
 contacting the computers. `$FENNEC_SESSION_DIR` keeps the launch directory
 available after changing directories in a cloud terminal.
 
+The session note also lists `fennec-server run -- <command>`. It runs a command
+on the cloud computer or an available worker. Linux is the default. For a Mac
+worker, use `fennec-server run --platform macos -- go test ./...`. Fennec syncs
+the working tree to the selected worker and returns output and exit status.
+See `fennec-server run --help` for platform, worker and wait options.
+
 ### For Agent (Grok Bot, Muse, Dots &amp; other personal agents)
 
 Send the prompt below to your personal agent (Grok Bot, Muse, Dots) or any agent that can run shell commands. It installs `fen` and sends you a sign-in link to approve.

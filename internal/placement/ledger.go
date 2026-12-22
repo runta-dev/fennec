@@ -20,7 +20,7 @@ import (
 // (Stats).
 type Record struct {
 	At time.Time `json:"at"`
-	// Kind is "command" for build-exec records. Older entries may use other kinds.
+	// Kind is "command" for `fennec-server run` records. Older entries may use other kinds.
 	Kind        string           `json:"kind"`
 	Session     string           `json:"session,omitempty"`
 	Destination string           `json:"destination"`
@@ -179,7 +179,7 @@ func WriteStats(w io.Writer, records []Record, asJSON bool) error {
 }
 
 // StatsCommand is `fennec-server placement-stats [--since 24h] [--json]`:
-// each computer's share of build-exec commands, with
+// each computer's share of commands from `fennec-server run`, with
 // the average load it had when picked.
 func StatsCommand(home string, args []string, w io.Writer) error {
 	flags := flag.NewFlagSet("placement-stats", flag.ContinueOnError)

@@ -13,7 +13,7 @@
 
 ## Machines and resources
 
-- Edit and use Git on Linux. Native macOS, Desktop, signing and iOS/Xcode work runs on Jarvis (`shiqis-jarvis`) through `fennec-server build-exec --platform linux|macos|any -- <command>`; exit 75 means wait, never bypass admission or build-pool locks.
+- Edit and use Git on Linux. Native macOS, Desktop, signing and iOS/Xcode work runs on Jarvis (`shiqis-jarvis`) through `fennec-server run --platform linux|macos|any -- <command>`; exit 75 means wait, never bypass admission or build-pool locks.
 - Heavy work keeps resource admission, machine-local locks and Linux memory limits. Low CPU is not capacity; preserve active builds and unpushed work before reclaiming disk. No new paid resources, foreground-window changes or network changes.
 - Shut down only the iOS simulators your task booted, from an EXIT handler.
 

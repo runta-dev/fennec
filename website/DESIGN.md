@@ -48,7 +48,7 @@ Existing reduced-motion behavior remains available.
 
 ## Verification and delivery
 
-Run `npm run typecheck` and `npm run build` in `website` through `build-exec`.
+Run `npm run typecheck` and `npm run build` in `website` through `fennec-server run`.
 The FEN-826 request explicitly requires these website checks and preview
 verification. Follow-up #3400 approves deployment after aligning the backgrounds;
 the earlier preview-only deployment restriction is superseded.

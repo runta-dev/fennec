@@ -12,7 +12,7 @@ Guarded pool admission uses this same deadline instead of a second wait budget.
 The unused external-cache probe is no longer run by the iOS entry point.
 
 Use `sh scripts/ci-guard.sh --label check --timeout 900 -- command args...`
-inside build-exec for explicitly authorized diagnostics. Do not nest guards
+inside `fennec-server run` for explicitly authorized diagnostics. Do not nest guards
 or start a separate process group inside the guarded command.
 
 For iOS use `bash scripts/verify-ios.sh OWNED_SIMULATOR_UUID` with optional
