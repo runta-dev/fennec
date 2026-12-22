@@ -59,7 +59,7 @@ pub fn visible_sessions(sessions: &[Session]) -> Vec<&Session> {
 }
 
 /// FEN-749 (#2973): a terminal this window opened on the Mac (Sessions +
-/// › Local Terminal, ⌘T), named `desktop-<ms>`. Shell tabs beside a
+/// › Terminal, ⌘T), named `desktop-<ms>`. Shell tabs beside a
 /// cloud session and other local terminals are not rows of their own.
 fn is_desktop_shell(s: &Session) -> bool {
     !s.address.starts_with("cloud:") && s.name.starts_with("desktop-")

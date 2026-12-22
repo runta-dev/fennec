@@ -1,5 +1,4 @@
 use super::*;
-pub(super) const LOCAL_SHELL: &str = "local-shell";
 #[derive(Clone)]
 pub(super) enum Target {
     Terminal {
@@ -8,8 +7,7 @@ pub(super) enum Target {
     },
     Text(String),
     OtherSession(String),
-    /// FEN-749: the sidebar Sessions group's +: a Terminal or one of
-    /// these agents, started on the cloud computer.
+    /// The Sessions + menu opens a local terminal or one of these cloud agents.
     NewSession(Vec<String>),
 }
 #[derive(Clone)]
@@ -20,7 +18,8 @@ enum Action {
     CloseTab(String),
     SplitTab(String),
     CopyText(String),
-    StartSession(String),
+    StartTerminal,
+    StartAgent(String),
     StopSession(String),
 }
 impl Action {
@@ -53,17 +52,12 @@ fn next_menu_key() -> u64 {
 }
 
 fn new_session_items(agents: Vec<String>) -> Vec<Item> {
-    [LOCAL_SHELL.to_owned(), "shell".to_owned()]
-        .into_iter()
-        .chain(agents)
-        .map(|a| Item {
-            label: if a == LOCAL_SHELL {
-                "rail_local_terminal"
-            } else {
-                "rail_cloud_terminal"
-            },
+    std::iter::once(Action::StartTerminal)
+        .chain(agents.into_iter().map(Action::StartAgent))
+        .map(|action| Item {
+            label: "rail_local_terminal",
             icon: "term",
-            action: Action::StartSession(a),
+            action,
         })
         .collect()
 }
@@ -199,7 +193,7 @@ impl FennecWindow {
         self.context_menu.as_ref().is_some_and(|m| {
             m.items
                 .first()
-                .is_some_and(|i| matches!(&i.action, Action::StartSession(a) if a == LOCAL_SHELL))
+                .is_some_and(|i| matches!(i.action, Action::StartTerminal))
         })
     }
 
@@ -250,19 +244,15 @@ impl FennecWindow {
         }));
     }
 
-    /// FEN-749: starts `agent` ("shell": a login shell) on the cloud
-    /// computer and opens its terminal once the
-    /// listing shows it (`starting`, as New session did).
+    /// Starts a cloud agent and opens its terminal once the listing shows it.
     fn start_cloud_session(&mut self, agent: String, window: &mut Window, cx: &mut Context<Self>) {
         if crate::preview::active() {
             return;
         }
-        if agent != "shell" {
-            crate::telemetry::record(
-                "onboarding_action",
-                serde_json::json!({"step":"session_harness","action":"submit","agent":agent}),
-            );
-        }
+        crate::telemetry::record(
+            "onboarding_action",
+            serde_json::json!({"step":"session_harness","action":"submit","agent":agent}),
+        );
         let origin = self.route.clone();
         self.starting = Some(String::new());
         crate::app::startup_cache::session_clicked(&agent);
@@ -307,13 +297,11 @@ impl FennecWindow {
             .as_ref()
             .and_then(|menu| menu.items.get(index))
             .map(|item| item.action.clone());
-        if let Some(Action::StartSession(agent)) = &action {
-            if agent != "shell" && agent != LOCAL_SHELL {
-                crate::telemetry::record(
-                    "onboarding_action",
-                    serde_json::json!({"step":"session_harness","action":"click","agent":agent}),
-                );
-            }
+        if let Some(Action::StartAgent(agent)) = &action {
+            crate::telemetry::record(
+                "onboarding_action",
+                serde_json::json!({"step":"session_harness","action":"click","agent":agent}),
+            );
         }
         self.dismiss_context_menu(true, cx);
         match action {
@@ -333,10 +321,10 @@ impl FennecWindow {
             Some(Action::CloseTab(key)) if !crate::preview::active() => {
                 self.close_tab_key(key, window, cx)
             }
-            Some(Action::StartSession(agent)) if agent == LOCAL_SHELL => {
+            Some(Action::StartTerminal) => {
                 self.start_session_selection(String::new(), true, window, cx)
             }
-            Some(Action::StartSession(agent)) => self.start_cloud_session(agent, window, cx),
+            Some(Action::StartAgent(agent)) => self.start_cloud_session(agent, window, cx),
             // A cloud session: the listing drops the row at once and the
             // cloud stops it; a local terminal is killed (as Close tab).
             Some(Action::StopSession(key)) if !crate::preview::active() => {
@@ -467,12 +455,9 @@ impl FennecWindow {
                             .map(|d| match &item.action {
                                 // FEN-491: an agent shows its own icon and name.
                                 // FEN-749: agents in their own colors; Terminal, the term glyph.
-                                Action::StartSession(agent)
-                                    if agent != "shell" && agent != LOCAL_SHELL =>
-                                {
-                                    d.child(ui::agent_icon(agent, 14.0))
-                                        .child(crate::sessions::agent_name(agent).to_string())
-                                }
+                                Action::StartAgent(agent) => d
+                                    .child(ui::agent_icon(agent, 14.0))
+                                    .child(crate::sessions::agent_name(agent).to_string()),
                                 _ => d
                                     .child(ui::icon(
                                         item.icon,
