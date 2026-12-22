@@ -18,6 +18,7 @@ pub(crate) mod screen_motion;
 pub(crate) mod skeleton;
 pub(crate) mod startup_cache;
 pub(crate) mod swap;
+mod subagents;
 mod tab_close;
 mod tabs;
 mod usage_panel;
@@ -44,6 +45,7 @@ pub(crate) enum Route {
 pub struct FennecWindow {
     motion: Entity<motion_layer::MotionLayer>,
     usage_open: bool,
+    subagents: subagents::Panel,
     usage_task: Option<Task<()>>,
     activity_send: Option<async_channel::Sender<(serde_json::Value, Option<Arc<Core>>)>>,
     activity_input: serde_json::Value,
@@ -206,6 +208,7 @@ impl FennecWindow {
         subs.push(
             cx.observe_window_visibility(window, |this, visibility, window, cx| {
                 this.sync_view_states(window);
+                this.sync_subagents(window, cx);
                 motion_layer::on_visibility_change(window, visibility, cx);
             }),
         );
@@ -233,6 +236,7 @@ impl FennecWindow {
         let mut this = FennecWindow {
             motion: cx.new(|_| motion_layer::MotionLayer),
             usage_open: false,
+            subagents: Default::default(),
             usage_task: None,
             activity_send: None,
             activity_input: serde_json::Value::Null,
@@ -1313,6 +1317,32 @@ impl FennecWindow {
                 self.pending_focus = None;
             }
         }
+        let terminal = div()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .when(connecting_cloud, |d| {
+                d.flex().items_center().justify_center().child(
+                    svg()
+                        .path("programs/activity-spinner.svg")
+                        .size(px(18.0))
+                        .text_color(c("muted"))
+                        .with_animation(
+                            "cloud-connecting",
+                            Animation::new(Duration::from_millis(900)).repeat(),
+                            |icon, delta| {
+                                icon.with_transformation(Transformation::rotate(percentage(delta)))
+                            },
+                        ),
+                )
+            })
+            .when(cloud_failed, |d| {
+                d.flex()
+                    .items_center()
+                    .justify_center()
+                    .child(self.cloud_failure("retry-cloud-attach", shown.clone(), cx))
+            })
+            .when_some(view, |d, v| d.child(v));
         v_flex()
             .flex_1()
             .min_w_0()
@@ -1329,36 +1359,15 @@ impl FennecWindow {
                     .sep_b()
                     .on_mouse_down(MouseButton::Left, ui::drag_titlebar)
                     .child(self.tab_strip(address, cx))
-                    .child(div().flex_1()),
+                    .child(div().flex_1())
+                    .when(self.subagents.available(), |bar| bar.child(self.subagent_toggle(cx))),
             )
             .child(
-                div()
+                h_flex()
                     .flex_1()
                     .min_h_0()
-                    .when(connecting_cloud, |d| {
-                        d.flex().items_center().justify_center().child(
-                            svg()
-                                .path("programs/activity-spinner.svg")
-                                .size(px(18.0))
-                                .text_color(c("muted"))
-                                .with_animation(
-                                    "cloud-connecting",
-                                    Animation::new(Duration::from_millis(900)).repeat(),
-                                    |icon, delta| {
-                                        icon.with_transformation(Transformation::rotate(
-                                            percentage(delta),
-                                        ))
-                                    },
-                                ),
-                        )
-                    })
-                    .when(cloud_failed, |d| {
-                        d.flex()
-                            .items_center()
-                            .justify_center()
-                            .child(self.cloud_failure("retry-cloud-attach", shown.clone(), cx))
-                    })
-                    .when_some(view, |d, v| d.child(v)),
+                    .child(terminal)
+                    .when(self.subagents.visible(), |row| row.child(self.subagent_panel())),
             )
     }
 }
@@ -1461,6 +1470,7 @@ impl Render for FennecWindow {
         window.set_rem_size(px(crate::settings::ui_font_size()));
         self.sync_input_styles(cx);
         self.step_tabs(window, cx);
+        self.sync_subagents(window, cx);
         let route = self.route.clone();
         self.note_place();
         self.note_looking(window);

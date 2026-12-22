@@ -17,7 +17,7 @@ import (
 	"github.com/gorilla/websocket"
 )
 
-func startFakeCodexAppServer(t *testing.T, socketPath string, initial []codexAppServerThread, onRequest func(string, json.RawMessage)) (func() []string, func()) {
+func startFakeCodexAppServer(t *testing.T, socketPath string, initial []codexAppServerThread, onRequest func(string, json.RawMessage), archivedIDs ...string) (func() []string, func()) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(socketPath), 0700); err != nil {
 		t.Fatal(err)
@@ -29,6 +29,9 @@ func startFakeCodexAppServer(t *testing.T, socketPath string, initial []codexApp
 	var mu sync.Mutex
 	threads := append([]codexAppServerThread{}, initial...)
 	archived := map[string]bool{}
+	for _, id := range archivedIDs {
+		archived[id] = true
+	}
 	var methods []string
 
 	upgrader := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
@@ -71,11 +74,25 @@ func startFakeCodexAppServer(t *testing.T, socketPath string, initial []codexApp
 				}
 				result = map[string]any{"data": ids}
 			case "thread/list":
+				var p struct {
+					Archived                 bool
+					AncestorThreadID, Cursor string
+				}
+				_ = json.Unmarshal(req.Params, &p)
 				var out []codexAppServerThread
 				for _, th := range threads {
-					if !archived[th.ID] {
+					if archived[th.ID] == p.Archived {
 						out = append(out, th)
 					}
+				}
+				// Scope is deliberately ignored to exercise client filtering.
+				// Split a child and its parent across pages.
+				if p.AncestorThreadID != "" && len(out) > 3 {
+					if p.Cursor == "" {
+						result = map[string]any{"data": out[:3], "nextCursor": "more"}
+						break
+					}
+					out = out[3:]
 				}
 				result = map[string]any{"data": out}
 			case "thread/read":
@@ -403,5 +420,50 @@ func TestResolveCodexBinaryMatchesAppServerPrecedence(t *testing.T) {
 	}
 	if gotAttach != gotServer {
 		t.Fatalf("attach binary %q != app-server binary %q", gotAttach, gotServer)
+	}
+}
+
+func TestCodexAppServerSubagentsOnlyBelowSelectedThread(t *testing.T) {
+	home, err := os.MkdirTemp("/tmp", "fx-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(home) })
+	socket := CodexAppServerSocket(filepath.Join(home, ".local/fennec/chatgpt/codex"))
+	root := "01a24213-ee9a-7791-8d53-9fa1ed530705"
+	id, _ := codexThreadSessionID(root)
+	threads := []codexAppServerThread{
+		{ID: root, Name: "Root", Source: "vscode"},
+		{ID: "orphan", Name: "private", ParentThreadID: "unrelated"},
+		{ID: "second", Name: "Write tests", ParentThreadID: "first"},
+		{ID: "first", Name: "Review", Preview: "private", ParentThreadID: root},
+		{ID: "third", Name: "Archive", ParentThreadID: root},
+	}
+	threads[3].Status.Type = "active"
+	threads[3].Status.ActiveFlags = []string{"waitingOnApproval"}
+	methods, stop := startFakeCodexAppServer(t, socket, threads, func(method string, params json.RawMessage) {
+		if method == "thread/list" {
+			var q struct {
+				AncestorThreadID string
+				SourceKinds      []string
+			}
+			if json.Unmarshal(params, &q) != nil || q.AncestorThreadID != root || !slices.Contains(q.SourceKinds, "subAgentThreadSpawn") {
+				t.Errorf("unscoped query: %s", params)
+			}
+		}
+	}, "third")
+	defer stop()
+	r := NewLocalRuntime(home)
+	list, err := r.Subagents(t.Context(), codexAppServerAddress(socket, id), id)
+	if err != nil || !list.Supported || len(list.Agents) != 3 || list.Agents[0].Name != "Review" || list.Agents[0].State != "blocked" || list.Agents[1].Depth != 1 || list.Agents[1].ID != "second" || list.Agents[2].State != "closed" {
+		t.Fatalf("agents: %+v %v", list, err)
+	}
+	for _, method := range methods() {
+		if method != "initialize" && method != "thread/read" && method != "thread/list" {
+			t.Errorf("unexpected %q", method)
+		}
+	}
+	if _, err := r.Subagents(t.Context(), codexAppServerAddress(socket, id), strings.Repeat("b", 32)); err == nil {
+		t.Error("accepted another thread's session id")
 	}
 }

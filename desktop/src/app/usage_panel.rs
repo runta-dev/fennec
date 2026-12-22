@@ -320,24 +320,6 @@ fn reset_at_local(at: &str) -> String {
     crate::local_time::stamp(at)
 }
 
-/// A tooltip of one line of text.
-struct TextTip(SharedString);
-
-impl Render for TextTip {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .px(px(8.0))
-            .py(px(4.0))
-            .rounded(px(6.0))
-            .border_1()
-            .border_color(c("f_line"))
-            .bg(c("f_card"))
-            .text_size(px(11.5))
-            .text_color(c("f_text"))
-            .child(self.0.clone())
-    }
-}
-
 const FAILED: &str = "usage";
 pub(super) fn retry_after(tries: usize) -> std::time::Duration {
     std::time::Duration::from_secs((1u64 << tries.min(4)).min(15))
@@ -529,7 +511,7 @@ impl FennecWindow {
             available -= width + ACCOUNT_GAP;
             hidden -= 1;
             button = button
-                .child(group.tooltip(move |_, cx| cx.new(|_| TextTip(tip.clone().into())).into()));
+                .child(group.tooltip(move |_, cx| cx.new(|_| ui::TextTip(tip.clone().into())).into()));
         }
         if hidden > 0 {
             button = button.child(format!("+{hidden}"));
@@ -1032,7 +1014,7 @@ fn window_view(id: String, w: &Win, controls: Option<AnyElement>) -> AnyElement 
                         .truncate()
                         .text_size(px(RESET_SIZE))
                         .text_color(c("f_muted"))
-                        .tooltip(move |_, cx| cx.new(|_| TextTip(at.clone())).into())
+                        .tooltip(move |_, cx| cx.new(|_| ui::TextTip(at.clone())).into())
                         .child(reset)
                         .into_any_element()
                 }))

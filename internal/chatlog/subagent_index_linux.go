@@ -1,0 +1,267 @@
+//go:build linux
+
+package chatlog
+
+import (
+	"bufio"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	_ "modernc.org/sqlite"
+)
+
+// Use the native parent edges. UNION also terminates on a damaged cycle.
+// Only the descendants of this conversation cross the SQL boundary.
+const agyChildren = `
+WITH RECURSIVE tree(id) AS (
+  VALUES (?)
+  UNION SELECT conversation_id FROM conversation_summaries JOIN tree ON parent_conversation_id = tree.id
+)
+SELECT conversation_id, parent_conversation_id, title, '', '', ''
+FROM conversation_summaries WHERE conversation_id IN tree AND parent_conversation_id <> ''`
+
+const openCodeChildren = `
+WITH RECURSIVE tree(id) AS (
+  VALUES (?)
+  UNION SELECT s.id FROM session s JOIN tree ON s.parent_id = tree.id
+)
+SELECT id, parent_id, title, '', '', '' FROM session WHERE id IN tree AND parent_id IS NOT NULL`
+
+// ZCode also has workflow and fork sessions. Only follow agent tasks.
+const zcodeChildren = `
+WITH RECURSIVE tree(id) AS (
+  VALUES (?)
+  UNION SELECT s.id FROM session s JOIN tree ON s.parent_id = tree.id
+    WHERE s.task_type = 'subagent_child' AND s.time_deleted IS NULL
+)
+SELECT id, parent_id, title, '', '', '' FROM session WHERE id IN tree AND parent_id IS NOT NULL`
+
+const codexTree = `
+WITH RECURSIVE tree(id) AS (
+  VALUES (?)
+  UNION SELECT child_thread_id FROM thread_spawn_edges JOIN tree ON parent_thread_id = tree.id
+)`
+
+const codexChildren = codexTree + `
+SELECT e.child_thread_id, e.parent_thread_id, coalesce(t.agent_nickname, t.agent_path),
+       t.agent_role, e.status, t.rollout_path
+FROM thread_spawn_edges e LEFT JOIN threads t ON t.id = e.child_thread_id
+WHERE e.parent_thread_id IN tree`
+
+func agentIndex(path string) (*sql.DB, error) {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, errors.New("invalid agent index")
+	}
+	u := url.URL{Scheme: "file", Path: path, RawQuery: "mode=ro&_pragma=busy_timeout(300)"}
+	return sql.Open("sqlite", u.String())
+}
+
+func indexedSubagents(ctx context.Context, path, root, query string, live []Subagent) (SubagentList, error) {
+	db, err := agentIndex(path)
+	if err != nil {
+		return SubagentList{}, err
+	}
+	defer db.Close()
+	return readChildren(ctx, db, root, query, live)
+}
+
+func readChildren(ctx context.Context, db *sql.DB, root, query string, live []Subagent) (SubagentList, error) {
+	rows, err := db.QueryContext(ctx, query, root)
+	// Older Codex schemas have the spawn edges but no display metadata.
+	if query == codexChildren && err != nil && (strings.Contains(err.Error(), "no such column") || strings.Contains(err.Error(), "no such table: threads")) {
+		rows, err = db.QueryContext(ctx, codexTree+`
+SELECT child_thread_id, parent_thread_id, '', '', status, ''
+FROM thread_spawn_edges WHERE parent_thread_id IN tree`, root)
+	}
+	if err != nil && (strings.Contains(err.Error(), "no such column") || strings.Contains(err.Error(), "no such table")) {
+		if len(live) > 0 {
+			return SubagentTree(root, live), nil
+		}
+		return SubagentList{}, nil
+	}
+	if err != nil {
+		return SubagentList{}, err
+	}
+	defer rows.Close()
+	var all []Subagent
+	for rows.Next() {
+		var a Subagent
+		var name, role, status, log sql.NullString
+		if err := rows.Scan(&a.ID, &a.Parent, &name, &role, &status, &log); err != nil {
+			return SubagentList{}, err
+		}
+		a.Name, a.Role = name.String, role.String
+		if status.String == "closed" {
+			a.State = "closed"
+		} else if strings.HasSuffix(log.String, "-"+a.ID+".jsonl") {
+			a.State = lastAgentState(log.String)
+		}
+		all = append(all, a)
+	}
+	if err := rows.Err(); err != nil {
+		return SubagentList{}, err
+	}
+	// A newly opened rollout can precede its DB insert. Prefer indexed
+	// metadata on duplicate IDs, but check reachability after merging.
+	return SubagentTree(root, append(all, live...)), nil
+}
+
+// Codex keeps multiple rollouts open on one PID. An arbitrary first fd may
+// be a worker or its internal reviewer. Use session_meta to find the root,
+// then the spawn index to include even children that have already closed.
+func codexSubagents(ctx context.Context, home string, pids []int) (SubagentList, error) {
+	for _, pid := range pids {
+		dir := filepath.Join(localProcRoot, strconv.Itoa(pid), "fd")
+		files, _ := os.ReadDir(dir)
+		var root, dbPath string
+		var live []Subagent
+		for _, file := range files {
+			path, err := os.Readlink(filepath.Join(dir, file.Name()))
+			if err != nil {
+				continue
+			}
+			base := filepath.Base(path)
+			if strings.HasPrefix(base, "state_") && strings.HasSuffix(base, ".sqlite") {
+				dbPath = path
+			}
+			if !strings.HasPrefix(base, "rollout-") || !strings.HasSuffix(base, ".jsonl") {
+				continue
+			}
+			meta, ok := codexAgentMeta(path)
+			if !ok {
+				continue
+			}
+			if meta.Parent == "" {
+				if root != "" && root != meta.ID {
+					return SubagentList{}, nil
+				}
+				root = meta.ID
+			} else {
+				live = append(live, meta)
+			}
+		}
+		if root == "" {
+			continue
+		}
+		if dbPath == "" {
+			base := procEnv(localProcRoot, pid, "CODEX_SQLITE_HOME")
+			if base == "" {
+				base = procEnv(localProcRoot, pid, "CODEX_HOME")
+			}
+			if base == "" {
+				base = filepath.Join(home, ".codex")
+			}
+			dbPath = filepath.Join(base, "state_5.sqlite")
+		}
+		list, err := indexedSubagents(ctx, dbPath, root, codexChildren, live)
+		if errors.Is(err, os.ErrNotExist) {
+			return SubagentTree(root, live), nil
+		}
+		return list, err
+	}
+	return SubagentList{Supported: true}, nil
+}
+
+func codexAgentMeta(path string) (Subagent, bool) {
+	if info, err := os.Lstat(path); err != nil || !info.Mode().IsRegular() {
+		return Subagent{}, false
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return Subagent{}, false
+	}
+	defer f.Close()
+	scanner := bufio.NewScanner(f)
+	scanner.Buffer(nil, 1<<20)
+	var record struct {
+		Type    string
+		Payload struct {
+			ID       string
+			Source   json.RawMessage
+			Nickname string `json:"agent_nickname"`
+			Role     string `json:"agent_role"`
+			Path     string `json:"agent_path"`
+		}
+	}
+	if !scanner.Scan() || json.Unmarshal(scanner.Bytes(), &record) != nil || record.Type != "session_meta" || !agentID.MatchString(record.Payload.ID) {
+		return Subagent{}, false
+	}
+	p := record.Payload
+	a := Subagent{ID: p.ID, Name: p.Nickname, Role: p.Role}
+	if a.Name == "" {
+		a.Name = p.Path
+	}
+	var source struct {
+		Subagent *struct {
+			Spawn struct {
+				Parent   string `json:"parent_thread_id"`
+				Nickname string `json:"agent_nickname"`
+				Role     string `json:"agent_role"`
+			} `json:"thread_spawn"`
+		}
+	}
+	if json.Unmarshal(p.Source, &source) == nil && source.Subagent != nil {
+		spawn := source.Subagent.Spawn
+		if spawn.Parent == "" {
+			return Subagent{}, false
+		}
+		a.Parent = spawn.Parent
+		if a.Name == "" {
+			a.Name = spawn.Nickname
+		}
+		if a.Role == "" {
+			a.Role = spawn.Role
+		}
+	} else if len(p.Source) > 0 && p.Source[0] == '{' {
+		return Subagent{}, false
+	}
+	return a, true
+}
+
+// OpenCode and ZCode both persist session.parent_id. A project can have
+// several independent conversations, so a path alone may be ambiguous.
+func sessionDBSubagents(ctx context.Context, home, agent, cwd string, pids []int) (SubagentList, error) {
+	var path, requested, query string
+	switch agent {
+	case "opencode":
+		base := processDir(pids, "XDG_DATA_HOME", filepath.Join(home, ".local/share"))
+		path = filepath.Join(base, "opencode", "opencode.db")
+		requested = sessionArgument(pids, agent, "--session", "-s")
+		query = openCodeChildren
+	case "zcode":
+		base := processDir(pids, "ZCODE_DATA_BASE_DIR", home)
+		path = filepath.Join(base, ".zcode/cli/db/db.sqlite")
+		requested = sessionArgument(pids, agent, "--session", "--resume")
+		query = zcodeChildren
+	}
+	db, err := agentIndex(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return SubagentList{}, nil
+	}
+	if err != nil {
+		return SubagentList{}, err
+	}
+	defer db.Close()
+	var root string
+	var count int
+	err = db.QueryRowContext(ctx, `SELECT coalesce(min(id),''), count(*) FROM session
+WHERE directory=? AND parent_id IS NULL AND (?='' OR id=?)`, cwd, requested, requested).Scan(&root, &count)
+	if err != nil || count > 1 {
+		return SubagentList{}, err
+	}
+	if root == "" {
+		return SubagentList{Supported: requested == ""}, nil
+	}
+	return readChildren(ctx, db, root, query, nil)
+}

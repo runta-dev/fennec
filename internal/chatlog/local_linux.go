@@ -162,15 +162,7 @@ func procCwd(procRoot string, pid int) string {
 	return target
 }
 
-// resolveLocalTranscript resolves the active transcript path for pids using
-// native /proc and filesystem reads, preserving PickTranscript precedence:
-// Claude session records first, then open Codex rollout logs, then agent-
-// specific indexes (Kimi, Antigravity, Cursor, Pi).
-func resolveLocalTranscript(procRoot, home, agent, terminalCwd string, pids []int) string {
-	if len(pids) == 0 {
-		return ""
-	}
-	// Priority 1: Claude session record (<CLAUDE_CONFIG_DIR or ~/.claude>/sessions/<pid>.json).
+func claudeTranscript(procRoot, home string, pids []int) string {
 	for _, pid := range pids {
 		dir := procEnv(procRoot, pid, "CLAUDE_CONFIG_DIR")
 		if dir == "" {
@@ -188,6 +180,20 @@ func resolveLocalTranscript(procRoot, home, agent, terminalCwd string, pids []in
 			continue
 		}
 		return dir + "/projects/" + nonAlphanumeric.ReplaceAllString(record.CWD, "-") + "/" + record.SessionID + ".jsonl"
+	}
+	return ""
+}
+
+// resolveLocalTranscript resolves the active transcript path for pids using
+// native /proc and filesystem reads, preserving PickTranscript precedence:
+// Claude session records first, then open Codex rollout logs, then agent-
+// specific indexes (Kimi, Antigravity, Cursor, Pi).
+func resolveLocalTranscript(procRoot, home, agent, terminalCwd string, pids []int) string {
+	if len(pids) == 0 {
+		return ""
+	}
+	if path := claudeTranscript(procRoot, home, pids); path != "" {
+		return path
 	}
 
 	// Priority 2: Codex rollout log held open in /proc/<pid>/fd.
@@ -275,12 +281,20 @@ func resolveLocalTranscript(procRoot, home, agent, terminalCwd string, pids []in
 }
 
 func latestKimiSessionDir(indexPath, cwd string) string {
+	var latest string
+	visitKimiSessionDirs(indexPath, cwd, func(dir string) bool {
+		latest = dir
+		return true
+	})
+	return latest
+}
+
+func visitKimiSessionDirs(indexPath, cwd string, visit func(string) bool) {
 	f, err := os.Open(indexPath)
 	if err != nil {
-		return ""
+		return
 	}
 	defer f.Close()
-	latest := ""
 	reader := bufio.NewReaderSize(f, 32<<10)
 	for {
 		line, err := reader.ReadBytes('\n')
@@ -290,14 +304,15 @@ func latestKimiSessionDir(indexPath, cwd string) string {
 				SessionDir string `json:"sessionDir"`
 			}
 			if json.Unmarshal(line, &entry) == nil && entry.WorkDir == cwd && entry.SessionDir != "" {
-				latest = strings.TrimSpace(entry.SessionDir)
+				if !visit(strings.TrimSpace(entry.SessionDir)) {
+					return
+				}
 			}
 		}
 		if err != nil {
 			break
 		}
 	}
-	return latest
 }
 
 func newestNestedJSONL(base string) string {

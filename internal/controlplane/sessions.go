@@ -48,6 +48,9 @@ func (c *Controller) sessionHandler(operation string) control.Handler {
 		if params.Address != "" && !regexp.MustCompile(`^t[0-9a-z]+$`).MatchString(params.Address) {
 			return nil, &control.Fault{Code: "invalid_params", Message: "Invalid terminal address"}
 		}
+		if operation == "subagents" && (params.ExpectedRuntimeID == "" || params.Address == "") {
+			return nil, &control.Fault{Code: "invalid_params", Message: "Session and computer required"}
+		}
 		if operation == "send" && !cloudruntime.ValidSendInput(params.Text) {
 			return nil, &control.Fault{Code: "invalid_params", Message: "Session input must contain 1-16384 bytes without NUL (use a lone newline/CR or --enter to press Enter)"}
 		}

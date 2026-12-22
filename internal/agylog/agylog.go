@@ -11,6 +11,7 @@ package agylog
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -52,6 +53,20 @@ func Title(home, cwd string) (string, error) {
 // Only the original session's directory identifies a conversation. Never
 // infer it from user messages or resume a child agent's conversation.
 func Newest(home, cwd string) (string, string, error) {
+	return findConversation(home, cwd, "", false)
+}
+
+// ErrAmbiguous means that the directory alone cannot identify a session.
+var ErrAmbiguous = errors.New("multiple conversations in this directory")
+
+// Selected resolves an explicit --conversation or the only top-level
+// conversation in cwd. A resumed conversation must still belong to cwd.
+func Selected(home, cwd, requested string) (string, error) {
+	id, _, err := findConversation(home, cwd, requested, true)
+	return id, err
+}
+
+func findConversation(home, cwd, requested string, unique bool) (string, string, error) {
 	if !filepath.IsAbs(cwd) {
 		return "", "", nil
 	}
@@ -81,7 +96,7 @@ func Newest(home, cwd string) (string, string, error) {
 		} else {
 			scanErr = rows.Scan(&id, &title, &uris, &last)
 		}
-		if scanErr != nil || !conversationID.MatchString(id) {
+		if scanErr != nil || !conversationID.MatchString(id) || (requested != "" && requested != id) {
 			continue
 		}
 		var list []string
@@ -95,6 +110,9 @@ func Newest(home, cwd string) (string, string, error) {
 		}
 		if !matches || strings.TrimSpace(parent.String) != "" {
 			continue
+		}
+		if unique && best != "" && best != id {
+			return "", "", ErrAmbiguous
 		}
 		when := modified(last)
 		if best == "" || when.After(bestTime) {

@@ -259,6 +259,24 @@ impl AssetSource for Assets {
     }
 }
 
+/// A tooltip of one line of text.
+pub(crate) struct TextTip(pub SharedString);
+
+impl Render for TextTip {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .px(px(8.0))
+            .py(px(4.0))
+            .rounded(px(6.0))
+            .border_1()
+            .border_color(c("f_line"))
+            .bg(c("f_card"))
+            .text_size(px(11.5))
+            .text_color(c("f_text"))
+            .child(self.0.clone())
+    }
+}
+
 /// A 1.5 px line icon, tinted.
 pub fn icon(name: &str, size: f32, color: Hsla) -> Svg {
     svg()

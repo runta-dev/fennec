@@ -47,21 +47,23 @@ type codexAppServerEndpoint struct {
 }
 
 type codexAppServerThread struct {
-	ID             string `json:"id"`
-	Name           string `json:"name"`
-	Preview        string `json:"preview"`
-	Cwd            string `json:"cwd"`
-	CreatedAt      int64  `json:"createdAt"`
-	UpdatedAt      int64  `json:"updatedAt"`
-	Ephemeral      bool   `json:"ephemeral"`
-	Source         string `json:"source"`
-	Originator     string `json:"originator"`
-	ParentThreadID string `json:"parentThreadId"`
-	Status         struct {
-		Type        string   `json:"type"`
-		ActiveFlags []string `json:"activeFlags"`
-	} `json:"status"`
-	Turns []codexAppServerTurn `json:"turns"`
+	ID             string               `json:"id"`
+	Name           string               `json:"name"`
+	Preview        string               `json:"preview"`
+	Cwd            string               `json:"cwd"`
+	CreatedAt      int64                `json:"createdAt"`
+	UpdatedAt      int64                `json:"updatedAt"`
+	Ephemeral      bool                 `json:"ephemeral"`
+	Source         string               `json:"source"`
+	Originator     string               `json:"originator"`
+	ParentThreadID string               `json:"parentThreadId"`
+	Status         codexThreadStatus    `json:"status"`
+	Turns          []codexAppServerTurn `json:"turns"`
+}
+
+type codexThreadStatus struct {
+	Type        string   `json:"type"`
+	ActiveFlags []string `json:"activeFlags"`
 }
 
 type codexAppServerTurn struct {
@@ -493,10 +495,10 @@ func queryCodexAppServerThreads(ctx context.Context, socketPath string) ([]codex
 	return listResp.Data, nil
 }
 
-func codexThreadStatusState(thread codexAppServerThread) string {
-	switch thread.Status.Type {
+func (status codexThreadStatus) state() string {
+	switch status.Type {
 	case "active":
-		for _, flag := range thread.Status.ActiveFlags {
+		for _, flag := range status.ActiveFlags {
 			if flag == "waitingOnApproval" || flag == "waitingOnUserInput" {
 				return "blocked"
 			}
@@ -533,7 +535,7 @@ func codexThreadToRow(socketPath, sessionID string, thread codexAppServerThread)
 	if statusMS == 0 {
 		statusMS = createdMS
 	}
-	state := codexThreadStatusState(thread)
+	state := thread.Status.state()
 	return map[string]any{
 		"address":    codexAppServerAddress(socketPath, sessionID),
 		"name":       nil,

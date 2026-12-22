@@ -100,6 +100,9 @@ func (s *daemonServices) session(ctx context.Context, _ account.Principal, runti
 	if err != nil {
 		return nil, err
 	}
+	if operation == "subagents" && !transport.Supports(terminalstream.CapabilitySubagents) {
+		return map[string]any{"supported": false}, nil
+	}
 	result, err := measuredSessionOperation(ctx, transport, cloudops.Operation{Kind: operation, Address: address, SessionID: params.SessionID, Text: params.Text})
 	if err != nil {
 		return nil, err

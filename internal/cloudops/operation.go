@@ -188,7 +188,7 @@ func (o Operation) Validate() error {
 	if o.Kind == "list" {
 		return nil
 	}
-	if o.Kind != "read" && o.Kind != "peek" && o.Kind != "send" && o.Kind != "stop" {
+	if o.Kind != "read" && o.Kind != "peek" && o.Kind != "subagents" && o.Kind != "send" && o.Kind != "stop" {
 		return fmt.Errorf("unsupported operation")
 	}
 	if !terminalAddress.MatchString(o.Address) || !runtime.ValidSessionID(o.SessionID) {

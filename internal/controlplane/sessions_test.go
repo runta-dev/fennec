@@ -131,3 +131,35 @@ func TestSessionSendValidatesInput(t *testing.T) {
 		t.Fatalf("sent = %q, want 4 valid sends", sent)
 	}
 }
+
+func TestSubagentsRequireCurrentRuntimeAndTab(t *testing.T) {
+	ctx := t.Context()
+	manager := account.New(ctx, &testCredentials{token: "private"}, "")
+	if err := manager.Restore(ctx); err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	c := &Controller{Account: manager, Session: func(_ context.Context, _ account.Principal, runtime, operation string, p SessionParams) (any, error) {
+		calls++
+		if operation != "subagents" || runtime != "current" || p.Address != "t3" || p.SessionID != "quiet-river" {
+			t.Fatalf("unexpected scope: %s %s %+v", runtime, operation, p)
+		}
+		return nil, nil
+	}}
+	c.runtime = RuntimeState{Epoch: manager.Snapshot().Epoch, RuntimeID: "current", Stage: "ready"}
+	handler := c.Handlers()["sessions.subagents"]
+	for _, raw := range []string{
+		`{"session_id":"quiet-river","address":"t3"}`,
+		`{"session_id":"quiet-river","expected_runtime_id":"current"}`,
+		`{"session_id":"quiet-river","address":"t3","expected_runtime_id":"old"}`,
+		`{"address":"t3","expected_runtime_id":"current"}`,
+		`{"address":"t3","session_id":"quiet-river","expected_runtime_id":"current","pid":10}`,
+	} {
+		if _, err := handler(ctx, json.RawMessage(raw)); err == nil {
+			t.Errorf("accepted %s", raw)
+		}
+	}
+	if _, err := handler(ctx, json.RawMessage(`{"address":"t3","session_id":"quiet-river","expected_runtime_id":"current"}`)); err != nil || calls != 1 {
+		t.Fatalf("valid request: %v (%d calls)", err, calls)
+	}
+}
