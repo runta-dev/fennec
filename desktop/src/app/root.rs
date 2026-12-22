@@ -50,7 +50,7 @@ impl Render for Root {
 
 impl FennecWindow {
     pub(crate) fn overlay_open(&self) -> bool {
-        self.covers_panes()
+        self.covers_panes() || !self.session_notices.is_empty()
     }
     pub(crate) fn covers_panes(&self) -> bool {
         self.prefix || self.context_menu.is_some() || self.usage_open

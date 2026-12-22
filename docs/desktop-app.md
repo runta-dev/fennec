@@ -7,6 +7,12 @@ configured account. Command-K searches sessions. Select a session to attach
 to its terminal, or use its context menu to stop it. Closing the desktop
 window leaves the remote sessions running.
 
+When an agent finishes in the background, a blue dot stays beside the
+session until you view the finished tab. A notification in the lower
+right opens the exact tab that finished or needs input. Dismissing the
+notification leaves the dot in place. **Message notification sound** in
+Desktop Settings controls the chime.
+
 In a cloud coding session, select **Show sub-agents** at the right end of
 the tab bar. The sidebar follows the selected tab, including tabs grouped
 in one session. It lists the agent's children and indents nested work.

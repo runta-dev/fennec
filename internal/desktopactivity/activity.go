@@ -47,12 +47,14 @@ func (t Terminal) Word() string {
 }
 
 type Memory struct {
-	Written *uint64 `json:"written,omitempty"`
-	Word    string  `json:"word"`
-	Seen    bool    `json:"seen"`
-	Looked  *uint64 `json:"looked,omitempty"`
+	Written  *uint64 `json:"written,omitempty"`
+	Word     string  `json:"word"`
+	Seen     bool    `json:"seen"`
+	SeenTurn *uint64 `json:"seen_turn,omitempty"`
+	Looked   *uint64 `json:"looked,omitempty"`
 }
 type Input struct {
+	QuietLocal    bool              `json:"quiet_local"`
 	QuietPrefixes []string          `json:"quiet_prefixes"`
 	ObservedSeen  map[string]uint64 `json:"observed_seen"`
 	Resynced      bool              `json:"resynced"`
@@ -134,6 +136,15 @@ func Update(in Input) Output {
 			continue
 		}
 		old, exists := in.Previous[addr]
+		quiet := in.QuietLocal && t.Source != "cloud"
+		for _, prefix := range in.QuietPrefixes {
+			if strings.HasPrefix(addr, prefix) {
+				// A different cloud runtime can reuse the same terminal address.
+				// Its first listing has its own seen labels and no prior turn here.
+				old, exists, quiet = Memory{}, false, true
+				break
+			}
+		}
 		if !exists {
 			old.Seen = true
 		}
@@ -144,9 +155,9 @@ func Update(in Input) Output {
 		looking := in.Looking == addr
 		word := t.Word()
 		if word != old.Word {
-			if word == "working" || word == "blocked" {
+			if busy(word) {
 				m.Seen = true
-			} else if old.Word == "working" || old.Word == "blocked" {
+			} else if busy(old.Word) {
 				m.Seen = looking
 			}
 		}
@@ -173,6 +184,16 @@ func Update(in Input) Output {
 				hasSeen = true
 			}
 		}
+		// The last background job can finish without incrementing the root
+		// turn. A read from before that transition must not clear its dot.
+		// A new receipt for the completed turn can clear it on every client.
+		m.SeenTurn = nil
+		if hasSeen {
+			m.SeenTurn = &seenTurn
+			if seenTurn >= t.Turn && (old.SeenTurn == nil || seenTurn > *old.SeenTurn) {
+				m.Seen = true
+			}
+		}
 		state := ""
 		switch {
 		case word == "working":
@@ -180,7 +201,7 @@ func Update(in Input) Output {
 		case blocked(word):
 			state = "blocked"
 		case word == "":
-		case hasSeen && t.Turn > seenTurn || !hasSeen && !m.Seen:
+		case hasSeen && t.Turn > seenTurn || !m.Seen:
 			state = "done"
 		default:
 			state = "idle"
@@ -206,18 +227,11 @@ func Update(in Input) Output {
 			}
 		}
 		out.Previous[addr] = m
-		quiet := false
-		for _, prefix := range in.QuietPrefixes {
-			if strings.HasPrefix(addr, prefix) {
-				quiet = true
-				break
-			}
-		}
 		if !quiet && in.Previous != nil && t.Parent == "" {
 			kind := ""
 			if blocked(word) && !blocked(old.Word) {
 				kind = "blocked"
-			} else if busy(old.Word) && word != "" && !busy(word) && !looking {
+			} else if busy(old.Word) && state == "done" && !looking {
 				kind = "done"
 			}
 			if kind != "" {

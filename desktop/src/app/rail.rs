@@ -279,11 +279,27 @@ impl FennecWindow {
                     sessions::State::NeedsYou => Some(
                         ui::icon("status-you", ui::SPINNER_SIZE, c("orange")).into_any_element(),
                     ),
+                    sessions::State::Done => Some(
+                        div()
+                            .debug_selector(|| "rail-unread".into())
+                            .size(px(7.0))
+                            .rounded_full()
+                            .bg(c("done"))
+                            .into_any_element(),
+                    ),
                     _ => None,
                 };
                 let id = SharedString::from(format!("rail-session-{}", s.address));
                 let row = rail_compact_row(icon, title.into(), selected)
-                    .children(status)
+                    .child(
+                        div()
+                            .size(px(ui::SPINNER_SIZE))
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .children(status),
+                    )
                     .id(id)
                     .w_full()
                     .flex_none()

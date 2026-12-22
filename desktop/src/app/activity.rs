@@ -9,6 +9,7 @@ impl FennecWindow {
         self._tasks.push(cx.spawn_in(window, async move |this, cx| {
             let mut previous = Value::Null;
             while let Ok((mut input, core)) = receive.recv().await {
+                let source = input["cloud_runtime"].clone();
                 input["previous"] = previous.clone();
                 let result = cx.background_spawn(async move {
                     let records = input["terminals"].clone();
@@ -35,15 +36,10 @@ impl FennecWindow {
                     continue;
                 };
                 previous = result["previous"].clone();
-                if this.update_in(cx, |this, _, cx| {
+                if this.update_in(cx, |this, window, cx| {
+                    if source != this.cloud_listing["runtime_id"] { return; }
                     if result["retry"] == true { this.activity_input = Value::Null; }
-                    // FEN-392: the same result again changes nothing shown.
-                    if this.activity == result["terminals"] { return; }
-                    crate::bench::cause("activity");
-                    this.activity = result["terminals"].clone();
-                    this.remember_programs();
-                    this.apply_activity();
-                    cx.notify();
+                    this.receive_activity(&result, window, cx);
                 }).is_err() { break; }
             }
         }));
@@ -69,6 +65,27 @@ impl FennecWindow {
                 }
             }
         }));
+    }
+
+    pub(super) fn receive_activity(
+        &mut self,
+        result: &Value,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        let changed = self.activity != result["terminals"];
+        if changed {
+            self.activity = result["terminals"].clone();
+            self.remember_programs();
+            self.apply_activity();
+        }
+        // Focusing a blocked tab dismisses its notice even if the status stays blocked.
+        let notices_changed = (!self.session_notices.is_empty() || result["alerts"].is_array())
+            && self.update_session_notices(&result["alerts"], &self.looking(window), cx);
+        if changed || notices_changed {
+            crate::bench::cause("activity");
+            cx.notify();
+        }
     }
 
     /// FEN-392: called by the window's render; asks for attention again
@@ -102,17 +119,16 @@ impl FennecWindow {
             return;
         };
         let mut observed = HashMap::new();
-        let mut resynced = false;
+        let mut local_reset = false;
         if let Some(events) = &mut self.events {
             let (seen, reset) = events.take_seen();
             observed.extend(seen);
-            resynced |= reset;
+            local_reset = reset;
         }
         let mut quiet = Vec::new();
         if let Some(events) = &mut self.cloud_events {
             let (seen, reset) = events.take_seen();
             observed.extend(seen.into_iter().map(|(a, t)| (format!("cloud:{a}"), t)));
-            resynced |= reset;
             if reset {
                 quiet.push("cloud:");
             }
@@ -132,7 +148,8 @@ impl FennecWindow {
             }
         }
         let input = json!({"terminals": self.terminal_records(), "looking": looking,
-            "observed_seen": observed, "resynced": resynced, "quiet_prefixes": quiet, "cloud_runtime": self.cloud_listing["runtime_id"]});
+            "observed_seen": observed, "resynced": local_reset || !quiet.is_empty(),
+            "quiet_local": local_reset, "quiet_prefixes": quiet, "cloud_runtime": self.cloud_listing["runtime_id"]});
         if input == self.activity_input {
             return;
         }

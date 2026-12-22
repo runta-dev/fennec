@@ -44,6 +44,108 @@ func TestAttentionTransitions(t *testing.T) {
 		t.Fatal(seen)
 	}
 }
+
+func TestBackgroundCompletionStaysUnreadUntilItsTabIsViewed(t *testing.T) {
+	for _, withTurns := range []bool{true, false} {
+		root := terminal("cloud:t1", "idle")
+		agent := terminal("cloud:t2", "working")
+		root.Source, agent.Source = "cloud", "cloud"
+		agent.DesktopGroup = root.Address
+		if withTurns {
+			agent.Turn = 3
+			agent.Labels["herdr.seen"] = "3"
+		}
+		in := Input{Terminals: []Terminal{root, agent}, Looking: root.Address}
+		step := func(want string, alerts int) Output {
+			t.Helper()
+			out := Update(in)
+			if out.Terminals[agent.Address].State != want || out.Terminals[root.Address].GroupState != want || len(out.Alerts) != alerts {
+				t.Fatalf("with turns %v, want %q and %d alerts, got %+v", withTurns, want, alerts, out)
+			}
+			in.Previous = out.Previous
+			return out
+		}
+		step("working", 0)
+		in.Terminals[1].Status.State = "idle"
+		if withTurns {
+			in.Terminals[1].Turn++
+		}
+		done := step("done", 1)
+		if a := done.Alerts[0]; !a.Visual || a.Address != agent.Address || a.Group != root.Address || a.Kind != "done" {
+			t.Fatal(a)
+		}
+		step("done", 0)
+		in.Looking = agent.Address
+		read := step("idle", 0)
+		if turn, ok := read.Seen[agent.Address]; !ok || turn != in.Terminals[1].Turn {
+			t.Fatalf("missing read receipt: %+v", read)
+		}
+		in.Terminals[1].Status.State = "working"
+		step("working", 0)
+		in.Terminals[1].Status.State = "idle"
+		if withTurns {
+			in.Terminals[1].Turn++
+		}
+		step("idle", 0)
+		in.Looking = ""
+		step("idle", 0)
+	}
+}
+
+func TestNewSnapshotsDoNotReplaySessionNotifications(t *testing.T) {
+	local := terminal("t1", "blocked")
+	remote := terminal("cloud:t1", "working")
+	remote.Source = "cloud"
+	before := Update(Input{Terminals: []Terminal{remote}})
+	remote.Status.State = "idle"
+	resync := Update(Input{Previous: before.Previous, Terminals: []Terminal{local, remote}, QuietLocal: true, Resynced: true})
+	if len(resync.Alerts) != 1 || resync.Alerts[0].Address != remote.Address {
+		t.Fatalf("local snapshot disturbed cloud notification: %+v", resync)
+	}
+	switched := Update(Input{Previous: before.Previous, Terminals: []Terminal{remote}, QuietPrefixes: []string{"cloud:"}, Resynced: true})
+	if len(switched.Alerts) != 0 || switched.Terminals[remote.Address].State != "idle" {
+		t.Fatalf("new cloud inherited the old runtime's turn: %+v", switched)
+	}
+}
+
+func TestLastBackgroundJobFinishesAfterRootTurnWasSeen(t *testing.T) {
+	term := terminal("t1", "idle")
+	term.Turn = 7
+	term.Labels["herdr.seen"] = "7"
+	term.Records = json.RawMessage(`{"job":{"state":"working"}}`)
+	working := Update(Input{Terminals: []Terminal{term}, Looking: term.Address})
+	term.Records = nil // Removing the last background record does not advance the root turn.
+	done := Update(Input{Previous: working.Previous, Terminals: []Terminal{term}})
+	if done.Terminals[term.Address].State != "done" || len(done.Alerts) != 1 {
+		t.Fatalf("completion lost behind a prior read: %+v", done)
+	}
+	again := Update(Input{Previous: done.Previous, Terminals: []Terminal{term}})
+	if again.Terminals[term.Address].State != "done" || len(again.Alerts) != 0 {
+		t.Fatal(again)
+	}
+	read := Update(Input{Previous: again.Previous, Terminals: []Terminal{term}, Looking: term.Address})
+	if read.Terminals[term.Address].State != "idle" || len(read.Seen) != 0 {
+		t.Fatal(read)
+	}
+}
+
+func TestNewReadReceiptClearsBackgroundCompletion(t *testing.T) {
+	term := terminal("t1", "working")
+	term.Turn = 2
+	term.Labels["herdr.seen"] = "2"
+	working := Update(Input{Terminals: []Terminal{term}})
+	term.Turn++
+	term.Status.State = "idle"
+	done := Update(Input{Previous: working.Previous, Terminals: []Terminal{term}})
+	term.Labels["herdr.seen"] = "3"
+	for _, previous := range []map[string]Memory{working.Previous, done.Previous} {
+		out := Update(Input{Previous: previous, Terminals: []Terminal{term}})
+		if out.Terminals[term.Address].State != "idle" || len(out.Alerts) != 0 {
+			t.Fatalf("replayed a turn read elsewhere: %+v", out)
+		}
+	}
+}
+
 func TestSharedSeenAndContinuousViewing(t *testing.T) {
 	term := terminal("t1", "idle")
 	term.Turn = 4

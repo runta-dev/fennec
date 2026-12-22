@@ -1,8 +1,8 @@
-//! Play the notification sound chosen in Settings on explicit preview.
+//! Session chimes and the sound preview in Settings.
 
 use std::path::{Path, PathBuf};
 
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg(all(target_os = "macos", not(test)))]
 const DEFAULT_SOUND: &[u8] = include_bytes!("../../internal/desktopactivity/assets/task-done.wav");
 
 /// The custom sound chosen in Settings, if one is set and its copy exists.
@@ -30,12 +30,51 @@ pub(crate) fn custom_sound_in_home(home: &Path) -> Option<PathBuf> {
     (safe && path.is_file()).then_some(path)
 }
 
-/// FEN-1152: Settings › Custom sound › Preview. Plays the current sound (the
-/// chosen file, or the default) right away, even with sounds switched off.
+/// The desktop settings switch is checked by the window. Keep honoring
+/// the legacy mute as well, without loading its old sound paths.
+#[cfg(any(test, target_os = "macos"))]
+fn muted_in_home(home: &Path) -> bool {
+    std::fs::read(home.join(".config/fennec/desktop-sounds.json"))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+        .is_some_and(|p| p["enabled"] == false)
+}
+
+/// Fennec.app submits the bundled sound through Notification Center so
+/// Focus applies. Only the sound name travels over the private pipe.
+#[cfg(any(test, target_os = "macos"))]
+fn request_chime(mut input: impl std::io::BufRead, mut output: impl std::io::Write) -> bool {
+    let message = b"{\"event\":\"notification-sound\",\"sound\":\"fennec-task-done.wav\"}\n";
+    if output.write_all(message).and_then(|_| output.flush()).is_err() {
+        return false;
+    }
+    let mut reply = String::new();
+    input.read_line(&mut reply).is_ok()
+        && serde_json::from_str::<serde_json::Value>(&reply).is_ok_and(|reply| {
+            reply["command"] == "notification-sound-result" && reply["delivered"] == true
+        })
+}
+
+#[cfg(test)]
+thread_local! {
+    pub(crate) static CHIMES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+pub fn notify() {
+    if background_muted() {
+        return;
+    }
+    #[cfg(test)]
+    CHIMES.set(CHIMES.get() + 1);
+    #[cfg(all(target_os = "macos", not(test)))]
+    macos::play(macos::Playback::Notification);
+}
+
+/// Preview plays the chosen file or the default even with sounds switched off.
 pub fn preview() {
     if background_muted() { return; }
     #[cfg(all(target_os = "macos", not(test)))]
-    macos::preview();
+    macos::play(macos::Playback::Preview);
 }
 
 fn background_muted() -> bool {
@@ -43,7 +82,7 @@ fn background_muted() -> bool {
         && std::env::var("FENNEC_DESKTOP_SHOT_SOUND").as_deref() != Ok("1")
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(all(target_os = "macos", not(test)))]
 mod macos {
     use super::*;
     use objc2::rc::autoreleasepool;
@@ -55,22 +94,46 @@ mod macos {
     #[link(name = "AVFoundation", kind = "framework")]
     unsafe extern "C" {}
 
-    // Keep the player alive between clicks. The audio thread starts on the
-    // first preview and owns the native player for its entire lifetime.
-    pub(super) fn preview() {
-        static TX: OnceLock<mpsc::Sender<()>> = OnceLock::new();
+    pub(super) enum Playback {
+        Notification,
+        Preview,
+    }
+
+    fn parent_chime() -> bool {
+        std::env::var("FENNEC_DESKTOP_SOUND_BRIDGE")
+            .ok()
+            .and_then(|s| s.parse::<libc::pid_t>().ok())
+            .is_some_and(|pid| pid == unsafe { libc::getppid() })
+            && request_chime(std::io::stdin().lock(), std::io::stdout())
+    }
+
+    // Only the audio thread waits for the host's reply. Keep at most one
+    // pending sound while macOS asks for notification permission.
+    pub(super) fn play(request: Playback) {
+        static TX: OnceLock<mpsc::SyncSender<Playback>> = OnceLock::new();
         let tx = TX.get_or_init(|| {
-            let (tx, rx) = mpsc::channel();
+            let (tx, rx) = mpsc::sync_channel(1);
             std::thread::spawn(move || {
                 let mut current: Option<AvPlayer> = None;
-                while rx.recv().is_ok() {
+                let home = std::env::var_os("HOME")
+                    .filter(|h| !h.is_empty())
+                    .map(PathBuf::from);
+                while let Ok(request) = rx.recv() {
+                    let notify = matches!(request, Playback::Notification);
+                    if notify && home.as_deref().is_some_and(muted_in_home) {
+                        continue;
+                    }
                     drop(current.take());
-                    current = std::env::var_os("HOME")
-                        .filter(|home| !home.is_empty())
-                        .and_then(|home| custom_sound_in_home(Path::new(&home)))
+                    current = home.as_deref()
+                        .and_then(custom_sound_in_home)
                         .and_then(|file| std::fs::read(file).ok())
-                        .and_then(|bytes| AvPlayer::new_from_bytes(&bytes))
-                        .or_else(|| AvPlayer::new_from_bytes(DEFAULT_SOUND));
+                        .and_then(|bytes| AvPlayer::new_from_bytes(&bytes));
+                    if current.is_none() {
+                        if notify && parent_chime() {
+                            continue;
+                        }
+                        current = AvPlayer::new_from_bytes(DEFAULT_SOUND);
+                    }
                     if let Some(player) = &current {
                         player.play();
                     }
@@ -78,7 +141,7 @@ mod macos {
             });
             tx
         });
-        let _ = tx.send(());
+        let _ = tx.try_send(request);
     }
 
     struct AvPlayer {
@@ -131,12 +194,33 @@ mod tests {
     use super::*;
 
     #[test]
+    fn notification_pipe_sends_only_a_sound_and_checks_the_host_reply() {
+        for (reply, delivered) in [
+            (r#"{"command":"notification-sound-result","delivered":true}"#, true),
+            (r#"{"command":"notification-sound-result","delivered":false}"#, false),
+            (r#"{"command":"unrelated","delivered":true}"#, false),
+            ("", false),
+        ] {
+            let mut sent = Vec::new();
+            assert_eq!(request_chime(reply.as_bytes(), &mut sent), delivered);
+            assert_eq!(sent.last(), Some(&b'\n'));
+            assert_eq!(
+                serde_json::from_slice::<serde_json::Value>(&sent).unwrap(),
+                serde_json::json!({"event": "notification-sound", "sound": "fennec-task-done.wav"})
+            );
+        }
+    }
+
+    #[test]
     fn custom_sound_comes_only_from_settings_copies() {
         let dir = std::env::temp_dir().join(format!("fen1152-custom-sound-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let config = dir.join(".config/fennec");
         std::fs::create_dir_all(config.join("sounds")).unwrap();
         assert_eq!(custom_sound_in_home(&dir), None);
+        assert!(!muted_in_home(&dir));
+        std::fs::write(config.join("desktop-sounds.json"), r#"{"enabled":false}"#).unwrap();
+        assert!(muted_in_home(&dir));
 
         // The legacy Herdr path in desktop-sounds.json is never a custom sound.
         std::fs::write(config.join("desktop-sounds.json"), r#"{"done":"custom-sounds/herdr-soft-pair.mp3"}"#).unwrap();

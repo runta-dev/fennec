@@ -130,6 +130,12 @@ impl FennecWindow {
             || self.cloud_listing["runtime_id"] != listing["runtime_id"];
         if reset {
             self.cloud_generation += 1;
+            // A new runtime can reuse the old one's terminal addresses.
+            // Never let a pending notice open an unrelated session.
+            self.session_notices.retain(|n| !n.address.starts_with("cloud:"));
+            if let Some(activity) = self.activity.as_object_mut() {
+                activity.retain(|address, _| !address.starts_with("cloud:"));
+            }
             for key in self.cloud_views.keys().cloned().collect::<Vec<_>>() {
                 self.forget_cloud_view(&key, cx);
             }

@@ -10,6 +10,7 @@ mod motion_layer;
 #[cfg(target_os = "macos")]
 mod native_motion;
 mod nav_history;
+mod notices;
 mod rail;
 mod rail_resize;
 pub(crate) mod root;
@@ -50,6 +51,7 @@ pub struct FennecWindow {
     activity_send: Option<async_channel::Sender<(serde_json::Value, Option<Arc<Core>>)>>,
     activity_input: serde_json::Value,
     activity: serde_json::Value,
+    session_notices: Vec<notices::SessionNotice>,
     /// The last program each terminal was seen running. An activity result
     /// replaces `activity` whole, and one that briefly lacks a terminal would
     /// flash its icon back to the plain terminal glyph (FEN-161).
@@ -241,6 +243,7 @@ impl FennecWindow {
             activity_send: None,
             activity_input: serde_json::Value::Null,
             activity: serde_json::Value::Null,
+            session_notices: Vec::new(),
             programs_seen: HashMap::new(),
             cloud_listing: serde_json::Value::Null,
             _observe_activation: None,
@@ -1687,6 +1690,9 @@ impl Render for FennecWindow {
                     ),
             )
             .when(!motion_layer::at_root(), |d| d.child(motion_layer))
+            .when(!self.session_notices.is_empty(), |d| {
+                d.child(self.session_notice_stack(cx))
+            })
             .children(usage_popover)
             .when_some(context_menu, |d, m| d.child(m))
             .when(self.prefix, |d| {

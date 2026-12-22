@@ -253,6 +253,7 @@
     "desktop.hours": {"en-US": "{n}h", "zh-CN": "{n} 小时"},
     "desktop.icon": {"en-US": "Icon", "zh-CN": "图标"},
     "desktop.done": {"en-US": "Done", "zh-CN": "已完成"},
+    "desktop.needs_you": {"en-US": "Needs you", "zh-CN": "需要你处理"},
     "desktop.notification_sounds": {"en-US": "Message notification sound", "zh-CN": "消息通知音"},
     "desktop.custom_sound": {"en-US": "Custom sound file", "zh-CN": "自定义音频文件"},
     "desktop.custom_sound_default": {"en-US": "fennec-task-done (default)", "zh-CN": "fennec-task-done（默认）"},
