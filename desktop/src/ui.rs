@@ -410,7 +410,6 @@ pub fn secondary_press() -> Hsla {
 /// Tab visits inputs, terminal controls, session rows, search and settings.
 pub mod tab_tier {
     pub const PANE: isize = 2;
-    pub const RAIL: isize = 3;
     pub const RAIL_TOP: isize = 4;
     pub const RAIL_FOOT: isize = 5;
 }
