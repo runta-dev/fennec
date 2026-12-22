@@ -1,9 +1,9 @@
-# Nightly validation and main batches
+# Nightly validation
 
-Feature and bug-fix threads write and review code, then push main directly.
-They do not run tests, compile, dispatch CI, or wait for a check. Compilation
-and installation happen in the shared main batch pipeline. Acceptance uses
-an existing signed artifact containing the thread's merged commit.
+Changes are compiled and tested by whoever makes them, then pushed to main
+directly, without dispatching CI or waiting for a check. Nothing builds or
+installs main automatically; `scripts/dev-install-mac.sh <sha>` builds and
+installs one commit on a Mac.
 
 `.github/workflows/nightly-tests.yml` is named **Nightly tests**. It runs
 daily at 02:30 (UTC+8), using cron `30 18 * * *`, and can be dispatched
@@ -29,9 +29,7 @@ requires all three jobs to succeed.
 
 The old push/PR `Check` workflow was removed. The archived-footer visual
 workflow is manual-only and no longer runs its extra test loop. Normal
-main pushes have no compile/test gate or gate duration. This does not imply
-that a build artifact is already available: batch queue and build time are
-reported separately in `docs/build-records.md`.
+main pushes have no compile/test gate or gate duration.
 
 The existing `ci-main-standing-fix` watcher polls completed workflows on
 main every ten minutes. It discovers all workflow names, including
@@ -46,5 +44,5 @@ DerivedData and xcresult bundles use the persistent CI cache, including
 external-storage fallback. Tests retain `FENNEC_TEST_MODE=1` and do not use
 the user's production account, windows, or network configuration.
 
-The initial nightly run result and real batch latency must be reported
+The initial nightly run result must be reported
 from the deployed workflows, not from local development test runs.

@@ -82,7 +82,6 @@ deploy both replacements after that invocation has exited.
 
 The recorded plist is a reference, not an installer. Only changing the actual
 plist's schedule or environment requires a later authorized launchd reload.
-Pool diagnostics reach builds when normal batch tooling picks up this commit.
 No Jarvis write, reload, process termination, lock removal, Relay action or
 Mac restart was performed in this task.
 

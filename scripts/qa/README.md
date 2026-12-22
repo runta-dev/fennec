@@ -130,7 +130,7 @@ by a successful leased VM boot, not merely console presence or keychain settings
 
 ### Stable-only patrol machine (FEN-897)
 
-Never install development or batch packages on `fennec-patrol`, including signed
+Never install development packages on `fennec-patrol`, including signed
 development builds. Changing the credential helper's signing identity can make
 the saved test login unreadable. For build acceptance acquire
 `fennec-test-slot acquire --holder FEN-<request> --slot vm` **without**
@@ -148,9 +148,9 @@ renamed bundle. SSH remains available for health checks and owner recovery;
 these safeguards prevent accidental installation, not malicious guest access.
 
 Persistent acquisition marks `/Library/Application Support/Fennec/patrol-machine`.
-`dev-install-mac.sh` and `deliver-macos-batch.sh` reject installation on marked
+`dev-install-mac.sh` rejects installation on marked
 machines or a guest named `Fennec Patrol QA`, including `--force` and reused
-batch artifacts. Keep the marker across upgrades.
+artifacts. Keep the marker across upgrades.
 
 Install the latest notarized stable app inside the VM, not on the host. Sign in
 with a dedicated test account through the normal device flow. Never send a test login

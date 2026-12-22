@@ -39,7 +39,6 @@ func latest(t *testing.T, dir string) (string, Run) {
 
 // A single >20% median slowdown records a warning without failing; two
 // consecutive slow runs fail with Kind="regression" and the commit range.
-// Absent build metrics are skipped without failing.
 func TestJudgeRequiresTwoConsecutiveRegressions(t *testing.T) {
 	dir := t.TempDir()
 	results := filepath.Join(dir, "results")
@@ -81,14 +80,6 @@ func TestJudgeRequiresTwoConsecutiveRegressions(t *testing.T) {
 	if !strings.HasPrefix(statusLine, "STATUS: FAIL | commit=eeeeeeee |") || !strings.Contains(statusLine, "menubar.popup_open_ms") {
 		t.Fatalf("unexpected status line: %s", statusLine)
 	}
-	for _, f := range run2.Failed {
-		if strings.HasPrefix(f.Metric, "build.") {
-			t.Fatalf("missing build failed the run: %+v", f)
-		}
-	}
-	if len(run2.Skipped) == 0 {
-		t.Fatalf("expected skipped build.* metrics when unavailable")
-	}
 	md, _ := os.ReadFile(filepath.Join(results, "latest.md"))
 	if !strings.HasPrefix(string(md), "STATUS: FAIL | commit=eeeeeeee |") || !strings.Contains(string(md), "slow since `cccccccc`..`eeeeeeee`") {
 		t.Fatalf("summary:\n%s", md)
@@ -107,9 +98,6 @@ func TestJudgeRequiresTwoConsecutiveRegressions(t *testing.T) {
 func fullRequiredOK(openMs, tabMs float64) map[string][]float64 {
 	m := map[string][]float64{}
 	for _, b := range budgets {
-		if strings.HasPrefix(b.Metric, "build.") {
-			continue
-		}
 		val := 1.0
 		switch b.Metric {
 		case "menubar.popup_open_ms":

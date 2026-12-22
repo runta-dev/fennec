@@ -619,21 +619,6 @@ func TrimPackageCaches(cfg Config, pressure bool) StepResult {
 		}
 	}
 
-	// Reclaim stale macOS delivery staging directories (>2h old, FEN-1165).
-	deliveryStage := filepath.Join(cfg.Home, ".cache", "fennec-delivery", "stage")
-	if entries, err := os.ReadDir(deliveryStage); err == nil {
-		for _, e := range entries {
-			p := filepath.Join(deliveryStage, e.Name())
-			if now.Sub(newestModTime(p)) >= 2*time.Hour {
-				sz := dirSize(p)
-				if err := safeRemoveAll(p, cfg.Home, cfg.DryRun); err == nil {
-					res.FreedBytes += sz
-					res.Removed++
-				}
-			}
-		}
-	}
-
 	// Under critical pressure, clear regenerable Go module zip downloads and
 	// Cargo .crate tarballs (unpacked modules/sources remain intact, FEN-1165).
 	if cfg.CriticalPressure {

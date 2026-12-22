@@ -618,14 +618,12 @@ func TestCleanTmpRecursesClaudeSessionsAndRunnerPrivateTmp(t *testing.T) {
 	}
 }
 
-func TestTrimPackageCachesDeliveryStageAndCriticalDownloads(t *testing.T) {
+func TestTrimPackageCachesCriticalDownloads(t *testing.T) {
 	now := time.Date(2026, 12, 7, 10, 30, 0, 0, time.UTC)
 	home := t.TempDir()
-	staleStage := filepath.Join(home, ".cache", "fennec-delivery", "stage", "old-sha")
-	freshStage := filepath.Join(home, ".cache", "fennec-delivery", "stage", "new-sha")
 	goDl := filepath.Join(home, "go", "pkg", "mod", "cache", "download")
 	cargoDl := filepath.Join(home, ".cargo", "registry", "cache")
-	for _, d := range []string{staleStage, freshStage, goDl, cargoDl} {
+	for _, d := range []string{goDl, cargoDl} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -634,13 +632,6 @@ func TestTrimPackageCachesDeliveryStageAndCriticalDownloads(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	oldTime := now.Add(-3 * time.Hour)
-	_ = os.Chtimes(filepath.Join(staleStage, "item"), oldTime, oldTime)
-	_ = os.Chtimes(staleStage, oldTime, oldTime)
-	freshTime := now.Add(-15 * time.Minute)
-	_ = os.Chtimes(filepath.Join(freshStage, "item"), freshTime, freshTime)
-	_ = os.Chtimes(freshStage, freshTime, freshTime)
-
 	cfg := Config{
 		Home:             home,
 		CriticalPressure: true,
@@ -648,14 +639,8 @@ func TestTrimPackageCachesDeliveryStageAndCriticalDownloads(t *testing.T) {
 		ProcRunning:      func(names ...string) bool { return false },
 	}
 	res := TrimPackageCaches(cfg, true)
-	if res.Removed < 3 {
-		t.Fatalf("expected stale stage + go/cargo download caches removed, got %+v", res)
-	}
-	if _, err := os.Stat(staleStage); !os.IsNotExist(err) {
-		t.Errorf("stale delivery stage should be removed")
-	}
-	if _, err := os.Stat(freshStage); err != nil {
-		t.Errorf("fresh delivery stage should stay: %v", err)
+	if res.Removed < 2 {
+		t.Fatalf("expected go/cargo download caches removed, got %+v", res)
 	}
 	if _, err := os.Stat(goDl); !os.IsNotExist(err) {
 		t.Errorf("go mod download cache should be removed under critical pressure")

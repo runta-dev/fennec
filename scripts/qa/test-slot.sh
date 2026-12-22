@@ -714,7 +714,7 @@ cmd_scp_to() {
 }
 
 patrol_install_error() {
-  echo "ERROR: fennec-patrol preserves the hourly inspection login; development/batch packages can break its keychain access. $* Use copy-app with a notarized stable release from runfennec.com, or acquire --holder FEN-<request> --slot vm WITHOUT --persistent for disposable vm1/vm2 build acceptance." >&2
+  echo "ERROR: fennec-patrol preserves the hourly inspection login; development packages can break its keychain access. $* Use copy-app with a notarized stable release from runfennec.com, or acquire --holder FEN-<request> --slot vm WITHOUT --persistent for disposable vm1/vm2 build acceptance." >&2
   exit 1
 }
 

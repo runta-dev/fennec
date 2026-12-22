@@ -30,16 +30,6 @@ var budgets = []Budget{
 	{"menubar.popup_cold_ms", "ui_menubar", 1500, 150, "ms", "Menubar: cold WebView to interactive"},
 	{"menubar.popup_open_ms", "ui_menubar", 200, 20, "ms", "Menubar: popup open to interactive"},
 
-	// Main batch build pipeline on Jarvis (O3·KR1, FEN-829): trailing 24h of
-	// the batch build log; every sample, so the judge's p95 is the KR's p95.
-	// Skipped (not failed) on a day without builds or pushes.
-	{"build.push_to_installable_s", "build_pipeline", 600, 60, "s", "Build: push to installable package (p95, 24h)"},
-	{"build.warm_build_s", "build_pipeline", 300, 30, "s", "Build: warm-cache build (p95, 24h)"},
-	{"build.waiting_peak", "build_pipeline", 3, 1, "count", "Build: peak requests waiting for a package (24h)"},
-	// Jarvis internal disk under 15 GiB made the guard remove CI caches or
-	// DerivedData; more than six such runs a day means caches no longer fit.
-	{"build.disk_guard_runs", "build_pipeline", 6, 2, "count", "Build: Jarvis internal-disk guard cleanup runs (24h)"},
-
 	// Cloud computer-use / browser-use (FEN-712, cloud-local isolated profile)
 	{"computer_use.open_tab_ms", "computer_use", 100, 15, "ms", "Computer use: open CDP tab"},
 	{"computer_use.spa_ready_ms", "computer_use", 500, 50, "ms", "Computer use: SPA readiness wait (250ms hydration)"},
@@ -64,7 +54,6 @@ type Run struct {
 	Failed      []Finding          `json:"failed,omitempty"`
 	Warnings    []Finding          `json:"warnings,omitempty"`
 	DataChanges []Finding          `json:"data_changes,omitempty"`
-	Skipped     []string           `json:"skipped,omitempty"`
 }
 
 // Finding is a metric over its budget, missing, or slower than baseline.
@@ -167,11 +156,7 @@ func judge(args []string) error {
 	for _, b := range budgets {
 		v := values[b.Metric]
 		if len(v) == 0 {
-			if strings.HasPrefix(b.Metric, "build.") {
-				run.Skipped = append(run.Skipped, b.Metric)
-			} else {
-				run.Failed = append(run.Failed, Finding{Metric: b.Metric, Label: b.Label, Kind: "missing"})
-			}
+			run.Failed = append(run.Failed, Finding{Metric: b.Metric, Label: b.Label, Kind: "missing"})
 			continue
 		}
 		sort.Float64s(v)
@@ -413,9 +398,6 @@ func summary(run Run, notes []string) string {
 			}
 			fmt.Fprintf(&b, "| %s | %s | %.1f | %.1f | %.1f | %.1f | %s |\n", bd.Label, bd.Category, m, run.P95[bd.Metric], run.Worst[bd.Metric], bd.Limit, st)
 		}
-	}
-	if len(run.Skipped) > 0 {
-		fmt.Fprintf(&b, "\nSkipped (no build samples): `%s`", strings.Join(run.Skipped, "`, `"))
 	}
 	for _, n := range notes {
 		fmt.Fprintf(&b, "\nNote: %s", n)

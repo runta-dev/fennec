@@ -1,5 +1,5 @@
 #!/bin/bash
-# On-demand performance guard for the cloud browser, menu bar and batch builds.
+# On-demand performance guard for the cloud browser, and menu bar.
 set -u
 # systemd starts it without HOME.
 : "${HOME:=$(getent passwd "$(id -u)" | cut -d: -f6)}"
@@ -44,13 +44,6 @@ if "${SSH_WORKER[@]}" "set -e; umask 077; export PATH=/opt/homebrew/bin:/usr/loc
   "${SCP_WORKER[@]}" "$WORKER:.cache/perf-guard/menubar.json" "$work/menubar.json" 2>/dev/null && reports+=("$work/menubar.json")
 else
   log "Jarvis Menubar benchmark failed"
-fi
-
-# O3·KR1 (FEN-829): main batch build pipeline numbers from Jarvis's build log.
-if sh "$TREE/scripts/build-kr.sh" --format perf-guard > "$work/build-pipeline.json" 2>"$work/build-pipeline.log"; then
-  reports+=("$work/build-pipeline.json")
-else
-  log "build pipeline numbers unavailable: $(tail -n 1 "$work/build-pipeline.log")"
 fi
 
 for report in "${reports[@]}"; do cp "$report" "$RESULTS/raw-$(basename "$report")"; done

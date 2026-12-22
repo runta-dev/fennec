@@ -36,9 +36,6 @@ const (
 	ReasonNoPlatform   = "no_compatible_worker"
 	ReasonWorkerFailed = "worker_failed_fallback"
 	ReasonCloudUnknown = "cloud_metrics_unavailable"
-	// ReasonReserved: a worker busy only on CPU/load took the one reserved
-	// run (the main batch lane, FEN-829).
-	ReasonReserved = "reserved_lane"
 )
 
 // Worker is one computer that can take work, as last sampled.
@@ -135,21 +132,6 @@ func HasRoom(w Worker) bool {
 		return false
 	}
 	return available(m) >= headroom(m) && m.CPUPercent < 70 && m.Load1 < float64(m.CPUCount)*0.8
-}
-
-// ReservedRoom reports a worker that can take the one reserved run even
-// though it is busy: memory headroom and disk as for HasRoom, but CPU, load
-// and this computer's own active count are not checked (FEN-829). Callers
-// must bound reserved runs to one per worker.
-func ReservedRoom(w Worker) bool {
-	m := w.Metrics
-	if !valid(m) || m.DevInstallPending {
-		return false
-	}
-	if m.DiskTotal > 0 && m.DiskTotal >= m.DiskUsed && m.DiskTotal-m.DiskUsed < minDiskFree {
-		return false
-	}
-	return available(m) >= headroom(m)
 }
 
 // score is a ready worker's room: the smaller of its spare cores (in pairs)

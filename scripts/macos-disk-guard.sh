@@ -4,18 +4,15 @@
 # has less than FENNEC_DISK_GUARD_MIN_GIB (32, above the 30 GiB build pool
 # floor) free, it removes least recently used regenerable caches until
 # FENNEC_DISK_GUARD_TARGET_GIB (40) is free:
-#   - old batch tool snapshots in /Users/shiqi/.cache/fennec-dev-install/tools
-#     beyond the newest 5,
 #   - inactive build-exec snapshots in /Users/shiqi/.cache/fennec/build (non-
-#     symlink, no live lock, excluding fennec-batch-runtime-*),
+#     symlink, no live lock),
 #   - fennecci CI caches on the internal disk (cargo targets, iOS DerivedData,
 #     old .xcresult bundles), skipped while a CI compiler runs,
 #   - Xcode DerivedData project folders of shiqi and fennecci, skipped while
 #     that user runs xcodebuild.
 # Nothing used in the last hour is removed. Never touches oMLX (~/.omlx,
 # ~/models), signing keychains, or active build slots. Every removal is one JSON
-# line in /Users/Shared/fennec-build-pool/disk-guard.jsonl, read by the nightly
-# perf-guard through dev-build-metrics (build.disk_guard_cleanups).
+# line in /Users/Shared/fennec-build-pool/disk-guard.jsonl.
 # FENNEC_DISK_GUARD_DRY_RUN=1 prints the LRU order and what it would remove.
 set -u
 min_gib=${FENNEC_DISK_GUARD_MIN_GIB:-32}
@@ -32,15 +29,10 @@ if pgrep -u fennecci -x cargo >/dev/null 2>&1 || pgrep -u fennecci -x rustc >/de
 fi
 
 candidates() {
-  if [ -d /Users/shiqi/.cache/fennec-dev-install/tools ]; then
-    ls -dt /Users/shiqi/.cache/fennec-dev-install/tools/* 2>/dev/null | tail -n +6
-  fi
   for path in /Users/shiqi/.cache/fennec/build/*; do
     [ -d "$path" ] || continue
     [ ! -L "$path" ] || continue
-    case "$(basename "$path")" in
-      fennec-batch-runtime-*|fennec-be42eeedaf) continue ;;
-    esac
+    [ "$(basename "$path")" != fennec-be42eeedaf ] || continue
     lock_busy=0
     for lk in "$path"/lock.*; do
       [ -d "$lk" ] || continue

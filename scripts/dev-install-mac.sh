@@ -34,7 +34,7 @@ set -eu
 . "$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)/macos-install-identity.sh"
 # A step that fails under set -e (a compile error, say) would end the log
 # without a result line, and dev-install-wait.sh would wait out its timeout.
-trap 'rc=$?; if [ "${install_pending_owned:-0}" = 1 ]; then rm -f "$state_dir/install-waiting-idle" "$HOME/.cache/fennec/build-install.pending" 2>/dev/null || true; fi; if [ "${record_active:-0}" = 1 ]; then record_build finish --exit-code "$rc" --failure "build exited before publishing artifact" || true; fi; if [ -n "${pool_slot:-}" ] && [ "${pool_released:-0}" != 1 ]; then pool_event "finished:$rc"; fi; if [ -n "${recorder:-}" ]; then rm -f "$recorder"; fi; if [ "$rc" -eq 75 ]; then echo "DEFERRED: installation will retry without stopping running commands"; elif [ "$rc" -ne 0 ]; then echo "FAILED: exit $rc"; fi' EXIT
+trap 'rc=$?; if [ "${install_pending_owned:-0}" = 1 ]; then rm -f "$state_dir/install-waiting-idle" "$HOME/.cache/fennec/build-install.pending" 2>/dev/null || true; fi; if [ -n "${pool_slot:-}" ] && [ "${pool_released:-0}" != 1 ]; then pool_event "finished:$rc"; fi; if [ "$rc" -eq 75 ]; then echo "DEFERRED: installation will retry without stopping running commands"; elif [ "$rc" -ne 0 ]; then echo "FAILED: exit $rc"; fi' EXIT
 trap 'exit 143' TERM
 trap 'exit 130' INT
 
@@ -56,7 +56,7 @@ main() {
   want=${1:-origin/main}
 
   if [ "$build_only" = 0 ] && { [ -e '/Library/Application Support/Fennec/patrol-machine' ] || [ "$(scutil --get ComputerName 2>/dev/null || true)" = 'Fennec Patrol QA' ]; }; then
-    fail 'fennec-patrol preserves hourly inspection login; development/batch installs can break keychain access. Install a notarized stable release, or acquire --holder FEN-<request> --slot vm without --persistent for disposable vm1/vm2 acceptance.'
+    fail 'fennec-patrol preserves hourly inspection login; development installs can break keychain access. Install a notarized stable release, or acquire --holder FEN-<request> --slot vm without --persistent for disposable vm1/vm2 acceptance.'
   fi
 
   export PATH="/opt/homebrew/bin:/usr/local/go/bin:$HOME/go/bin:$HOME/.cargo/bin:$HOME/.local/bin:$PATH"
@@ -89,9 +89,8 @@ main() {
   started=$(date +%s)
 
   pool_init
-  # github.com is flaky from Jarvis (FEN-950): the batch's commit is pushed here
-  # over SSH by the cloud computer, so a failed fetch only matters when the
-  # commit is still unknown (the rev-parse below then fails).
+  # github.com is flaky from Jarvis (FEN-950): a failed fetch only matters when
+  # the commit is still unknown (the rev-parse below then fails).
   git -C "$source_repo" fetch --quiet origin || step "git fetch origin failed; using local refs"
   sha=$(git -C "$source_repo" rev-parse --verify "$want^{commit}") || fail "unknown commit $want"
   step "commit $(git -C "$source_repo" log -1 --format='%h %s' "$sha")"
@@ -102,18 +101,6 @@ main() {
     [ ! -e "$installed_app/Contents/MacOS/fennec-desktop" ] || desktop=1
   fi
   case "$desktop" in 0|1) ;; *) fail 'FENNEC_BUILD_DESKTOP must be 0 or 1' ;; esac
-  recorder="$state_dir/dev-build-record-$$"
-  (cd "$(dirname -- "$0")/.." && GOMAXPROCS=2 go build -p 1 -o "$recorder" ./cmd/dev-build-record)
-  record_started=0
-  record_cache=unknown
-  record_id=${FENNEC_DEV_BUILD_ID:-$(hostname)-$started-$$}
-  case "$tag" in
-    fen-[0-9]*)
-      case "${tag#fen-}" in
-        *[!0-9]*) ;;
-        *) "$recorder" --state "$state_dir" --repo "$source_repo" --event request --sha "$sha" --thread "$tag" ;;
-      esac ;;
-  esac
   artifact_acquire
   app="$artifact_dir/Fennec.app"
   if [ -d "$app" ] && [ "$(cat "$artifact_dir/commit" 2>/dev/null)" = "$sha" ] && check_bundle_signatures "$app"; then
@@ -123,36 +110,22 @@ main() {
     build_seconds=0
     version=$(defaults read "$app/Contents/Info.plist" CFBundleShortVersionString)
     step "reusing signed build $sha from $app"
-    record_cache=reused
-    record_build reuse
   else
-    # Batch delivery (FEN-847) installs a package built on Jarvis and must
-    # never fall back to compiling on the user's MacBook.
-    [ "${FENNEC_DEV_REUSE_ONLY:-0}" != 1 ] || fail "no signed package for $sha in $artifact_root; refusing to build here"
     if [ -e "$artifact_dir" ]; then
       mv "$artifact_dir" "$artifact_dir.invalid-$(date +%s)-$$"
     fi
     pool_acquire
     checkout_build_dir
     pool_seed
-    record_started=$(date +%s)
-    record_cache=cold
-    # build-macos.sh builds the Desktop with --release.
-    [ ! -d "$build_dir/desktop/target/release/.fingerprint" ] || record_cache=warm
-    record_build start
-    record_active=1
     build
     check_signature
     artifact_publish
     app="$artifact_dir/Fennec.app"
-    record_build finish
-    record_active=0
     pool_event 'released:0'
     exec 9>&-
     pool_released=1
   fi
   artifact_release
-  rm -f "$recorder"
   export FENNEC_DEV_IMMUTABLE_ARTIFACT=1
   if [ "$build_only" = 1 ]; then
     printf '%s %s %s build-only slot=%s wait=%ss build=%ss\n' "$(date '+%F %T')" "$sha" "$tag" "$pool_slot" "$pool_wait" "$build_seconds" >> "$state_dir/history.log"
@@ -194,26 +167,7 @@ main() {
 step() { printf '[%s] %s\n' "$(date +%T)" "$*"; }
 fail() { echo "FAILED: $*" >&2; exit 1; }
 
-record_build() {
-  record_event=$1
-  shift
-  if [ -n "${FENNEC_DEV_PREEMPT_FILE:-}" ] && [ -f "$FENNEC_DEV_PREEMPT_FILE" ]; then
-    set -- "$@" --preempted
-  fi
-  if [ "$desktop" = 1 ]; then set -- "$@" --desktop; fi
-  # On finish the recorder attributes rebuilt Rust units to the commits
-  # since the slot's previous checkout (fingerprints written during the build).
-  if [ "$record_event" = finish ] && [ -n "${build_dir:-}" ] && [ -d "$build_dir" ]; then
-    set -- "$@" --build-dir "$build_dir"
-  fi
-  "$recorder" --state "$state_dir" --repo "$source_repo" --event "$record_event" \
-    --sha "$sha" --build-id "$record_id" --started "$record_started" \
-    --previous-sha "${build_previous_sha:-}" \
-    --cache "$record_cache" --slot "${pool_slot:-pending}" --artifact "${app:-}" "$@"
-}
-
 checkout_build_dir() {
-  build_previous_sha=
   if [ -e "$build_dir/.git" ]; then
     # A preempted build killed mid-checkout or mid-submodule update can leave
     # stale *.lock files (e.g. modules/.../config.lock) in this slot's private
@@ -223,7 +177,6 @@ checkout_build_dir() {
     if [ -n "$wt_git_dir" ] && [ -d "$wt_git_dir" ] && [ "$wt_git_dir" != "$wt_common_dir" ]; then
       find "$wt_git_dir" -type f -name '*.lock' -delete 2>/dev/null || true
     fi
-    build_previous_sha=$(git -C "$build_dir" rev-parse --verify --quiet HEAD 2>/dev/null || true)
   else
     step "creating the build worktree $build_dir"
     git -C "$source_repo" worktree prune

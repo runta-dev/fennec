@@ -11,9 +11,7 @@ The guard collects three groups of measurements.
   measures tab creation, page readiness, DOM snapshots, form interaction,
   screenshots and file transfer. The profile is removed after the run.
 - The macOS worker measures cold and warm popup latency in a non-activating
-  panel using the bundle returned by the batch builder for the chosen commit.
-- The build report uses the last 24 hours of batch events. A missing build
-  sample is marked as skipped.
+  panel using a build-only bundle of the chosen commit.
 
 The default results directory is `~/.fen/perf-guard`. Override it with
 `PERF_GUARD_RESULTS`. The guard retains raw reports, writes `latest.md` and

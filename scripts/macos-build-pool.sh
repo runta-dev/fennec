@@ -92,23 +92,17 @@ pool_reclaim_candidates() {
     printf '%s\n' "$FENNEC_DEV_RECLAIM_CANDIDATES" | tr ':' '\n'
     return 0
   fi
-  # Old compiled batch tool snapshots beyond the newest 5.
-  if [ -d "$pool_dir/tools" ]; then
-    ls -dt "$pool_dir/tools"/* 2>/dev/null | tail -n +6
-  fi
   # Old .xcresult bundles on the build storage path and internal CI cache.
   for path in "${pool_storage_dir:-$pool_dir}"/*.xcresult \
     "$HOME"/.cache/fennec-ci-internal/ios/*.xcresult; do
     [ -e "$path" ] && printf '%s\n' "$path"
   done
-  # Inactive build-exec snapshots (skip symlinks, batch runtime, and live locks).
+  # Inactive build-exec snapshots (skip symlinks and live locks).
   for path in "$HOME"/.cache/fennec/build/*; do
     [ -d "$path" ] || continue
     [ ! -L "$path" ] || continue
     base=$(basename "$path")
-    case "$base" in
-      fennec-batch-runtime-*|fennec-be42eeedaf) continue ;;
-    esac
+    [ "$base" != fennec-be42eeedaf ] || continue
     lock_busy=0
     for lk in "$path"/lock.*; do
       [ -d "$lk" ] || continue

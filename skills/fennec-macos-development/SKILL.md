@@ -7,10 +7,6 @@ description: Build, sign, publish, and debug the Fennec macOS companion, shared-
 
 Preserve existing source changes, user credentials, cloud sessions, and unrelated processes. Do not rebuild credentials, reset model preferences, or blindly retry an uncertain launch.
 
-Delivery, testing and acceptance follow root `AGENTS.md`, which supersedes any build or test step below (FEN-789, FEN-847). `fennec-macos-delivery` installs each successful batch package on the user's MacBook in the background.
-
-The cloud batch probes JarvisData before entering the worker checkout (FEN-944). An unavailable mount, failed directory read or timeout reports one failure and latches `$HOME/.cache/fennec-batch-runtime/worker-volume-unavailable` on the cloud computer; later ticks exit 75 without touching Jarvis. Recover the volume and verify directory reads before removing that marker; a successful `diskutil mount` alone is not recovery.
-
 ## Release publication and user-controlled installation
 
 For a requested version update or release, automatically finish publication to
