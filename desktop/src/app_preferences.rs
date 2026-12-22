@@ -27,7 +27,7 @@ pub struct Preferences {
     pub padding_x: u16,
     pub padding_y: u16,
     pub sidebar_width: u16,
-    /// The project's request list; 0 follows the window (a third of it plus 50 px).
+    /// Legacy width stored in desktop-settings.json.
     pub list_width: u16,
     /// The sidebar, dragged wider or narrower (FEN-304); 0 is the default width.
     pub rail_width: u16,
@@ -198,16 +198,9 @@ impl FennecWindow {
         settings.font_size = f32::from(p.font_size);
         settings.terminal_padding = [f32::from(p.padding_x), f32::from(p.padding_y)];
         crate::settings::set(settings);
-        let old_language = crate::i18n::language();
         crate::i18n::set_language(&p.language);
-        if old_language != crate::i18n::language() {
-            self.settings = Default::default();
-        }
         self.search
             .update(cx, |s, cx| s.set_placeholder(t("search"), window, cx));
-        self.main
-            .input
-            .update(cx, |s, cx| s.set_placeholder(t("main_placeholder"), window, cx));
         for term in self.terms.values() {
             term.read(cx).refresh_theme();
         }
@@ -237,9 +230,6 @@ impl FennecWindow {
                 this.app_preferences.saving = false;
                 match result {
                     Ok(mut value) => {
-                        if this.column_resize_busy() {
-                            value.list_width = this.app_preferences.value.list_width;
-                        }
                         if this.rail_resize_busy() {
                             value.rail_width = this.app_preferences.value.rail_width;
                         }
@@ -277,9 +267,6 @@ impl FennecWindow {
                         return true;
                     }
                     if value.revision != this.app_preferences.value.revision {
-                        if this.column_resize_busy() {
-                            value.list_width = this.app_preferences.value.list_width;
-                        }
                         if this.rail_resize_busy() {
                             value.rail_width = this.app_preferences.value.rail_width;
                         }
@@ -558,9 +545,6 @@ impl FennecWindow {
                 this.app_preferences.saving = false;
                 match result {
                     Ok(mut value) => {
-                        if this.column_resize_busy() {
-                            value.list_width = this.app_preferences.value.list_width;
-                        }
                         if this.rail_resize_busy() {
                             value.rail_width = this.app_preferences.value.rail_width;
                         }
@@ -631,9 +615,7 @@ impl FennecWindow {
         }));
     }
     pub(crate) fn desktop_preferences_view(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        crate::interaction::reveal("app-settings-ready", true);
         // FEN-650: built first; the closures below hold `cx`.
-        let model_order = self.model_order_section(cx);
         let p = &self.app_preferences.value;
         let busy = self.app_preferences.saving;
         let choice = |id: &'static str, label: String, on: bool, change: Value| {
@@ -901,7 +883,6 @@ impl FennecWindow {
                                 ]),
                             )
                             // FEN-650: the models Fennec replies on, in order.
-                            .children(model_order)
                             .child(
                                 div()
                                     .mt(px(8.0))
@@ -930,16 +911,16 @@ impl FennecWindow {
                             )
                             // FEN-675: what works anywhere first (⌘N, ⌘K,
                             // ⌘[ / ⌘] were missing). FEN-677: switching
-                            // projects, Tab and ⌘W; a session's tabs in
+                            // sessions, Tab and ⌘W; a session's tabs in
                             // their own group.
                             .child(card(
                                 [
-                                    ("new_request", crate::keys::shortcut("request.new")),
+                                    ("new_session", crate::keys::shortcut("session.new")),
                                     ("search", crate::keys::shortcut("mod.open:picker")),
                                     ("go_back", crate::keys::shortcut("history.back")),
                                     ("go_forward", crate::keys::shortcut("history.forward")),
-                                    ("shortcut_project_number", crate::keys::shortcut_range("workspace.select:1", "workspace.select:9")),
-                                    ("shortcut_project_step", crate::keys::shortcut_pair("workspace.prev", "workspace.next")),
+                                    ("shortcut_session_number", crate::keys::shortcut_range("space.select:1", "space.select:9")),
+                                    ("shortcut_session_step", crate::keys::shortcut_pair("space.prev", "space.next")),
                                     ("shortcut_focus", crate::keys::shortcut_pair("focus.next", "focus.prev")),
                                     ("shortcut_close", crate::keys::shortcut("tab.close")),
                                     ("settings", crate::keys::shortcut("app.settings")),
@@ -966,29 +947,6 @@ impl FennecWindow {
                                 .map(|(label, action)| shortcut_row(t(label), crate::keys::shortcut(action)))
                                 .collect(),
                             ))
-                            .child(
-                                div()
-                                    .mt(px(8.0))
-                                    .text_size(px(13.0))
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .child(t("archive_section")),
-                            )
-                            .child(card(vec![
-                                archive_row(
-                                    "archive-export-row",
-                                    t("archive_export"),
-                                    t("archive_export_description"),
-                                    crate::app_archive::Mode::Export,
-                                    cx,
-                                ),
-                                archive_row(
-                                    "archive-import-row",
-                                    t("archive_import"),
-                                    t("archive_import_description"),
-                                    crate::app_archive::Mode::Import,
-                                    cx,
-                                ),
-                            ]))
                             .child(
                                 div()
                                     .mt(px(8.0))
@@ -1054,39 +1012,6 @@ fn plain_button(id: &'static str, label: String, busy: bool) -> Stateful<Div> {
         .child(label)
 }
 
-/// A Settings › Cloud computer row that opens the export or import dialog.
-fn archive_row(
-    id: &'static str,
-    label: String,
-    description: String,
-    mode: crate::app_archive::Mode,
-    cx: &mut Context<FennecWindow>,
-) -> Div {
-    h_flex().child(
-        h_flex()
-            .id(id)
-            .flex_1()
-            .min_h(px(52.0))
-            .py(px(8.0))
-            .gap(px(14.0))
-            .mx(px(-8.0))
-            .px(px(8.0))
-            .rounded(px(7.0))
-            .cursor_pointer()
-            .hover(|s| s.bg(c("f_expanded")))
-            .active(|s| s.bg(c("f_field")))
-            .on_click(cx.listener(move |this, _, window, cx| this.open_archive(mode, window, cx)))
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .gap(px(2.0))
-                    .child(div().text_size(px(13.0)).child(label))
-                    .child(div().text_size(px(11.5)).text_color(c("f_muted")).child(description)),
-            )
-            .child(ui::icon("forward", 13.0, c("f_muted"))),
-    )
-}
 
 /// 12345.6 → "12,346": whole hours with thousands separators.
 /// A balance in minor units as the menu bar's Account tab shows it: the

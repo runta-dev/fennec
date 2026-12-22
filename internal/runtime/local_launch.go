@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	agents "fennec/internal/agentcmd"
-	"fennec/internal/board"
 	"fennec/internal/clipboardbridge"
 	"fennec/internal/cpusched"
 	"fennec/internal/gateway"
@@ -31,26 +30,12 @@ type LocalLaunch struct {
 	NativeLogin    bool                        `json:"native_login,omitempty"`
 	Hooks          []hookbridge.Binding        `json:"hooks,omitempty"`
 	ID             string                      `json:"id"`
-	Workspace      string                      `json:"workspace,omitempty"`
 	ResumeFrom     string                      `json:"resume_from,omitempty"`
 	Agent          string                      `json:"agent"`
 	LocalDirectory string                      `json:"local_directory"`
 	Device         string                      `json:"device"`
 	Arguments      []string                    `json:"arguments,omitempty"`
-	// Prompt is the first message, given to the agent on its command line
-	// so its first turn starts as soon as it is up (FEN-332), instead of
-	// being typed into its TUI once that has settled (~1 s later). Only
-	// agents in PromptAgents take it.
-	Prompt string `json:"prompt,omitempty"`
-	// Labels are put on the terminal as it starts, beside fennec.session and
-	// fennec.agent: a thread's fennec.project and fennec.request (FEN-749), so
-	// no listing shows a thread's session as one outside every project
-	// before the scheduler labels it. Only LaunchLabels keys are kept.
-	Labels map[string]string `json:"labels,omitempty"`
-	// ThreadRun is the board.RunHandle of the thread run this agent starts for
-	// (FEN-862). It reaches the agent as board.RunHandleEnv, with
-	// fennec-terminal on its PATH, so its thread commands take the short form.
-	ThreadRun string `json:"thread_run,omitempty"`
+	Labels         map[string]string           `json:"labels,omitempty"`
 	// Background: no person is at this run's terminal (a program ran the
 	// agent command with no terminal attached, such as Codex's app-server
 	// updater). Clients leave it out of the sessions they list (FEN-773).
@@ -78,7 +63,7 @@ func shellCommand(home string) ([]string, string) {
 
 // LaunchLabels are the labels a launch may set besides fennec.session and
 // fennec.agent.
-var LaunchLabels = map[string]bool{"fennec.workspace": true, "fennec.project": true, "fennec.request": true, "fennec.mac_device": true, "fennec.mac_wait": true, AttemptLabel: true}
+var LaunchLabels = map[string]bool{AttemptLabel: true}
 
 // AttemptLabel carries the random ID of the click that started a session
 // (FEN-1316: Get started's Open in Terminal), so the cloud computer's
@@ -94,13 +79,6 @@ var attemptPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[
 // ValidAttempt reports whether id is a lower-case random (version 4) UUID,
 // the only form an attempt ID is accepted, relayed or reported in.
 func ValidAttempt(id string) bool { return attemptPattern.MatchString(id) }
-
-var workspaceIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
-
-// WorkspaceDir returns the persistent shared directory for workspaceID.
-func WorkspaceDir(home, workspaceID string) string {
-	return filepath.Join(home, ".fen", "workspaces", workspaceID)
-}
 
 // LoginLabel marks a native sign-in terminal, which is not a session the
 // person works in (FEN-749: clients leave it out of Other Sessions).
@@ -126,14 +104,6 @@ func launchLabels(request LocalLaunch) map[string]string {
 	}
 	return labels
 }
-
-// PromptAgents start their first turn from a prompt after their options
-// (`claude [options] -- <prompt>`, `codex [options] -- <prompt>`).
-var PromptAgents = map[string]bool{"claude": true, "codex": true, "zcode": true}
-
-// MaxLaunchPrompt keeps a launch prompt inside one command-line argument
-// (Linux allows 128 KiB per argument); longer prompts are typed instead.
-const MaxLaunchPrompt = 96 << 10
 
 type LocalTerminal struct {
 	Title    string             `json:"title,omitempty"`
@@ -164,9 +134,6 @@ type LocalRuntime struct {
 }
 
 func (request LocalLaunch) Validate() error {
-	if request.Workspace != "" && !workspaceIDPattern.MatchString(request.Workspace) {
-		return fmt.Errorf("invalid workspace identity")
-	}
 	if request.ResumeFrom != "" && (!sessionIDPattern.MatchString(request.ResumeFrom) || request.ResumeFrom == request.ID) {
 		return fmt.Errorf("invalid resume identity")
 	}
@@ -189,7 +156,7 @@ func (request LocalLaunch) Validate() error {
 		return fmt.Errorf("unsupported agent")
 	}
 	// A shell takes nothing an agent does (FEN-749).
-	if request.Agent == ShellAgent && (request.NativeLogin || request.ResumeFrom != "" || len(request.Arguments) != 0 || len(request.Hooks) != 0 || len(request.ClaudeSettings) != 0 || request.Prompt != "") {
+	if request.Agent == ShellAgent && (request.NativeLogin || request.ResumeFrom != "" || len(request.Arguments) != 0 || len(request.Hooks) != 0 || len(request.ClaudeSettings) != 0) {
 		return fmt.Errorf("invalid shell launch")
 	}
 	size := 0
@@ -201,9 +168,6 @@ func (request LocalLaunch) Validate() error {
 	}
 	if len(request.Arguments) > 256 || size > 32768 {
 		return fmt.Errorf("oversized arguments")
-	}
-	if request.Prompt != "" && (!PromptAgents[request.Agent] || request.NativeLogin || len(request.Prompt) > MaxLaunchPrompt || strings.ContainsRune(request.Prompt, 0)) {
-		return fmt.Errorf("invalid launch prompt")
 	}
 	if err := ValidateTerminalEnv(request.TerminalEnv); err != nil {
 		return err
@@ -319,7 +283,7 @@ func (runtime *LocalRuntime) Launch(ctx context.Context, request LocalLaunch) (_
 		if err != nil {
 			return LocalTerminal{}, ErrAgentExecutableMissing
 		}
-		cwd, err = prepareSessionWorkspace(runtime.Home, request)
+		cwd, err = prepareSessionDirectory(runtime.Home, request)
 		if err != nil {
 			return LocalTerminal{}, err
 		}
@@ -390,14 +354,6 @@ func (runtime *LocalRuntime) Launch(ctx context.Context, request LocalLaunch) (_
 		}
 		command = append(command, inlineArguments(request.Agent, agentArguments)...)
 		command = append(command, agentArguments...)
-		if request.Prompt != "" {
-			// Last, after "--", so a prompt that starts with "-" is not an option.
-			if request.Agent == "zcode" {
-				command = append(command, "--prompt", request.Prompt)
-			} else {
-				command = append(command, "--", request.Prompt)
-			}
-		}
 		if len(request.Hooks) > 0 {
 			if err := hookbridge.SaveBindings(runtime.Home, request.ID, request.Hooks); err != nil {
 				return LocalTerminal{}, err
@@ -449,7 +405,7 @@ func (runtime *LocalRuntime) Launch(ctx context.Context, request LocalLaunch) (_
 			command = append(append([]string{"env"}, env...), command...)
 		}
 	}
-	mark("workspace_prepare")
+	mark("session_prepare")
 	clipboardReady := request.Agent == "kimi" && !request.NativeLogin
 	if clipboardReady {
 		if err := clipboardbridge.Prepare(runtime.Home, request.ID, filepath.Join(runtime.Home, ".local/fennec/bin/fennec-terminal")); err != nil {
@@ -458,10 +414,8 @@ func (runtime *LocalRuntime) Launch(ctx context.Context, request LocalLaunch) (_
 		bin, _ := clipboardbridge.Bin(runtime.Home, request.ID)
 		command = append([]string{"env", clipboardbridge.SessionEnv + "=" + request.ID, "XDG_SESSION_TYPE=wayland", "PATH=" + bin + ":" + toolpath.Join(runtime.Home, os.Getenv("PATH"))}, command...)
 	}
-	if request.ThreadRun != "" && !request.NativeLogin {
-		// Outermost. Herdr's server keeps the PATH it started with, so name
-		// fennec-terminal's folder here too, not only in toolpath.
-		command = append([]string{"env", board.RunHandleEnv + "=" + request.ThreadRun, "PATH=" + toolpath.Join(runtime.Home, os.Getenv("PATH"))}, command...)
+	if request.Device != "" && !request.NativeLogin {
+		command = append([]string{"env", "FENNEC_MAC_DEVICE=" + request.Device}, command...)
 	}
 	if err := ctx.Err(); err != nil {
 		return LocalTerminal{}, err

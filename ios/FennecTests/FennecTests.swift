@@ -14,65 +14,6 @@ final class FennecTests: XCTestCase {
         }
     }
 
-    func testOnlyNonRunningOpenThreadsOfferMarkDone() {
-        for status in [RequestStatus.you, .review, .failed] {
-            XCTAssertTrue(status.canMarkDone)
-        }
-        for status in [RequestStatus.working, .unknown, .resolved] {
-            XCTAssertFalse(status.canMarkDone)
-        }
-    }
-
-    func testVerificationWaitStaysRunningAndShowsProgress() throws {
-        let progress = "Code is pushed. Waiting for a macOS build slot; a scheduled wakeup will retry."
-        let request = try JSONDecoder().decode(BoardRequest.self, from: Data(#"{"number":767,"title":"Verify the fix","status":"working","latest":{"id":2,"body":"Code is pushed. Waiting for a macOS build slot; a scheduled wakeup will retry."}}"#.utf8))
-        XCTAssertEqual(request.status_, .working)
-        XCTAssertTrue(request.status_.running)
-        XCTAssertFalse(request.status_.needsYou)
-        XCTAssertFalse(request.status_.canMarkDone)
-        XCTAssertNotEqual(request.status_, .failed)
-        XCTAssertEqual(request.latestLine, progress)
-    }
-
-    func testMarkDoneTracksStatusTransitions() {
-        let changes: [(RequestStatus, Bool)] = [(.working, false), (.review, true), (.working, false), (.you, true), (.unknown, false), (.failed, true), (.resolved, false)]
-        for (status, visible) in changes {
-            XCTAssertEqual(status.canMarkDone, visible)
-        }
-    }
-
-    func testWorkspaceHomeEndsLoadingOnEmptyAndFailure() {
-        let workspaceStore = WorkspaceStore(core: nil)
-        XCTAssertEqual(workspaceStore.homeState, .loading)
-        workspaceStore.loaded = true
-        XCTAssertEqual(workspaceStore.homeState, .empty)
-        workspaceStore.unavailable = true
-        XCTAssertEqual(workspaceStore.homeState, .failed)
-        workspaceStore.workspaces = [BoardWorkspace(id: "example", key: "EX", name: "Example", workers: [])]
-        XCTAssertEqual(workspaceStore.homeState, .ready)
-        workspaceStore.unavailable = false
-        XCTAssertEqual(workspaceStore.homeState, .ready)
-    }
-    /// FEN-631: the person's own messages show the account's name, not the
-    /// Mac login name an older record holds; new writes are signed with it.
-    func testOwnMessagesShowTheAccountName() {
-        XCTAssertEqual(Profile(object: ["display_name": " Jordan Lee ", "email": "s@x.com"]).name, "Jordan Lee")
-        XCTAssertEqual(Profile(object: ["display_name": "", "email": "jordan@example.com"]).name, "jordan")
-        XCTAssertNil(Profile(object: [:]).name)
-
-        XCTAssertEqual(WorkspaceStore.shownAuthor("fenqa608", account: "Jordan Lee"), "Jordan Lee")
-        XCTAssertEqual(WorkspaceStore.shownAuthor("fenqa608", account: nil), "fenqa608", "no account name: the recorded author")
-        XCTAssertEqual(WorkspaceStore.shownAuthor("fenqa608", account: " "), "fenqa608")
-        XCTAssertEqual(WorkspaceStore.shownAuthor("system", account: "Jordan Lee"), "system")
-
-        let workspaceStore = WorkspaceStore(core: nil)
-        workspaceStore.me = "fenqa608"
-        XCTAssertEqual(workspaceStore.author, "fenqa608")
-        workspaceStore.accountName = "Jordan Lee"
-        XCTAssertEqual(workspaceStore.author, "Jordan Lee")
-        XCTAssertEqual(workspaceStore.shownAuthor("jordanlee"), "Jordan Lee")
-    }
-
     func testProfileReadsAnHTTPSAvatarURLOnly() {
         let url = "https://lh3.googleusercontent.com/a/x=s96-c"
         let google = Profile(object: ["display_name": "Jordan Lee", "email": "s@x.com", "avatar_url": url])
@@ -485,12 +426,4 @@ final class FennecTests: XCTestCase {
         XCTAssertEqual(String(MarkdownBlock.parseInline("`a*：b` 和 2*3：4").characters), "a*：b 和 2*3：4")
     }
 
-    func testActivitySummaryDropsParenthesizedThreadsTheRowLeadsWith() {
-        XCTAssertEqual(wakeSummaryWithoutLeadingRefs("已上线（FEN-1383）", refs: ["FEN-1383"]), "已上线")
-        XCTAssertEqual(wakeSummaryWithoutLeadingRefs("Shipped (FEN-1383) today", refs: ["FEN-1383"]), "Shipped today")
-        XCTAssertEqual(wakeSummaryWithoutLeadingRefs("Fixed (FEN-1, FEN-2)", refs: ["FEN-1", "FEN-2"]), "Fixed")
-        XCTAssertEqual(wakeSummaryWithoutLeadingRefs("Follows up (FEN-9)", refs: ["FEN-1"]), "Follows up (FEN-9)")
-        XCTAssertEqual(wakeSummaryWithoutLeadingRefs("Done (see FEN-1)", refs: ["FEN-1"]), "Done (see FEN-1)")
-        XCTAssertEqual(wakeSummaryWithoutLeadingRefs("(FEN-1)", refs: ["FEN-1"]), "(FEN-1)")
-    }
 }

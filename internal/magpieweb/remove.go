@@ -7,6 +7,8 @@ import (
 	"strings"
 )
 
+type RPC func(context.Context, string, string, json.RawMessage) (json.RawMessage, error)
+
 func RemoveProvider(ctx context.Context, call RPC, id string, body json.RawMessage) (agent string, forgotten int, err error) {
 	var state struct {
 		Providers []struct {

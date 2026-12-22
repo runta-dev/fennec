@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fennec/internal/board"
 	"flag"
 	"fmt"
 	"io"
@@ -34,10 +33,7 @@ func Command(ctx context.Context, home string, args []string, output io.Writer) 
 	switch {
 	case len(args) == 4 && args[0] == "start":
 		method, path = "POST", "/sessions"
-		payload := map[string]any{"project": args[1], "url": args[2], "title": args[3]}
-		if handle, ok, _ := board.EnvRunHandle(); ok && handle.Project == args[1] && handle.Number > 0 {
-			payload["number"] = handle.Number
-		}
+		payload := map[string]any{"session": args[1], "url": args[2], "title": args[3]}
 		body, _ = json.Marshal(payload)
 	case len(args) == 2 && args[0] == "status":
 		path = "/status?id=" + url.QueryEscape(args[1])
@@ -46,7 +42,7 @@ func Command(ctx context.Context, home string, args []string, output io.Writer) 
 	case len(args) == 1 && args[0] == "cdp":
 		path = "/cdp"
 	default:
-		return errors.New("usage: computer start PROJECT URL MESSAGE | status ID | done ID | cdp | tabs | open | nav | wait | snapshot | click | fill | select | press | eval | screenshot | upload | download | close-tab | desktop")
+		return errors.New("usage: computer start SESSION URL MESSAGE | status ID | done ID | cdp | tabs | open | nav | wait | snapshot | click | fill | select | press | eval | screenshot | upload | download | close-tab | desktop")
 	}
 	transport := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) { return DialService(ctx, home) }}
 	defer transport.CloseIdleConnections()

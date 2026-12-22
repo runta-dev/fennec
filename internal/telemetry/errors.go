@@ -12,7 +12,7 @@ import (
 )
 
 // codedFault is a control fault (*control.Fault), named by its method so
-// this package stays a leaf the owner agent may import (FEN-828).
+// this package remains independent of the control server.
 type codedFault interface{ FaultCode() string }
 
 // ErrorKind reduces err to one of the schema's error values, so no error

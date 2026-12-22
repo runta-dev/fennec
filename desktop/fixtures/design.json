@@ -1,500 +1,7 @@
 {
-  "responses": {
-    "/v1/model_order": {"models": [{"provider": "claude", "provider_name": "Claude Code", "model": "claude/claude-opus-5-5", "model_name": "Claude Opus 5.5"}, {"provider": "codex", "provider_name": "Codex", "model": "codex/gpt-6-astra", "model_name": "GPT-6-Astra"}, {"provider": "cursor", "provider_name": "Cursor", "model": "cursor/auto-smart", "model_name": "Auto"}, {"provider": "kimi-code", "provider_name": "Kimi Code", "model": "kimi-code/k3.1-pro-highspeed", "model_name": "Kimi K3.1 Pro Highspeed"}, {"provider": "google", "provider_name": "Google Gemini", "model": "google/gemini-4-neon", "model_name": "Gemini 4 Neon"}, {"provider": "zai", "provider_name": "Z.ai", "model": "zai/glm-5.3-flashx", "model_name": "GLM-5.3-FlashX"}, {"provider": "devin", "provider_name": "Devin", "model": "devin/claude-opus-5-5", "model_name": "Claude Opus 5.5"}, {"provider": "jarvis", "provider_name": "Jarvis", "model": "jarvis/Inkling-2-Mini-oQ4e-mtp", "model_name": "Inkling-2-Mini-oQ4e-mtp"}], "in_use": {"model": "claude/claude-opus-5-5", "why": "first in the model order", "at": "2026-12-02T18:30:00Z"}, "custom": false},
-    "/v1/usage": {
-      "providers": [
-        {"provider": "claude", "name": "Claude Code", "plan": "team", "windows": [
-          {"name": "5 hours", "used": 3, "left": 97, "resets_at": "2026-12-01T19:40:00Z"},
-          {"name": "7 days", "used": 83, "left": 17, "resets_at": "2026-12-03T10:00:00Z"}]},
-        {"provider": "codex", "name": "Codex", "plan": "pro", "windows": [
-          {"name": "7 days", "used": 12, "left": 88, "resets_at": "2026-12-08T03:05:53Z"}]},
-        {"provider": "cursor", "name": "Cursor", "plan": "Team", "windows": [
-          {"name": "Cursor Models", "used": 7.5, "left": 92.5, "resets_at": "2026-12-07T22:12:21Z"},
-          {"name": "Other Models", "used": 100, "left": 0, "resets_at": "2026-12-07T22:12:21Z", "aside": true},
-          {"name": "Total", "used": 22.6, "left": 77.4, "resets_at": "2026-12-07T22:12:21Z"}]},
-        {"provider": "zai", "name": "Z.ai", "plan": "max", "resets": {"count": 4}, "windows": [
-          {"name": "5 hours", "used": 0, "left": 100, "span_secs": 18000},
-          {"name": "7 days", "used": 100, "left": 0, "resets_at": "2026-12-04T14:19:23Z", "span_secs": 604800}]}
-      ],
-      "read_at": "2026-12-01T14:47:38Z"
-    },
-    "/v1/projects": [
-      {
-        "color": "#f38d25",
-        "description": "Mac menu bar app, fen CLI and iOS client",
-        "id": "fennec",
-        "key": "FEN",
-        "name": "Fennec",
-        "needs_you": 2,
-        "open": 4,
-        "repository": "runta-dev/fennec",
-        "workers": [
-          {
-            "agent": "claude",
-            "model": "Opus 5.5",
-            "on": true
-          },
-          {
-            "agent": "codex",
-            "model": "GPT-5",
-            "on": true
-          },
-          {
-            "agent": "kimi",
-            "model": "K2",
-            "on": false
-          }
-        ],
-        "channels": [
-          {
-            "id": "discord",
-            "kind": "discord",
-            "source": "Fennec Community · #bug-report, /feedback",
-            "on": true
-          },
-          {
-            "id": "widget",
-            "kind": "widget",
-            "source": "fennec.app · help.fennec.app",
-            "on": true
-          },
-          {
-            "id": "slack",
-            "kind": "slack",
-            "source": "Runta · #eng-requests",
-            "on": false
-          }
-        ]
-      },
-      {
-        "color": "#6f8fd9",
-        "description": "Runta website and docs",
-        "id": "website",
-        "key": "WEB",
-        "name": "runta.com"
-      }
-    ],
-    "/v1/projects/fennec": {
-      "color": "#f38d25",
-      "description": "Mac menu bar app, fen CLI and iOS client",
-      "id": "fennec",
-      "key": "FEN",
-      "name": "Fennec",
-      "needs_you": 2,
-      "open": 4,
-      "repository": "runta-dev/fennec",
-      "workers": [
-        {
-          "agent": "claude",
-          "model": "Opus 5.5",
-          "on": true
-        },
-        {
-          "agent": "codex",
-          "model": "GPT-5",
-          "on": true
-        },
-        {
-          "agent": "kimi",
-          "model": "K2",
-          "on": false
-        }
-      ],
-      "channels": [
-        {
-          "id": "discord",
-          "kind": "discord",
-          "source": "Fennec Community · #bug-report, /feedback",
-          "on": true
-        },
-        {
-          "id": "widget",
-          "kind": "widget",
-          "source": "fennec.app · help.fennec.app",
-          "on": true
-        },
-        {
-          "id": "slack",
-          "kind": "slack",
-          "source": "Runta · #eng-requests",
-          "on": false
-        }
-      ]
-    },
-    "/v1/projects/website/ingestions": {"ingestions": []},
-    "/v1/projects/fennec/ingestions": {"ingestions": [{"builtin": true, "name": "board-patrol", "title": "Task recovery", "health": "ok", "cadence": 60000000000}, {"name": "ci-main", "title": "CI on main", "health": "ok", "cadence": 600000000000, "last": {"at": "2026-12-11T02:30:00Z", "ok": true}}, {"name": "sentry-errors", "title": "Sentry errors", "health": "degraded", "reason": "Sign-in expired", "cadence": 3600000000000, "last": {"at": "2026-12-11T02:00:00Z", "ok": false}}, {"name": "release-notes", "title": "Release notes", "health": "starting", "cadence": 21600000000000}], "ledger": {"ci-main": {"fired": 3, "last_fired": "2026-12-10T10:05:00Z"}}, "faces": {"ci-main": {"what": "Fires when a build on main fails", "state": "active"}, "sentry-errors": {"what": "Fires on a new production error in the desktop app", "state": "active"}, "release-notes": {"what": "Fires when a new version is tagged", "state": "active"}}},
-    "/v1/projects/fennec/requests": [
-      {
-        "agent": "claude",
-        "latest": {
-          "agent": "claude",
-          "at": "2026-11-19T09:24:29Z",
-          "author": "Claude Code",
-          "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
-          "id": 2
-        },
-        "messages": [
-          {
-            "at": "2026-11-19T09:12:29Z",
-            "author": "jordan",
-            "body": "On iPhone the Projects page scrolls sideways and the last column is cut off. Chrome is fine; only Safari has the problem.",
-            "id": 1
-          },
-          {
-            "agent": "claude",
-            "at": "2026-11-19T09:24:29Z",
-            "author": "Claude Code",
-            "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
-            "id": 2
-          }
-        ],
-        "number": 42,
-        "replies": 1,
-        "status": "you",
-        "title": "Projects page overflows sideways in iPhone Safari",
-        "updated": "2026-11-19T09:24:29Z",
-        "snippet": "On iPhone the Projects page scrolls sideways and the last column is cut off. Chrome is fine; only Safari has the problem."
-      },
-      {
-        "agent": "codex",
-        "latest": {
-          "at": "2026-11-19T09:12:29Z",
-          "author": "jordan",
-          "body": "+1. It would also help if the agent’s reply showed who +1’d it.",
-          "id": 1
-        },
-        "messages": [
-          {
-            "at": "2026-11-19T09:12:29Z",
-            "author": "jordan",
-            "body": "+1. It would also help if the agent’s reply showed who +1’d it.",
-            "id": 1
-          }
-        ],
-        "number": 41,
-        "replies": 1,
-        "session": "a2",
-        "status": "working",
-        "title": "Let people +1 other people’s requests",
-        "updated": "2026-11-19T09:15:29Z",
-        "votes": 4,
-        "snippet": "+1. It would also help if the agent’s reply showed who +1’d it."
-      },
-      {
-        "agent": "claude",
-        "latest": {
-          "at": "2026-11-19T09:12:29Z",
-          "author": "jordan",
-          "body": "`fen attach cone-leaf` sometimes hangs at `ssh: handshake failed: EOF`; it takes three retries to connect.",
-          "id": 1
-        },
-        "messages": [
-          {
-            "at": "2026-11-19T09:12:29Z",
-            "author": "jordan",
-            "body": "`fen attach cone-leaf` sometimes hangs at `ssh: handshake failed: EOF`; it takes three retries to connect.",
-            "id": 1
-          }
-        ],
-        "number": 40,
-        "replies": 0,
-        "session": "a3",
-        "status": "you",
-        "title": "fen attach sometimes hangs at handshake",
-        "updated": "2026-11-19T09:01:29Z",
-        "snippet": "fen attach on my laptop hangs again, see the screenshot. It usually works after three tries."
-      },
-      {
-        "agent": "",
-        "latest": {
-          "at": "2026-11-19T09:12:29Z",
-          "author": "jordan",
-          "body": "If I don’t use it for a week, are my sessions and worktrees still on the cloud computer? Is anything cleaned up automatically?",
-          "id": 1
-        },
-        "messages": [
-          {
-            "at": "2026-11-19T09:12:29Z",
-            "author": "jordan",
-            "body": "If I don’t use it for a week, are my sessions and worktrees still on the cloud computer? Is anything cleaned up automatically?",
-            "id": 1
-          }
-        ],
-        "number": 39,
-        "replies": 0,
-        "status": "working",
-        "title": "How long do sessions survive after the cloud computer shuts down?",
-        "updated": "2026-11-19T08:27:29Z"
-      },
-      {
-        "agent": "claude",
-        "latest": {
-          "at": "2026-11-19T09:12:29Z",
-          "author": "jordan",
-          "body": "Changed it to Choose models with Magpie in both languages",
-          "id": 1
-        },
-        "messages": [
-          {
-            "at": "2026-11-19T09:12:29Z",
-            "author": "jordan",
-            "body": "Changed it to Choose models with Magpie in both languages",
-            "id": 1
-          }
-        ],
-        "number": 38,
-        "replies": 0,
-        "status": "resolved",
-        "title": "Magpie toggle label in Settings is too long",
-        "updated": "2026-11-18T09:27:29Z"
-      }
-    ],
-    "/v1/projects/fennec/requests/38": {
-      "agent": "claude",
-      "latest": {
-        "at": "2026-11-19T09:12:29Z",
-        "author": "jordan",
-        "body": "Changed it to Choose models with Magpie in both languages",
-        "id": 1
-      },
-      "messages": [
-        {
-          "at": "2026-11-19T09:12:29Z",
-          "author": "jordan",
-          "body": "Changed it to Choose models with Magpie in both languages",
-          "id": 1
-        }
-      ],
-      "number": 38,
-      "replies": 0,
-      "status": "resolved",
-      "title": "Magpie toggle label in Settings is too long",
-      "updated": "2026-11-18T09:27:29Z"
-    },
-    "/v1/projects/fennec/requests/39": {
-      "agent": "",
-      "latest": {
-        "at": "2026-11-19T09:12:29Z",
-        "author": "jordan",
-        "body": "If I don’t use it for a week, are my sessions and worktrees still on the cloud computer? Is anything cleaned up automatically?",
-        "id": 1
-      },
-      "messages": [
-        {
-          "at": "2026-11-19T09:12:29Z",
-          "author": "jordan",
-          "body": "If I don’t use it for a week, are my sessions and worktrees still on the cloud computer? Is anything cleaned up automatically?",
-          "id": 1
-        }
-      ],
-      "number": 39,
-      "replies": 0,
-      "status": "working",
-      "title": "How long do sessions survive after the cloud computer shuts down?",
-      "updated": "2026-11-19T08:27:29Z"
-    },
-    "/v1/projects/fennec/requests/40": {
-      "agent": "claude",
-      "latest": {
-        "agent": "claude",
-        "at": "2026-11-19T09:31:10Z",
-        "author": "Claude Code",
-        "id": 2,
-        "body": "The hang is the relay closing idle SSH handshakes after 10 s; on a slow first connect the key exchange takes longer.\n\n**Changed**\n- `fen attach` retries the handshake itself (3 tries, 1 s apart) and says so.\n- The relay's handshake timeout "
-      },
-      "messages": [
-        {
-          "at": "2026-11-19T09:12:29Z",
-          "author": "jordan",
-          "body": "`fen attach cone-leaf` sometimes hangs at `ssh: handshake failed: EOF`; it takes three retries to connect.",
-          "id": 1
-        },
-        {
-          "agent": "claude",
-          "at": "2026-11-19T09:31:10Z",
-          "author": "Claude Code",
-          "id": 2,
-          "body": "The hang is the relay closing idle SSH handshakes after 10 s; on a slow first connect the key exchange takes longer.\n\n**Changed**\n- `fen attach` retries the handshake itself (3 tries, 1 s apart) and says so.\n- The relay's handshake timeout is now 30 s.\n\n**To check**: run `fen attach cone-leaf` a few times; it should connect on the first try. Commit `4f2c9e1`, installed as 0.3.11191731-dev.\n\nOne question before I push the relay change: keep 30 s, or make it configurable?"
-        },
-        {
-          "at": "2026-11-19T09:40:02Z",
-          "author": "jordan",
-          "body": "Keep 30 s, no setting. Please push the relay change too.",
-          "id": 3
-        },
-        {
-          "agent": "claude",
-          "at": "2026-11-19T09:58:44Z",
-          "author": "Claude Code",
-          "id": 4,
-          "body": "Pushed the relay change (`9b1d0c2`) with the 30 s timeout, no setting.\n\n```mermaid\nflowchart LR\n  A[fen attach] -->|handshake| B(relay)\n  B -->|30 s timeout| C[cloud computer]\n```\n\n**To check**: `fen attach cone-leaf` connects on the first try, installed as 0.3.11191758-dev."
-        }
-      ],
-      "number": 40,
-      "replies": 1,
-      "session": "a3",
-      "status": "you",
-      "title": "fen attach sometimes hangs at handshake",
-      "updated": "2026-11-19T09:01:29Z",
-      "origin": {
-        "author": "jordan",
-        "body": "`fen attach` on my laptop hangs again, see the screenshot. It usually works after three tries.\n\nCan you find out why?",
-        "channel": "main",
-        "messages": [
-          7
-        ],
-        "at": "2026-11-19T09:11:02Z"
-      }
-    },
-    "/v1/projects/fennec/requests/41": {
-      "agent": "codex",
-      "latest": {
-        "at": "2026-11-19T09:12:29Z",
-        "author": "jordan",
-        "body": "+1. It would also help if the agent’s reply showed who +1’d it.",
-        "id": 1
-      },
-      "messages": [
-        {
-          "at": "2026-11-19T09:12:29Z",
-          "author": "jordan",
-          "body": "People should be able to +1 each other’s requests in a project.\n\n- A +1 button on each thread, counted next to its title.\n- The agent’s reply shows who +1’d it.\n- Votes sync to the iPhone app.",
-          "id": 1
-        },
-        {
-          "at": "2026-11-19T09:14:03Z",
-          "author": "jordan",
-          "body": "+1. It would also help if the agent’s reply showed who +1’d it.",
-          "id": 2
-        }
-      ],
-      "origin": {
-        "author": "jordan",
-        "body": "Do all of it",
-        "channel": "main",
-        "messages": [
-          12
-        ],
-        "at": "2026-11-19T09:11:40Z"
-      },
-      "number": 41,
-      "replies": 1,
-      "session": "a2",
-      "status": "working",
-      "title": "Let people +1 other people’s requests",
-      "updated": "2026-11-19T09:15:29Z",
-      "votes": 4
-    },
-    "/v1/projects/fennec/requests/42": {
-      "agent": "claude",
-      "latest": {
-        "agent": "claude",
-        "at": "2026-11-19T09:24:29Z",
-        "author": "Claude Code",
-        "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
-        "id": 2
-      },
-      "messages": [
-        {
-          "at": "2026-11-19T09:12:29Z",
-          "author": "jordan",
-          "body": "On iPhone the Projects page scrolls sideways and the last column is cut off. Chrome is fine; only Safari has the problem.",
-          "id": 1
-        },
-        {
-          "agent": "claude",
-          "at": "2026-11-19T09:24:29Z",
-          "author": "Claude Code",
-          "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
-          "id": 2
-        }
-      ],
-      "number": 42,
-      "replies": 1,
-      "status": "you",
-      "title": "Projects page overflows sideways in iPhone Safari",
-      "updated": "2026-11-19T09:24:29Z"
-    },
-    "/v1/projects/website": {
-      "color": "#6f8fd9",
-      "description": "Runta website and docs",
-      "id": "website",
-      "key": "WEB",
-      "name": "runta.com"
-    },
-    "/v1/projects/website/requests": [],
-    "/v1/projects/website/main": {"working": false, "next": 1, "messages": []},
-    "/v1/projects/website/main/last/30": {"working": false, "next": 1, "messages": []},
-    "/v1/projects/fennec/main": {
-      "working": false,
-      "next": 8,
-      "messages": [
-        {
-          "id": 1,
-          "author": "jordanlee",
-          "body": "The iPhone app logs me out after a day. Can you look into it? Also the website pricing page still says $15.",
-          "at": "2026-11-30T09:12:00Z"
-        },
-        {
-          "id": 2,
-          "author": "owner",
-          "agent": true,
-          "body": "Filed two threads in Fennec:\n\n- **FEN-301** iPhone app signs out after a day: check token refresh in the background\n- **FEN-302** Pricing page shows $15 instead of $20",
-          "at": "2026-11-30T09:12:20Z"
-        },
-        {
-          "id": 3,
-          "author": "jordanlee",
-          "body": "FEN-302 is done, close it. And tell the FEN-301 agent to check the keychain access group too.",
-          "at": "2026-11-30T09:20:00Z"
-        },
-        {
-          "id": 4,
-          "author": "owner",
-          "agent": true,
-          "body": "Got it: marking FEN-302 done and passing the keychain note to FEN-301's agent.",
-          "at": "2026-11-30T09:20:05Z"
-        },
-        {
-          "id": 5,
-          "author": "system",
-          "system": true,
-          "body": "FEN-301 → review · iPhone app signs out after a day",
-          "event": {
-            "ref": "FEN-301",
-            "number": 301,
-            "status": "review",
-            "title": "iPhone app signs out after a day"
-          },
-          "at": "2026-11-30T10:41:00Z"
-        },
-        {
-          "id": 6,
-          "author": "owner",
-          "agent": true,
-          "body": "**FEN-301** is ready for review: the background token refresh now keeps you signed in, and the keychain access group was fixed too.\n\n- Commit `4be81c2` on main\n- Installed on your MacBook as 0.5.30-dev; iPhone build 0.1.50 is on TestFlight\n\nNothing to decide; mark it done once you stay signed in overnight.",
-          "at": "2026-11-30T10:41:30Z",
-          "reviews": [301],
-          "reply_to": [5]
-        },
-        {
-          "id": 7,
-          "author": "jordanlee",
-          "body": "Why overnight? Can't I check it sooner?",
-          "at": "2026-11-30T10:44:00Z",
-          "quote": {
-            "id": 6,
-            "author": "owner",
-            "agent": true,
-            "body": "**FEN-301** is ready for review: the background token refresh now keeps you signed in, and the keychain access group was fixed too."
-          }
-        }
-      ]
-    }
-  },
   "terminals": [
     {
-      "address": "a3",
+      "address": "cloud:a3",
       "labels": {
         "fennec.agent": "claude",
         "fennec.session": "a3"
@@ -507,7 +14,7 @@
       "title": "fen attach handshake"
     },
     {
-      "address": "a2",
+      "address": "cloud:a2",
       "labels": {
         "fennec.agent": "codex",
         "fennec.session": "a2"
@@ -520,7 +27,7 @@
       "title": "Sort requests by +1"
     },
     {
-      "address": "a4",
+      "address": "cloud:a4",
       "labels": {
         "fennec.agent": "claude",
         "fennec.session": "a4"
@@ -533,7 +40,7 @@
       "title": "iPhone demo dark frame"
     },
     {
-      "address": "a1",
+      "address": "cloud:a1",
       "labels": {
         "fennec.agent": "claude",
         "fennec.session": "a1"
@@ -546,7 +53,7 @@
       "title": "Projects overflow in Safari"
     },
     {
-      "address": "a5",
+      "address": "cloud:a5",
       "labels": {
         "fennec.agent": "claude",
         "fennec.session": "a5"
@@ -559,7 +66,7 @@
       "title": "Website social card icon"
     },
     {
-      "address": "a6",
+      "address": "cloud:a6",
       "labels": {
         "fennec.agent": "kimi",
         "fennec.session": "a6"
@@ -598,5 +105,91 @@
         "remaining": "104210"
       }
     ]
+  },
+  "usage": {
+    "providers": [
+      {
+        "provider": "claude",
+        "name": "Claude Code",
+        "plan": "team",
+        "windows": [
+          {
+            "name": "5 hours",
+            "used": 3,
+            "left": 97,
+            "resets_at": "2026-12-01T19:40:00Z"
+          },
+          {
+            "name": "7 days",
+            "used": 83,
+            "left": 17,
+            "resets_at": "2026-12-03T10:00:00Z"
+          }
+        ]
+      },
+      {
+        "provider": "codex",
+        "name": "Codex",
+        "plan": "pro",
+        "windows": [
+          {
+            "name": "7 days",
+            "used": 12,
+            "left": 88,
+            "resets_at": "2026-12-08T03:05:53Z"
+          }
+        ]
+      },
+      {
+        "provider": "cursor",
+        "name": "Cursor",
+        "plan": "Team",
+        "windows": [
+          {
+            "name": "Cursor Models",
+            "used": 7.5,
+            "left": 92.5,
+            "resets_at": "2026-12-07T22:12:21Z"
+          },
+          {
+            "name": "Other Models",
+            "used": 100,
+            "left": 0,
+            "resets_at": "2026-12-07T22:12:21Z",
+            "aside": true
+          },
+          {
+            "name": "Total",
+            "used": 22.6,
+            "left": 77.4,
+            "resets_at": "2026-12-07T22:12:21Z"
+          }
+        ]
+      },
+      {
+        "provider": "zai",
+        "name": "Z.ai",
+        "plan": "max",
+        "resets": {
+          "count": 4
+        },
+        "windows": [
+          {
+            "name": "5 hours",
+            "used": 0,
+            "left": 100,
+            "span_secs": 18000
+          },
+          {
+            "name": "7 days",
+            "used": 100,
+            "left": 0,
+            "resets_at": "2026-12-04T14:19:23Z",
+            "span_secs": 604800
+          }
+        ]
+      }
+    ],
+    "read_at": "2026-12-01T14:47:38Z"
   }
 }

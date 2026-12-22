@@ -99,9 +99,6 @@ func TestFailedComputerReplacementResumesAndKeepsBindings(t *testing.T) {
 			if err != nil || next.ID != "replacement" || deletes != 1 || len(keys) != 2 || keys[0] == "" || keys[0] != keys[1] {
 				t.Fatalf("replacement retry: %+v %v deletes=%d keys=%v", next, err, deletes, keys)
 			}
-			if replacementBoardScope(home, server.URL, previous.Owner, next.ID) != boardNamespace(server.URL, previous.Owner, previous.ID) {
-				t.Fatal("replacement lost the project/session board")
-			}
 			preferences, ok := cloudtarget.ReadTakeoverPreferences(computer.TakeoverPreferencesPath(), next.ID)
 			if !ok || len(preferences.Roots) != 1 || preferences.Roots[0] != "/project" || len(preferences.Agents) != 1 {
 				t.Fatal("replacement lost project roots or agent selection")

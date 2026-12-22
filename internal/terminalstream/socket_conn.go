@@ -30,9 +30,6 @@ func (t *Transport) DialSocket(ctx context.Context, target, device string) (net.
 	if target == SocketComputer && !t.Supports(CapabilityComputer) {
 		return nil, fmt.Errorf("update the cloud client to use the browser")
 	}
-	if target == SocketBoard && !t.Supports(CapabilityBoard) {
-		return nil, fmt.Errorf("update the cloud client to use projects")
-	}
 	if target == SocketDeviceRelay && !t.Supports(CapabilityDeviceRelay) {
 		return nil, fmt.Errorf("resident device relay unavailable")
 	}
@@ -70,13 +67,8 @@ func (t *Transport) DialSocket(ctx context.Context, target, device string) (net.
 			t.commandSockets.Add(-1)
 		}
 	}
-	// FEN-324: board requests (one HTTP exchange per socket) go early too:
-	// from a Mac every board call paid that extra round trip, ~0.3–0.5 s,
-	// e.g. on each message sent in a project's channel. A refused open
-	// shows up as a failed read, so the HTTP request fails without having
-	// reached the board, and the caller's retry is safe.
 	early := t.Supports(CapabilitySocketEarlyInput) &&
-		((target == SocketCommand && t.commandSockets.Load() <= earlyCommandSockets) || target == SocketBoard)
+		(target == SocketCommand && t.commandSockets.Load() <= earlyCommandSockets)
 	if !early {
 		frame, err := session.Next(ctx)
 		if err == nil {

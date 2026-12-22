@@ -83,7 +83,7 @@ func (filter *chatgptPathFilter) migrateThreads(message []byte) {
 
 // importMacRollout copies one rollout from the Mac through its Fennec SSH
 // alias. Mac working directories become the same cloud session workspaces new
-// threads use, so later turns run in the cloud with Fennec's instructions.
+// threads use, so later turns use the same cloud directory.
 func (filter *chatgptPathFilter) importMacRollout(id string) error {
 	if filter.device == "" {
 		return fmt.Errorf("no Mac registered")

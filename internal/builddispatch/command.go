@@ -13,7 +13,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"fennec/internal/board"
 	"fennec/internal/clipboardbridge"
 	"fennec/internal/cpusched"
 	"fennec/internal/localssh"
@@ -109,7 +108,7 @@ func Command(ctx context.Context, home string, args []string, stdout, stderr io.
 	ssh := append(append([]string{}, sshCommand...), "-o", "ControlMaster=auto", "-o", "ControlPath="+filepath.Join(home, ".ssh", "fennec", fmt.Sprintf("build-%d-%%C", os.Getpid())), "-o", "ControlPersist=15")
 	executor := runner{
 		sample: nil, ssh: ssh, local: runLocal, sleep: sleep, now: time.Now,
-		device:  board.Store{Home: home}.Routing().Device,
+		device:  os.Getenv("FENNEC_MAC_DEVICE"),
 		session: os.Getenv(clipboardbridge.SessionEnv),
 		poll:    30 * time.Second, cloudOS: placement.PlatformLinux,
 	}

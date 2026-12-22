@@ -93,7 +93,8 @@ pub fn call(method: &str, params: Value) -> Result<Value> {
                 return Err(err).context("Fennec isn't running");
             }
         };
-        stream.set_read_timeout(Some(Duration::from_secs(30)))?;
+        let read_secs = if method == "usage.reset" { 65 } else { 30 };
+        stream.set_read_timeout(Some(Duration::from_secs(read_secs)))?;
         stream.set_write_timeout(Some(Duration::from_secs(30)))?;
         stream.write_all(&line)?;
         let mut reply = String::new();

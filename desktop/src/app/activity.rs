@@ -17,12 +17,8 @@ impl FennecWindow {
                     let writes = result["seen"].as_object().cloned().unwrap_or_default();
                     for (addr, turn) in writes {
                         let failed = if let Some(address) = addr.strip_prefix("cloud:") {
-                            if runtime.as_str().is_some_and(|r| r.starts_with("fenbase:")) {
-                                false
-                            } else {
                                 let session = records.as_array().into_iter().flatten().find(|r| r["address"] == addr).map(|r| r["labels"]["fennec.session"].clone()).unwrap_or_default();
                                 crate::control::call("desktop.session.seen", json!({"address":address,"turn":turn,"session_id":session,"expected_runtime_id":runtime})).is_err()
-                            }
                         } else {
                             core.as_ref().is_none_or(|source| source.call("terminal.label", json!({"terminal":addr,"labels":{"herdr.seen":turn.to_string()}})).is_err())
                         };
@@ -88,21 +84,10 @@ impl FennecWindow {
         self.queue_activity_for(looking);
     }
 
-    /// The agent the person is looking at: the session modal's or the shown
-    /// session's terminal, while the window is active.
     fn looking(&self, window: &Window) -> String {
         if window.is_window_active() {
-            // FEN-316: a thread opens as its agent's screen in the session
-            // modal, which counts as looking at that agent, the same as its
-            // session's page: a finished agent goes done → idle.
-            match (&self.session_modal, &self.route) {
-                (Some(m), _) => m
-                    .address
-                    .as_deref()
-                    .unwrap_or_default()
-                    .trim_start_matches("local:")
-                    .to_owned(),
-                (None, Some(Route::Session(a))) => {
+            match &self.route {
+                Some(Route::Session(a)) => {
                     self.shown_tab(a).trim_start_matches("local:").to_owned()
                 }
                 _ => String::new(),

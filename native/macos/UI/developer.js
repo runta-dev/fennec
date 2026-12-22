@@ -1,9 +1,6 @@
 // Developer debug modal: Ctrl + 5 clicks on the Fennec avatar switches Runta
-// environment (production / integration / custom HTTPS), SSH TCP_NODELAY, in
-// builds that carry the window, Fennec Desktop (Alpha, FEN-602), and the
-// daemon's Fenbase (experimental) switch (FEN-1327). That switch is the only
-// Fenbase entry in the menu bar: Account, Machines, onboarding and Settings
-// have none, and Sessions keep their existing backend whatever it says.
+// environment (production / integration / custom HTTPS), SSH TCP_NODELAY, and,
+// in builds that carry the window, Fennec Desktop (Alpha, FEN-602).
 (() => {
   const brand = document.querySelector('.brand');
   const badge = document.querySelector('#env-badge');
@@ -16,8 +13,7 @@
     api_endpoint: 'https://api.runta.com',
     dashboard_url: 'https://dashboard.runta.com',
     ssh_host: 'ssh.runta.com',
-    ssh_nodelay: true,
-    fenbase: false
+    ssh_nodelay: true
   };
 
   const t = token => (typeof translate === 'function' ? translate(token) : token);
@@ -52,21 +48,7 @@
     '<div class="developer-toggle-row" id="fennec-desktop-row" hidden>' +
     '<span class="developer-toggle-name"><span id="fennec-desktop-label">Fennec Desktop</span><span id="fennec-desktop-alpha" class="preference-tag">Alpha</span></span>' +
     '<button type="button" class="switch" id="fennec-desktop" role="switch" aria-checked="false" aria-labelledby="fennec-desktop-label fennec-desktop-alpha"></button>' +
-    '</div>' +
-    '<div class="developer-toggle-row" id="developer-fenbase-row">' +
-    '<span id="developer-fenbase-label">Fenbase (experimental)</span>' +
-    '<button type="button" class="switch" id="developer-fenbase" role="switch" aria-checked="false" aria-labelledby="developer-fenbase-label"></button>' +
-    '</div>' +
-    '<section id="developer-fenbase-manager" hidden>' +
-    '<div id="developer-fenbase-contexts"></div>' +
-    '<form id="developer-fenbase-form" class="developer-fenbase-form">' +
-    ['server', 'workspace', 'username', 'password', 'ssh', 'name'].map(key =>
-      '<label><span data-fenbase-label="' + key + '"></span><input id="developer-fenbase-' + key + '" class="developer-custom-input" type="text" autocomplete="off" spellcheck="false"></label>'
-    ).join('') +
-    '<button type="submit" class="developer-custom-apply" id="developer-fenbase-connect"></button>' +
-    '</form>' +
-    '<div class="developer-fenbase-footer"><span id="developer-fenbase-message" role="status"></span><button type="button" id="developer-fenbase-refresh"></button></div>' +
-    '</section>';
+    '</div>';
   document.body?.append(dialog);
 
   const titleEl = dialog.querySelector('#developer-dialog-title');
@@ -84,127 +66,6 @@
   const desktopLabel = dialog.querySelector('#fennec-desktop-label');
   const desktopAlpha = dialog.querySelector('#fennec-desktop-alpha');
   const desktopBtn = dialog.querySelector('#fennec-desktop');
-  const fenbaseLabel = dialog.querySelector('#developer-fenbase-label');
-  const fenbaseBtn = dialog.querySelector('#developer-fenbase');
-
-  const fenbaseManager = dialog.querySelector('#developer-fenbase-manager');
-  const fenbaseContexts = dialog.querySelector('#developer-fenbase-contexts');
-  const fenbaseForm = dialog.querySelector('#developer-fenbase-form');
-  const fenbaseFields = Object.fromEntries(['server', 'workspace', 'username', 'password', 'ssh', 'name'].map(key => [key, dialog.querySelector('#developer-fenbase-' + key)]));
-  const fenbaseReady = () => ['server', 'username', 'password'].every(key => fenbaseFields[key].value.trim());
-  const fenbaseConnect = dialog.querySelector('#developer-fenbase-connect');
-  const fenbaseRefresh = dialog.querySelector('#developer-fenbase-refresh');
-  const fenbaseMessage = dialog.querySelector('#developer-fenbase-message');
-  let fenbaseStatus = null;
-  let fenbasePending = null;
-  let fenbaseSequence = 0;
-  let fenbaseError = '';
-  const ft = key => t('[[i18n:ui.fenbase_' + key + ']]');
-
-  function finishFenbaseRequest() {
-    clearTimeout(fenbasePending?.timer);
-    fenbasePending = null;
-  }
-
-  function fenbaseBusy() {
-    return !!fenbasePending && fenbasePending.method !== 'fenbase.status';
-  }
-
-  function clearFenbase() {
-    finishFenbaseRequest();
-    fenbaseStatus = null;
-    fenbaseError = '';
-    Object.values(fenbaseFields).forEach(input => { input.value = ''; });
-  }
-
-  function requestFenbase(method, params = {}) {
-    if (!dialog.open || !state.fenbase || fenbaseBusy()) return;
-    if (method === 'fenbase.status' && fenbasePending) return;
-    // A slow initial read must not prevent connecting. Supersede its response.
-    finishFenbaseRequest();
-    const id = String(++fenbaseSequence);
-    const timer = setTimeout(() => {
-      if (fenbasePending?.id !== id) return;
-      finishFenbaseRequest();
-      fenbaseError = 'timeout';
-      drawFenbase();
-    }, 45000);
-    fenbasePending = { id, method, timer };
-    fenbaseError = '';
-    try {
-      send('developer-fenbase:' + JSON.stringify({ id, method, params }));
-    } catch (_) {
-      finishFenbaseRequest();
-      fenbaseError = 'failed';
-    }
-    drawFenbase();
-  }
-
-  function drawFenbase() {
-    fenbaseManager.hidden = !state.fenbase;
-    fenbaseContexts.replaceChildren();
-    if (!state.fenbase) return;
-    const busy = fenbaseBusy();
-    for (const [key, input] of Object.entries(fenbaseFields)) {
-      dialog.querySelector('[data-fenbase-label="' + key + '"]').textContent = ft('field_' + key);
-      input.placeholder = ft('example_' + key);
-      input.disabled = busy;
-    }
-    fenbaseConnect.textContent = ft('connect');
-    fenbaseConnect.disabled = busy || !fenbaseReady();
-    fenbaseRefresh.textContent = ft('refresh');
-    fenbaseRefresh.disabled = !!fenbasePending;
-    fenbaseMessage.textContent = fenbaseError ? ft(fenbaseError) : fenbasePending?.method === 'fenbase.connect' ? ft('working') : '';
-    const contexts = fenbaseStatus?.contexts || [];
-    if (fenbaseStatus && !contexts.length) {
-      const empty = document.createElement('p');
-      empty.textContent = ft('empty');
-      fenbaseContexts.append(empty);
-    }
-    for (const context of contexts) {
-      const row = document.createElement('div');
-      row.className = 'developer-fenbase-context';
-      const info = document.createElement('div');
-      const name = document.createElement('div');
-      name.textContent = context.name;
-      const detail = document.createElement('p');
-      const connectionState = fenbaseStatus?.status?.state;
-      const label = connectionState === 'connected' ? 'connected' : connectionState === 'connecting' ? 'connecting' : 'offline';
-      detail.textContent = (context.server || '') + (context.current ? ' · ' + ft('current') + ' · ' + ft(label) : '');
-      info.append(name, detail);
-      const action = document.createElement('button');
-      action.type = 'button';
-      action.disabled = busy;
-      action.textContent = ft(context.current ? 'logout' : 'use');
-      action.onclick = () => requestFenbase(context.current ? 'fenbase.logout' : 'fenbase.use', { name: context.name });
-      row.append(info, action);
-      fenbaseContexts.append(row);
-    }
-  }
-
-  window.renderDeveloperFenbase = (id, value, code) => {
-    if (!state.fenbase || fenbasePending?.id !== id) return;
-    const method = fenbasePending.method;
-    finishFenbaseRequest();
-    if (code === 'fenbase_disabled') {
-      state.fenbase = false;
-      clearFenbase();
-    } else if (code) {
-      fenbaseError = code === 'authentication_failed' ? 'rejected' : ['invalid_uri', 'invalid_params'].includes(code) ? 'invalid' : 'failed';
-    } else {
-      fenbaseStatus = value;
-      serviceSnapshot = value;
-      if (method === 'fenbase.connect') Object.values(fenbaseFields).forEach(input => { input.value = ''; });
-    }
-    draw();
-  };
-  fenbaseForm.onsubmit = event => {
-    event.preventDefault();
-    if (fenbaseReady()) requestFenbase('fenbase.connect', Object.fromEntries(Object.entries(fenbaseFields).map(([key, input]) => [key, key === 'password' ? input.value : input.value.trim()])));
-  };
-  Object.values(fenbaseFields).forEach(input => { input.oninput = () => { fenbaseConnect.disabled = fenbaseBusy() || !fenbaseReady(); }; });
-  fenbaseRefresh.onclick = () => requestFenbase('fenbase.status');
-  dialog.addEventListener('close', () => { clearFenbase(); drawFenbase(); });
 
   let customExpanded = false;
 
@@ -251,7 +112,6 @@
     customApply.textContent = t('[[i18n:ui.apply]]');
     desktopLabel.textContent = t('[[i18n:ui.fennec_desktop]]');
     desktopAlpha.textContent = t('[[i18n:ui.alpha]]');
-    fenbaseLabel.textContent = t('[[i18n:ui.fenbase_experimental]]');
 
     const mode = customExpanded ? 'custom' : modeOf(state.environment);
     prodBtn.setAttribute('aria-checked', String(mode === 'production'));
@@ -264,10 +124,6 @@
     apiValue.textContent = state.api_endpoint || 'https://api.runta.com';
     sshValue.textContent = state.ssh_host || 'ssh.runta.com';
     nodelayBtn.setAttribute('aria-checked', String(state.ssh_nodelay !== false));
-    fenbaseBtn.setAttribute('aria-checked', String(state.fenbase === true));
-    drawFenbase();
-    drawServiceSwitcher();
-    document.body?.classList.toggle('fenbase-service-active', window.isFenbaseServiceActive());
 
     if (badge) {
       const nonProd = state.environment && state.environment !== 'production';
@@ -288,7 +144,6 @@
     }
     const activeBtn = modeOf(state.environment) === 'integration' ? intBtn : modeOf(state.environment) === 'custom' ? customBtn : prodBtn;
     activeBtn?.focus?.();
-    requestFenbase('fenbase.status');
   }
 
   closeBtn.onclick = () => dialog.close();
@@ -317,17 +172,6 @@
     state = { ...state, ssh_nodelay: next };
     draw();
     send('settings:' + JSON.stringify({ ssh_nodelay: next }));
-  };
-
-  // The daemon owns the switch (`fenbase` in the shared settings, off by
-  // default); the saved value comes back through renderDeveloperPreferences.
-  // Off closes the daemon's Fenbase connection; saved contexts stay.
-  fenbaseBtn.onclick = () => {
-    const next = state.fenbase !== true;
-    // Wait for the saved setting before sending any Fenbase request.
-    if (!next) { state.fenbase = false; clearFenbase(); }
-    draw();
-    send('settings:' + JSON.stringify({ fenbase: next }));
   };
 
   desktopBtn.onclick = () => window.toggleFennecDesktop?.();
@@ -366,7 +210,6 @@
 
   window.renderDeveloperPreferences = prefs => {
     if (!prefs || typeof prefs !== 'object') return;
-    const wasEnabled = state.fenbase;
     const envName = prefs.environment || 'production';
     const derived = derivePreviewEndpoints(envName);
     state = {
@@ -374,260 +217,10 @@
       api_endpoint: prefs.api_endpoint || derived.api,
       dashboard_url: prefs.dashboard_url || state.dashboard_url,
       ssh_host: prefs.ssh_host || derived.ssh,
-      ssh_nodelay: prefs.ssh_nodelay !== undefined ? prefs.ssh_nodelay !== false : prefs.no_ssh_nodelay !== true,
-      fenbase: prefs.fenbase === true
+      ssh_nodelay: prefs.ssh_nodelay !== undefined ? prefs.ssh_nodelay !== false : prefs.no_ssh_nodelay !== true
     };
-    if (!state.fenbase) {
-      clearFenbase();
-      resetServiceToFennec();
-    }
     draw();
-    if (state.fenbase && !wasEnabled) {
-      requestFenbase('fenbase.status');
-      send('service-fenbase-status');
-    }
   };
-
-  // FEN-1336: header Fennec / Fenbase service switcher (visible only while
-  // Fenbase experimental is enabled; defaults to Fennec).
-  const switcherBtn = document.querySelector('#service-switcher');
-  const switcherLabel = switcherBtn?.querySelector('.service-switcher-label');
-  let serviceSnapshot = null;
-  let activeServiceContext = '';
-  let serviceMenu = null;
-  let serviceSwitching = false;
-
-  window.serviceContextKey = () => activeServiceContext;
-  window.isFenbaseServiceActive = () => state.fenbase === true && !!activeServiceContext;
-
-  function closeServiceMenu(restoreFocus = false) {
-    if (!serviceMenu) return;
-    const { menu, cleanup } = serviceMenu;
-    serviceMenu = null;
-    cleanup();
-    menu.remove();
-    switcherBtn?.setAttribute('aria-expanded', 'false');
-    if (restoreFocus && switcherBtn?.isConnected) switcherBtn.focus();
-  }
-
-  function resetServiceToFennec() {
-    closeServiceMenu();
-    const wasActive = !!activeServiceContext;
-    activeServiceContext = '';
-    serviceSnapshot = null;
-    serviceSwitching = false;
-    document.body?.classList.remove('fenbase-service-active');
-    if (wasActive) {
-      window.resetSessionList?.();
-      window.resetServiceData?.();
-      window.restoreFennecServiceView?.();
-    }
-  }
-
-  function selectService(contextName) {
-    if (serviceSwitching) return;
-    const target = typeof contextName === 'string' ? contextName.trim() : '';
-    closeServiceMenu(true);
-    if (target === activeServiceContext) return;
-    serviceSwitching = true;
-    drawServiceSwitcher();
-    send('service-switch:' + JSON.stringify({ context: target }));
-  }
-
-  function drawServiceSwitcher() {
-    if (!switcherBtn || !switcherLabel) return;
-    const enabled = state.fenbase === true;
-    switcherBtn.hidden = !enabled;
-    if (!enabled) {
-      closeServiceMenu();
-      return;
-    }
-    const label = activeServiceContext || 'Fennec';
-    switcherLabel.textContent = label;
-    switcherBtn.title = activeServiceContext ? 'Fenbase · ' + activeServiceContext : 'Fennec';
-    switcherBtn.disabled = serviceSwitching;
-    switcherBtn.classList.toggle('is-fenbase', !!activeServiceContext);
-  }
-
-  function populateServiceMenu(menu) {
-    menu.replaceChildren();
-    const addOption = (value, label, description, selected) => {
-      const item = document.createElement('button');
-      item.type = 'button';
-      item.className = description ? 'choice-item-rich' : '';
-      item.setAttribute('role', 'option');
-      item.setAttribute('aria-selected', String(selected));
-      item.dataset.value = value;
-      const main = document.createElement('span');
-      main.className = 'choice-item-main';
-      const title = document.createElement('span');
-      title.className = 'choice-item-label';
-      title.textContent = label;
-      if (description) {
-        const copy = document.createElement('span');
-        copy.className = 'choice-item-copy';
-        const sub = document.createElement('span');
-        sub.className = 'choice-item-description';
-        sub.textContent = description;
-        copy.append(title, sub);
-        main.append(copy);
-      } else {
-        main.append(title);
-      }
-      const mark = document.createElement('span');
-      mark.className = 'choice-check';
-      mark.setAttribute('aria-hidden', 'true');
-      mark.textContent = selected ? '✓' : '';
-      item.append(main, mark);
-      item.onclick = () => selectService(value);
-      menu.append(item);
-    };
-
-    addOption('', 'Fennec', t('[[i18n:ui.service_fennec_cloud]]'), !activeServiceContext);
-
-    const divider = document.createElement('div');
-    divider.className = 'service-menu-divider';
-    divider.setAttribute('role', 'separator');
-    menu.append(divider);
-
-    const heading = document.createElement('div');
-    heading.className = 'choice-group-header';
-    heading.setAttribute('role', 'presentation');
-    heading.textContent = 'Fenbase';
-    menu.append(heading);
-
-    const contexts = Array.isArray(serviceSnapshot?.contexts) ? serviceSnapshot.contexts : [];
-    if (!contexts.length) {
-      const empty = document.createElement('div');
-      empty.className = 'service-menu-empty';
-      empty.textContent = ft('empty');
-      menu.append(empty);
-    } else {
-      for (const ctx of contexts) {
-        if (!ctx?.name) continue;
-        addOption(ctx.name, ctx.name, ctx.server || '', activeServiceContext === ctx.name);
-      }
-    }
-  }
-
-  function openServiceMenu() {
-    if (!switcherBtn || state.fenbase !== true) return;
-    if (serviceMenu) {
-      closeServiceMenu(true);
-      return;
-    }
-    const userMenu = document.querySelector('#user-menu');
-    if (userMenu) userMenu.hidden = true;
-    const menu = document.createElement('div');
-    menu.className = 'choice-menu service-menu';
-    menu.setAttribute('role', 'listbox');
-    menu.setAttribute('aria-label', t('[[i18n:ui.service_switcher]]'));
-    populateServiceMenu(menu);
-    document.body.append(menu);
-    const rect = switcherBtn.getBoundingClientRect();
-    const bounds = menu.getBoundingClientRect();
-    const left = Math.max(10, Math.min(rect.left, innerWidth - bounds.width - 10));
-    menu.style.left = left + 'px';
-    menu.style.top = (rect.bottom + bounds.height + 8 <= innerHeight ? rect.bottom + 4 : Math.max(8, rect.top - bounds.height - 4)) + 'px';
-    const outside = event => {
-      if (!menu.contains(event.target) && !switcherBtn.contains(event.target)) closeServiceMenu();
-    };
-    const onKey = event => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        closeServiceMenu(true);
-      } else if (event.key === 'Tab') {
-        closeServiceMenu();
-      } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-        event.preventDefault();
-        const items = [...menu.querySelectorAll('button[role="option"]')];
-        if (!items.length) return;
-        const idx = items.indexOf(document.activeElement);
-        const delta = event.key === 'ArrowDown' ? 1 : -1;
-        items[(idx + delta + items.length) % items.length].focus();
-      }
-    };
-    const dismiss = () => closeServiceMenu();
-    document.addEventListener('pointerdown', outside, true);
-    document.addEventListener('keydown', onKey);
-    document.addEventListener('scroll', dismiss, true);
-    window.addEventListener('resize', dismiss);
-    serviceMenu = {
-      menu,
-      cleanup: () => {
-        document.removeEventListener('pointerdown', outside, true);
-        document.removeEventListener('keydown', onKey);
-        document.removeEventListener('scroll', dismiss, true);
-        window.removeEventListener('resize', dismiss);
-      }
-    };
-    switcherBtn.setAttribute('aria-expanded', 'true');
-    menu.querySelector('[aria-selected="true"]')?.focus();
-    send('service-fenbase-status');
-  }
-
-  if (switcherBtn) {
-    switcherBtn.onclick = event => {
-      event.stopPropagation();
-      openServiceMenu();
-    };
-    switcherBtn.onkeydown = event => {
-      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-        event.preventDefault();
-        openServiceMenu();
-      }
-    };
-  }
-
-  window.renderServiceState = payload => {
-    if (!payload || typeof payload !== 'object') return;
-    serviceSwitching = false;
-    const enabled = payload.enabled === true;
-    state.fenbase = enabled;
-    if (payload.snapshot && typeof payload.snapshot === 'object') {
-      serviceSnapshot = payload.snapshot;
-    }
-    const prevContext = activeServiceContext;
-    if (!enabled || payload.mode !== 'fenbase' || !payload.context) {
-      if (prevContext) {
-        resetServiceToFennec();
-      } else {
-        activeServiceContext = '';
-        document.body?.classList.remove('fenbase-service-active');
-      }
-    } else {
-      activeServiceContext = String(payload.context);
-      if (prevContext !== activeServiceContext) {
-        window.resetServiceData?.();
-        window.resetSessionList?.();
-        const rp = document.querySelector('#runtime-panel');
-        if (rp) rp.hidden = false;
-        window.renderSessionListLoading?.(true);
-      }
-    }
-    drawServiceSwitcher();
-    document.body?.classList.toggle('fenbase-service-active', window.isFenbaseServiceActive());
-    if (serviceMenu) populateServiceMenu(serviceMenu.menu);
-  };
-
-  window.renderFenbaseContexts = snapshot => {
-    if (!snapshot || typeof snapshot !== 'object') return;
-    serviceSnapshot = snapshot;
-    if (serviceMenu) populateServiceMenu(serviceMenu.menu);
-    drawServiceSwitcher();
-  };
-
-  window.renderServiceSwitchError = () => {
-    serviceSwitching = false;
-    drawServiceSwitcher();
-  };
-
-  window.renderFenbaseSessionsError = () => {
-    if (!window.isFenbaseServiceActive()) return;
-    window.renderSessionListLoading?.(false);
-    window.renderRuntimes?.([], t('[[i18n:ui.service_fenbase_unavailable]]'));
-  };
-
   window.openDeveloperOptions = openDeveloperDialog;
   window.rerenderDeveloper = draw;
   draw();

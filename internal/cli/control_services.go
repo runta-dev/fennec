@@ -31,7 +31,6 @@ import (
 	"sort"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 )
 
@@ -41,11 +40,7 @@ type daemonServices struct {
 	directRoutes                               map[string]directRouteUpdate
 	preparationUsableStarted                   time.Time
 	preparationUsableEpoch                     uint64
-	boardScopes                                rememberedBoardScopes
-	boardCore                                  *boardLocalCore
-	boardCloudWrites                           atomic.Uint64
 	auditStore                                 *audit.Store
-	fenbase                                    *fenbaseControl
 	settings                                   *desktopSettings
 	sandboxPolicy                              func() sandbox.Policy
 	network                                    *connectivity.Monitor
@@ -126,17 +121,6 @@ func newDaemonServices(home string, account *account.Manager, monitors ...*conne
 	}}
 }
 
-func (s *daemonServices) setFenbase(fb *fenbaseControl) {
-	s.mu.Lock()
-	s.fenbase = fb
-	s.mu.Unlock()
-}
-
-func (s *daemonServices) activeFenbase() *fenbaseControl {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.fenbase
-}
 func writePublicJSON(path string, value any) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return err
@@ -741,28 +725,6 @@ func (s *daemonServices) startLinkLocked() {
 	config.Health = func(ctx context.Context, health localssh.LinkHealth) error {
 		_, err := s.connectorHealthOperation(ctx, epoch, runtimeID, "connector_health", health)
 		return err
-	}
-	config.Notify = func(ctx context.Context, health localssh.LinkHealth) {
-		health.Fresh, health.First = false, false
-		for ctx.Err() == nil {
-			step, cancel := context.WithTimeout(ctx, 15*time.Second)
-			result, err := s.connectorHealthOperation(step, epoch, runtimeID, "mac_online", health)
-			cancel()
-			if err == nil {
-				var counts map[string]int
-				if json.Unmarshal(result, &counts) == nil && counts["pending"] == 0 {
-					return
-				}
-			}
-			if err != nil && ctx.Err() == nil {
-				log.Printf("Mac online delivery: %v", err)
-			}
-			select {
-			case <-ctx.Done():
-				return
-			case <-time.After(2 * time.Second):
-			}
-		}
 	}
 	config.RelayFailure = func(phase string, err error) {
 		log.Printf("device relay retry: phase=%s error=%v", phase, err)

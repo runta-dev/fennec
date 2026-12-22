@@ -9,7 +9,7 @@ import (
 )
 
 // Cloud sync choice for Mac-to-cloud credential copy. FEN-902: the cloud
-// computer's agents and owner agent depend on the Mac's sign-ins even when
+// computer's agents depend on the Mac's sign-ins even when
 // the Mac has no Magpie, so unset means upload; only opted_out (signing the
 // agent out on the cloud computer) keeps the Mac's credentials there.
 const (

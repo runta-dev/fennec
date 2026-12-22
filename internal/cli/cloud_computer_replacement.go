@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fennec/internal/cloudstate"
@@ -13,13 +14,12 @@ import (
 )
 
 type failedComputerReplacement struct {
-	Runtime    runta.Runtime `json:"runtime"`
-	Shape      runta.Shape   `json:"shape"`
-	BoardScope string        `json:"board_scope"`
+	Runtime runta.Runtime `json:"runtime"`
+	Shape   runta.Shape   `json:"shape"`
 }
 
 func (c runtaComputer) replacementPath(owner string) string {
-	return filepath.Join(c.home, ".config", "fennec", "cloud-replacements", boardNamespace(c.client.Endpoint, owner, "pending")+".json")
+	return filepath.Join(c.home, ".config", "fennec", "cloud-replacements", fmt.Sprintf("%x", sha256.Sum256([]byte(c.client.Endpoint+"\x00"+owner+"\x00pending")))+".json")
 }
 
 func (c runtaComputer) pendingReplacement(owner string) (failedComputerReplacement, error) {
@@ -34,20 +34,10 @@ func (c runtaComputer) pendingReplacement(owner string) (failedComputerReplaceme
 	if err := json.Unmarshal(data, &pending); err != nil {
 		return pending, err
 	}
-	if pending.Runtime.Owner != owner || pending.Runtime.ID == "" || !runta.IsFennecRuntime(pending.Runtime) || !boardScopeID.MatchString(pending.BoardScope) {
+	if pending.Runtime.Owner != owner || pending.Runtime.ID == "" || !runta.IsFennecRuntime(pending.Runtime) {
 		return failedComputerReplacement{}, fmt.Errorf("invalid cloud replacement identity")
 	}
 	return pending, nil
-}
-
-func replacementBoardScope(home, endpoint, owner, runtimeID string) string {
-	scope := boardNamespace(endpoint, owner, runtimeID)
-	var saved string
-	data, err := os.ReadFile(filepath.Join(home, ".config", "fennec", "cloud-replacements", scope+".json"))
-	if err == nil && json.Unmarshal(data, &saved) == nil && boardScopeID.MatchString(saved) && saved != "local" {
-		return saved
-	}
-	return scope
 }
 
 func (c runtaComputer) replaceFailedComputer(ctx context.Context, client *runta.Client, previous runta.Runtime, progress func(string, string, string)) (runta.Runtime, error) {
@@ -60,9 +50,8 @@ func (c runtaComputer) replaceFailedComputer(ctx context.Context, client *runta.
 			return runta.Runtime{}, fmt.Errorf("cloud computer has not failed creation")
 		}
 		pending = failedComputerReplacement{
-			Runtime:    runta.Runtime{ID: previous.ID, Owner: previous.Owner, Name: previous.Name, Revision: previous.Revision, Environment: map[string]string{"FENNEC_PURPOSE": previous.Environment["FENNEC_PURPOSE"]}},
-			Shape:      client.CurrentPlanShape(ctx),
-			BoardScope: replacementBoardScope(c.home, client.Endpoint, previous.Owner, previous.ID),
+			Runtime: runta.Runtime{ID: previous.ID, Owner: previous.Owner, Name: previous.Name, Revision: previous.Revision, Environment: map[string]string{"FENNEC_PURPOSE": previous.Environment["FENNEC_PURPOSE"]}},
+			Shape:   client.CurrentPlanShape(ctx),
 		}
 		if err := writePublicJSON(c.replacementPath(previous.Owner), pending); err != nil {
 			return runta.Runtime{}, err
@@ -104,10 +93,6 @@ func (c runtaComputer) replaceFailedComputer(ctx context.Context, client *runta.
 	}
 	if next.ID == previous.ID {
 		return runta.Runtime{}, fmt.Errorf("replacement returned the deleted cloud computer")
-	}
-	scope := boardNamespace(client.Endpoint, previous.Owner, next.ID)
-	if err := writePublicJSON(filepath.Join(c.home, ".config", "fennec", "cloud-replacements", scope+".json"), pending.BoardScope); err != nil {
-		return runta.Runtime{}, err
 	}
 	if preferences, ok := cloudtarget.ReadTakeoverPreferences(c.TakeoverPreferencesPath(), previous.ID); ok {
 		preferences.RuntimeID = next.ID

@@ -78,7 +78,7 @@ func cloudCommand(ctx context.Context, client cloudCaller, args []string, input 
 		return json.NewEncoder(output).Encode(result)
 	}
 	if args[0] != "delete" || (len(args) != 2 && len(args) != 4) {
-		return fmt.Errorf("usage: fen cloud status | delete <runtime-id> [--confirm-runtime <runtime-id>] | create | byoc ... | export [--no-sessions] [--output <file>] | import <file> | inspect <file>")
+		return fmt.Errorf("usage: fen cloud status | delete <runtime-id> [--confirm-runtime <runtime-id>] | create | byoc ... | export [--output <file>] | import <file> | inspect <file>")
 	}
 	id := args[1]
 	confirmed := ""

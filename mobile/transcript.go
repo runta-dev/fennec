@@ -34,7 +34,7 @@ func (s *Sessions) read(command string) ([]byte, error) {
 }
 
 // readBulk runs a large read on its own SSH channel rather than the paced
-// resident stream (like board.go's requestList), so long initial transcripts
+// resident stream, so long initial transcripts
 // transfer at full link speed without truncating history.
 func (s *Sessions) readBulk(command string) ([]byte, error) {
 	output, _, err := s.runReadOn(func(string) (string, error) { return command, nil }, true)

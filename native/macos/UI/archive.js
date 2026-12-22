@@ -1,4 +1,4 @@
-// Settings › Cloud computer: export the cloud computer's projects and sessions to
+// Settings › Cloud computer: export the cloud computer's sessions to
 // a file, and import such a file (THI-188; the work itself is THI-165's
 // cloud.archive.* daemon methods). Swift owns the file panels and the control
 // calls; this file draws the dialog and polls the job while it runs.
@@ -24,7 +24,6 @@
     while (value >= 1000 && unit < units.length - 1) { value /= 1000; unit++; }
     return (unit === 0 || value >= 100 ? Math.round(value) : value.toFixed(1)) + ' ' + units[unit];
   };
-  const contents = counts => tr('[[i18n:ui.archive_projects_detail]]', { projects: counts.projects || 0, requests: counts.requests || 0, knowledge: counts.knowledge || 0 });
 
   let state = { mode: '', phase: '' };
   let poll = null;
@@ -78,40 +77,29 @@
     }
     if (phase === 'ready') {
       const list = el('div', 'archive-items card');
-      const projects = el('div', 'archive-item');
-      const projectsText = el('div', 'archive-item-text');
-      projectsText.append(el('span', 'archive-item-title', translate('[[i18n:ui.archive_projects]]')));
-      if (plan) projectsText.append(el('span', 'archive-item-detail', contents(plan.projects.counts)));
-      projects.append(projectsText);
-      if (plan) projects.append(el('span', 'archive-size', size(plan.projects.counts.bytes)));
-      const sessions = el('label', 'archive-item');
-      const check = el('input');
-      check.type = 'checkbox';
-      check.checked = state.sessions;
-      check.onchange = () => { state.sessions = check.checked; render(); };
+      const sessions = el('div', 'archive-item');
       const sessionsText = el('div', 'archive-item-text');
       sessionsText.append(el('span', 'archive-item-title', translate('[[i18n:ui.archive_include_sessions]]')));
       if (plan) sessionsText.append(el('span', 'archive-item-detail', tr('[[i18n:ui.archive_sessions_detail]]', { sessions: plan.all.counts.sessions || 0 })));
-      sessions.append(check, sessionsText);
-      if (plan) sessions.append(el('span', 'archive-size', size(plan.all.counts.bytes - plan.projects.counts.bytes)));
-      list.append(projects, sessions);
+      sessions.append(sessionsText);
+      if (plan) sessions.append(el('span', 'archive-size', size(plan.all.counts.bytes)));
+      list.append(sessions);
       body.append(list);
       body.append(el('p', 'archive-total', plan
-        ? tr('[[i18n:ui.archive_size]]', { size: size(state.sessions ? plan.all.counts.bytes : plan.projects.counts.bytes) })
+        ? tr('[[i18n:ui.archive_size]]', { size: size(plan.all.counts.bytes) })
         : translate('[[i18n:ui.archive_plan_unavailable]]')));
       body.append(el('p', 'archive-note', translate('[[i18n:ui.archive_not_included]]')));
       body.append(el('p', 'archive-note archive-warning', translate('[[i18n:ui.archive_keep_safe]]')));
       actions.append(button(translate('[[i18n:ui.archive_cancel]]'), () => dialog.close()),
         button(translate('[[i18n:ui.archive_export_button]]'), () => {
           state.phase = 'running'; state.job = null; render();
-          send('archive-export:' + (state.sessions ? 'sessions' : 'projects'));
+          send('archive-export:sessions');
         }, true));
       return;
     }
     if (phase === 'running') {
       const done = job?.bytes || 0, total = job?.total || 0;
       body.append(el('p', 'archive-note', total ? tr('[[i18n:ui.archive_exporting]]', { done: size(done), total: '~' + size(total) }) : translate('[[i18n:ui.archive_preparing]]')), progressBar(done, total));
-      if (job?.manifest) body.append(el('p', 'archive-detail', contents(job.manifest.counts) + (job.manifest.sessions ? ' · ' + tr('[[i18n:ui.archive_sessions_detail]]', { sessions: job.manifest.counts.sessions || 0 }) : '')));
       actions.append(button(translate('[[i18n:ui.archive_cancel]]'), () => send('archive-cancel')));
       return;
     }
@@ -142,15 +130,11 @@
       body.append(el('p', 'archive-file', state.name || ''));
       body.append(el('p', 'archive-note', tr('[[i18n:ui.archive_from]]', { source, time })));
       const list = el('div', 'archive-items card');
-      const projects = el('div', 'archive-item');
-      const projectsText = el('div', 'archive-item-text');
-      projectsText.append(el('span', 'archive-item-title', translate('[[i18n:ui.archive_projects]]')), el('span', 'archive-item-detail', contents(manifest.counts)));
-      projects.append(projectsText);
       const sessions = el('div', 'archive-item');
       const sessionsText = el('div', 'archive-item-text');
       sessionsText.append(el('span', 'archive-item-title', manifest.sessions ? tr('[[i18n:ui.archive_sessions_detail]]', { sessions: manifest.counts.sessions || 0 }) : translate('[[i18n:ui.archive_no_sessions]]')));
       sessions.append(sessionsText);
-      list.append(projects, sessions);
+      list.append(sessions);
       body.append(list, el('p', 'archive-note', translate('[[i18n:ui.archive_merge_note]]')));
       actions.append(button(translate('[[i18n:ui.archive_choose_file]]'), () => send('archive-choose')),
         button(translate('[[i18n:ui.archive_import_button]]'), () => {
@@ -171,11 +155,7 @@
       const result = job?.result || {};
       body.append(el('p', 'archive-success', translate('[[i18n:ui.archive_import_done]]')));
       const list = el('ul', 'archive-results');
-      list.append(el('li', '', tr('[[i18n:ui.archive_result_requests]]', { n: result.requests_added || 0 })));
-      if (result.requests_existing) list.append(el('li', '', tr('[[i18n:ui.archive_result_existing]]', { n: result.requests_existing })));
       list.append(el('li', '', tr('[[i18n:ui.archive_result_sessions]]', { n: result.sessions_restored || 0 })));
-      const conflicts = result.knowledge_conflicts || [];
-      if (conflicts.length) list.append(el('li', '', tr('[[i18n:ui.archive_result_conflicts]]', { n: conflicts.length })));
       body.append(list);
     }
     if (phase === 'cancelled') body.append(el('p', 'archive-note', translate('[[i18n:ui.archive_cancelled]]')));
@@ -186,7 +166,7 @@
 
   function open(mode) {
     stopPolling();
-    state = { mode, phase: 'opening', sessions: true };
+    state = { mode, phase: 'opening' };
     render();
     if (!dialog.open) dialog.showModal();
     // A job started earlier (or from the command line) shows its progress.
@@ -236,8 +216,7 @@
   };
   window.renderArchivePlan = plan => {
     if (state.mode !== 'export' || state.phase !== 'planning') return;
-    const projects = plan && plan.projects;
-    state.plan = plan && plan.all && projects ? { all: plan.all, projects } : null;
+    state.plan = plan?.all ? plan : null;
     state.phase = 'ready';
     render();
   };

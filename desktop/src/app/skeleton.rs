@@ -1,29 +1,3 @@
-//! FEN-398: what a list or page shows until its first read comes in: gray
-//! bars where its rows will be, in the rows' own geometry (same heights,
-//! paddings, icon circles), breathing. One component for all of them: the
-//! Sessions list beside the channel and the session modal's Overview (it
-//! started on FEN-215's Knowledge page, since removed by FEN-916).
-//!
-//! Rules (FEN-215's): only before the first read, so a refresh keeps what is
-//! shown and never flashes back to bars. FEN-764: a first read that fails
-//! keeps the bars while it is tried again (a restart's reconnect, a blip);
-//! only one that has kept failing for `FAILED_AFTER` gives way to
-//! `failed()`, a faint icon and one quiet line, never bars forever.
-//!
-//! Frame cost (FEN-392): the bars are laid out once, like any element. The
-//! breathing is a veil of the surface colour painted over them with a
-//! changing alpha (bars at opacity o over the surface = the surface at
-//! 1 - o over the bars). Inside a cached pane the motion layer paints the
-//! veil into a slot (`motion_layer::veil`), so the pane is replayed, not
-//! built again; elsewhere (modals) the veil paints in place. The
-//! next frame comes from the motion layer's 30 fps timer (FEN-392's
-//! `next_frame`), asked for again by each veil painted, not from
-//! `request_animation_frame` (120 Hz), and it notifies only the layer. So
-//! when the data arrives no veil is painted and the frames stop; an
-//! inactive, hidden, minimized or covered window asks for none (gpui draws
-//! no frames for it), and the pulse goes on with the next frame drawn.
-//! Reduce motion: the bars stand still at mid opacity, no frames. The bench
-//! line (FEN-368) counts veils painted per second as `n_skeleton`.
 use super::*;
 use gpui::{fill, Hsla};
 
@@ -106,7 +80,6 @@ pub(crate) fn reveal(
     bars: impl Fn() -> AnyElement + 'static,
 ) -> super::swap::Swap {
     let id = id.into();
-    crate::interaction::reveal(&id, content.is_some());
     let (value, steady) = match content {
         Some(content) => ("content", content),
         None if load_failed => ("failed", failed()),
@@ -222,102 +195,5 @@ pub(crate) fn failed() -> AnyElement {
         .gap(px(10.0))
         .child(ui::icon("cloud-off", 20.0, c("f_muted").opacity(0.6)))
         .child(div().text_size(px(12.5)).text_color(c("f_muted")).child(t("load_failed")))
-        .into_any_element()
-}
-
-/// Title widths, varied so the rows don't look like one row repeated.
-const WIDTHS: [f32; 7] = [0.74, 0.58, 0.82, 0.5, 0.66, 0.78, 0.6];
-
-/// The Sessions list beside the channel (`FennecWindow::project`): two
-/// groups under their labels, each row a card's title (with its status at
-/// the right), its one-line ask, and its key / agent icon / age line.
-pub(crate) fn sessions() -> Div {
-    // FEN-444: the card's shape: a status mark left of the title, the
-    // snippet, and one meta line: "FEN-n <agent>" left, the age at the right.
-    let card = |i: usize| {
-        h_flex()
-            .w_full()
-            .items_start()
-            .px(px(11.0))
-            .py(px(7.0))
-            .gap(px(8.0))
-            .child(h_flex().flex_none().w(px(16.0)).h(px(20.0)).justify_center().child(dot(12.0)))
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .gap(px(2.0))
-                    .child(h_flex().h(px(20.0)).child(line(13.5, relative(WIDTHS[i % WIDTHS.len()]))))
-                    .child(line(12.0, relative(0.88)))
-                    .child(
-                        h_flex()
-                            .h(px(19.0))
-                            .gap(px(8.0))
-                            .child(line(11.5, px(46.0)))
-                            .child(dot(13.0))
-                            .child(div().flex_1())
-                            .child(line(11.5, px(22.0))),
-                    ),
-            )
-    };
-    let group = |first: usize, count: usize| {
-        v_flex()
-            .child(div().px(px(14.0)).pt(px(if first == 0 { 0.0 } else { SIDE_LIST_TOP })).pb(px(7.0)).child(line(12.0, px(64.0))))
-            .child(v_flex().w_full().p(px(4.0)).children((0..count).flat_map(move |i| {
-                let rule = (i + 1 < count).then(|| div().mx(px(11.0)).h(px(ui::HAIRLINE)).bg(c("f_sep")));
-                std::iter::once(card(first + i).into_any_element()).chain(rule.map(IntoElement::into_any_element))
-            })))
-    };
-    v_flex().w_full().child(group(0, 2)).child(group(2, 3))
-}
-
-/// A labelled block of text: the label, then `lines` lines of `font` px
-/// text (the last one shorter).
-pub(crate) fn section(font: f32, lines: usize, seed: usize) -> Div {
-    v_flex().gap(px(6.0)).child(line(12.0, px(72.0))).child(v_flex().children((0..lines).map(move |i| {
-        let w = if i + 1 == lines { 0.46 } else { 0.86 + 0.12 * ((i + seed) % 2) as f32 };
-        line(font, relative(w))
-    })))
-}
-
-/// The session modal's Overview (FEN-440): the thread as a conversation,
-/// a caption line over each bubble, the person's on the right and the
-/// agent's on the left, in the bubbles' own paddings and radii.
-pub(crate) fn session_conversation() -> AnyElement {
-    let message = |agent: bool, lines: usize, width: f32, seed: usize| {
-        let text = v_flex().children((0..lines).map(move |i| {
-            let w = if i + 1 == lines { 0.5 } else { 0.9 + 0.1 * ((i + seed) % 2) as f32 };
-            line(13.5, relative(w))
-        }));
-        h_flex()
-            .w_full()
-            .pt(px(10.0))
-            .when(!agent, |d| d.justify_end())
-            .child(
-                v_flex()
-                    .w(relative(width))
-                    .gap(px(4.0))
-                    .when(agent, |d| d.items_start())
-                    .when(!agent, |d| d.items_end())
-                    .child(line(11.5, px(110.0)))
-                    .child(
-                        div()
-                            .w_full()
-                            .px(px(14.0))
-                            .py(px(9.0))
-                            .rounded(px(if agent { 16.0 } else { 18.0 }))
-                            .bg(c("f_text").opacity(0.05))
-                            .child(text),
-                    ),
-            )
-    };
-    v_flex()
-        .w_full()
-        .px(px(22.0))
-        .pt(px(10.0))
-        .child(message(false, 2, 0.42, 0))
-        .child(message(true, 4, 0.7, 1))
-        .child(message(false, 1, 0.3, 0))
-        .child(message(true, 3, 0.62, 0))
         .into_any_element()
 }

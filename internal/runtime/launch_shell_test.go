@@ -29,7 +29,6 @@ func TestLaunchStartsALoginShellSession(t *testing.T) {
 	}
 	for _, bad := range []LocalLaunch{
 		{ID: "quiet-pond", Agent: ShellAgent, Device: "1234abcd", Arguments: []string{"-c", "x"}},
-		{ID: "quiet-pond", Agent: ShellAgent, Device: "1234abcd", Prompt: "hi"},
 		{ID: "quiet-pond", Agent: "bash", Device: "1234abcd"},
 	} {
 		if bad.Validate() == nil {

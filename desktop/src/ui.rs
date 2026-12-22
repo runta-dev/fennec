@@ -31,39 +31,12 @@ pub trait Hairline: Styled + Sized {
 
 impl<T: Styled> Hairline for T {}
 
-/// Keep rich-text surfaces in sync with Fennec's palette on every render.
-pub fn markdown_style() -> gpui_base::text::TextViewStyle {
-    let mut code_block = StyleRefinement::default()
-        .rounded(px(12.0))
-        .border_0();
-    code_block.overflow.x = Some(Overflow::Scroll);
-    gpui_base::text::TextViewStyle::default()
-        .with_dark(crate::settings::get().dark)
-        .with_foreground(c("f_text"))
-        .with_muted_foreground(c("f_muted"))
-        .with_link(c("f_text"))
-        .with_border(c("f_line"))
-        .with_selection(c("f_text").opacity(0.2))
-        .with_code_background(c("f_line"))
-        .with_code_block(code_block)
-        // A table body otherwise fills with gpui-kit's theme `surface`, which
-        // Fennec never sets, so it stayed white in dark mode (THI-129). Let it
-        // sit on whatever the text is drawn on, like paragraphs do.
-        .with_table(StyleRefinement::default().bg(gpui::transparent_black()))
-        .with_inline_code(HighlightStyle {
-            color: Some(c("f_text")),
-            background_color: Some(c("f_line")),
-            ..Default::default()
-        })
-}
-
 pub struct Assets;
 
 pub(crate) const FILES: &[(&str, &[u8])] = &[
     ("icons/media-play.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M7 4.5a1 1 0 0 1 1.5-.86l13 7.5a1 1 0 0 1 0 1.72l-13 7.5A1 1 0 0 1 7 19.5Z" fill="#000"/></svg>"##),
     ("icons/media-pause.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="#000"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>"##),
     ("icons/archive-footer.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><g transform="scale(.6667)" stroke-width="2.25"><rect x="3" y="3" width="18" height="4" rx="1"/><path d="M5 7v13a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V7M10 12h4"/></g></svg>"##),
-    ("icons/archive.svg", include_bytes!("../assets/icons/archive.svg")),
     ("icons/context-rename.svg", include_bytes!("../assets/icons/context-rename.svg")),
     ("icons/key-return.svg", include_bytes!("../assets/icons/key-return.svg")),
     ("icons/key-shift.svg", include_bytes!("../assets/icons/key-shift.svg")),
@@ -237,10 +210,6 @@ pub(crate) const FILES: &[(&str, &[u8])] = &[
     ("icons/sort.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3v10M2.5 10.5 5 13l2.5-2.5M11 13V3M8.5 5.5 11 3l2.5 2.5"/></svg>"##),
     ("icons/term.svg", include_bytes!("../assets/icons/terminal.svg")),
     ("fennec.svg", include_bytes!("../assets/fennec.svg")),
-    // The starter project's fox (FEN-474), the line glyph fennec-project.svg
-    // drawn by `fen thread icon` in orange, light and dark.
-    ("fennec-project.png", include_bytes!("../assets/fennec-project.png")),
-    ("fennec-project-dark.png", include_bytes!("../assets/fennec-project-dark.png")),
     ("agents/antigravity.png", include_bytes!("../assets/agents/antigravity.png")),
     ("agents/claudecode.png", include_bytes!("../assets/agents/claudecode.png")),
     ("agents/codex.png", include_bytes!("../assets/agents/codex.png")),
@@ -276,50 +245,11 @@ pub(crate) const FILES: &[(&str, &[u8])] = &[
     ("icons/chevron-centered.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m4.5 6.25 3.5 3.5 3.5-3.5"/></svg>"##),
     ("icons/file.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><g transform="scale(.6667)" stroke-width="2.25"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/></g></svg>"##),
     ("icons/file-text.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><g transform="scale(.6667)" stroke-width="2.25"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></g></svg>"##),
-    // FEN-537: flat vector file-format thumbnail layers (32×38 grid, no shadows).
-    ("icons/file-thumb-base.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 38"><rect x="0.5" y="0.5" width="31" height="37" rx="5.5" fill="#000"/></svg>"##),
-    ("icons/file-thumb-band.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 38"><path fill="#000" d="M0.5 27H31.5V32A5.5 5.5 0 0 1 26 37.5H6A5.5 5.5 0 0 1 0.5 32Z"/></svg>"##),
-    ("icons/file-thumb-border.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 38"><rect x="0.5" y="0.5" width="31" height="37" rx="5.5" fill="none" stroke="#000" stroke-width="1"/></svg>"##),
-    ("icons/file-thumb-doc.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 38" fill="#000"><rect x="5" y="6.5" width="22" height="3.2" rx="1.6"/><rect x="5" y="12.5" width="22" height="3.2" rx="1.6"/><rect x="5" y="18.5" width="13" height="3.2" rx="1.6"/></svg>"##),
-    ("icons/file-thumb-pdf.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 38" fill="none" stroke="#000" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5.5h8.5L23 11v11.5a1.5 1.5 0 0 1-1.5 1.5h-12A1.5 1.5 0 0 1 8 22.5v-15.5A1.5 1.5 0 0 1 9 5.5Z"/><path d="M17.5 5.5V11H23"/><path d="M11.5 15.5h9M11.5 19.5h6"/></svg>"##),
-    ("icons/file-thumb-sheet.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 38" fill="#000"><rect x="5" y="6.5" width="9.5" height="3.8" rx="1.2"/><rect x="17.5" y="6.5" width="9.5" height="3.8" rx="1.2"/><rect x="5" y="12.5" width="9.5" height="3.8" rx="1.2"/><rect x="17.5" y="12.5" width="9.5" height="3.8" rx="1.2"/><rect x="5" y="18.5" width="9.5" height="3.8" rx="1.2"/><rect x="17.5" y="18.5" width="9.5" height="3.8" rx="1.2"/></svg>"##),
-    ("icons/file-thumb-slide.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 38" fill="none" stroke="#000" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5.5" y="6.5" width="21" height="14.5" rx="2"/><path d="M11 17v-3.5M16 17v-6M21 17v-4.5"/></svg>"##),
-    ("icons/file-thumb-archive.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 38" fill="#000"><rect x="13" y="5.5" width="3" height="2.4" rx="0.8"/><rect x="16" y="8.5" width="3" height="2.4" rx="0.8"/><rect x="13" y="11.5" width="3" height="2.4" rx="0.8"/><rect x="16" y="14.5" width="3" height="2.4" rx="0.8"/><rect x="12.5" y="18" width="7" height="5" rx="1.6"/></svg>"##),
-    ("icons/file-thumb-audio.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 38" fill="#000"><rect x="6" y="12" width="2.6" height="5" rx="1.3"/><rect x="10.4" y="8.5" width="2.6" height="12" rx="1.3"/><rect x="14.7" y="6" width="2.6" height="17" rx="1.3"/><rect x="19" y="9.5" width="2.6" height="10" rx="1.3"/><rect x="23.4" y="11.5" width="2.6" height="6" rx="1.3"/></svg>"##),
-    ("icons/file-thumb-video.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 38" fill="#000"><path d="M11.5 8.8c0-1.3 1.4-2.1 2.5-1.4l9.2 5.7c1.1.7 1.1 2.2 0 2.9L14 21.7c-1.1.7-2.5-.1-2.5-1.4V8.8Z"/></svg>"##),
-    ("icons/file-thumb-code.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 38" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 10.5 6.5 14.5 11 18.5M21 10.5l4.5 4-4.5 4M17.5 8.5l-3 12"/></svg>"##),
-    ("icons/file-thumb-other.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 38" fill="#000"><rect x="6" y="9.5" width="20" height="3" rx="1.5"/><rect x="6" y="15.5" width="14" height="3" rx="1.5"/></svg>"##),
-    // FEN-445: watcher icons, on a 24 grid with the stroke the owner
-    // agent's drawings get (1.85 = 1.23 px at 16 px, Grok Bot's Routines
-    // icons) and their proportions: a round icon is a circle r 10.5, a
-    // square one 19 wide (a square looks bigger than a circle of the same
-    // width), so both built-ins weigh the same. Board patrol is a board
-    // with two columns; watcher review a cycle around a check; the
-    // default, for a watcher with no (or a refused) drawing, an eye.
-    ("icons/watcher-board-patrol.svg", include_bytes!("../assets/icons/watcher-board-patrol.svg")),
-    ("icons/watcher-review.svg", include_bytes!("../assets/icons/watcher-review.svg")),
-    ("icons/routine-progress.svg", include_bytes!("../assets/icons/routine-progress.svg")),
-    ("icons/routine-recovery.svg", include_bytes!("../assets/icons/routine-recovery.svg")),
-    ("icons/routine-upkeep.svg", include_bytes!("../assets/icons/routine-upkeep.svg")),
-    ("icons/watcher-default.svg", include_bytes!("../assets/icons/watcher-default.svg")),
-    // FEN-444: Sessions cards' status slot (Linear-style marks, 16-unit box,
-    // drawn at 12 px like the activity spinner). One mark per state, no
-    // ornament: In review a ring with a check, Needs you a ring with a dot,
-    // Failed a ring with a cross, Done a disc with the check cut out,
-    // Unknown a dashed ring, Stalled the spinner's arc standing still.
-    ("icons/status-review.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#000" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="6.6"/><path d="m5.3 8.2 1.8 1.8 3.6-3.7"/></svg>"##),
     ("icons/status-you.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.6" fill="none" stroke="#000" stroke-width="1.7"/><circle cx="8" cy="8" r="2.9" fill="#000"/></svg>"##),
-    ("icons/status-failed.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#000" stroke-width="1.7" stroke-linecap="round"><circle cx="8" cy="8" r="6.6"/><path d="m5.9 5.9 4.2 4.2m0-4.2-4.2 4.2"/></svg>"##),
-    ("icons/status-done.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><defs><mask id="m"><rect width="16" height="16" fill="#fff"/><path d="m5.2 8.2 1.9 1.9 3.7-3.8" fill="none" stroke="#000" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></mask></defs><circle cx="8" cy="8" r="7.4" fill="#000" mask="url(#m)"/></svg>"##),
-    ("icons/status-unknown.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#000" stroke-width="1.7" stroke-dasharray="2.6 2.6"><circle cx="8" cy="8" r="6.6"/></svg>"##),
-    ("icons/status-stalled.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="3.2" stroke-linecap="round"><circle cx="12" cy="12" r="9.4" stroke-opacity="0.24"/><path d="M12 2.6a9.4 9.4 0 0 1 9.4 9.4"/><path d="M9.6 9v6M14.4 9v6" stroke-width="2.6"/></svg>"##),
 ];
 
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> anyhow::Result<Option<Cow<'static, [u8]>>> {
-        if let Some(key) = path.strip_prefix(DRAWN_PREFIX) {
-            return Ok(drawn().lock().ok().and_then(|m| m.get(key).map(|b| Cow::Owned(b.to_vec()))));
-        }
         Ok(FILES
             .iter()
             .find(|(p, _)| *p == path)
@@ -332,17 +262,6 @@ impl AssetSource for Assets {
             .map(|(p, _)| SharedString::from(*p))
             .collect())
     }
-}
-
-/// FEN-445: icons the owner agent drew for watchers, registered as assets
-/// under `drawn/<hash>.svg` the first time one is shown (the svg renderer
-/// caches by path, so a drawing is parsed once).
-const DRAWN_PREFIX: &str = "drawn/";
-
-fn drawn() -> &'static std::sync::Mutex<std::collections::HashMap<String, std::sync::Arc<[u8]>>> {
-    static DRAWN: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, std::sync::Arc<[u8]>>>> =
-        std::sync::OnceLock::new();
-    DRAWN.get_or_init(Default::default)
 }
 
 /// A 1.5 px line icon, tinted.
@@ -415,55 +334,6 @@ pub fn agent_icon(agent: &str, size: f32) -> AnyElement {
     }
 }
 
-/// A project's mark when it has no artwork (FEN-247): a flat circle in the
-/// project's color with its uppercase initial in bold white, the same shape
-/// and style as drawn project icons (FEN-380: flat, round like Grok Bot's
-/// avatars; no gradient, edge or shadow).
-/// A project without an icon yet: its initial on a pale tint of its colour,
-/// A project's initial in a vibrant solid circle, matching the high-contrast
-/// drawn icons (FEN-598 scheme A: saturated solid circle + bold white letter,
-/// readable on both dark and light sidebars).
-pub fn project_mark(name: &str, color: &str, size: f32) -> Div {
-    let hue = crate::settings::parse_hex(color).unwrap_or(c("orange"));
-    let (bg, ink) = mark_colors(hue);
-    let initial: String = name
-        .chars()
-        .find(|ch| ch.is_alphanumeric())
-        .map(|ch| ch.to_uppercase().collect())
-        .unwrap_or_default();
-    div()
-        .size(px(size))
-        .flex_none()
-        .rounded_full()
-        .bg(bg)
-        .text_color(ink)
-        .text_size(px((size * 0.46).round()))
-        .font_weight(FontWeight::BOLD)
-        .flex()
-        .items_center()
-        .justify_center()
-        .child(initial)
-}
-
-/// The vibrant solid circle and pure white letter colour of `project_mark`,
-/// harmonised with `projectIconColors` in internal/board/project_icon.go (FEN-598).
-fn mark_colors(hue: Hsla) -> (Hsla, Hsla) {
-    let s = if hue.s < 0.08 { 0.16 } else { hue.s.clamp(0.68, 0.88) };
-    // Keep lightness in a vivid mid-range so white text and both dark (#0e0e0e)
-    // and light (#f2f2f5) sidebars stay clearly separated.
-    let l = if hue.h > 0.10 && hue.h < 0.22 { 0.44 } else { 0.48 };
-    (hsla(hue.h, s, l, 1.0), hsla(0.0, 0.0, 1.0, 1.0))
-}
-
-/// The starter project's fox for the current appearance (FEN-474).
-pub fn fennec_project_asset() -> &'static str {
-    if crate::settings::get().dark {
-        "fennec-project-dark.png"
-    } else {
-        "fennec-project.png"
-    }
-}
-
 /// The orange-yellow activity spinner (`programs/activity-spinner.svg`, 12 px,
 /// theme `working`, one turn per 900 ms) from 73fdb66 / THI-111, shared by
 /// the sessions list and Running Sessions cards (FEN-352). With Reduce motion
@@ -490,221 +360,11 @@ pub fn activity_spinner(id: impl Into<ElementId>) -> AnyElement {
     .into_any_element()
 }
 
-/// FEN-1175: one shimmer cycle: the glint crosses the text in the first
-/// `SHIMMER_SWEEP` of it, then the text rests.
-const SHIMMER_MS: u64 = 2400;
-const SHIMMER_SWEEP: f32 = 0.7;
-/// Characters on each side of the glint's centre that it lights.
-const SHIMMER_HALF: f32 = 6.0;
-/// How far toward `glint` the brightest character goes: soft, not a flash.
-const SHIMMER_PEAK: f32 = 0.75;
-
-/// FEN-1175: a status line ("Claude Code is working") whose own text carries
-/// a soft highlight sweeping left to right, from `base` toward `glint`.
-/// Still text under Reduce Motion.
-pub fn shimmer_text(id: impl Into<ElementId>, text: SharedString, base: Hsla, glint: Hsla) -> AnyElement {
-    if reduce_motion() {
-        return div().text_color(base).child(text).into_any_element();
-    }
-    div()
-        .text_color(base)
-        .with_animation(
-            id,
-            Animation::new(std::time::Duration::from_millis(SHIMMER_MS)).repeat(),
-            move |d, t| d.child(StyledText::new(text.clone()).with_highlights(shimmer_runs(&text, t, base, glint))),
-        )
-        .into_any_element()
-}
-
-/// Each character's color at cycle progress `t` (0..1): a cosine bump
-/// `SHIMMER_HALF` characters wide on each side, gone between sweeps.
-pub(crate) fn shimmer_runs(text: &str, t: f32, base: Hsla, glint: Hsla) -> Vec<(std::ops::Range<usize>, HighlightStyle)> {
-    let n = text.chars().count() as f32;
-    let center = -SHIMMER_HALF + (n + 2.0 * SHIMMER_HALF) * (t / SHIMMER_SWEEP);
-    let mix = |a: f32, b: f32, k: f32| a + (b - a) * k;
-    text.char_indices()
-        .enumerate()
-        .map(|(k, (i, ch))| {
-            let d = ((k as f32 - center).abs() / SHIMMER_HALF).min(1.0);
-            let w = SHIMMER_PEAK * 0.5 * (1.0 + (std::f32::consts::PI * d).cos());
-            let color = Hsla {
-                h: if base.s < 0.01 { glint.h } else { base.h },
-                s: mix(base.s, glint.s, w),
-                l: mix(base.l, glint.l, w),
-                a: mix(base.a, glint.a, w),
-            };
-            (i..i + ch.len_utf8(), HighlightStyle { color: Some(color), ..Default::default() })
-        })
-        .collect()
-}
-
 /// Where every activity spinner is in its 900 ms turn, from one shared clock.
 pub(crate) fn spinner_phase() -> f32 {
     static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
     let elapsed = START.get_or_init(std::time::Instant::now).elapsed().as_millis();
     (elapsed % 900) as f32 / 900.0
-}
-
-/// FEN-444 / FEN-938: what a Sessions card's status slot shows. A running
-/// thread whose agent stopped without reporting back sits in Needs you with
-/// `failure_code == "stalled"`; it gets its own still mark, not Needs you's dot.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum CardState {
-    Running,
-    Stalled,
-    NeedsYou,
-    Review,
-    Failed,
-    Done,
-    Unknown,
-}
-
-impl CardState {
-    pub fn of(status: &str, failure_code: &str) -> Self {
-        match status {
-            "review" => Self::Review,
-            "failed" => Self::Failed,
-            "resolved" => Self::Done,
-            "unknown" | "input_unknown" => Self::Unknown,
-            "stalled" => Self::Stalled,
-            "needs_you" | "you" if failure_code == "stalled" => Self::Stalled,
-            "needs_you" | "you" => Self::NeedsYou,
-            _ => Self::Running,
-        }
-    }
-
-    /// A stable name, for `Swap` to see the slot change.
-    pub fn key(self) -> &'static str {
-        match self {
-            Self::Running => "running",
-            Self::Stalled => "stalled",
-            Self::NeedsYou => "you",
-            Self::Review => "review",
-            Self::Failed => "failed",
-            Self::Done => "done",
-            Self::Unknown => "unknown",
-        }
-    }
-
-    pub fn from_key(key: &str) -> Self {
-        match key {
-            "stalled" => Self::Stalled,
-            "you" => Self::NeedsYou,
-            "review" => Self::Review,
-            "failed" => Self::Failed,
-            "done" => Self::Done,
-            "unknown" => Self::Unknown,
-            _ => Self::Running,
-        }
-    }
-}
-
-/// FEN-444: the still mark for a card state (Running is the spinner, drawn
-/// by the caller; here it is the spinner's glyph standing still, for a copy
-/// fading in or out). Same 12 px as the spinner.
-pub fn card_state_mark(state: CardState) -> Svg {
-    let (name, color) = match state {
-        CardState::Running => return svg()
-            .path("programs/activity-spinner.svg")
-            .size(px(SPINNER_SIZE))
-            .flex_none()
-            .text_color(c("working")),
-        CardState::Stalled => ("status-stalled", c("orange")),
-        CardState::NeedsYou => ("status-you", c("orange")),
-        CardState::Review => ("status-review", c("ok")),
-        CardState::Failed => ("status-failed", c("bug")),
-        CardState::Done => ("status-done", c("f_muted")),
-        CardState::Unknown => ("status-unknown", c("f_muted")),
-    };
-    icon(name, SPINNER_SIZE, color)
-}
-
-/// Request status pill: Needs you (tint), Running, Failed (red), Resolved.
-/// There is no Queued (FEN-332): a request runs from the moment it is filed,
-/// so anything else (an older board's "queued") shows as Running.
-pub fn status_pill(status: &str) -> Div {
-    let (label, fg, bg, border) = match status {
-        "failed" => (
-            crate::i18n::t("failed"),
-            c("bug"),
-            gpui::transparent_black(),
-            c("bug").opacity(0.6),
-        ),
-        "unknown" | "input_unknown" => (
-            crate::i18n::t("unknown"),
-            c("f_muted"),
-            gpui::transparent_black(),
-            c("f_field"),
-        ),
-        "needs_you" | "you" | "stalled" => (
-            crate::i18n::t("needs_you"),
-            c("accent_text"),
-            c("tint"),
-            c("orange").opacity(0.35),
-        ),
-        "review" => (
-            crate::i18n::t("review"),
-            c("accent_text"),
-            c("tint"),
-            c("orange").opacity(0.35),
-        ),
-        "resolved" => (
-            crate::i18n::t("resolved"),
-            c("f_muted"),
-            c("f_line"),
-            gpui::transparent_black(),
-        ),
-        _ => (
-            crate::i18n::t("working"),
-            c("ok"),
-            gpui::transparent_black(),
-            c("ok").opacity(0.45),
-        ),
-    };
-    div()
-        .flex_none()
-        .px(px(7.0))
-        .h(px(19.0))
-        .rounded(px(5.0))
-        .flex()
-        .items_center()
-        .text_size(px(11.0))
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(fg)
-        .bg(bg)
-        .border_1()
-        .border_color(border)
-        .child(label)
-}
-
-/// A project's icon, always a circle (FEN-380, like Grok Bot's avatars):
-/// the starter's fox, the uploaded or agent-drawn PNG, or `project_mark`.
-pub fn project_icon(project: &crate::board::Project, size: f32) -> AnyElement {
-    use base64::Engine;
-    let round = |image: Img| {
-        div()
-            .size(px(size))
-            .flex_none()
-            .rounded_full()
-            .overflow_hidden()
-            .child(image.size(px(size)).rounded_full().object_fit(ObjectFit::Cover))
-            .into_any_element()
-    };
-    if project.default_icon().is_some() {
-        return round(img(fennec_project_asset()));
-    }
-    // FEN-474: an agent-drawn icon has a dark version.
-    let icon = if crate::settings::get().dark && !project.icon_dark.is_empty() {
-        &project.icon_dark
-    } else {
-        &project.icon
-    };
-    if let Some(encoded) = icon.strip_prefix("data:image/png;base64,") {
-        if let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(encoded) {
-            return round(img(std::sync::Arc::new(Image::from_bytes(ImageFormat::Png, bytes))));
-        }
-    }
-    project_mark(&project.display_name(), &project.color, size).into_any_element()
 }
 
 /// Reference .side-row.sel: an outside hairline and a subtle lower shadow.
@@ -735,52 +395,6 @@ pub fn selection_ring() -> Vec<BoxShadow> {
         spread_radius: px(1.0),
         inset: false,
     }]
-}
-
-/// FEN-426: a chat bubble's corner radius, Grok Bot's
-/// `--sand-transcript-prose-bubble-radius` (18 px), for both sides. A
-/// one-line bubble (36 px tall) is a pill.
-pub const BUBBLE_RADIUS: f32 = 18.0;
-
-/// FEN-426: Grok Bot's transcript bubble surface (`sand-message`). The fill
-/// is `fill`, with a sheen that fades from white at the top to nothing at
-/// the bottom, and a 0.5 px edge inside it: a ring of the text color plus a
-/// white line along the top and the bottom. The edge is what makes Grok's
-/// corners look crisp: without it the arc is only a low-contrast fill
-/// against the page, and its antialiasing reads as blur. The corners stay
-/// circular arcs, as in Grok (plain CSS `border-radius`).
-///
-/// The edge is two absolutely placed overlays with 0.5 px borders, so it
-/// takes no layout space and costs no extra frames. Not inset box shadows:
-/// gpui snaps a shadow's hole outward to whole device pixels, so a 0.5 px
-/// inset edge vanishes on a 1x display; a quad border is antialiased, one
-/// device pixel on Retina and a half-strength line at 1x.
-///
-/// Grok Bot 1.4.0's theme tables (alpha of the text color, or of white):
-/// ring `border/quaternary-translucent` 4% dark / 6% light, the lines
-/// `specular/secondary` 3% / 16%, the sheen `specular/secondary` (agent) or
-/// `specular/quaternary` 1% / 6% (person).
-pub fn bubble_surface<E: Styled + ParentElement>(el: E, fill: Hsla, agent: bool) -> E {
-    let dark = crate::settings::get().dark;
-    let white = hsla(0.0, 0.0, 1.0, 1.0);
-    let line = white.opacity(if dark { 0.03 } else { 0.16 });
-    let sheen = match (agent, dark) {
-        (true, true) => 0.03,
-        (true, false) => 0.16,
-        (false, true) => 0.01,
-        (false, false) => 0.06,
-    };
-    let ring = c("f_text").opacity(if dark { 0.04 } else { 0.06 });
-    let edge = || div().absolute().top_0().left_0().right_0().bottom_0().rounded(px(BUBBLE_RADIUS));
-    el.relative()
-        .rounded(px(BUBBLE_RADIUS))
-        .bg(linear_gradient(
-            180.0,
-            linear_color_stop(over(fill, white.opacity(sheen)), 0.0),
-            linear_color_stop(fill, 1.0),
-        ))
-        .child(edge().border(px(HAIRLINE)).border_color(ring))
-        .child(edge().border_t(px(HAIRLINE)).border_b(px(HAIRLINE)).border_color(line))
 }
 
 /// `above` composited over `below`, both possibly translucent (CSS "over").
@@ -820,14 +434,8 @@ pub fn secondary_press() -> Hsla {
     c("f_card").blend(c("f_text").opacity(0.12))
 }
 
-/// FEN-677: where a keyboard stop sits in the window's Tab order. Text
-/// fields keep gpui's default 0, so from the message box Tab goes to the
-/// channel's buttons, the project pane (its tabs, then the Sessions cards),
-/// the sidebar's projects, its top row (search, New project), then
-/// Settings, and around again. A dialog's stops are cycled on their own
-/// (`keyboard::trap`).
+/// Tab visits inputs, terminal controls, session rows, search and settings.
 pub mod tab_tier {
-    pub const CHANNEL: isize = 1;
     pub const PANE: isize = 2;
     pub const RAIL: isize = 3;
     pub const RAIL_TOP: isize = 4;
@@ -989,53 +597,6 @@ mod over_tests {
     }
 }
 
-#[cfg(test)]
-mod card_state_tests {
-    use super::CardState;
-
-    #[test]
-    fn a_resource_wait_stays_running_and_only_a_real_failure_gets_the_cross() {
-        assert_eq!(CardState::of("working", ""), CardState::Running);
-        assert_eq!(CardState::of("failed", ""), CardState::Failed);
-    }
-
-    #[test]
-    fn a_stalled_thread_is_told_apart_from_one_asking_and_from_running() {
-        assert_eq!(CardState::of("working", ""), CardState::Running);
-        assert_eq!(CardState::of("queued", ""), CardState::Running, "status_pill's fallback");
-        assert_eq!(CardState::of("you", "stalled"), CardState::Stalled);
-        assert_eq!(CardState::of("you", "asking"), CardState::NeedsYou);
-        assert_eq!(CardState::of("you", ""), CardState::NeedsYou);
-        assert_eq!(CardState::of("review", ""), CardState::Review);
-        assert_eq!(CardState::of("failed", "other"), CardState::Failed);
-        assert_eq!(CardState::of("resolved", "stalled"), CardState::Done);
-        assert_eq!(CardState::of("input_unknown", ""), CardState::Unknown);
-    }
-
-    #[test]
-    fn markdown_code_blocks_are_rounded_borderless_and_horizontally_scrollable() {
-        let style = super::markdown_style();
-        let code_block = style.code_block();
-        assert_eq!(code_block.corner_radii.top_left, Some(gpui::px(12.0).into()));
-        assert_eq!(code_block.corner_radii.top_right, Some(gpui::px(12.0).into()));
-        assert_eq!(code_block.corner_radii.bottom_left, Some(gpui::px(12.0).into()));
-        assert_eq!(code_block.corner_radii.bottom_right, Some(gpui::px(12.0).into()));
-        assert_eq!(code_block.border_widths.top, Some(gpui::px(0.0).into()));
-        assert_eq!(code_block.border_widths.right, Some(gpui::px(0.0).into()));
-        assert_eq!(code_block.border_widths.bottom, Some(gpui::px(0.0).into()));
-        assert_eq!(code_block.border_widths.left, Some(gpui::px(0.0).into()));
-        assert_eq!(code_block.overflow.x, Some(gpui::Overflow::Scroll));
-    }
-
-    #[test]
-    fn keys_round_trip() {
-        use CardState::*;
-        for s in [Running, Stalled, NeedsYou, Review, Failed, Done, Unknown] {
-            assert_eq!(CardState::from_key(s.key()), s);
-        }
-    }
-}
-
 /// FEN-472 (#753): the menu bar's meter (Computers' CPU, Memory and Disk:
 /// `.runtime-disk-track` in native/macos/UI/panel.css), the same in both
 /// themes: a 1.4 pt track of orange at 14% (`#f38d2524`), 2 pt corners,
@@ -1052,33 +613,4 @@ pub fn meter(fraction: f32, fill: Hsla) -> Div {
         .overflow_hidden()
         .bg(fill.opacity(METER_TRACK_ALPHA))
         .child(div().h_full().w(relative(fraction.clamp(0.0, 1.0))).rounded(px(2.0)).bg(fill))
-}
-
-#[cfg(test)]
-mod shimmer_tests {
-    use super::{shimmer_runs, SHIMMER_PEAK};
-    use gpui::hsla;
-
-    fn lit(text: &str, t: f32) -> Vec<f32> {
-        let base = hsla(0.0, 0.0, 0.5, 1.0);
-        let glint = hsla(0.0, 0.0, 0.9, 1.0);
-        shimmer_runs(text, t, base, glint).into_iter().map(|(_, s)| s.color.unwrap().l).collect()
-    }
-
-    // FEN-1175: the glint moves left to right and rests between sweeps.
-    #[test]
-    fn the_glint_sweeps_left_to_right_then_rests() {
-        let text = "Claude Code is working";
-        let brightest = |t: f32| {
-            let l = lit(text, t);
-            l.iter().enumerate().max_by(|a, b| a.1.total_cmp(b.1)).unwrap().0
-        };
-        assert!(brightest(0.2) < brightest(0.4) && brightest(0.4) < brightest(0.6));
-        assert!(lit(text, 0.9).iter().all(|l| (*l - 0.5).abs() < 1e-4), "rests after the sweep");
-        assert!(lit(text, 0.35).iter().all(|l| *l <= 0.5 + 0.4 * SHIMMER_PEAK + 1e-4), "soft peak");
-        // Multi-byte text keeps char boundaries.
-        let runs = shimmer_runs("Claude Code \u{6b63}\u{5728}\u{5904}\u{7406}", 0.5, hsla(0.,0.,0.5,1.), hsla(0.,0.,0.9,1.));
-        assert_eq!(runs.len(), "Claude Code \u{6b63}\u{5728}\u{5904}\u{7406}".chars().count());
-        assert_eq!(runs.last().unwrap().0.end, "Claude Code \u{6b63}\u{5728}\u{5904}\u{7406}".len());
-    }
 }

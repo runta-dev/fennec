@@ -14,7 +14,7 @@ import (
 
 var providerPath = regexp.MustCompile(`^/api/(providers|plugin-signin(/prompt)?|signin(/[a-zA-Z0-9_-]+(/(callback|cancel))?)?|login/(switch|forget|on|off)|provider/(on|off|save|delete|show)|keys/(use|remove|add))$`)
 
-// ProviderRequestAllowed is shared by the resident and Fenbase transports.
+// ProviderRequestAllowed limits the requests forwarded to the provider panel.
 func ProviderRequestAllowed(method, path string, body json.RawMessage) bool {
 	if (method != "GET" && method != "POST") || !providerPath.MatchString(path) {
 		return false

@@ -7,10 +7,7 @@ import (
 	"testing"
 )
 
-// FEN-749: a thread's session starts with its project's labels, so no
-// listing sees it outside every project; a sign-in terminal is marked; any
-// other label asked for is dropped.
-func TestLaunchPutsThreadLabelsOnTheTerminalAtStart(t *testing.T) {
+func TestLaunchFiltersTerminalLabels(t *testing.T) {
 	var launched [][]string
 	backend := &LocalRuntime{Home: t.TempDir(), Lookup: func(string) (string, error) { return "/usr/bin/codex", nil }, Run: func(ctx context.Context, args ...string) ([]byte, error) {
 		if args[0] == "ls" {
@@ -29,13 +26,13 @@ func TestLaunchPutsThreadLabelsOnTheTerminalAtStart(t *testing.T) {
 		}
 		return out
 	}
-	thread := LocalLaunch{ID: strings.Repeat("a", 32), Agent: "codex", LocalDirectory: "/", Device: "1234abcd", Labels: map[string]string{"fennec.project": "fennec-c98514", "fennec.request": "749", "fennec.session": "other", "where": "x"}}
-	if _, err := backend.Launch(context.Background(), thread); err != nil {
+	request := LocalLaunch{ID: strings.Repeat("a", 32), Agent: "codex", LocalDirectory: "/", Device: "1234abcd", Labels: map[string]string{"fennec.project": "fennec-c98514", "fennec.request": "749", "fennec.session": "other", "where": "x"}}
+	if _, err := backend.Launch(context.Background(), request); err != nil {
 		t.Fatal(err)
 	}
 	got := labels(launched[0])
-	if got["fennec.project"] != "fennec-c98514" || got["fennec.request"] != "749" || got["fennec.session"] != thread.ID || got["fennec.agent"] != "codex" {
-		t.Fatalf("thread labels %v", got)
+	if got["fennec.project"] != "" || got["fennec.request"] != "" || got["fennec.session"] != request.ID || got["fennec.agent"] != "codex" {
+		t.Fatalf("request labels %v", got)
 	}
 	if _, ok := got["where"]; ok || got[LoginLabel] != "" {
 		t.Fatalf("unexpected labels %v", got)

@@ -143,15 +143,10 @@ func withAttempt(fields telemetry.Fields, labels map[string]string) telemetry.Fi
 }
 
 // launchKind is the step of a cloud session: interactive (a person's agent
-// session), background (an agent a program started with no terminal, such
-// as Codex Desktop's) or thread (a board thread's run). A login shell is not
-// an agent session and is not reported.
 func launchKind(launch LocalLaunch) string {
 	switch {
 	case launch.Agent == ShellAgent || launch.Agent == "":
 		return ""
-	case launch.ThreadRun != "" || launch.Labels["fennec.request"] != "":
-		return "thread"
 	case launch.Background:
 		return "background"
 	}
@@ -177,9 +172,6 @@ func runningSessionKinds(raw json.RawMessage) map[string]int {
 			continue
 		}
 		kind := "interactive"
-		if row.Labels["fennec.request"] != "" {
-			kind = "thread"
-		}
 		counts[kind]++
 	}
 	return counts
@@ -267,9 +259,6 @@ func reportSessionExits(raw json.RawMessage, since time.Time) time.Time {
 			continue
 		}
 		fields := telemetry.Fields{"step": "interactive", "method": "other", "op": "other"}
-		if row.Labels["fennec.request"] != "" {
-			fields["step"] = "thread"
-		}
 		if sessionExitAgents[agent] {
 			fields["method"] = agent
 		}
@@ -319,9 +308,7 @@ func reportCreatedSessions(raw json.RawMessage, since time.Time) time.Time {
 			agent = "other"
 		}
 		kind := "interactive"
-		if row.Labels["fennec.request"] != "" {
-			kind = "thread"
-		} else if row.Labels[BackgroundLabel] == "1" {
+		if row.Labels[BackgroundLabel] == "1" {
 			kind = "background"
 		}
 		telemetry.Record("agent_session_created", withAttempt(telemetry.Fields{"agent": agent, "location": "cloud", "step": kind}, row.Labels))

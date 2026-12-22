@@ -19,7 +19,7 @@ import (
 // cloud computer that path does not exist, so commands fail and the agent
 // believes it runs on the Mac. NewChatGPTPathFilter gives each Mac directory
 // the same cloud session workspace a Fennec CLI launch gets: ~/.fen/<id> with
-// the Fennec AGENTS.md naming the Mac directory and SSH alias. Requests carry
+// a private cloud directory. Requests carry
 // the cloud directory; responses show the Mac directory again so ChatGPT keeps
 // its project grouping.
 //
@@ -280,12 +280,9 @@ func (filter *chatgptPathFilter) workspace(mac string) (string, error) {
 		return "", err
 	}
 	request := LocalLaunch{ID: id, Agent: "codex", LocalDirectory: mac, Device: filter.device}
-	cloud := filepath.Join(filter.home, ".fen", request.ID)
-	if _, err := prepareSessionWorkspace(filter.home, request); err != nil {
-		// An earlier prompt (for example another device alias) is preserved.
-		if info, statErr := os.Lstat(cloud); statErr != nil || !info.IsDir() {
-			return "", err
-		}
+	cloud, err := prepareSessionDirectory(filter.home, request)
+	if err != nil {
+		return "", err
 	}
 	filter.pathsMu.Lock()
 	defer filter.pathsMu.Unlock()

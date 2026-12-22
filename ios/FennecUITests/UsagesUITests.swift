@@ -16,24 +16,13 @@ final class UsagesUITests: XCTestCase {
         }
     }
 
-    func testChineseDarkUsagesAndWorkspaceMenu() {
+    func testChineseDarkUsages() {
         let app = XCUIApplication()
-        app.launchArguments = ["-homeMode", "tasks", "-PreviewSignedIn", "YES", "-appLanguage", "zh-CN", "-appearance", "dark"]
+        app.launchArguments = ["-PreviewSignedIn", "YES", "-appLanguage", "zh-CN", "-appearance", "dark"]
         app.launch()
 
-        let menu = app.buttons["workspace-menu"]
-        XCTAssertTrue(menu.waitForExistence(timeout: 10))
-        menu.tap()
-
-        let usages = app.buttons["用量"]
-        XCTAssertTrue(usages.waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["路线图"].exists)
-        XCTAssertFalse(app.buttons["活动"].exists)
-        XCTAssertFalse(app.buttons["工作区设置"].exists)
-        XCTAssertFalse(app.buttons["监控"].exists)
-        XCTAssertFalse(app.buttons["例行任务"].exists)
-        saveScreenshot(app, name: "ios-workspace-menu-dark")
-
+        let usages = app.buttons["open-usages"]
+        XCTAssertTrue(usages.waitForExistence(timeout: 10))
         usages.tap()
         XCTAssertTrue(app.navigationBars["用量"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.otherElements["usages-list"].waitForExistence(timeout: 5) || app.staticTexts["Codex"].waitForExistence(timeout: 5))
@@ -44,20 +33,11 @@ final class UsagesUITests: XCTestCase {
 
     func testEnglishLightUsages() {
         let app = XCUIApplication()
-        app.launchArguments = ["-homeMode", "tasks", "-PreviewSignedIn", "YES", "-appLanguage", "en-US", "-appearance", "light"]
+        app.launchArguments = ["-PreviewSignedIn", "YES", "-appLanguage", "en-US", "-appearance", "light"]
         app.launch()
 
-        let menu = app.buttons["workspace-menu"]
-        XCTAssertTrue(menu.waitForExistence(timeout: 10))
-        menu.tap()
-
-        let usages = app.buttons["Usages"]
-        XCTAssertTrue(usages.waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["Activities"].exists)
-        XCTAssertFalse(app.buttons["Workspace settings"].exists)
-        XCTAssertFalse(app.buttons["Monitors"].exists)
-        XCTAssertFalse(app.buttons["Routines"].exists)
-
+        let usages = app.buttons["open-usages"]
+        XCTAssertTrue(usages.waitForExistence(timeout: 10))
         usages.tap()
         XCTAssertTrue(app.navigationBars["Usages"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Codex"].waitForExistence(timeout: 5))

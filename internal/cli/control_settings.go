@@ -72,9 +72,6 @@ type desktopPreferences struct {
 	// upgrades from pre-FEN-171 configs that explicitly set fennec_terminal=true
 	// preserve that opt-in until fennec_desktop is explicitly saved.
 	FennecDesktop bool `json:"fennec_desktop,omitempty"`
-	// Fenbase enables the experimental Fenbase developer feature in the daemon.
-	// Off by default; persisted locally in settings.json (FEN-1323).
-	Fenbase bool `json:"fenbase,omitempty"`
 	// ControllerOnly skips starting the local SSH connector so runtime agents
 	// cannot exec, sftp or port-forward back to this device.
 	ControllerOnly bool `json:"controller_only,omitempty"`
@@ -439,15 +436,6 @@ func (s *desktopSettings) bindOnboardingRuntime(environment, runtimeID string) b
 }
 func (s *desktopSettings) snapshot() any { s.mu.Lock(); defer s.mu.Unlock(); return s.value }
 
-func (s *desktopSettings) fenbaseEnabled() bool {
-	if s == nil {
-		return false
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.value.Fenbase
-}
-
 func (s *desktopSettings) controllerOnlyEnabled() bool {
 	if s == nil {
 		return false
@@ -516,7 +504,6 @@ func (s *desktopSettings) set(importing bool) control.Handler {
 			GetStartedHidden *bool           `json:"get_started_hidden"`
 			GetStartedDone   *bool           `json:"get_started_done"`
 			FennecDesktop    *bool           `json:"fennec_desktop"`
-			Fenbase          *bool           `json:"fenbase"`
 			ControllerOnly   *bool           `json:"controller_only"`
 			AgentsWrapped    *bool           `json:"agents_wrapped"`
 			WrappedConsent   *bool           `json:"wrapped_read_consent"`
@@ -588,9 +575,6 @@ func (s *desktopSettings) set(importing bool) control.Handler {
 		}
 		if request.FennecDesktop != nil && !importing {
 			next.FennecDesktop = *request.FennecDesktop
-		}
-		if request.Fenbase != nil && !importing {
-			next.Fenbase = *request.Fenbase
 		}
 		if request.ControllerOnly != nil && !importing {
 			next.ControllerOnly = *request.ControllerOnly

@@ -14,7 +14,7 @@ const FIXED: &[(&str, &str)] = &[("cmd-k", "mod.open:picker"), ("tab", "focus.ne
 
 /// FEN-677: actions whose keys a focused terminal keeps (shells and agents
 /// read ⌥↑ / ⌥↓ themselves), bound only outside one.
-const OUTSIDE_TERMINAL: &[&str] = &["workspace.next", "workspace.prev", "project.next", "project.prev", "focus.next", "focus.prev"];
+const OUTSIDE_TERMINAL: &[&str] = &["space.next", "space.prev", "focus.next", "focus.prev"];
 
 /// How Settings › Keyboard shortcuts writes a key ("cmd-shift-[" → "⌘⇧[").
 fn glyphs(key: &str) -> String {
@@ -59,8 +59,6 @@ fn supported(action: &str) -> bool {
     action.starts_with("send:")
         || action.starts_with("tab.select:")
         || action.starts_with("space.select:")
-        || action.starts_with("workspace.select:")
-        || action.starts_with("project.select:")
         || matches!(
             action,
             "app.settings"
@@ -70,13 +68,9 @@ fn supported(action: &str) -> bool {
                 | "tab.prev"
                 | "space.next"
                 | "space.prev"
-                | "workspace.next"
-                | "workspace.prev"
-                | "project.next"
-                | "project.prev"
                 | "agent.next"
                 | "agent.prev"
-                | "request.new"
+                | "session.new"
                 | "history.back"
                 | "history.forward"
                 | "mod.open:picker"
@@ -94,14 +88,14 @@ fn supported(action: &str) -> bool {
 }
 pub const DEFAULTS: &str = r#"{
     "global": {
-        "cmd-,": "app.settings", "cmd-n": "request.new", "cmd-t": "tab.new", "cmd-w": "tab.close",
+        "cmd-,": "app.settings", "cmd-n": "session.new", "cmd-t": "tab.new", "cmd-w": "tab.close",
         "ctrl-tab": "tab.next", "ctrl-shift-tab": "tab.prev",
         "cmd-shift-]": "tab.next", "cmd-shift-[": "tab.prev", "cmd-p": "mod.open:picker",
         "cmd-[": "history.back", "cmd-]": "history.forward",
-        "cmd-1": "workspace.select:1", "cmd-2": "workspace.select:2", "cmd-3": "workspace.select:3",
-        "cmd-4": "workspace.select:4", "cmd-5": "workspace.select:5", "cmd-6": "workspace.select:6",
-        "cmd-7": "workspace.select:7", "cmd-8": "workspace.select:8", "cmd-9": "workspace.select:9",
-        "alt-up": "workspace.prev", "alt-down": "workspace.next"
+        "cmd-1": "space.select:1", "cmd-2": "space.select:2", "cmd-3": "space.select:3",
+        "cmd-4": "space.select:4", "cmd-5": "space.select:5", "cmd-6": "space.select:6",
+        "cmd-7": "space.select:7", "cmd-8": "space.select:8", "cmd-9": "space.select:9",
+        "alt-up": "space.prev", "alt-down": "space.next"
     },
     "terminal": {
         "cmd-c": "terminal.copy", "cmd-v": "terminal.paste",
@@ -145,7 +139,7 @@ pub fn install_user(cx: &mut App) {
 pub fn install(bindings: Bindings, cx: &mut App) {
     let Bindings { global, terminal } = bindings;
     let _ = ACTIVE.set(global.clone());
-    // Copy what is selected in thread text; terminals and inputs bind their own.
+    // Copy selected text; terminals and inputs bind their own.
     cx.bind_keys([KeyBinding::new(
         if cfg!(target_os = "macos") { "cmd-c" } else { "ctrl-c" },
         gpui_base::input::Copy,
@@ -174,7 +168,7 @@ mod tests {
         assert!(super::shortcut("mod.open:picker").starts_with("⌘K"));
     }
 
-    /// FEN-677: Settings writes arrows as arrows, and the project keys as
+    /// FEN-677: Settings writes arrows as arrows, and the session keys as
     /// one row each.
     #[test]
     fn shortcuts_write_arrows_and_ranges() {
@@ -182,9 +176,9 @@ mod tests {
         assert_eq!(super::glyphs("cmd-shift-["), "⌘⇧[");
         assert_eq!(super::glyphs("ctrl-shift-tab"), "⌃⇧⇥");
         let parsed = super::parse(super::DEFAULTS).unwrap();
-        assert_eq!(parsed.global.get("cmd-1").map(String::as_str), Some("workspace.select:1"));
-        assert_eq!(parsed.global.get("cmd-9").map(String::as_str), Some("workspace.select:9"));
-        assert_eq!(parsed.global.get("alt-down").map(String::as_str), Some("workspace.next"));
+        assert_eq!(parsed.global.get("cmd-1").map(String::as_str), Some("space.select:1"));
+        assert_eq!(parsed.global.get("cmd-9").map(String::as_str), Some("space.select:9"));
+        assert_eq!(parsed.global.get("alt-down").map(String::as_str), Some("space.next"));
         assert!(parsed.global.values().all(|a| super::supported(a)), "every shipped key is honoured");
     }
 }

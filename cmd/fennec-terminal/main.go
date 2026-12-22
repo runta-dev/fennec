@@ -7,9 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"fennec/internal/agents/owner"
 	"fennec/internal/agylog"
-	"fennec/internal/board"
 	"fennec/internal/builddispatch"
 	"fennec/internal/chatlog"
 	"fennec/internal/clipboardbridge"
@@ -19,32 +17,23 @@ import (
 	"fennec/internal/commandstream"
 	"fennec/internal/computer"
 	"fennec/internal/cpusched"
-	"fennec/internal/discord"
-	"fennec/internal/email"
-	"fennec/internal/formvault"
 	"fennec/internal/gateway"
-	"fennec/internal/github"
 	"fennec/internal/hookbridge"
-	"fennec/internal/ingestion"
-	"fennec/internal/linear"
 	"fennec/internal/localssh"
 	"fennec/internal/magpieweb"
-	"fennec/internal/monitorutil"
-	"fennec/internal/notion"
 	"fennec/internal/placement"
 	"fennec/internal/preview"
 	"fennec/internal/project"
-	"fennec/internal/projecticon"
 	"fennec/internal/relayreport"
 	cloudruntime "fennec/internal/runtime"
-	"fennec/internal/sensors"
 	"fennec/internal/sessiondownload"
+	"fennec/internal/sessionservice"
 	"fennec/internal/setup"
 	"fennec/internal/stackdump"
+	"fennec/internal/subscriptions"
 	"fennec/internal/tailnet"
 	"fennec/internal/telemetry"
 	"fennec/internal/terminalstream"
-	"fennec/internal/threadrunner"
 	"fennec/internal/toolpath"
 	"fennec/internal/trafficbroker"
 	"fmt"
@@ -70,8 +59,6 @@ func main() {
 	}
 	os.Exit(code)
 }
-
-var threadService threadrunner.ServiceKeeper
 
 type prefixedInput struct {
 	io.Reader
@@ -102,23 +89,7 @@ func run() (int, error) {
 		}
 		return 0, nil
 	}
-	if len(os.Args) == 2 && os.Args[1] == "form-seal" {
-		var input struct {
-			Project          string
-			Message          int
-			Form, Submission json.RawMessage
-		}
-		if json.NewDecoder(io.LimitReader(os.Stdin, 512<<10)).Decode(&input) != nil {
-			return 1, formvault.ErrInvalid
-		}
-		result, err := formvault.SealSubmission(formvault.ClientPublicKey, input.Project, input.Message, string(input.Form), string(input.Submission))
-		if err != nil {
-			return 1, formvault.ErrUnavailable
-		}
-		fmt.Fprintln(os.Stdout, result)
-		return 0, nil
-	}
-	board.SpendUsageReset = func(ctx context.Context, home, account, credit string) (string, error) {
+	subscriptions.SpendUsageReset = func(ctx context.Context, home, account, credit string) (string, error) {
 		panel := &magpieweb.Cloud{}
 		defer panel.Close()
 		return panel.ResetCodex(ctx, home, account, credit)
@@ -164,10 +135,6 @@ func run() (int, error) {
 	if err != nil {
 		return 1, err
 	}
-	// Requests start their agent in the write that files them (FEN-332):
-	// any command here that writes the board starts the session itself.
-	threadCommand := filepath.Join(home, ".local/fennec/bin/fennec-terminal") + " thread"
-	board.Launcher = threadrunner.CloudLauncher(home, threadCommand)
 	if len(os.Args) == 2 && os.Args[1] == "sftp-stdio" {
 		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
 		defer stop()
@@ -224,40 +191,6 @@ func run() (int, error) {
 		fmt.Println(url)
 		return 0, nil
 	}
-	// Ready-made checks for watchers (#546), e.g. `sense ci --repo o/n`.
-	if len(os.Args) >= 2 && os.Args[1] == "sense" {
-		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
-		defer stop()
-		return 0, sensors.Command(ctx, os.Args[2:], os.Stdout)
-	}
-	if len(os.Args) >= 2 && os.Args[1] == "linear" {
-		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
-		defer stop()
-		return 0, linear.Command(ctx, home, os.Args[2:], os.Stdin, os.Stdout)
-	}
-	// Discord Routine listener and reply CLI (FEN-554).
-	if len(os.Args) >= 2 && os.Args[1] == "discord" {
-		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
-		defer stop()
-		return 0, discord.Command(ctx, home, os.Args[2:], os.Stdin, os.Stdout)
-	}
-	// Notion Monitor poll, auth, and reply CLI (FEN-714).
-	if len(os.Args) >= 2 && os.Args[1] == "notion" {
-		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
-		defer stop()
-		return 0, notion.Command(ctx, home, os.Args[2:], os.Stdin, os.Stdout)
-	}
-	if len(os.Args) >= 2 && os.Args[1] == "github" {
-		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
-		defer stop()
-		return 0, github.Command(ctx, os.Args[2:], os.Stdout)
-	}
-	// Email Monitor and approved-reply sender (FEN-715).
-	if len(os.Args) >= 2 && os.Args[1] == "email" {
-		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
-		defer stop()
-		return 0, email.Command(ctx, home, os.Args[2:], os.Stdin, os.Stdout)
-	}
 	if len(os.Args) >= 2 && os.Args[1] == "preview" {
 		return 0, preview.Command(home, os.Args[2:], os.Stdout)
 	}
@@ -265,18 +198,6 @@ func run() (int, error) {
 		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 		defer stop()
 		return 0, computer.Command(ctx, home, os.Args[2:], os.Stdout)
-	}
-	if len(os.Args) == 4 && os.Args[1] == "board-call" {
-		err := board.Call(home, os.Args[2], os.Args[3], os.Stdin, os.Stdout)
-		board.WaitLaunches()
-		return 0, err
-	}
-	if len(os.Args) == 2 && os.Args[1] == "board-watch" {
-		// Pushes board changes to Fennec for iPhone (FEN-60); ends when the
-		// phone closes the channel.
-		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP, syscall.SIGPIPE)
-		defer stop()
-		return 0, board.Watch(ctx, home, os.Stdin, os.Stdout)
 	}
 	// A file out of a session workspace for `fen session download`: the Mac's
 	// daemon runs this over the resident command socket and verifies the stream.
@@ -294,14 +215,6 @@ func run() (int, error) {
 		}
 		return 0, output.Flush()
 	}
-	if len(os.Args) >= 2 && os.Args[1] == "thread" {
-		board.RenderIcon = projecticon.FromSVG // `thread icon` (FEN-267)
-		// FEN-862: an agent started before run handles still gets the short form.
-		threadrunner.SetRunHandleFromTerminal(cloudruntime.NewLocalRuntime(home).Query, os.Args[2:])
-		err := board.AgentCommand(home, os.Args[2:], os.Stdin, os.Stdout)
-		board.WaitLaunches()
-		return 0, err
-	}
 	// Tailscale on the cloud computer (FEN-104): "up" is the detached sign-in
 	// worker tailnet.StartLogin starts; "status" prints the tailnet for agents.
 	if len(os.Args) == 3 && os.Args[1] == "tailnet" && (os.Args[2] == "up" || os.Args[2] == "status") {
@@ -317,35 +230,18 @@ func run() (int, error) {
 		encoder.SetIndent("", "  ")
 		return 0, encoder.Encode(tailnet.ReadStatusProbed(ctx, home))
 	}
-	if len(os.Args) > 1 && os.Args[1] == "owner-usage" {
-		return 0, ownerUsageCommand(os.Args[2:])
-	}
-	if len(os.Args) == 3 && os.Args[1] == "thread-service" {
-		// Like signal.NotifyContext, but keeps which signal ended the run
-		// for thread_service_stopped (FEN-1254).
-		ctx, cancel := context.WithCancel(context.Background())
-		defer cancel()
-		signals := make(chan os.Signal, 1)
-		signal.Notify(signals, syscall.SIGTERM, syscall.SIGINT)
-		defer signal.Stop(signals)
-		var received atomic.Value
-		go func() {
-			select {
-			case got := <-signals:
-				received.Store(got)
-				cancel()
-			case <-ctx.Done():
-			}
-		}()
+	if len(os.Args) == 3 && os.Args[1] == "session-service" {
+		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+		defer stop()
 		if os.Args[2] == "install" {
-			return 0, threadrunner.EnsureServiceFor(ctx, home, "install_command")
+			return 0, sessionservice.EnsureServiceFor(ctx, home, "install_command")
 		}
 		if os.Args[2] != "run" {
-			return 1, fmt.Errorf("invalid thread service command")
+			return 1, fmt.Errorf("invalid session service command")
 		}
-		release, err := threadrunner.LockService(home)
-		if errors.Is(err, threadrunner.ErrServiceRunning) {
-			log.Printf("thread runner: already running")
+		release, err := sessionservice.LockService(home)
+		if errors.Is(err, sessionservice.ErrServiceRunning) {
+			log.Printf("session service: already running")
 			return 0, nil
 		}
 		if err != nil {
@@ -359,17 +255,6 @@ func run() (int, error) {
 			telemetry.Flush(flush)
 		}()
 		defer telemetry.Service(ctx)()
-		serviceRun := threadrunner.StartServiceRun(home)
-		defer func() {
-			ended := "returned"
-			switch received.Load() {
-			case syscall.SIGTERM:
-				ended = "sigterm"
-			case syscall.SIGINT:
-				ended = "sigint"
-			}
-			serviceRun.Stop(ended)
-		}()
 		// FEN-1115: agent sessions that run on this cloud computer.
 		go cloudruntime.WatchSessionTelemetry(ctx, home)
 		if err := setup.PruneTerminalBinaries(home); err != nil {
@@ -391,72 +276,8 @@ func run() (int, error) {
 			computer.EnsureFreshService(ctx, home)
 			computer.EnsureSharedBrowser(ctx, home)
 		}()
-		store := board.Store{Home: home, Role: "cloud", FormSecrets: board.ConfiguredFormSecrets()}
-		go store.RunWebhooks(ctx)
-		executor := threadrunner.CloudExecutor{Runtime: cloudruntime.NewLocalRuntime(home), Store: store}
-		runner := threadrunner.Runner{Store: store, Executor: executor, Command: threadCommand, OnError: func(err error) { log.Printf("thread runner: %v", err) }}
-		// Prompts typed straight into a request's session join its thread (FEN-279).
-		runner.Typed = threadrunner.NewTypedMirror(chatlog.Local(), filepath.Join(home, ".fen/board/typed"))
-		runner.Waits = chatlog.Local()
-		// Fennec's node and agent CLIs, for what the service starts.
-		os.Setenv("PATH", toolpath.Join(home, os.Getenv("PATH")))
-		// Ingestions (FEN-334): a supervisor runs each project's board
-		// patrol and judges its health; findings wake the owner agent.
-		supervisor := &ingestion.Supervisor{Sink: threadrunner.BoardSink{Store: store, Body: func(st ingestion.Status) string {
-			p, _ := store.Project(st.Project)
-			return owner.HealthBody(st, p.Location())
-		}}}
-		patrolsDone := make(chan struct{})
-		go func() {
-			defer close(patrolsDone)
-			threadrunner.RunPatrols(ctx, supervisor, store, executor.List, chatlog.Local())
-		}()
-		// The main channel's owner agents (FEN-291) run beside the runner.
-		// They are their own module (internal/agents/owner, FEN-443): they
-		// get the board and the supervisor, nothing else, and call the
-		// model through Magpie only (FEN-314).
-		outbound := monitorutil.OutboundRegistry{Home: home, Board: store, Senders: map[string]monitorutil.OutboundSender{
-			"email":  {Draft: email.DraftFromFields, Send: email.SendDraft},
-			"linear": linear.Sender(home),
-		}}
-		ownerDone := owner.Start(ctx, owner.Deps{
-			Board:      store,
-			Ingestions: supervisor,
-			Outbound:   &owner.Outbound{Draft: outbound.Draft, Send: outbound.Send},
-			DiscordReply: func(ctx context.Context, channelID, mentionUserID, replyToMessageID, text string) error {
-				return discord.ReplyWithConfig(ctx, home, channelID, mentionUserID, replyToMessageID, text)
-			},
-			DiscordWebSend: func(ctx context.Context, channelID, guildID, replyToMessageID, text string) (string, string, error) {
-				res, err := discord.WebSend(ctx, discord.WebSendOptions{
-					Home:          home,
-					SharedBrowser: true,
-					ChannelID:     channelID,
-					GuildID:       guildID,
-					ReplyTo:       replyToMessageID,
-					Text:          text,
-				}, nil)
-				if err != nil {
-					return "", "", err
-				}
-				return res.MessageID, res.Link, nil
-			},
-		})
-		runner.Run(ctx)
-		deadline := time.NewTimer(5 * time.Second)
-		defer deadline.Stop()
-		for _, ch := range []<-chan struct{}{ownerDone, patrolsDone} {
-			select {
-			case <-ch:
-			case <-deadline.C:
-				return 0, nil
-			}
-		}
+		<-ctx.Done()
 		return 0, nil
-	}
-	if len(os.Args) >= 2 && (os.Args[1] == "reply" || os.Args[1] == "request") {
-		err := board.Command(home, os.Args[1], os.Args[2:], os.Stdin, os.Stdout)
-		board.WaitLaunches()
-		return 0, err
 	}
 	if len(os.Args) == 3 && os.Args[1] == "receive-project" {
 		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
@@ -504,11 +325,6 @@ func run() (int, error) {
 		signal.Ignore(syscall.SIGHUP, syscall.SIGINT, syscall.SIGPIPE)
 		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM)
 		defer stop()
-		// The request that needs a sleeping Mac shows it is waiting (FEN-830).
-		localssh.MacWaitHook = func(home, session, device, name string, waiting bool) error {
-			_, err := board.Store{Home: home, Role: "cloud"}.SetMacWait(session, device, name, waiting)
-			return err
-		}
 		return 0, localssh.ServeMacRelay(ctx, home, os.Args[2], os.Args[3], os.Stdin, os.Stdout)
 	}
 	if len(os.Args) == 4 && os.Args[1] == "hook" {
@@ -731,6 +547,11 @@ func run() (int, error) {
 		pid := os.Getpid()
 		build := terminalstream.ExecutableBuild()
 		terminalstream.AppendServeLog(serveLogPath, fmt.Sprintf("terminal-serve started: pid=%d peer=%s build=%s", pid, peer, build.Version))
+		go func() {
+			if err := sessionservice.EnsureService(ctx, home); err != nil {
+				log.Printf("session service: %v", err)
+			}
+		}()
 		serveCtx := terminalstream.WithServeObserver(ctx, func(info terminalstream.ServeCloseInfo) {
 			closer, reason := info.Closer, info.Reason
 			if closer == "signal" {
@@ -790,21 +611,6 @@ func run() (int, error) {
 			}
 			if target == terminalstream.SocketComputer {
 				return computer.DialService(ctx, home)
-			}
-			if target == terminalstream.SocketBoard {
-				// Without systemd nothing restarts an exited runner, so
-				// check its run lock on every board connection.
-				// Under systemd, re-ensure only when the binary link moved.
-				var err error
-				if threadrunner.Systemd() {
-					err = threadService.Ensure(ctx, home)
-				} else {
-					err = threadrunner.EnsureService(ctx, home)
-				}
-				if err != nil {
-					return nil, fmt.Errorf("thread runner startup failed: %w", err)
-				}
-				return (board.Store{Home: home, Role: "cloud"}).Dial(ctx)
 			}
 			if target == terminalstream.SocketMagpieWeb {
 				return panel.Dial(ctx, home)

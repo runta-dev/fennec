@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fennec/internal/board"
 	"fennec/internal/filewatch"
 	"fennec/internal/terminalstream"
 	"fmt"
@@ -208,33 +207,6 @@ func startDetachedService(home, binary string) error {
 	return nil
 }
 
-func activeBoardScreenCount(home string, skipIDs map[string]struct{}) (int, error) {
-	store := board.Store{Home: home, Role: "cloud"}
-	projects, err := store.MainProjects()
-	if err != nil {
-		return 0, err
-	}
-	count := 0
-	for _, project := range projects {
-		channel, err := store.Main(project)
-		if err != nil {
-			return 0, err
-		}
-		for _, message := range channel.Messages {
-			if message.Computer == nil || message.Computer.State != "active" {
-				continue
-			}
-			if skipIDs != nil {
-				if _, seen := skipIDs[message.Computer.ID]; seen {
-					continue
-				}
-			}
-			count++
-		}
-	}
-	return count, nil
-}
-
 func (service *Service) installedLink() string {
 	if service.binaryLink != "" {
 		return service.binaryLink
@@ -254,34 +226,12 @@ func (service *Service) notifyScreenEnded() {
 
 func (service *Service) activeScreenCountLocked() int {
 	count := service.activeStreams
-	store := board.Store{Home: service.Home, Role: "cloud"}
-	activeIDs := make(map[string]struct{})
 	for _, record := range service.records {
-		if record.State != "active" {
-			continue
+		if record.State == "active" {
+			count++
 		}
-		state, err := store.ComputerState(record.Project, record.ID)
-		if err != nil {
-			if errors.Is(err, board.ErrNotFound) {
-				record.State = "closed"
-				continue
-			}
-			// Be conservative on transient read errors: treat the screen as active.
-			activeIDs[record.ID] = struct{}{}
-			continue
-		}
-		if state != "active" {
-			record.State = state
-			continue
-		}
-		activeIDs[record.ID] = struct{}{}
 	}
-	boardCount, err := activeBoardScreenCount(service.Home, activeIDs)
-	if err != nil {
-		// If the board cannot be read, assume an active screen may exist.
-		return max(count+len(activeIDs), 1)
-	}
-	return count + len(activeIDs) + boardCount
+	return count
 }
 
 func (service *Service) tryStartUpgrade(target installedBinary, reason string) bool {
@@ -558,7 +508,7 @@ func EnsureFreshService(ctx context.Context, home string) {
 	if !ok || target.Build.SHA256 == "" {
 		return
 	}
-	info, status, pid, err := queryServiceVersion(ctx, home)
+	info, status, _, err := queryServiceVersion(ctx, home)
 	if err != nil {
 		return
 	}
@@ -575,50 +525,10 @@ func EnsureFreshService(ctx context.Context, home string) {
 	if status != http.StatusNotFound {
 		return
 	}
-	// Legacy computer serve (before /version): only replace when no board screens are active.
-	if pid <= 0 || pid == os.Getpid() {
-		return
-	}
-	if count, err := activeBoardScreenCount(home, nil); err != nil || count > 0 {
-		return
-	}
-	lockPath := filepath.Join(filepath.Dir(serviceSocket(home)), "upgrade.lock")
-	lockFile, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0600)
-	if err != nil {
-		return
-	}
-	defer lockFile.Close()
-	if err := syscall.Flock(int(lockFile.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		// Another caller is already replacing the legacy service.
-		waitForServiceSocket(ctx, home, 15*time.Second)
-		return
-	}
-	if count, err := activeBoardScreenCount(home, nil); err != nil || count > 0 {
-		return
-	}
-	oldSHA, _ := fileSHA256(fmt.Sprintf("/proc/%d/exe", pid))
-	if oldSHA != "" && oldSHA == target.Build.SHA256 {
-		return
-	}
-	if target.Build.Version == "" {
-		target.Build.Version = probeBinaryVersion(ctx, target.Path)
-	}
-	logUpgrade(home, "legacy service replaced while idle", terminalstream.BuildInfo{SHA256: oldSHA}, target.Build)
-	if err := syscall.Kill(pid, syscall.SIGTERM); err != nil && !errors.Is(err, syscall.ESRCH) {
-		return
-	}
-	if !waitForProcessExit(ctx, pid, 15*time.Second) {
-		return
-	}
-	if err := startDetachedService(home, target.Path); err != nil {
-		logServiceLine(home, fmt.Sprintf("failed to start upgraded binary %s: %v", target.Path, err))
-		return
-	}
-	waitForServiceSocket(ctx, home, 10*time.Second)
+	// An older service cannot tell us whether it is in use. Let it
+	// finish naturally instead of terminating a live browser.
 }
 
-// EnsureSharedBrowser ensures computer serve and the shared Chromium session
-// are running when a persistent browser profile already exists on this host.
 func EnsureSharedBrowser(ctx context.Context, home string) {
 	profileDir, err := DefaultProfileDir()
 	if err != nil || !hasPersistedProfile(profileDir) {

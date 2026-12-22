@@ -7,7 +7,7 @@ import UIKit
 /// it shows the current list from the cache instead of the one from the
 /// last visit, which then waited 2–3 s for a new connection before
 /// changing. iOS wakes the app now and then (Background App Refresh) for
-/// one board read; `WorkspaceStore.refresh` saves what it read to the list
+/// one session list read; `SessionStore.refresh` saves what it read to the list
 /// cache that the home screen opens on.
 @MainActor
 enum BackgroundRefresh {
@@ -29,8 +29,8 @@ enum BackgroundRefresh {
     /// gives (about 30 s; a slow link stops waiting at 25).
     static func run() async {
         schedule()
-        guard let app, !app.preview, app.auth.status != .signedOut, let core = app.workspaceStore.core else { return }
-        let read = Task { await app.workspaceStore.refresh() }
+        guard let app, !app.preview, app.auth.status != .signedOut, let core = app.store.core else { return }
+        let read = Task { await app.store.refresh(transcripts: false) }
         await finished(read, within: 25)
         // The connection used here may die once the app is suspended again:
         // the next use checks it first (FEN-68).
@@ -71,7 +71,7 @@ enum BackgroundRefresh {
 }
 
 /// FEN-234: leaving the app for a moment (a message, another app) used to
-/// close the board stream at once, so coming back always waited for a new
+/// close the session connection at once, so coming back always waited for a new
 /// connection. Now the stream and its connection stay open for a short
 /// while in the background, and a quick return finds the list live.
 @MainActor
@@ -89,7 +89,7 @@ final class BackgroundGrace {
     func begin(_ close: @escaping () -> Void) {
         end(running: true)
         self.close = close
-        task = UIApplication.shared.beginBackgroundTask(withName: "fennec.board-stream") { [weak self] in
+        task = UIApplication.shared.beginBackgroundTask(withName: "fennec.sessions") { [weak self] in
             MainActor.assumeIsolated { self?.end(running: true) }
         }
         guard task != .invalid else { end(running: true); return }

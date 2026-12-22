@@ -50,7 +50,7 @@ final class ChatOpenUITests: XCTestCase {
 
     private func openChat(_ session: String) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments += ["-homeMode", "tasks", "-PreviewSignedIn", "YES", "-PreviewWorkspaceSession", session, "-RuntaEnvironment", "production", "-appLanguage", "en-US"]
+        app.launchArguments += ["-PreviewSignedIn", "YES", "-PreviewSession", session, "-RuntaEnvironment", "production", "-appLanguage", "en-US"]
         app.launch()
         return app
     }

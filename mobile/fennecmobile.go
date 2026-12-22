@@ -17,10 +17,8 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"fennec/internal/account"
@@ -245,13 +243,11 @@ type Sessions struct {
 
 	mu              sync.Mutex
 	client          *ssh.Client
-	iosUsage        *iosUsageAttempt
 	runtimeID       string
 	token           string
 	log             *chatlog.Reader // reads chats when the cloud's fennec-terminal is older
 	oldTerminal     bool            // its fennec-terminal has no transcript command
 	plainTranscript bool            // remote host lacks bash/gzip for compressed transcript reads
-	legacyBoard     atomic.Bool     // its fennec-terminal has no /v1/workspaces routes
 	metrics         cloudruntime.RemoteSampler
 	residentMu      sync.Mutex
 	residentClient  *ssh.Client
@@ -267,8 +263,6 @@ type Sessions struct {
 
 	timingMu sync.Mutex
 	timing   listTiming
-
-	lists boardLists // request lists board-watch sent (FEN-248)
 }
 
 // listTiming is how long the last session list took, by stage, for the
@@ -369,7 +363,6 @@ func (s *Sessions) connect(ctx context.Context) (*ssh.Client, string, error) {
 		return nil, "", err
 	}
 	if s.client != nil && s.token == token {
-		s.reportIOSUsageLocked(s.client)
 		return s.client, s.runtimeID, nil
 	}
 	if s.client != nil {
@@ -381,7 +374,6 @@ func (s *Sessions) connect(ctx context.Context) (*ssh.Client, string, error) {
 		return nil, "", err
 	}
 	s.client, s.runtimeID, s.token = connection, sharedID, token
-	s.reportIOSUsageLocked(connection)
 	s.oldTerminal = false // the Mac may have updated it since
 	s.rememberRuntime(sharedID)
 	return connection, sharedID, nil
@@ -441,7 +433,7 @@ func (s *Sessions) Suspend() {
 
 // settle waits for the check of a suspect connection, starting it if
 // nobody has: every call made while the app comes back (the lists, the
-// board stream, Warm) waits for one answer, not each for its own timeout.
+// Warm) waits for one answer, not each for its own timeout.
 func (s *Sessions) settle(ctx context.Context) error {
 	s.mu.Lock()
 	if s.suspect && s.resuming == nil {
@@ -521,7 +513,6 @@ func (s *Sessions) recheck(old *ssh.Client, done chan struct{}) {
 	if adopted {
 		old.Close()
 		s.client, s.runtimeID, s.token = d.client, d.id, d.token
-		s.reportIOSUsageLocked(d.client)
 		s.oldTerminal = false
 	}
 	s.mu.Unlock()
@@ -616,7 +607,7 @@ type commandSession interface {
 }
 
 // runOn runs a command; plain puts it on its own SSH channel rather than the
-// resident server, for large replies (see requestList).
+// resident server, for large replies.
 func (s *Sessions) runOn(script func(runtimeID string) (string, error), stdin []byte, plain bool) ([]byte, string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
@@ -736,10 +727,6 @@ func (s *Sessions) List() (out0 string, err error) {
 		Activity  string `json:"activity,omitempty"`
 		StatusMS  int64  `json:"status_ms,omitempty"`
 		CreatedMS int64  `json:"created_ms,omitempty"`
-		// The workspace and request a request's session works on; empty for
-		// a session started on its own (fen launch, the Mac's terminals).
-		Workspace string `json:"workspace,omitempty"`
-		Request   int    `json:"request,omitempty"`
 	}
 	rows := make([]row, 0, len(sessions))
 	for _, session := range sessions {
@@ -753,14 +740,6 @@ func (s *Sessions) List() (out0 string, err error) {
 			}
 			json.Unmarshal(t.Status, &status)
 			r.Activity, r.StatusMS, r.CreatedMS = strings.TrimSpace(status.Msg), t.StatusMS, t.CreatedMS
-			// Sessions started before FEN-1133 carry only fennec.project.
-			workspace := t.Labels["fennec.workspace"]
-			if workspace == "" {
-				workspace = t.Labels["fennec.project"]
-			}
-			if number, err := strconv.Atoi(t.Labels["fennec.request"]); err == nil && number > 0 && workspace != "" {
-				r.Workspace, r.Request = workspace, number
-			}
 		}
 		rows = append(rows, r)
 	}
@@ -920,7 +899,7 @@ func (t *Terminal) Close() {
 }
 
 // Launch starts agent ("codex", "claude", "pi", ...) in a new cloud session
-// ~/.fen/<word>-<word>, the workspace a Mac launch gets, with no Mac starting
+// ~/.fen/<word>-<word>, the session directory a Mac launch gets, with no Mac starting
 // directory. The Mac is the most recently registered device on the cloud
 // computer. Returns the terminal as JSON (address, id, labels).
 func (s *Sessions) Launch(agent string) (out0 string, err error) {

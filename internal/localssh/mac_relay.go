@@ -60,16 +60,6 @@ type MacRelayOptions struct {
 	Identity   gossh.Signer    // this cloud computer's identity on the Mac
 	MacHostKey gossh.PublicKey // the paired Mac's host key
 	Report     func(phase string, err error)
-	// Wait, when set, is told that the Mac stayed unreachable past
-	// macWaitGrace (true) or was reached again (false), so the request that
-	// needs it can show it is waiting (FEN-830). Only the relay's first
-	// connection reports: a ControlMaster relay outlives the command that
-	// started it and is shared by other sessions.
-	Wait func(waiting bool)
-	// OnMacReachability, when set, is called when a session's relay dial fails
-	// (false) or succeeds (true), so mac-online delivery only wakes sessions
-	// that actually depend on this Mac (FEN-872).
-	OnMacReachability func(reachable bool)
 }
 
 var (
@@ -80,8 +70,6 @@ var (
 	// up is asleep or offline, not reconnecting: a relay blip must not tell
 	// the person their Mac is needed (FEN-830). The command still starts if
 	// the Mac comes back within it.
-	macWaitGrace = 45 * time.Second
-	macWaitProbe = 2 * time.Second
 	// A relay that already reached the Mac waits through a daemon upgrade
 	// restart (typically 10-30s) before failing new commands (FEN-855).
 	relayReconnectGrace        = 65 * time.Second
@@ -141,17 +129,6 @@ func ServeMacRelay(ctx context.Context, home, device, port string, input io.Read
 			message = fmt.Sprintf("mac relay %s: %v", phase, err)
 		}
 		appendRelayLog(filepath.Join(home, ".local/fennec/relay-"+device), message)
-	}
-	session := detectCallerSession(home)
-	options.Wait = macWaitReporterForSession(home, device, session)
-	if session != "" {
-		options.OnMacReachability = func(reachable bool) {
-			if reachable {
-				ClearMacOnlineInterest(home, device, session)
-			} else {
-				_ = MarkMacOnlineInterest(home, device, session)
-			}
-		}
 	}
 	return RunMacRelay(ctx, stdioConn{Reader: input, WriteCloser: output}, options)
 }
@@ -319,66 +296,19 @@ func (u *macUpstream) connect() (*gossh.Client, error) {
 	return client, nil
 }
 
-// dial reaches the Mac. A first connection that cannot reach it keeps trying
-// for macWaitGrace, then reports the wait and gives up. A relay that already
-// reached the Mac waits through relayReconnectGrace so commands survive a
-// daemon upgrade restart without failing or duplicating execution (FEN-855).
+// Once connected, wait through short outages such as daemon upgrades.
 func (u *macUpstream) dial() (*gossh.Client, error) {
-	notify := func(reachable bool) {
-		if u.options.OnMacReachability != nil {
-			u.options.OnMacReachability(reachable)
-		}
-	}
 	previouslyReached := u.hasReached()
 	client, err := u.dialRound()
-	wait := u.options.Wait
 	if err == nil {
-		if !u.markReached() && wait != nil {
-			wait(false)
-		}
-		notify(true)
+		u.markReached()
 		return client, nil
 	}
 	var unreachable macUnreachable
-	if !errors.As(err, &unreachable) {
-		notify(false)
-		return nil, err
+	if previouslyReached && errors.As(err, &unreachable) {
+		return u.waitReconnect(err)
 	}
-	if previouslyReached {
-		client, err = u.waitReconnect(err)
-		notify(err == nil)
-		return client, err
-	}
-	if wait == nil {
-		notify(false)
-		return nil, err
-	}
-	deadline := time.Now().Add(macWaitGrace)
-	for time.Now().Before(deadline) {
-		timer := time.NewTimer(macWaitProbe)
-		select {
-		case <-u.ctx.Done():
-			timer.Stop()
-			notify(false)
-			return nil, err
-		case <-timer.C:
-		}
-		next, nextErr := u.dialRound()
-		if nextErr == nil {
-			u.markReached()
-			wait(false)
-			notify(true)
-			return next, nil
-		}
-		if !errors.As(nextErr, &unreachable) {
-			notify(false)
-			return nil, nextErr
-		}
-		err = nextErr
-	}
-	wait(true)
-	notify(false)
-	return nil, fmt.Errorf("the Mac is asleep or offline, so this command was not started; the request now shows it is waiting for this Mac. Keep the request working (thread progress), retry this command every few minutes, and continue once the Mac is back (last error: %w)", err)
+	return nil, err
 }
 
 // waitReconnect keeps probing after a previously connected Mac drops (such as

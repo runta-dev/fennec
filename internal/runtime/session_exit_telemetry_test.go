@@ -67,7 +67,7 @@ func TestSessionExitTelemetry(t *testing.T) {
 	if agy["step"] != "interactive" || agy["op"] != "exited" || agy["status"] != float64(9) || agy["exit_code"] != nil || agy["duration_ms"] != float64(time.Hour.Milliseconds()+1000) {
 		t.Fatalf("agy = %v", agy)
 	}
-	if codex["step"] != "thread" || codex["exit_code"] != float64(0) || codex["status"] != nil {
+	if codex["step"] != "interactive" || codex["exit_code"] != float64(0) || codex["status"] != nil {
 		t.Fatalf("codex = %v", codex)
 	}
 	if other["op"] != "other" || fmt.Sprint(other["exit_code"]) != "1" {

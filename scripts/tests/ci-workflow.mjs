@@ -7,14 +7,12 @@ import { fileURLToPath } from "node:url";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const nightly = fs.readFileSync(path.join(root, ".github/workflows/nightly-tests.yml"), "utf8");
 const byoc = fs.readFileSync(path.join(root, ".github/workflows/byoc-image.yml"), "utf8");
-const visuals = fs.readFileSync(path.join(root, ".github/workflows/desktop-archive-visual.yml"), "utf8");
 const staticChecks = fs.readFileSync(path.join(root, ".github/workflows/static-checks.yml"), "utf8");
 
 test("full test suites remain nightly", () => {
   assert.equal(fs.existsSync(path.join(root, ".github/workflows/ci.yml")), false);
   assert.doesNotMatch(nightly, /^  (push|pull_request):/m);
   assert.doesNotMatch(staticChecks, /^  pull_request:/m);
-  assert.doesNotMatch(visuals, /^  push:/m);
   assert.doesNotMatch(byoc, /^  pull_request:|branches: \[main\]/m);
   assert.match(byoc, /tags: \['byoc-v\*'\]/);
 });

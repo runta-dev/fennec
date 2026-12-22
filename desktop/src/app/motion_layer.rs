@@ -397,7 +397,6 @@ fn frame_in(layer: &WeakEntity<MotionLayer>, after: std::time::Duration, cx: &mu
 #[cfg(target_os = "macos")]
 fn native_items() -> Option<Vec<super::native_motion::Item>> {
     use super::native_motion::{Item, Look};
-    use super::main_channel::bubbles;
     SLOTS.with(|s| {
         let s = s.borrow();
         s.slots
@@ -408,14 +407,8 @@ fn native_items() -> Option<Vec<super::native_motion::Item>> {
             .map(|slot| {
                 let look = match slot.kind {
                     Kind::Spinner(color) => Look::Spinner { color, phase: ui::spinner_phase() as f64, period: 0.9 },
-                    Kind::Painted(_, true) => Look::Dots {
-                        color: c("f_muted"),
-                        clock: bubbles::typing_clock() as f64,
-                        dot: bubbles::DOT as f64,
-                        gap: bubbles::DOT_GAP as f64,
-                    },
                     // FEN-384: the layer draws the waiting fox itself.
-                    Kind::Painted(_, false) | Kind::Mascot(..) => return None,
+                    Kind::Painted(..) | Kind::Mascot(..) => return None,
                     Kind::Veil(color, radius) => Look::Veil {
                         color,
                         radius: radius as f64,

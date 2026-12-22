@@ -1,13 +1,5 @@
 import XCTest
 
-/// App Review's sign-in: appreview@runta.com sends no code, any code opens the
-/// demo, and every main screen works in it with nothing from the network:
-/// the workspace home, threads (reply, Mark done), the session behind a thread's
-/// live card with recorded replies and its terminal, file and web page
-/// previews, Account's cloud usage, the privacy policy links, and Sign out.
-/// Also the QR sign-in page a reviewer may open first.
-/// Runs in Release too (no Debug-only launch arguments). Screenshots go to
-/// /tmp/fennec-review-demo.
 final class ReviewDemoUITests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
@@ -20,7 +12,7 @@ final class ReviewDemoUITests: XCTestCase {
 
         // Request 121's live card opens its session, which answers with a
         // recorded reply. Its second message plays the third recording.
-        app.openLiveSession(request: 121)
+        app.openLiveSession()
         let input = app.textViews["chat-composer"]
         input.tap()
         input.typeText("Review authorization in my project")
@@ -32,7 +24,7 @@ final class ReviewDemoUITests: XCTestCase {
         // The demo survives a relaunch, and Sign out returns to sign-in.
         app.terminate()
         app.launch()
-        XCTAssertTrue(app.workspaceHome.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.sessionsHome.waitForExistence(timeout: 10))
         app.signOutIfSignedIn()
         XCTAssertTrue(app.buttons["Sign in with email"].waitForExistence(timeout: 10))
     }
@@ -41,7 +33,7 @@ final class ReviewDemoUITests: XCTestCase {
     /// thread's live card and replays its recorded terminal, read only.
     func testDemoTerminal() {
         let app = signedInDemo()
-        app.openLiveSession(request: 121)
+        app.openLiveSession()
         app.buttons["Session menu"].tap()
         let open = app.buttons["Open terminal"]
         XCTAssertTrue(open.waitForExistence(timeout: 3))
@@ -112,46 +104,6 @@ final class ReviewDemoUITests: XCTestCase {
             app.buttons["Close"].tap()
             XCTAssertTrue(menu.isHittable)
         }
-    }
-
-    /// Workspaces: the home list, a thread, a reply the sample agent answers,
-    /// Mark done, and a working request's live card.
-    func testDemoWorkspaces() {
-        let app = signedInDemo()
-        let reviewed = app.descendants(matching: .any)["request-117"].firstMatch
-        XCTAssertTrue(reviewed.waitForExistence(timeout: 5))
-        attach(app, "08-workspaces")
-
-        reviewed.tap()
-        XCTAssertTrue(app.buttons["Mark done"].waitForExistence(timeout: 5))
-        attach(app, "09-thread")
-        let composer = app.textFields["thread-composer"].exists ? app.textFields["thread-composer"] : app.textViews["thread-composer"]
-        composer.tap()
-        composer.typeText("Please also cover the empty state.")
-        app.buttons["thread-send"].tap()
-        XCTAssertTrue(text(app, "cover the empty state").waitForExistence(timeout: 5))
-        // Send keeps the keyboard; a tap on the thread puts it away (FEN-62).
-        XCTAssertTrue(app.keyboards.firstMatch.exists, "Send closed the keyboard")
-        text(app, "cover the empty state").tap()
-        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 3), "a tap outside the composer left the keyboard up")
-        XCTAssertTrue(text(app, "Ready for your review").waitForExistence(timeout: 15))
-        XCTAssertTrue(app.buttons["Mark done"].waitForExistence(timeout: 5))
-        attach(app, "10-thread-reply")
-        app.buttons["Mark done"].tap()
-        // Done: Reopen sits in the composer where Send goes (FEN-220); a new
-        // message reopens it too (FEN-118).
-        XCTAssertTrue(app.buttons["undo-mark-done"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["Mark done"].waitForNonExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["thread-reopen"].waitForExistence(timeout: 5), "a done thread offers no Reopen in the composer")
-        app.navigationBars.buttons.element(boundBy: 0).tap()
-
-        let working = app.descendants(matching: .any)["request-121"].firstMatch
-        XCTAssertTrue(working.waitForExistence(timeout: 5))
-        working.tap()
-        XCTAssertTrue(app.descendants(matching: .any)["thread-live"].firstMatch.waitForExistence(timeout: 5))
-        attach(app, "11-thread-live")
-        app.navigationBars.buttons.element(boundBy: 0).tap()
-        XCTAssertTrue(app.workspaceHome.waitForExistence(timeout: 5))
     }
 
     /// Account: the cloud computer's meters and billing are filled in.
@@ -247,14 +199,14 @@ final class ReviewDemoUITests: XCTestCase {
 
     private func launch() -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments += ["-homeMode", "tasks", "-RuntaEnvironment", "production", "-appLanguage", "en-US"]
+        app.launchArguments += ["-RuntaEnvironment", "production", "-appLanguage", "en-US"]
         app.launch()
         return app
     }
 
     private func previewDemo() -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments += ["-homeMode", "tasks", "-PreviewSignedIn", "YES", "-PreviewWorkspaceSession", "s10", "-RuntaEnvironment", "integration", "-appLanguage", "en-US"]
+        app.launchArguments += ["-PreviewSignedIn", "YES", "-PreviewSession", "s10", "-RuntaEnvironment", "integration", "-appLanguage", "en-US"]
         app.launch()
         return app
     }

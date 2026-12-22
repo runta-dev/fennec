@@ -107,7 +107,6 @@ func (h *cloudComputersControl) teardownActive(ctx context.Context, owner string
 			return err
 		}
 	}
-	h.services.boardScopes.clear(h.home)
 	_ = sshcarrier.Revoke(h.home)
 	return nil
 }

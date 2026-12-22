@@ -68,20 +68,6 @@ enum AgentKind: String, CaseIterable, Identifiable, Codable {
     }
 }
 
-/// Who wrote a note, closed a request or sent a reply, as the person reads it
-/// (FEN-608): the agent that works for them is "Fennec" in every language,
-/// however the board recorded it ("owner agent", "owner", "fennec"); a worker
-/// agent is its product name, without the request it ran for ("claude (DEE-2)").
-enum ActorName {
-    static func display(_ raw: String) -> String {
-        let value = raw.trimmingCharacters(in: .whitespaces)
-        if ["owner agent", "owner", "fennec"].contains(value.lowercased()) { return "Fennec" }
-        if value.hasPrefix("human:") { return String(value.dropFirst("human:".count)) }
-        let agent = value.components(separatedBy: " (").first ?? value
-        let id = agent.components(separatedBy: "/").first ?? agent
-        return AgentKind(launcherID: id)?.displayName ?? value
-    }
-}
 
 /// Same state words as the Mac panel and Herdr.
 enum SessionState: String, Codable, CaseIterable {
@@ -325,10 +311,6 @@ struct Session: Identifiable, Hashable {
     var transcriptItems: [TranscriptItem] = []
     var transcriptLoaded = false
     var transcriptError: String?
-    /// The board workspace and request number this session works on, from its
-    /// labels; nil for a session started on its own.
-    var boardWorkspace: String?
-    var boardRequest: Int?
 
     var preview: String {
         if address != nil {
@@ -379,7 +361,7 @@ struct Profile: Equatable {
 
     var isDeletionPending: Bool { accountStatus == "account_deletion_pending" }
 
-    /// FEN-631: the account's name as the board signs and shows the person:
+    /// FEN-631: the name to show for this account.
     /// the display name, else the email's local part (like the desktop).
     var name: String? {
         let display = displayName.trimmingCharacters(in: .whitespacesAndNewlines)

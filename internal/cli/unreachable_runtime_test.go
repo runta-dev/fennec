@@ -5,11 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fennec/internal/account"
 	"fennec/internal/control"
-	"fennec/internal/controlplane"
 	"fennec/internal/runta"
-	"io"
 	"net/http"
 	"strings"
 	"sync"
@@ -278,66 +275,6 @@ func TestFenRuntimeStartAliasAndDeadChannelRecovery(t *testing.T) {
 	}
 	cancel()
 	<-done
-}
-
-func TestBoardSessionCreateAndStartAutoStart(t *testing.T) {
-	home := shortTempDir(t, "fen-board-start-")
-	t.Setenv("HOME", home)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-
-	manager := account.New(ctx, serviceCredentials{}, "")
-	if err := manager.Restore(ctx); err != nil {
-		t.Fatal(err)
-	}
-	var prepares atomic.Int32
-	link := &fakeRuntimeLink{conn: "ready"}
-	c := &controlplane.Controller{
-		Account: manager,
-		Prepare: func(_ context.Context, _ account.Principal, w io.Writer) error {
-			if prepares.Add(1) > 1 {
-				link.set("ready", "")
-			}
-			_, _ = io.WriteString(w, `{"type":"runtime_progress","runtime_id":"rt-1","stage":"agents_installed","status":"ready"}`+"\n")
-			return nil
-		},
-		CloudConnection:  link.connection,
-		UnreachableCause: link.unreachableCause,
-		Services:         func() any { return map[string]any{"broker_ready": true} },
-		Additional:       map[string]control.Handler{},
-	}
-	installBoard(ctx, &daemonServices{home: home, account: manager}, c)
-	h := c.Handlers()
-	_, _ = h["runtime.ensure"](ctx, nil)
-	for deadline := time.Now().Add(3 * time.Second); c.RuntimeStatus().Stage != "ready"; time.Sleep(5 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatalf("runtime not ready: %+v", c.RuntimeStatus())
-		}
-	}
-
-	raw, _ := json.Marshal(map[string]any{"method": "POST", "path": "/v1/projects/p1/requests", "body": `{}`})
-	link.set("unreachable", "stopped")
-	callCtx, cancelCall := context.WithTimeout(ctx, 200*time.Millisecond)
-	_, _ = h["board.call"](callCtx, raw)
-	cancelCall()
-	if prepares.Load() != 2 {
-		t.Fatalf("board.call session create did not auto-start (prepares=%d)", prepares.Load())
-	}
-
-	startRaw, _ := json.Marshal(map[string]any{"project": "p1", "agent": "claude", "message": "hi"})
-	link.set("unreachable", "paused")
-	callCtx, cancelCall = context.WithTimeout(ctx, 200*time.Millisecond)
-	_, _ = h["sessions.start"](callCtx, startRaw)
-	cancelCall()
-	if prepares.Load() != 3 {
-		t.Fatalf("sessions.start did not auto-start (prepares=%d)", prepares.Load())
-	}
-
-	link.set("unreachable", "billing_restricted")
-	var fault *control.Fault
-	if _, err := h["board.call"](ctx, raw); !errors.As(err, &fault) || fault.Code != "billing_restricted" || strings.Contains(fault.Message, "Fennec > Account") || !strings.Contains(fault.Message, "/usage?view=plans") || !strings.Contains(fault.Message, "/billing") {
-		t.Fatalf("expected billing_restricted fault, got %v", err)
-	}
 }
 
 // fakeRuntimeLink is the cloud connection a test reports. Preparation runs on

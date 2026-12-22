@@ -20,7 +20,6 @@ var legacyPythonFiles = map[string]bool{
 	"scripts/tests/project-sync.py":              true,
 	"scripts/tests/sftp.py":                      true,
 	"scripts/tests/shims.py":                     true,
-	"scripts/thread-metrics.py":                  true,
 }
 
 var legacyEmbeddedPython = map[string]bool{

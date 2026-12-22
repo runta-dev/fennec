@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/json"
-	"fennec/internal/board"
 	"fmt"
 	"io"
 	"net/http"
@@ -235,7 +234,7 @@ func TestLivePrivateScreen(t *testing.T) {
 	if !loggedIn {
 		t.Fatalf("RFB keyboard login failed; URLs: %v", session.URLs(context.Background()))
 	}
-	service, record, store := streamRecord(t, session.Root)
+	service, record := streamRecord(t, session.Root)
 	record.Session = session
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		service.stream(writer, request, record)
@@ -250,13 +249,7 @@ func TestLivePrivateScreen(t *testing.T) {
 	if _, data, err := viewer.ReadMessage(); err != nil || string(data) != "RFB 003.008\n" {
 		t.Fatalf("missing live VNC handshake: %q %v", data, err)
 	}
-	form, err := store.PostForm(record.Project, "Continue", board.MessageForm{Kind: "task", Entry: &board.ActionEntry{ComputerMessage: record.Message}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.SubmitForm(record.Project, form.ID, board.FormSubmission{Action: "done", Author: "tester"}); err != nil {
-		t.Fatal(err)
-	}
+	finishScreen(service, record)
 	if _, _, err := viewer.ReadMessage(); err == nil || isTimeout(err) {
 		t.Fatalf("completed login kept streaming: %v", err)
 	}

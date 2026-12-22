@@ -61,82 +61,6 @@ func diskguardExists(path string) bool {
 	return err == nil
 }
 
-// A /tmp entry that names a Fennec request is removed exactly when that
-// request is known to be finished and the entry is at least an hour old,
-// whatever its prefix, location or the age rules for other entries say.
-func TestPropertyTmpRequestEntriesFollowTheirRequest(t *testing.T) {
-	statusPool := []string{"working", "review", "queued", "failed", "needs-you", "done", "resolved", "closed"}
-	finishedStatus := map[string]bool{"done": true, "resolved": true, "closed": true}
-	proptest.Run(t, 25, func(t *testing.T, r *rand.Rand) {
-		home, tmp := t.TempDir(), t.TempDir()
-		now := time.Now()
-		projects := []string{"fen"}
-		for range r.Intn(3) {
-			if p := diskguardLetters(r, 2, 6); p != "ssh" && p != "tmux" && p != "fen" {
-				projects = append(projects, p)
-			}
-		}
-		statuses := map[RequestKey]string{}
-		for range r.Intn(8) {
-			statuses[RequestKey{Prefix: proptest.Pick(r, projects...), Number: 1 + r.Intn(50)}] = proptest.Pick(r, statusPool...)
-		}
-		type entry struct {
-			path      string
-			finished  bool
-			oldEnough bool
-		}
-		var entries []entry
-		for range 1 + r.Intn(10) {
-			prefix := proptest.Pick(r, projects...)
-			number := 1 + r.Intn(50)
-			cased := prefix
-			if r.Intn(2) == 0 {
-				cased = strings.ToUpper(prefix)
-			}
-			token := cased + proptest.Pick(r, "", "-", "_") + fmt.Sprint(number) + proptest.Pick(r, "", "", diskguardLetters(r, 1, 3))
-			lead := proptest.Pick(r, "", "", "go-build-", "puppeteer_dev_chrome_profile-", diskguardLetters(r, 1, 8)+"-", diskguardLetters(r, 1, 8)+"_")
-			tail := proptest.Pick(r, "", "-"+diskguardLetters(r, 1, 8), "_"+diskguardLetters(r, 1, 8), "."+diskguardLetters(r, 1, 4), ".tar.gz")
-			name := lead + token + tail
-			dir := tmp
-			if r.Intn(4) == 0 {
-				dir = filepath.Join(tmp, "claude-0")
-			}
-			path := filepath.Join(dir, name)
-			if diskguardExists(path) {
-				continue
-			}
-			age := diskguardAge(r)
-			if r.Intn(2) == 0 {
-				diskguardFile(t, path, path, 16, now.Add(-age))
-			} else {
-				diskguardFile(t, path, filepath.Join(path, "inner", "data"), 16, now.Add(-age))
-			}
-			recognized := prefix == "fen"
-			for key := range statuses {
-				recognized = recognized || key.Prefix == prefix
-			}
-			if !recognized {
-				continue
-			}
-			status, known := statuses[RequestKey{Prefix: prefix, Number: number}]
-			entries = append(entries, entry{path: path, finished: known && finishedStatus[status], oldEnough: age >= time.Hour})
-		}
-		if diskguardExists(filepath.Join(tmp, "claude-0")) {
-			old := now.Add(-100 * time.Hour)
-			if err := os.Chtimes(filepath.Join(tmp, "claude-0"), old, old); err != nil {
-				t.Fatal(err)
-			}
-		}
-		pressure := r.Intn(2) == 0
-		CleanTmp(Config{Home: home, TmpDir: tmp, Now: func() time.Time { return now }}, statuses, nil, pressure)
-		for _, e := range entries {
-			if removed := !diskguardExists(e.path); removed != (e.finished && e.oldEnough) {
-				t.Fatalf("pressure=%v statuses=%v: %s removed=%v, finished=%v oldEnough=%v", pressure, statuses, strings.TrimPrefix(e.path, tmp), removed, e.finished, e.oldEnough)
-			}
-		}
-	})
-}
-
 // The shared Cargo target is never trimmed while cargo runs or while it is
 // open, finished build outputs younger than the recent-build guard survive,
 // incremental sessions go under pressure whatever their age, and anything
@@ -429,7 +353,7 @@ func TestPropertyOrphanByocTestObjectsAreReclaimed(t *testing.T) {
 				return strings.Join(lines, "\n"), nil
 			},
 		}
-		res := CleanDocker(context.Background(), cfg, nil, r.Intn(2) == 0)
+		res := CleanDocker(context.Background(), cfg, r.Intn(2) == 0)
 		removed := map[string]bool{}
 		for _, call := range calls {
 			if name, ok := strings.CutPrefix(call, "rm -f "); ok {

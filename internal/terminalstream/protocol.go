@@ -86,21 +86,13 @@ const (
 	SocketComputer           = "computer"
 	CapabilityComputer       = "computer_v1"
 	CapabilityPreview        = "preview_http_v1"
-	SocketBoard              = "board"
-	CapabilityBoard          = "board_http_v1"
-	CapabilityBoardImages    = "board_images_v1"
-	CapabilityBoardWebP      = "board_webp_v1"
-	// CapabilityBoardWait: POST /v1/sync honours Exchange.Wait, holding an
-	// exchange with nothing to send until the board changes (FEN-193).
-	CapabilityBoardWait = "board_wait_v1"
 	// CapabilityListWait: the list_wait operation holds the session listing
 	// until it changes (FEN-468).
 	CapabilityListWait = "list_wait_v1"
 	// CapabilityViewHold: "view" frames ({hidden}) are accepted; a hidden
 	// viewer's output is merged into one frame per hiddenMergeInterval
 	// (FEN-468).
-	CapabilityViewHold      = "view_hold_v1"
-	CapabilityThreadSession = "thread_session_v1"
+	CapabilityViewHold = "view_hold_v1"
 	// CapabilityCloudArchive: `fennec-terminal archive` exports and imports
 	// queues and sessions over the command stream (THI-165).
 	CapabilityCloudArchive = "cloud_archive_v1"
@@ -132,7 +124,7 @@ func (frame Frame) validateOpen() error {
 		return fmt.Errorf("invalid stream identity")
 	}
 	if frame.Type == "socket" {
-		if (frame.Target == SocketCommand || frame.Target == SocketMagpieWeb || frame.Target == SocketPreview || frame.Target == SocketBoard || frame.Target == SocketComputer) && frame.Message == "" && frame.Term == "" {
+		if (frame.Target == SocketCommand || frame.Target == SocketMagpieWeb || frame.Target == SocketPreview || frame.Target == SocketComputer) && frame.Message == "" && frame.Term == "" {
 			return nil
 		}
 		if frame.Target == SocketDeviceRelay && regexp.MustCompile(`^[a-f0-9]{8,64}$`).MatchString(frame.Message) && frame.Term == "" {

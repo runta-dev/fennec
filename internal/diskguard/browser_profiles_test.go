@@ -46,11 +46,6 @@ func TestCleanBrowserTestProfilesRespectsSafetyBoundaries(t *testing.T) {
 	unknownOld := makeDir("fen9999-unknown", oldTime)
 	latencyOld := makeDir("latency-profile", veryOldTime)
 
-	statuses := map[RequestKey]string{
-		{Prefix: "fen", Number: 1293}: "resolved",
-		{Prefix: "fen", Number: 1295}: "done",
-		{Prefix: "fen", Number: 1300}: "working",
-	}
 	cfg := Config{
 		Home:               home,
 		BrowserComputerDir: root,
@@ -58,16 +53,16 @@ func TestCleanBrowserTestProfilesRespectsSafetyBoundaries(t *testing.T) {
 	}
 	active := []string{filepath.Join(resolvedActive, "SingletonLock")}
 
-	res := CleanBrowserTestProfiles(cfg, statuses, active, false)
-	if res.Removed != 2 {
-		t.Fatalf("removed=%d, want 2 (details=%v)", res.Removed, res.Details)
+	res := CleanBrowserTestProfiles(cfg, active, false)
+	if res.Removed != 1 {
+		t.Fatalf("removed=%d, want 1 (details=%v)", res.Removed, res.Details)
 	}
-	for _, gone := range []string{resolvedOld, latencyOld} {
+	for _, gone := range []string{latencyOld} {
 		if _, err := os.Stat(gone); !os.IsNotExist(err) {
 			t.Errorf("expected %s to be removed", gone)
 		}
 	}
-	for _, kept := range []string{shared, backup, transfers, perfGuard, runtimeDir, resolvedActive, resolvedFresh, workingOld, unknownOld} {
+	for _, kept := range []string{shared, backup, transfers, perfGuard, runtimeDir, resolvedOld, resolvedActive, resolvedFresh, workingOld, unknownOld} {
 		if _, err := os.Stat(kept); err != nil {
 			t.Errorf("expected %s to be kept: %v", kept, err)
 		}
@@ -199,7 +194,7 @@ func TestRotateLogsTrimsRelayLogKeepingRecentWindow(t *testing.T) {
 		RunCmd:           func(_ context.Context, _ string, _ ...string) (string, error) { return "", nil },
 	}
 	res := RotateLogs(context.Background(), cfg)
-	if res.Removed != 2 || res.FreedBytes <= 0 {
+	if res.Removed != 1 || res.FreedBytes <= 0 {
 		t.Fatalf("unexpected RotateLogs result: %+v", res)
 	}
 	got, err := os.ReadFile(logPath)

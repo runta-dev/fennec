@@ -152,11 +152,7 @@ func (r *Reader) path(address, sessionID string) (string, error) {
 	}
 	if terminal.Labels["fennec.agent"] == "agy" {
 		p := strconv.Itoa(pids[len(pids)-1])
-		identity := ""
-		if terminal.Labels["fennec.request"] != "" {
-			identity = " " + ShellQuote(sessionID) + " " + ShellQuote(address)
-		}
-		fmt.Fprintf(&script, `c=$(readlink /proc/%s/cwd 2>/dev/null); out=$("$HOME/.local/fennec/bin/fennec-terminal" agy-transcript "$c"%s 2>/dev/null); [ -n "$out" ] || out=$("$HOME/.local/fennec/bin/fennec-terminal" agy-transcript %s%s 2>/dev/null); printf '%%s\n' "$out" | sed -n 's|^/|agy /|p'; `, p, identity, ShellQuote(terminal.Cwd), identity)
+		fmt.Fprintf(&script, `c=$(readlink /proc/%s/cwd 2>/dev/null); out=$("$HOME/.local/fennec/bin/fennec-terminal" agy-transcript "$c" 2>/dev/null); [ -n "$out" ] || out=$("$HOME/.local/fennec/bin/fennec-terminal" agy-transcript %s 2>/dev/null); printf '%%s\n' "$out" | sed -n 's|^/|agy /|p'; `, p, ShellQuote(terminal.Cwd))
 	}
 	if terminal.Labels["fennec.agent"] == "cursor" {
 		// Cursor CLI's data folder is CURSOR_DATA_DIR (set on a process of

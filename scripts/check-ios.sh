@@ -48,8 +48,4 @@ xcrun simctl erase "$device"
 # shows as "Couldn't save your sign-in" (FEN-828). -collect-test-diagnostics
 # never: a failing run otherwise spends up to 10 minutes on simctl diagnose;
 # the result bundle still keeps each test's logs.
-# The performance suites belong to scripts/ios-perf-guard, which runs them
-# with its own fixture in /tmp/fennec-ios-perf (owned by that user, 0700).
-bash scripts/verify-ios.sh "$device" \
-  -skip-testing:FennecTests/IOSPerformanceBenchmarkTests \
-  -skip-testing:FennecUITests/IOSLaunchPerformanceUITests 9>&-
+bash scripts/verify-ios.sh "$device" 9>&-

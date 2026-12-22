@@ -7,8 +7,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fennec/internal/board"
-	"fennec/internal/filewatch"
 	"fennec/internal/terminalstream"
 	"fmt"
 	"io"
@@ -28,10 +26,8 @@ type Record struct {
 	Profile   string   `json:"profile,omitempty"`
 	TargetID  string   `json:"target_id,omitempty"`
 	ID        string   `json:"id"`
-	Project   string   `json:"project"`
+	SessionID string   `json:"session"`
 	State     string   `json:"state"`
-	Message   int      `json:"message"`
-	Number    int      `json:"number,omitempty"`
 	Session   *Session `json:"-"`
 	streams   int
 	lastInput time.Time
@@ -143,24 +139,6 @@ func Serve(ctx context.Context, home string) error {
 	var egressCloseOnce sync.Once
 	closeEgress := func() { egressCloseOnce.Do(service.egress.close) }
 	defer closeEgress()
-	store := board.Store{Home: home, Role: "cloud"}
-	projects, err := store.MainProjects()
-	if err != nil {
-		return err
-	}
-	for _, project := range projects {
-		channel, err := store.Main(project)
-		if err != nil {
-			return err
-		}
-		for _, message := range channel.Messages {
-			if message.Computer != nil && message.Computer.State == "active" {
-				if err := store.FinishComputer(project, message.Computer.ID, "failed"); err != nil {
-					return err
-				}
-			}
-		}
-	}
 	server := &http.Server{Handler: service, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: time.Minute, MaxHeaderBytes: 16 << 10}
 	stop := context.AfterFunc(ctx, func() { server.Close() })
 	defer stop()
@@ -297,12 +275,10 @@ func (service *Service) watchShared(watched *Session) {
 	if service.shared == watched {
 		service.shared = nil
 	}
-	store := board.Store{Home: service.Home, Role: "cloud"}
 	ended := false
 	for _, record := range service.records {
 		if record.Session == watched && record.State == "active" {
 			record.State = "failed"
-			store.FinishComputer(record.Project, record.ID, "failed")
 			ended = true
 		}
 	}
@@ -477,10 +453,6 @@ func (service *Service) ServeHTTP(writer http.ResponseWriter, request *http.Requ
 		return
 	}
 	if request.Method == "POST" && request.URL.Path == "/done" {
-		if err := (board.Store{Home: service.Home, Role: "cloud"}).FinishComputer(record.Project, record.ID, "done"); err != nil {
-			http.Error(writer, "could not complete message", 500)
-			return
-		}
 		service.mu.Lock()
 		record.State = "done"
 		service.mu.Unlock()
@@ -495,7 +467,6 @@ func (service *Service) ServeHTTP(writer http.ResponseWriter, request *http.Requ
 	defer service.mu.Unlock()
 	if record.State == "active" && !record.Session.Running() {
 		record.State = "failed"
-		(board.Store{Home: service.Home, Role: "cloud"}).FinishComputer(record.Project, record.ID, "failed")
 	}
 	writer.Header().Set("Content-Type", "application/json")
 	if record.State == "active" {
@@ -523,10 +494,9 @@ func (service *Service) cdp(writer http.ResponseWriter, request *http.Request) {
 
 func (service *Service) start(writer http.ResponseWriter, request *http.Request) {
 	var input struct {
-		URL     string `json:"url"`
-		Project string `json:"project"`
-		Title   string `json:"title"`
-		Number  int    `json:"number,omitempty"`
+		URL       string `json:"url"`
+		SessionID string `json:"session"`
+		Title     string `json:"title"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(writer, request.Body, 16<<10)).Decode(&input); err != nil {
 		http.Error(writer, "invalid browser request", 400)
@@ -534,11 +504,6 @@ func (service *Service) start(writer http.ResponseWriter, request *http.Request)
 	}
 	if err := ValidateURL(input.URL); err != nil {
 		http.Error(writer, err.Error(), 400)
-		return
-	}
-	store := board.Store{Home: service.Home, Role: "cloud"}
-	if _, err := store.Project(input.Project); err != nil {
-		http.Error(writer, "project not found", 404)
 		return
 	}
 	if input.Title == "" {
@@ -552,11 +517,11 @@ func (service *Service) start(writer http.ResponseWriter, request *http.Request)
 		return
 	}
 	// FEN-1198: if the user is actively interacting with an open screen in this
-	// project, never retire it out from under them. For the same request, reuse
+	// session, never retire it out from under them. For the same request, reuse
 	// the live screen directly; for a different request, open the new tab in
 	// the background and keep the active screen unretired.
-	interactive := service.activeInteractiveRecordLocked(input.Project)
-	if interactive != nil && (input.Number == 0 || interactive.Number == input.Number) {
+	interactive := service.activeInteractiveRecordLocked(input.SessionID)
+	if interactive != nil {
 		writer.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(writer).Encode(interactive)
 		return
@@ -594,32 +559,18 @@ func (service *Service) start(writer http.ResponseWriter, request *http.Request)
 		return
 	}
 	id := hex.EncodeToString(nonce)
-	keepMessageID := 0
-	if interactive != nil {
-		keepMessageID = interactive.Message
-	}
-	message, err := store.PostComputerForThreadKeeping(input.Project, input.Title, id, input.Number, keepMessageID)
-	if err != nil {
-		if !startedFresh && targetID != "" {
-			_ = session.CloseTab(request.Context(), targetID)
-		}
-		http.Error(writer, "could not post browser message", 500)
-		return
-	}
 	for _, existing := range service.records {
-		if existing != interactive && existing.Project == input.Project && existing.State == "active" {
+		if existing != interactive && existing.SessionID == input.SessionID && existing.State == "active" {
 			existing.State = "done"
 		}
 	}
 	record := &Record{
-		ID:       id,
-		Project:  input.Project,
-		State:    "active",
-		Message:  message.ID,
-		Number:   input.Number,
-		Profile:  session.profileDir(),
-		TargetID: targetID,
-		Session:  session,
+		ID:        id,
+		SessionID: input.SessionID,
+		State:     "active",
+		Profile:   session.profileDir(),
+		TargetID:  targetID,
+		Session:   session,
 	}
 	service.records[id] = record
 	session.PruneBlankTabs(request.Context(), service.activeTargetsLocked())
@@ -650,8 +601,6 @@ func (service *Service) stream(writer http.ResponseWriter, request *http.Request
 		stop := context.AfterFunc(service.ctx, cancel)
 		defer stop()
 	}
-	store := board.Store{Home: service.Home, Role: "cloud"}
-	changes := filewatch.Watch(ctx, []string{filepath.Join(store.MainDir(record.Project), "computers.json")}, time.Second)
 	if service.viewState(record, request.URL.Query().Get("resume") == "1") != "active" {
 		http.Error(writer, "screen stopped", http.StatusGone)
 		return
@@ -676,12 +625,11 @@ func (service *Service) stream(writer http.ResponseWriter, request *http.Request
 			service.mu.Lock()
 			remaining := time.Until(record.lastInput.Add(service.idleLimit()))
 			service.mu.Unlock()
-			timer := time.NewTimer(max(remaining, time.Millisecond))
+			timer := time.NewTimer(min(max(remaining, time.Millisecond), 250*time.Millisecond))
 			select {
 			case <-ctx.Done():
 				timer.Stop()
 				return
-			case <-changes:
 			case <-activity:
 			case <-timer.C:
 			}
@@ -755,10 +703,10 @@ func (service *Service) activeInputLimit() time.Duration {
 	return 60 * time.Second
 }
 
-func (service *Service) activeInteractiveRecordLocked(project string) *Record {
+func (service *Service) activeInteractiveRecordLocked(sessionID string) *Record {
 	limit := service.activeInputLimit()
 	for _, record := range service.records {
-		if record.Project != project || record.State != "active" || record.streams <= 0 {
+		if record.SessionID != sessionID || record.State != "active" || record.streams <= 0 {
 			continue
 		}
 		if !record.lastInput.IsZero() && time.Since(record.lastInput) < limit {
@@ -786,18 +734,6 @@ func (service *Service) hasActiveUserInput(session *Session) bool {
 func (service *Service) viewState(record *Record, resume bool) string {
 	service.mu.Lock()
 	defer service.mu.Unlock()
-	state, err := (board.Store{Home: service.Home, Role: "cloud"}).ComputerState(record.Project, record.ID)
-	if err != nil {
-		return "closed"
-	}
-	if state != "active" {
-		wasActive := record.State == "active"
-		record.State = state
-		if wasActive {
-			service.notifyScreenEnded()
-		}
-		return state
-	}
 	if record.State != "active" {
 		return record.State
 	}

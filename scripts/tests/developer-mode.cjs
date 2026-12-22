@@ -61,7 +61,6 @@ const context = vm.createContext({
     querySelector: s => (s === '.brand' ? brand : s === '#env-badge' ? badge : null),
     createElement: tag => {
       const n = makeNode(tag);
-      // Controls this test does not drive (the Fenbase form) get plain nodes.
       if (tag === 'dialog') n.querySelector = s => dialogNodes[s] ??= makeNode();
       return n;
     }

@@ -31,13 +31,13 @@ func TestControlLongPollsDoNotStarveShortRPCs(t *testing.T) {
 		}
 	}
 	socket := testServer(t, map[string]Handler{
-		"board.wait":    hold,
-		"sessions.wait": hold,
-		"board.local.call": func(ctx context.Context, raw json.RawMessage) (any, error) {
-			if isLongControlRPC("board.local.call", raw) {
+		"desktop.settings.watch": hold,
+		"sessions.wait":          hold,
+		"usage.get": func(ctx context.Context, raw json.RawMessage) (any, error) {
+			if isLongControlRPC("usage.get", raw) {
 				return hold(ctx, raw)
 			}
-			return "fast-board", nil
+			return "fast-usage", nil
 		},
 		"daemon.ping": func(context.Context, json.RawMessage) (any, error) {
 			return "pong", nil
@@ -49,10 +49,10 @@ func TestControlLongPollsDoNotStarveShortRPCs(t *testing.T) {
 		method string
 		params any
 	}{
-		{"board.wait", map[string]any{"since": "a", "wait_ms": 20000}},
+		{"desktop.settings.watch", map[string]any{"since": "a", "wait_ms": 20000}},
 		{"sessions.wait", map[string]any{"wait_ms": 20000}},
-		{"board.local.call", map[string]any{"method": "GET", "path": "/v1/main/heads?since=&wait_ms=20000"}},
-		{"board.local.call", map[string]any{"method": "GET", "path": "/v1/projects/p/main/bare/wait/1-0/after/0"}},
+		{"sessions.wait", map[string]any{}},
+		{"desktop.settings.watch", map[string]any{}},
 	}
 	var wg sync.WaitGroup
 	for _, tc := range longCalls {
@@ -75,7 +75,7 @@ func TestControlLongPollsDoNotStarveShortRPCs(t *testing.T) {
 	// A 5th long-poll must return a structured retryable CodeServerBusy fault
 	// rather than silently closing the connection.
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	err := (Client{Socket: socket}).Call(ctx, "board.wait", map[string]any{"since": "a", "wait_ms": 20000}, nil)
+	err := (Client{Socket: socket}).Call(ctx, "desktop.settings.watch", map[string]any{"since": "a", "wait_ms": 20000}, nil)
 	cancel()
 	var fault *Fault
 	if !errors.As(err, &fault) || fault.Code != CodeServerBusy || !fault.Retryable {
@@ -94,10 +94,10 @@ func TestControlLongPollsDoNotStarveShortRPCs(t *testing.T) {
 
 		callCtx, callCancel = context.WithTimeout(context.Background(), 2*time.Second)
 		var fast string
-		err = (Client{Socket: socket}).Call(callCtx, "board.local.call", map[string]any{"method": "GET", "path": "/v1/projects"}, &fast)
+		err = (Client{Socket: socket}).Call(callCtx, "usage.get", map[string]any{}, &fast)
 		callCancel()
-		if err != nil || fast != "fast-board" {
-			t.Fatalf("short board.local.call %d failed while long pool saturated: %q %v", i, fast, err)
+		if err != nil || fast != "fast-usage" {
+			t.Fatalf("short usage.get %d failed while long pool saturated: %q %v", i, fast, err)
 		}
 	}
 }
@@ -158,7 +158,7 @@ func BenchmarkControlShortRPCUnder32LongPolls(b *testing.B) {
 	done := make(chan error, 1)
 	go func() {
 		done <- Serve(ctx, sockPath, map[string]Handler{
-			"board.wait": func(hctx context.Context, _ json.RawMessage) (any, error) {
+			"desktop.settings.watch": func(hctx context.Context, _ json.RawMessage) (any, error) {
 				entered <- struct{}{}
 				select {
 				case <-release:
@@ -184,7 +184,7 @@ func BenchmarkControlShortRPCUnder32LongPolls(b *testing.B) {
 		lpWG.Add(1)
 		go func() {
 			defer lpWG.Done()
-			_ = (Client{Socket: sockPath}).Call(ctx, "board.wait", map[string]any{"since": "x", "wait_ms": 20000}, nil)
+			_ = (Client{Socket: sockPath}).Call(ctx, "desktop.settings.watch", map[string]any{"since": "x", "wait_ms": 20000}, nil)
 		}()
 	}
 	for i := 0; i < activeLongPolls; i++ {

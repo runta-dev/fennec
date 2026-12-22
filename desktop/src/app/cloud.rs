@@ -24,104 +24,52 @@ impl FennecWindow {
         if std::env::var_os("FENNEC_HC") == std::env::var_os("FENNEC_LOCAL_HC") {
             return;
         }
-        self.cloud_task = Some(cx.spawn_in(window, async move |this, cx| {
+        self._tasks.push(cx.spawn_in(window, async move |this, cx| {
             // FEN-468: `sessions.wait` holds until the sessions change (the
             // daemon keeps the listing current), so the loop asks again at
             // once instead of every 2 s. A daemon without it: `sessions.list`.
             const SESSIONS_WAIT_MS: u64 = 20_000;
             let mut since: Option<String> = None;
             loop {
-                let (generation, fenbase_context) = match this.update(cx, |this, _| {
-                    (
-                        this.cloud_generation,
-                        this.fenbase_active_context().map(str::to_owned),
-                    )
-                }) {
+                let generation = match this.update(cx, |this, _| this.cloud_generation) {
                     Ok(v) => v,
                     Err(_) => break,
                 };
                 let asked = std::time::Instant::now();
                 let previous = since.clone();
-                let request_context = fenbase_context.clone();
                 let (result, held) = cx
                     .background_spawn(async move {
-                        let wait_params = sessions_wait_params(
-                            request_context.as_deref(),
-                            previous.as_deref().unwrap_or_default(),
-                            SESSIONS_WAIT_MS,
+                        let waited = crate::control::call(
+                            "sessions.wait",
+                            json!({"since": previous.unwrap_or_default(), "wait_ms": SESSIONS_WAIT_MS}),
                         );
-                        let waited = crate::control::call("sessions.wait", wait_params);
                         match waited {
                             Ok(listing) => (Ok(listing), true),
-                            Err(err)
-                                if request_context.is_some()
-                                    && matches!(
-                                        crate::control::fault_code(&err),
-                                        "fenbase_disabled" | "service_changed" | "runtime_mismatch"
-                                    ) =>
-                            {
-                                (Err(err), false)
-                            }
-                            Err(_) => {
-                                let list_params = sessions_list_params(request_context.as_deref());
-                                (crate::control::call("sessions.list", list_params), false)
-                            }
+                            Err(_) => (crate::control::call("sessions.list", json!({})), false),
                         }
                     })
                     .await;
-                let signed_out = if fenbase_context.is_none() {
-                    let account = cx
-                        .background_spawn(async { crate::control::call("account.status", json!({})).ok() })
-                        .await;
-                    let signed_out = account.as_ref().is_some_and(|account| account["status"] == "signed_out");
-                    if let Some(account) = account
-                        && this.update(cx, |this, cx| {
-                            if generation != this.cloud_generation {
-                                return;
-                            }
-                            let admission = account["error"].as_str().filter(|code| {
-                                signed_out && matches!(*code, "access_approval_required" | "approved_access_required" | "account_access_blocked")
-                            }).map(str::to_owned);
-                            if this.login_admission != admission {
-                                this.login_admission = admission;
-                                cx.notify();
-                            }
-                        }).is_err()
-                    {
-                        break;
-                    }
-                    signed_out
-                } else {
-                    false
-                };
-                let mut next = None;
-                // FEN-1380: the daemon answers a wait that names no backend
-                // with the selected service while that is a Fenbase context
-                // (chosen here, in the menu bar or by `fen`). Follow it; the
-                // loop started for that context takes over.
-                let service = match &result {
-                    Ok(listing) if fenbase_context.is_none() => listing["service"]
-                        .as_str()
-                        .and_then(|service| service.strip_prefix("fenbase:"))
-                        .filter(|name| !name.is_empty())
-                        .map(str::to_owned),
-                    _ => None,
-                };
-                if let Some(name) = service {
-                    if this
-                        .update_in(cx, |this, window, cx| {
-                            if this.fenbase_active_context().is_none() {
-                                this.developer.fenbase_on = Some(true);
-                                this.switch_fenbase_context(Some(name), window, cx);
-                            }
-                        })
-                        .is_err()
-                    {
-                        break;
-                    }
-                    cx.background_executor().timer(Duration::from_secs(2)).await;
-                    continue;
+                let account = cx
+                    .background_spawn(async { crate::control::call("account.status", json!({})).ok() })
+                    .await;
+                let signed_out = account.as_ref().is_some_and(|account| account["status"] == "signed_out");
+                if let Some(account) = account
+                    && this.update(cx, |this, cx| {
+                        if generation != this.cloud_generation {
+                            return;
+                        }
+                        let admission = account["error"].as_str().filter(|code| {
+                            signed_out && matches!(*code, "access_approval_required" | "approved_access_required" | "account_access_blocked")
+                        }).map(str::to_owned);
+                        if this.login_admission != admission {
+                            this.login_admission = admission;
+                            cx.notify();
+                        }
+                    }).is_err()
+                {
+                    break;
                 }
+                let mut next = None;
                 match result {
                     Ok(mut listing) if listing["loaded"] == true => {
                         if let Some(object) = listing.as_object_mut() {
@@ -133,7 +81,6 @@ impl FennecWindow {
                         if this
                             .update_in(cx, |this, window, cx| {
                                 if generation != this.cloud_generation
-                                    || this.fenbase_active_context() != fenbase_context.as_deref()
                                     || this.cloud_listing == listing
                                 {
                                     return;
@@ -145,54 +92,16 @@ impl FennecWindow {
                             break;
                         }
                     }
-                    Err(error)
-                        if fenbase_context.is_some()
-                            && crate::control::fault_code(&error) == "fenbase_disabled" =>
-                    {
-                        let _ = this.update_in(cx, |this, window, cx| {
-                            if generation == this.cloud_generation
-                                && this.fenbase_active_context() == fenbase_context.as_deref()
-                            {
-                                this.fenbase_went_off(window, cx);
-                            }
-                        });
-                        break;
-                    }
-                    // FEN-1380: the selected service is no longer this
-                    // context (Fennec, or another context). Go back to the
-                    // wait that names no backend; it says which one it is.
-                    Err(error)
-                        if fenbase_context.is_some()
-                            && matches!(crate::control::fault_code(&error), "runtime_mismatch" | "service_changed") =>
-                    {
-                        if this
-                            .update_in(cx, |this, window, cx| {
-                                if this.fenbase_active_context() != fenbase_context.as_deref() {
-                                    return;
-                                }
-                                this.switch_fenbase_context(None, window, cx);
-                            })
-                            .is_err()
-                        {
-                            break;
-                        }
-                    }
                     _ => {
-                        if this
-                            .update_in(cx, |this, window, cx| {
-                                if generation != this.cloud_generation
-                                    || this.fenbase_active_context() != fenbase_context.as_deref()
-                                {
-                                    return;
-                                }
-                                let stale_fenbase = this.cloud_listing["runtime_id"]
-                                    .as_str()
-                                    .is_some_and(|runtime| runtime.starts_with("fenbase:"));
-                                if signed_out || stale_fenbase {
+                        if signed_out
+                            && this
+                                .update_in(cx, |this, window, cx| {
+                                    if generation != this.cloud_generation {
+                                        return;
+                                    }
                                     this.set_cloud_listing(json!({"terminals":[]}), window, cx);
-                                }
-                            })
-                            .is_err()
+                                })
+                                .is_err()
                         {
                             break;
                         }
@@ -211,19 +120,12 @@ impl FennecWindow {
         }));
     }
 
-    /// FEN-1327: the daemon's Fenbase switch went off. A listing that came
-    /// from Fenbase is dropped with its views, and the next `sessions.wait`
-    /// (which names no backend) fills the list from the cloud computer again.
-    pub(super) fn drop_fenbase_listing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let from_fenbase = self.cloud_listing["runtime_id"]
-            .as_str()
-            .is_some_and(|runtime| runtime.starts_with("fenbase:"));
-        if from_fenbase {
-            self.set_cloud_listing(json!({"terminals":[]}), window, cx);
-        }
-    }
-
-    pub(super) fn set_cloud_listing(&mut self, listing: Value, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn set_cloud_listing(
+        &mut self,
+        listing: Value,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let reset = self.cloud_events.is_none()
             || self.cloud_listing["runtime_id"] != listing["runtime_id"];
         if reset {
@@ -280,7 +182,11 @@ impl FennecWindow {
         }
         let (Some(core), Some(session)) = (
             self.local.clone(),
-            self.layout.members.get(key).cloned().or_else(|| self.sessions.iter().find(|s| s.address == key).cloned()),
+            self.layout
+                .members
+                .get(key)
+                .cloned()
+                .or_else(|| self.sessions.iter().find(|s| s.address == key).cloned()),
         ) else {
             return;
         };
@@ -309,12 +215,18 @@ impl FennecWindow {
                     // FEN-1122: not the attach that just ended (re-attaching).
                     && r["state"].as_str().is_none_or(|s| s == "live")
             })
-            .map(|r| (r["address"].as_str().map(str::to_owned), r["labels"]["fennec.view-state"] == "1"))
+            .map(|r| {
+                (
+                    r["address"].as_str().map(str::to_owned),
+                    r["labels"]["fennec.view-state"] == "1",
+                )
+            })
             .and_then(|(address, follows)| address.map(|a| (a, follows)))
         {
             let (address, follows) = address;
             if follows {
-                self.view_states.insert(key.to_owned(), (view_state_path(&session.name), None));
+                self.view_states
+                    .insert(key.to_owned(), (view_state_path(&session.name), None));
                 self.cloud_views.insert(key.to_owned(), address);
                 cx.notify();
                 return;
@@ -323,7 +235,11 @@ impl FennecWindow {
             // file: end it (the cloud session stays) and attach anew.
             let core = core.clone();
             self._tasks.push(cx.spawn(async move |_, cx| {
-                let _ = cx.background_spawn(async move { core.call("terminal.kill", json!({"terminal": address})) }).await;
+                let _ = cx
+                    .background_spawn(async move {
+                        core.call("terminal.kill", json!({"terminal": address}))
+                    })
+                    .await;
             }));
         }
         self.cloud_attach_pending.insert(key.to_owned());
@@ -336,7 +252,8 @@ impl FennecWindow {
         // than racing with the next render + filewatch rename.
         let hidden = self.is_cloud_view_hidden(key, window);
         let _ = std::fs::write(&state, if hidden { "hidden\n" } else { "shown\n" });
-        self.view_states.insert(key.to_owned(), (state.clone(), Some(hidden)));
+        self.view_states
+            .insert(key.to_owned(), (state.clone(), Some(hidden)));
         let state = state.to_string_lossy().into_owned();
         let key = key.to_owned();
         let display = crate::terminal::initial_display(window);
@@ -427,7 +344,9 @@ impl FennecWindow {
                     core.call("terminal.read", json!({"terminal": local, "lines": 0}))
                 })
                 .await;
-            let text = screen.ok().and_then(|s| s["text"].as_str().map(attach_error_text));
+            let text = screen
+                .ok()
+                .and_then(|s| s["text"].as_str().map(attach_error_text));
             let _ = this.update(cx, |this, cx| {
                 if let Some(text) = text.filter(|t| !t.is_empty()) {
                     this.cloud_attach_error.insert(key, text);
@@ -468,17 +387,24 @@ impl FennecWindow {
                         .children(lines.into_iter().map(|line| div().child(line))),
                 )
             })
-            .child(secondary_button(id, t("try_again"), false).on_click(cx.listener(
-                move |this, _, _, cx| {
-                    this.cloud_attach_failed.remove(&key);
-                    this.cloud_attach_error.remove(&key);
-                    cx.notify();
-                },
-            )))
+            .child(
+                secondary_button(id, t("try_again"), false).on_click(cx.listener(
+                    move |this, _, _, cx| {
+                        this.cloud_attach_failed.remove(&key);
+                        this.cloud_attach_error.remove(&key);
+                        cx.notify();
+                    },
+                )),
+            )
     }
 
     /// Calls `heal_core` when this connection to the local core drops.
-    pub(super) fn watch_core(&mut self, core: Arc<Core>, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn watch_core(
+        &mut self,
+        core: Arc<Core>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self._tasks.push(cx.spawn_in(window, async move |this, cx| {
             core.closed().await;
             let _ = this.update_in(cx, |this, window, cx| this.heal_core(core, window, cx));
@@ -489,7 +415,12 @@ impl FennecWindow {
     /// restarted by hand after an update: "lost the core"). Reconnect, attach
     /// every shown terminal again, and start the cloud views over, instead of
     /// leaving the window broken until Fennec restarts (FEN-33).
-    pub(super) fn heal_core(&mut self, lost: Arc<Core>, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn heal_core(
+        &mut self,
+        lost: Arc<Core>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let same = |c: &Option<Arc<Core>>| c.as_ref().is_some_and(|c| Arc::ptr_eq(c, &lost));
         let was_core = same(&self.core);
         let was_local = same(&self.local);
@@ -517,7 +448,9 @@ impl FennecWindow {
             let mut connected = None;
             for attempt in 0..30u64 {
                 if attempt > 0 {
-                    cx.background_executor().timer(Duration::from_millis(500 * attempt.min(4))).await;
+                    cx.background_executor()
+                        .timer(Duration::from_millis(500 * attempt.min(4)))
+                        .await;
                 }
                 let program = local.clone();
                 let result = cx
@@ -560,7 +493,11 @@ impl FennecWindow {
                     } else {
                         was_core && !key.starts_with("cloud:")
                     };
-                    let target = if key.starts_with("local:") { this.local.clone() } else { Some(core.clone()) };
+                    let target = if key.starts_with("local:") {
+                        this.local.clone()
+                    } else {
+                        Some(core.clone())
+                    };
                     if let (true, Some(target)) = (mine, target) {
                         view.update(cx, |v, cx| v.reattach_if_needed(target, cx));
                     }
@@ -595,23 +532,29 @@ impl FennecWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(session) = self.layout.members.get(&key).cloned().or_else(|| self.sessions.iter().find(|s| s.address == key).cloned()) else {
+        let Some(session) = self
+            .layout
+            .members
+            .get(&key)
+            .cloned()
+            .or_else(|| self.sessions.iter().find(|s| s.address == key).cloned())
+        else {
             return;
         };
         let expected_runtime = session.runtime_id.clone();
         let stop_params = stop_session_params(&session);
         self._tasks.push(cx.spawn_in(window, async move |this, cx| {
             let result = cx
-                .background_spawn(async move {
-                    crate::control::call("sessions.stop", stop_params)
-                })
+                .background_spawn(async move { crate::control::call("sessions.stop", stop_params) })
                 .await;
             let _ = this.update_in(cx, |this, window, cx| match result {
                 Ok(_) => {
                     this.cloud_generation += 1;
                     this.tab_closed(&key, window, cx);
                     this.detach_cloud_view(&key, cx);
-                    let current_runtime = this.cloud_listing["runtime_id"].as_str().unwrap_or_default();
+                    let current_runtime = this.cloud_listing["runtime_id"]
+                        .as_str()
+                        .unwrap_or_default();
                     if expected_runtime.is_empty() || current_runtime == expected_runtime {
                         let mut listing = this.cloud_listing.clone();
                         if let Some(rows) = listing["terminals"].as_array_mut() {
@@ -622,7 +565,6 @@ impl FennecWindow {
                         }
                         this.set_cloud_listing(listing, window, cx);
                     }
-                    // FEN-106: back to the project, not into another terminal.
                     if this.route.is_none() {
                         this.go_home(window, cx);
                     }
@@ -680,7 +622,9 @@ impl FennecWindow {
                 terminal["parent"] = json!(format!("cloud:{parent}"));
             }
             terminal["source"] = json!("cloud");
-            if !cloud_runtime.is_empty() && terminal["runtime_id"].as_str().is_none_or(str::is_empty) {
+            if !cloud_runtime.is_empty()
+                && terminal["runtime_id"].as_str().is_none_or(str::is_empty)
+            {
                 terminal["runtime_id"] = json!(cloud_runtime);
             }
             if let (Some(name), Some(address)) = (
@@ -707,38 +651,22 @@ impl FennecWindow {
         }
         local.extend(cloud);
         for group in &self.layout.groups {
-            if let Some(root) = group.tabs.iter().find(|key| local.iter().any(|r| r["address"].as_str() == Some(key.strip_prefix("local:").unwrap_or(key)))) {
+            if let Some(root) = group.tabs.iter().find(|key| {
+                local.iter().any(|r| {
+                    r["address"].as_str() == Some(key.strip_prefix("local:").unwrap_or(key))
+                })
+            }) {
                 for record in &mut local {
-                    if group.tabs.iter().any(|k| record["address"].as_str() == Some(k.strip_prefix("local:").unwrap_or(k))) {
-                        record["desktop_group"] = json!(root.strip_prefix("local:").unwrap_or(root));
+                    if group.tabs.iter().any(|k| {
+                        record["address"].as_str() == Some(k.strip_prefix("local:").unwrap_or(k))
+                    }) {
+                        record["desktop_group"] =
+                            json!(root.strip_prefix("local:").unwrap_or(root));
                     }
                 }
             }
         }
         local
-    }
-}
-
-fn sessions_wait_params(fenbase_context: Option<&str>, since: &str, wait_ms: u64) -> Value {
-    match fenbase_context {
-        Some(context) => json!({
-            "backend": "fenbase",
-            "expected_runtime_id": format!("fenbase:{context}"),
-            "service": true,
-            "since": since,
-            "wait_ms": wait_ms,
-        }),
-        None => json!({"since": since, "wait_ms": wait_ms}),
-    }
-}
-
-fn sessions_list_params(fenbase_context: Option<&str>) -> Value {
-    match fenbase_context {
-        Some(context) => json!({
-            "backend": "fenbase",
-            "expected_runtime_id": format!("fenbase:{context}"),
-        }),
-        None => json!({}),
     }
 }
 
@@ -750,10 +678,6 @@ fn attach_argv(cli: &str, session: &crate::sessions::Session) -> Vec<String> {
         cli.to_owned(),
         "attach".into(),
     ];
-    if let Some(context) = session.fenbase_context() {
-        argv.push("--context".into());
-        argv.push(context.to_owned());
-    }
     argv.push(session.name.clone());
     argv
 }
@@ -768,7 +692,11 @@ fn stop_session_params(session: &crate::sessions::Session) -> Value {
 
 /// The last few printed lines of an ended `fen attach`, without blank lines.
 fn attach_error_text(screen: &str) -> String {
-    let lines: Vec<&str> = screen.lines().map(str::trim_end).filter(|l| !l.trim().is_empty()).collect();
+    let lines: Vec<&str> = screen
+        .lines()
+        .map(str::trim_end)
+        .filter(|l| !l.trim().is_empty())
+        .collect();
     let start = lines.len().saturating_sub(6);
     lines[start..]
         .iter()
@@ -783,7 +711,8 @@ mod attach_error_tests {
 
     #[test]
     fn keeps_the_last_printed_lines() {
-        let screen = "\n\nconnecting\nError: Session is not active. Refresh the list before retrying.\n\n\n";
+        let screen =
+            "\n\nconnecting\nError: Session is not active. Refresh the list before retrying.\n\n\n";
         assert_eq!(
             super::attach_error_text(screen),
             "connecting\nError: Session is not active. Refresh the list before retrying."
@@ -799,9 +728,6 @@ mod attach_error_tests {
             agent: "codex".into(),
             title: String::new(),
             directory: String::new(),
-            project: String::new(),
-            board_scope: String::new(),
-            request: None,
             internal: false,
             state: crate::sessions::State::Idle,
             activity: String::new(),
@@ -810,60 +736,18 @@ mod attach_error_tests {
         };
         assert_eq!(
             super::attach_argv("/usr/local/bin/fen", &legacy),
-            vec!["/usr/bin/env", "-u", "NO_COLOR", "/usr/local/bin/fen", "attach", "calm-fox"]
-        );
-        assert_eq!(
-            super::stop_session_params(&legacy),
-            json!({"session_id": "calm-fox", "expected_runtime_id": "rt_legacy"})
-        );
-
-        let fenbase = crate::sessions::Session {
-            runtime_id: "fenbase:local-demo".into(),
-            name: "11111111111141118111111111111111".into(),
-            ..legacy
-        };
-        assert_eq!(
-            super::attach_argv("/usr/local/bin/fen", &fenbase),
             vec![
                 "/usr/bin/env",
                 "-u",
                 "NO_COLOR",
                 "/usr/local/bin/fen",
                 "attach",
-                "--context",
-                "local-demo",
-                "11111111111141118111111111111111"
+                "calm-fox"
             ]
         );
         assert_eq!(
-            super::stop_session_params(&fenbase),
-            json!({"session_id": "11111111111141118111111111111111", "expected_runtime_id": "fenbase:local-demo"})
-        );
-    }
-
-    #[test]
-    fn sessions_poll_params_keep_default_unchanged_and_bind_fenbase() {
-        assert_eq!(
-            super::sessions_wait_params(None, "s1", 20_000),
-            json!({"since": "s1", "wait_ms": 20_000})
-        );
-        assert_eq!(super::sessions_list_params(None), json!({}));
-        assert_eq!(
-            super::sessions_wait_params(Some("fenbase-dev"), "s1", 20_000),
-            json!({
-                "backend": "fenbase",
-                "expected_runtime_id": "fenbase:fenbase-dev",
-                "service": true,
-                "since": "s1",
-                "wait_ms": 20_000
-            })
-        );
-        assert_eq!(
-            super::sessions_list_params(Some("fenbase-dev")),
-            json!({
-                "backend": "fenbase",
-                "expected_runtime_id": "fenbase:fenbase-dev"
-            })
+            super::stop_session_params(&legacy),
+            json!({"session_id": "calm-fox", "expected_runtime_id": "rt_legacy"})
         );
     }
 }
@@ -871,7 +755,10 @@ mod attach_error_tests {
 /// FEN-1122: removes view state files no `fen attach` follows any more,
 /// unless written in the last ten minutes (a view being started).
 pub(super) fn sweep_view_states(followed: &std::collections::HashSet<std::path::PathBuf>) {
-    let Some(dir) = view_state_path("x").parent().map(std::path::Path::to_path_buf) else {
+    let Some(dir) = view_state_path("x")
+        .parent()
+        .map(std::path::Path::to_path_buf)
+    else {
         return;
     };
     let Ok(entries) = std::fs::read_dir(&dir) else {
@@ -893,6 +780,17 @@ pub(super) fn sweep_view_states(followed: &std::collections::HashSet<std::path::
 
 /// FEN-468: where a cloud view's `fen attach` reads whether it is on screen.
 pub(super) fn view_state_path(session: &str) -> std::path::PathBuf {
-    let name: String = session.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' }).collect();
-    std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default()).join(".config/fennec/ipc/views").join(name)
+    let name: String = session
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default())
+        .join(".config/fennec/ipc/views")
+        .join(name)
 }

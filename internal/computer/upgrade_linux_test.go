@@ -3,7 +3,6 @@ package computer
 import (
 	"context"
 	"encoding/json"
-	"fennec/internal/board"
 	"fennec/internal/terminalstream"
 	"io"
 	"net"
@@ -120,22 +119,13 @@ func TestWatchUpgradeDefersWhileScreenActiveAndRestartsAfterDone(t *testing.T) {
 	linkPath := installedTerminalLink(home)
 	swapSymlink(t, linkPath, v1Path)
 
-	store := board.Store{Home: home, Role: "cloud"}
-	project, err := store.CreateProject(board.Project{Name: "Upgrade test"})
-	if err != nil {
-		t.Fatal(err)
-	}
 	screenID := strings.Repeat("a", 32)
-	message, err := store.PostComputer(project.ID, "Sign in", screenID)
-	if err != nil {
-		t.Fatal(err)
-	}
 
 	upgraded := make(chan struct{}, 1)
 	service := &Service{
 		Home: home,
 		records: map[string]*Record{
-			screenID: {ID: screenID, Project: project.ID, Message: message.ID, State: "active"},
+			screenID: {ID: screenID, State: "active"},
 		},
 		screenEnded:  make(chan struct{}, 1),
 		runningBuild: terminalstream.BuildInfo{Version: "0.5.10-dev", SHA256: v1SHA},
@@ -154,16 +144,14 @@ func TestWatchUpgradeDefersWhileScreenActiveAndRestartsAfterDone(t *testing.T) {
 
 	swapSymlink(t, linkPath, v2Path)
 
-	// Must not restart while the screen is still active on the board.
+	// Must not restart while the screen is still active.
 	select {
 	case <-upgraded:
 		t.Fatal("upgraded while an active screen was in progress")
 	case <-time.After(250 * time.Millisecond):
 	}
 
-	if err := store.FinishComputer(project.ID, screenID, "done"); err != nil {
-		t.Fatal(err)
-	}
+	finishScreen(service, service.records[screenID])
 
 	select {
 	case <-upgraded:
@@ -247,22 +235,13 @@ func TestVersionAndUpgradeEndpoints(t *testing.T) {
 	linkPath := installedTerminalLink(home)
 	swapSymlink(t, linkPath, v2Path)
 
-	store := board.Store{Home: home, Role: "cloud"}
-	project, err := store.CreateProject(board.Project{Name: "Endpoint test"})
-	if err != nil {
-		t.Fatal(err)
-	}
 	screenID := strings.Repeat("b", 32)
-	message, err := store.PostComputer(project.ID, "Sign in", screenID)
-	if err != nil {
-		t.Fatal(err)
-	}
 
 	upgraded := false
 	service := &Service{
 		Home: home,
 		records: map[string]*Record{
-			screenID: {ID: screenID, Project: project.ID, Message: message.ID, State: "active"},
+			screenID: {ID: screenID, State: "active"},
 		},
 		screenEnded:  make(chan struct{}, 1),
 		runningBuild: terminalstream.BuildInfo{Version: "0.5.10-dev", SHA256: v1SHA},
@@ -297,9 +276,7 @@ func TestVersionAndUpgradeEndpoints(t *testing.T) {
 	}
 
 	// Finish screen -> POST /upgrade returns 202 Accepted and triggers upgrade.
-	if err := store.FinishComputer(project.ID, screenID, "done"); err != nil {
-		t.Fatal(err)
-	}
+	finishScreen(service, service.records[screenID])
 	req = httptest.NewRequest(http.MethodPost, "http://computer.fennec/upgrade", nil)
 	rec = httptest.NewRecorder()
 	service.ServeHTTP(rec, req)

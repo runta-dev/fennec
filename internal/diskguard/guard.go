@@ -3,25 +3,16 @@ package diskguard
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 )
-
-// RequestKey identifies a board request by lowercase project prefix and number.
-type RequestKey struct {
-	Prefix string
-	Number int
-}
 
 // Config controls disk guard thresholds, cache caps, and testable hooks.
 type Config struct {
@@ -224,270 +215,6 @@ func pathInUse(target string, activePaths []string) bool {
 		}
 	}
 	return false
-}
-
-// LoadRequestStatuses reads all board projects and returns (lowercaseKey, number) -> status.
-func LoadRequestStatuses(home string) map[RequestKey]string {
-	out := map[RequestKey]string{}
-	projectsRoot := filepath.Join(home, ".fen", "board", "projects")
-	entries, err := os.ReadDir(projectsRoot)
-	if err != nil {
-		return out
-	}
-	for _, e := range entries {
-		if !e.IsDir() {
-			continue
-		}
-		projDir := filepath.Join(projectsRoot, e.Name())
-		prefix := projectPrefix(projDir, e.Name())
-		reqDir := filepath.Join(projDir, "requests")
-		files, err := os.ReadDir(reqDir)
-		if err != nil {
-			continue
-		}
-		for _, f := range files {
-			if f.IsDir() || !strings.HasSuffix(f.Name(), ".json") {
-				continue
-			}
-			raw, err := os.ReadFile(filepath.Join(reqDir, f.Name()))
-			if err != nil {
-				continue
-			}
-			var req struct {
-				Number int    `json:"number"`
-				Status string `json:"status"`
-			}
-			if err := json.Unmarshal(raw, &req); err != nil || req.Number <= 0 {
-				continue
-			}
-			out[RequestKey{Prefix: prefix, Number: req.Number}] = strings.ToLower(strings.TrimSpace(req.Status))
-		}
-	}
-	return out
-}
-
-func projectPrefix(projDir, dirName string) string {
-	raw, err := os.ReadFile(filepath.Join(projDir, "project.json"))
-	if err == nil {
-		var p struct {
-			Key string `json:"key"`
-		}
-		if json.Unmarshal(raw, &p) == nil && strings.TrimSpace(p.Key) != "" {
-			return strings.ToLower(strings.TrimSpace(p.Key))
-		}
-	}
-	base := strings.SplitN(dirName, "-", 2)[0]
-	if len(base) >= 3 {
-		return strings.ToLower(base[:3])
-	}
-	return strings.ToLower(base)
-}
-
-var requestTokenRe = regexp.MustCompile(`(?i)(?:^|[-_])([a-z]{2,6})[-_]?(\d+)[a-z]*(?:$|[-_.])`)
-
-// MatchRequestStatus extracts a known board request key from a directory or tag name.
-func MatchRequestStatus(name string, statuses map[RequestKey]string) (RequestKey, string, bool) {
-	matches := requestTokenRe.FindAllStringSubmatch(name, -1)
-	for _, m := range matches {
-		prefix := strings.ToLower(m[1])
-		num, err := strconv.Atoi(m[2])
-		if err != nil || num <= 0 {
-			continue
-		}
-		k := RequestKey{Prefix: prefix, Number: num}
-		if st, ok := statuses[k]; ok {
-			return k, st, true
-		}
-	}
-	return RequestKey{}, "", false
-}
-
-func isFinishedStatus(status string) bool {
-	return status == "done" || status == "resolved" || status == "closed"
-}
-
-func hasRequestToken(name string, statuses map[RequestKey]string) bool {
-	for _, match := range requestTokenRe.FindAllStringSubmatch(name, -1) {
-		prefix := strings.ToLower(match[1])
-		if prefix == "fen" {
-			return true
-		}
-		for key := range statuses {
-			if key.Prefix == prefix {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-// ReclaimWorktrees removes rebuildable build outputs and clean, pushed worktrees
-// belonging to finished (done/resolved) requests.
-func ReclaimWorktrees(ctx context.Context, cfg Config, statuses map[RequestKey]string, activePaths []string) StepResult {
-	cfg = cfg.withDefaults()
-	res := StepResult{Name: "worktrees"}
-	reposRoot := filepath.Join(cfg.Home, "repos")
-	owners, err := os.ReadDir(reposRoot)
-	if err != nil {
-		res.Skipped = "no repos dir"
-		return res
-	}
-	cargoBusy := cfg.ProcRunning("cargo", "rustc")
-	pruneRepos := map[string]bool{}
-
-	for _, owner := range owners {
-		if !owner.IsDir() {
-			continue
-		}
-		ownerDir := filepath.Join(reposRoot, owner.Name())
-		entries, err := os.ReadDir(ownerDir)
-		if err != nil {
-			continue
-		}
-		for _, e := range entries {
-			if !e.IsDir() {
-				continue
-			}
-			name := e.Name()
-			if isProtectedRepoName(name) {
-				continue
-			}
-			key, status, ok := MatchRequestStatus(name, statuses)
-			if !ok || !isFinishedStatus(status) {
-				continue
-			}
-			full := filepath.Join(ownerDir, name)
-			if pathInUse(full, activePaths) {
-				continue
-			}
-
-			// Step 1: Always reclaim heavy rebuildable build outputs inside finished thread dirs,
-			// even if the worktree itself has unpushed commits that we preserve.
-			for _, rel := range []string{"target", "desktop/target", "node_modules", "website/node_modules", "dashboard/node_modules"} {
-				if (rel == "target" || rel == "desktop/target") && cargoBusy {
-					continue
-				}
-				sub := filepath.Join(full, rel)
-				info, err := os.Lstat(sub)
-				if err != nil || !info.IsDir() {
-					continue
-				}
-				if pathInUse(sub, activePaths) {
-					continue
-				}
-				sz := dirSize(sub)
-				if err := safeRemoveAll(sub, cfg.Home, cfg.DryRun); err == nil {
-					res.FreedBytes += sz
-					res.Removed++
-					res.Details = append(res.Details, fmt.Sprintf("build:%s/%s (%dMB)", name, rel, sz/(1024*1024)))
-				}
-			}
-
-			// Step 2: If it is a git checkout/worktree with clean status and no unpushed commits, remove it.
-			gitPath := filepath.Join(full, ".git")
-			gitInfo, err := os.Lstat(gitPath)
-			if err != nil {
-				continue
-			}
-			if !isCleanAndPushed(ctx, cfg, full) {
-				continue
-			}
-			sz := dirSize(full)
-			if !cfg.DryRun {
-				removeVendorSymlinks(full)
-			}
-			if !gitInfo.IsDir() {
-				if mainRepo := resolveMainRepo(full); mainRepo != "" {
-					pruneRepos[mainRepo] = true
-					if !cfg.DryRun {
-						if _, err := cfg.RunCmd(ctx, "git", "-C", mainRepo, "worktree", "remove", "--force", full); err != nil {
-							_ = safeRemoveAll(full, cfg.Home, cfg.DryRun)
-						}
-					}
-					res.FreedBytes += sz
-					res.Removed++
-					res.Details = append(res.Details, fmt.Sprintf("worktree:%s (%s-%d %s, %dMB)", name, strings.ToUpper(key.Prefix), key.Number, status, sz/(1024*1024)))
-					continue
-				}
-			}
-			if err := safeRemoveAll(full, cfg.Home, cfg.DryRun); err == nil {
-				res.FreedBytes += sz
-				res.Removed++
-				res.Details = append(res.Details, fmt.Sprintf("checkout:%s (%s-%d %s, %dMB)", name, strings.ToUpper(key.Prefix), key.Number, status, sz/(1024*1024)))
-			}
-		}
-	}
-
-	if !cfg.DryRun {
-		for repo := range pruneRepos {
-			_, _ = cfg.RunCmd(ctx, "git", "-C", repo, "worktree", "prune")
-		}
-	}
-	return res
-}
-
-func isProtectedRepoName(name string) bool {
-	switch name {
-	case "fennec", "runta", "magpie", "fennec-perf-guard", "fennec-ios-perf-guard", "kiln", "strata", "shiqimei.github.io":
-		return true
-	}
-	return false
-}
-
-var vendorSymlinkRe = regexp.MustCompile(`^[ T]{2} desktop/vendor/(ghostty|herdr-core)$`)
-
-func isCleanAndPushed(ctx context.Context, cfg Config, dir string) bool {
-	stOut, err := cfg.RunCmd(ctx, "git", "-C", dir, "status", "--porcelain")
-	if err != nil {
-		return false
-	}
-	for _, line := range strings.Split(stOut, "\n") {
-		if strings.TrimSpace(line) == "" {
-			continue
-		}
-		if vendorSymlinkRe.MatchString(line) {
-			continue
-		}
-		return false
-	}
-	unpushed, err := cfg.RunCmd(ctx, "git", "-C", dir, "log", "HEAD", "--not", "--remotes", "--oneline")
-	if err != nil {
-		return false
-	}
-	return strings.TrimSpace(unpushed) == ""
-}
-
-func removeVendorSymlinks(dir string) {
-	for _, rel := range []string{"desktop/vendor/ghostty", "desktop/vendor/herdr-core"} {
-		p := filepath.Join(dir, rel)
-		if info, err := os.Lstat(p); err == nil && info.Mode()&os.ModeSymlink != 0 {
-			_ = os.Remove(p)
-		}
-	}
-}
-
-func resolveMainRepo(worktreeDir string) string {
-	raw, err := os.ReadFile(filepath.Join(worktreeDir, ".git"))
-	if err != nil {
-		return ""
-	}
-	line := strings.TrimSpace(string(raw))
-	const prefix = "gitdir:"
-	if !strings.HasPrefix(line, prefix) {
-		return ""
-	}
-	gitDir := strings.TrimSpace(strings.TrimPrefix(line, prefix))
-	if !filepath.IsAbs(gitDir) {
-		gitDir = filepath.Join(worktreeDir, gitDir)
-	}
-	gitDir = filepath.Clean(gitDir)
-	// Expected: <mainRepo>/.git/worktrees/<name>
-	marker := string(filepath.Separator) + ".git" + string(filepath.Separator) + "worktrees" + string(filepath.Separator)
-	idx := strings.Index(gitDir, marker)
-	if idx <= 0 {
-		return ""
-	}
-	return gitDir[:idx]
 }
 
 const (
@@ -951,7 +678,7 @@ var transientTmpPrefixes = []string{
 // CleanTmp removes orphaned temporary build/test/profile directories in /tmp,
 // /tmp/claude-0 (including session subdirs under /tmp/claude-0/s), and the CI
 // runner's systemd PrivateTmp.
-func CleanTmp(cfg Config, statuses map[RequestKey]string, activePaths []string, pressure bool) StepResult {
+func CleanTmp(cfg Config, activePaths []string, pressure bool) StepResult {
 	cfg = cfg.withDefaults()
 	res := StepResult{Name: "tmp"}
 	now := cfg.Now()
@@ -986,10 +713,7 @@ func CleanTmp(cfg Config, statuses map[RequestKey]string, activePaths []string, 
 			}
 			age := now.Sub(newestModTime(full))
 			shouldDelete := false
-			if hasRequestToken(name, statuses) {
-				_, status, known := MatchRequestStatus(name, statuses)
-				shouldDelete = known && isFinishedStatus(status) && age >= time.Hour
-			} else if isClaude {
+			if isClaude {
 				shouldDelete = age >= claudeAge
 			} else if hasAnyPrefix(name, transientTmpPrefixes) {
 				shouldDelete = age >= transientAge
@@ -1053,8 +777,7 @@ type DockerImage struct {
 
 // SelectObsoleteDockerImages returns image refs/IDs that can be safely removed:
 //   - older tags when a repository has >= 2 tags and the older tag has no container using it
-//   - fennec-cloud:fen<N> test images whose board request is finished and unused
-func SelectObsoleteDockerImages(images []DockerImage, inUseIDs map[string]bool, statuses map[RequestKey]string) []string {
+func SelectObsoleteDockerImages(images []DockerImage, inUseIDs map[string]bool) []string {
 	byRepo := map[string][]DockerImage{}
 	for _, img := range images {
 		if img.Repository == "" || img.Repository == "<none>" || img.Tag == "" || img.Tag == "<none>" {
@@ -1071,7 +794,7 @@ func SelectObsoleteDockerImages(images []DockerImage, inUseIDs map[string]bool, 
 		}
 	}
 
-	for repo, list := range byRepo {
+	for _, list := range byRepo {
 		sort.Slice(list, func(i, j int) bool {
 			return list[i].CreatedAt.After(list[j].CreatedAt)
 		})
@@ -1080,12 +803,6 @@ func SelectObsoleteDockerImages(images []DockerImage, inUseIDs map[string]bool, 
 				continue
 			}
 			ref := img.Repository + ":" + img.Tag
-			if repo == "fennec-cloud" {
-				if _, st, ok := MatchRequestStatus(img.Tag, statuses); ok && isFinishedStatus(st) {
-					add(ref)
-					continue
-				}
-			}
 			if i > 0 {
 				add(ref)
 			}
@@ -1186,7 +903,7 @@ func removeOrphanTestObjects(ctx context.Context, cfg Config, res *StepResult) {
 
 // CleanDocker prunes Docker build cache, orphaned BYOC test containers and
 // volumes, dangling images, superseded tags, and resolved test images.
-func CleanDocker(ctx context.Context, cfg Config, statuses map[RequestKey]string, pressure bool) StepResult {
+func CleanDocker(ctx context.Context, cfg Config, pressure bool) StepResult {
 	cfg = cfg.withDefaults()
 	res := StepResult{Name: "docker"}
 	if _, err := exec.LookPath("docker"); err != nil {
@@ -1245,7 +962,7 @@ func CleanDocker(ctx context.Context, cfg Config, statuses map[RequestKey]string
 			CreatedAt:  created,
 		})
 	}
-	for _, ref := range SelectObsoleteDockerImages(imgs, inUse, statuses) {
+	for _, ref := range SelectObsoleteDockerImages(imgs, inUse) {
 		if !cfg.DryRun {
 			if _, err := cfg.RunCmd(ctx, "docker", "rmi", ref); err != nil {
 				continue
@@ -1397,23 +1114,20 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 	if before.UsePct >= 90 || before.AvailMB < 3072 || cfg.ForcePressure {
 		cfg.CriticalPressure = true
 	}
-	statuses := LoadRequestStatuses(cfg.Home)
 	activePaths := cfg.ActivePaths()
 
 	steps := []StepResult{
-		ReclaimWorktrees(ctx, cfg, statuses, activePaths),
 		TrimCargoTargets(ctx, cfg, activePaths, pressure),
 		TrimGoCache(ctx, cfg, activePaths, pressure),
 		TrimPackageCaches(cfg, pressure),
 		TrimUvCache(ctx, cfg, activePaths, pressure),
-		CleanTmp(cfg, statuses, activePaths, pressure),
-		CleanBrowserTestProfiles(cfg, statuses, activePaths, pressure),
+		CleanTmp(cfg, activePaths, pressure),
+		CleanBrowserTestProfiles(cfg, activePaths, pressure),
 		CleanMacRelayReports(cfg, activePaths, pressure),
-		TrimFinishedThreadCaches(ctx, cfg, statuses, activePaths),
 		CleanOldTerminalBinaries(cfg, activePaths),
 		TrimOldAgentVersions(cfg, activePaths),
 		PrunePnpmStore(ctx, cfg, activePaths),
-		CleanDocker(ctx, cfg, statuses, pressure),
+		CleanDocker(ctx, cfg, pressure),
 		RotateLogs(ctx, cfg),
 	}
 

@@ -140,16 +140,10 @@ func (r *LocalRuntime) List(ctx context.Context) (json.RawMessage, error) {
 		// own index instead, so every client shows that name (FEN-72).
 		if isAgy(row) {
 			if cwd, ok := row["cwd"].(string); ok {
-				identity := []string{}
-				if labels, ok := row["labels"].(map[string]any); ok && labels["fennec.request"] != nil && labels["fennec.request"] != "" {
-					session, _ := labels["fennec.session"].(string)
-					address, _ := row["address"].(string)
-					identity = []string{session, address}
-				}
 				title, _ := row["title"].(string)
 				if agyPlaceholderTitle(row, title) {
 					row["title"] = "Untitled session"
-					if named, err := agylog.Title(r.Home, cwd, identity...); err == nil && named != "" {
+					if named, err := agylog.Title(r.Home, cwd); err == nil && named != "" {
 						row["title"] = named
 					}
 				}

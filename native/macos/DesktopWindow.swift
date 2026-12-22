@@ -3,7 +3,7 @@ import UserNotifications
 
 // The desktop window (docs/desktop-app.md) is its own native program,
 // Contents/MacOS/fennec-desktop (desktop/: GPUI with herdr-app's terminal core).
-// It reads the board and sessions from the daemon itself; this class only starts
+// It reads sessions from the daemon itself; this class only starts
 // it, brings it to the front, and stops it when Fennec quits.
 final class DesktopWindow: NSObject {
     private let control: ControlClient

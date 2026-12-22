@@ -10,59 +10,6 @@
     "calls": null
   },
   {
-    "name": "thread_session invalid project",
-    "error": "invalid thread",
-    "calls": null
-  },
-  {
-    "name": "thread_session invalid number",
-    "error": "invalid thread",
-    "calls": null
-  },
-  {
-    "name": "thread_session live",
-    "result": {
-      "address": "t1",
-      "labels": {
-        "fennec.agent": "codex",
-        "fennec.project": "$PROJECT",
-        "fennec.request": "1",
-        "fennec.session": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-        "fennec.workspace": "$PROJECT",
-        "where": "cloud"
-      },
-      "name": "one",
-      "state": "live",
-      "status": {
-        "app": "codex",
-        "state": "idle"
-      },
-      "title": "Work"
-    },
-    "calls": [
-      {
-        "via": "query terminal.list",
-        "args": {}
-      },
-      {
-        "via": "query terminal.label",
-        "args": {
-          "labels": {
-            "fennec.project": "$PROJECT",
-            "fennec.request": "1",
-            "fennec.workspace": "$PROJECT"
-          },
-          "terminal": "t1"
-        }
-      }
-    ]
-  },
-  {
-    "name": "thread_session missing request",
-    "error": "not found",
-    "calls": null
-  },
-  {
     "name": "connector_health without health",
     "error": "health identity required",
     "calls": null
@@ -70,11 +17,6 @@
   {
     "name": "connector_health invalid health",
     "error": "invalid health device",
-    "calls": null
-  },
-  {
-    "name": "mac_online without generation",
-    "error": "generation required",
     "calls": null
   },
   {
@@ -402,10 +344,7 @@
           "agent": "codex",
           "labels": {
             "fennec.agent": "codex",
-            "fennec.project": "$PROJECT",
-            "fennec.request": "1",
             "fennec.session": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-            "fennec.workspace": "$PROJECT",
             "where": "cloud"
           },
           "name": "one",

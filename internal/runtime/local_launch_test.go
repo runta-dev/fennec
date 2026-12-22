@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"fennec/internal/board"
 	"fennec/internal/clipboardbridge"
 	"fennec/internal/gateway"
 	"fennec/internal/hookbridge"
@@ -53,12 +52,8 @@ func TestNativeLaunchPreservesIdentityAndContext(t *testing.T) {
 	if cloudCWD != filepath.Join(backend.Home, ".fen", request.ID) {
 		t.Fatal("wrong agent cwd", cloudCWD)
 	}
-	data, err := os.ReadFile(filepath.Join(cloudCWD, "AGENTS.md"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(data), request.LocalDirectory) || !strings.Contains(string(data), "fennec-device-"+request.Device) || !strings.Contains(string(data), "uncommitted changes") {
-		t.Fatal("wrong local context")
+	if _, err := os.Stat(filepath.Join(cloudCWD, "AGENTS.md")); !os.IsNotExist(err) {
+		t.Fatalf("unexpected generated instructions: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(cloudCWD, ".fennec-local-context.json")); !os.IsNotExist(err) {
 		t.Fatal("unexpected separate agent context file", err)
@@ -320,7 +315,7 @@ func TestLaunchAllowsEmptyMacDirectory(t *testing.T) {
 				t.Fatal(err)
 			}
 			home := t.TempDir()
-			cwd, err := prepareSessionWorkspace(home, LocalLaunch{ID: "cone-leaf", Agent: agent, Device: "1234abcd"})
+			cwd, err := prepareSessionDirectory(home, LocalLaunch{ID: "cone-leaf", Agent: agent, Device: "1234abcd"})
 			if err != nil || cwd != filepath.Join(home, ".fen", "cone-leaf") {
 				t.Fatal(cwd, err)
 			}
@@ -461,60 +456,5 @@ func TestCloudAgentsLaunchInline(t *testing.T) {
 		if !strings.Contains(joined, " "+strings.Join(c.want, " ")+" ") || strings.Count(joined, " "+c.want[0]+" ") != 1 {
 			t.Fatalf("%s %q: command %q", c.agent, c.arguments, command)
 		}
-	}
-}
-
-// FEN-862: a thread run's agent starts with its run handle and fennec-terminal
-// on PATH, outermost so no agent's own wrapper drops them; kimi's clipboard
-// PATH keeps the folder too.
-func TestThreadRunLaunchCarriesTheRunHandle(t *testing.T) {
-	for _, agent := range []string{"claude", "codex", "agy", "kimi"} {
-		t.Run(agent, func(t *testing.T) {
-			var command []string
-			home := t.TempDir()
-			backend := &LocalRuntime{Home: home, Lookup: func(string) (string, error) { return "/usr/bin/" + agent, nil }, Run: func(ctx context.Context, args ...string) ([]byte, error) {
-				if args[0] == "ls" {
-					return []byte(`{"terminals":[]}`), nil
-				}
-				for i, arg := range args {
-					if arg == "--" {
-						command = append([]string{}, args[i+1:]...)
-					}
-				}
-				return json.Marshal(LocalTerminal{Address: "t1", State: "live"})
-			}}
-			handle := "fennec-c98514/862/" + agent + "/" + strings.Repeat("c", 32)
-			request := LocalLaunch{ID: strings.Repeat("c", 32), Agent: agent, LocalDirectory: "/", Device: "1234abcd", ThreadRun: handle}
-			if _, err := backend.Launch(context.Background(), request); err != nil {
-				t.Fatal(err)
-			}
-			joined := strings.Join(command, " ")
-			bin := filepath.Join(home, ".local/fennec/bin")
-			i := strings.Index(joined, "env "+board.RunHandleEnv+"="+handle+" PATH=")
-			if i < 0 || !strings.Contains(joined[i:], bin+":") || strings.Index(joined, agent) < i {
-				t.Fatalf("no run handle ahead of the agent: %q", joined)
-			}
-			if agent == "kimi" {
-				clip, _ := clipboardbridge.Bin(home, request.ID)
-				if !strings.Contains(joined, "PATH="+clip+":") || strings.Count(joined, bin+":") < 2 {
-					t.Fatalf("kimi's clipboard PATH drops fennec-terminal: %q", joined)
-				}
-			}
-		})
-	}
-	// Other sessions get no handle.
-	var command []string
-	backend := &LocalRuntime{Home: t.TempDir(), Lookup: func(string) (string, error) { return "/usr/bin/claude", nil }, Run: func(ctx context.Context, args ...string) ([]byte, error) {
-		if args[0] == "ls" {
-			return []byte(`{"terminals":[]}`), nil
-		}
-		command = args
-		return json.Marshal(LocalTerminal{Address: "t1", State: "live"})
-	}}
-	if _, err := backend.Launch(context.Background(), LocalLaunch{ID: strings.Repeat("d", 32), Agent: "claude", LocalDirectory: "/", Device: "1234abcd"}); err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(strings.Join(command, " "), board.RunHandleEnv) {
-		t.Fatal("a session outside a thread got a run handle")
 	}
 }

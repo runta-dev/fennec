@@ -7,11 +7,9 @@ import (
 	"io"
 )
 
-// Plan is what `archive plan` reports: the manifest of a full export and of
-// a projects-only one.
+// Plan is what `archive plan` reports: the manifest of a session export.
 type Plan struct {
-	All      Manifest `json:"all"`
-	Projects Manifest `json:"projects"`
+	All Manifest `json:"all"`
 }
 
 // Command is `fennec-terminal archive export|import|inspect`. Export writes
@@ -20,27 +18,16 @@ type Plan struct {
 // JSON result.
 func Command(ctx context.Context, home string, args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	switch {
-	case len(args) >= 1 && args[0] == "export":
-		options := Options{Sessions: true, Planned: func(m Manifest) { json.NewEncoder(stderr).Encode(m) }}
-		for _, arg := range args[1:] {
-			if arg != "--no-sessions" {
-				return fmt.Errorf("usage: archive export [--no-sessions]")
-			}
-			options.Sessions = false
-		}
+	case len(args) == 1 && args[0] == "export":
+		options := Options{Planned: func(m Manifest) { json.NewEncoder(stderr).Encode(m) }}
 		_, _, err := Export(ctx, home, options, stdout)
 		return err
 	case len(args) == 1 && args[0] == "plan":
-		// What an export would hold, with and without sessions.
-		all, _, err := Export(ctx, home, Options{Sessions: true, PlanOnly: true}, io.Discard)
+		all, _, err := Export(ctx, home, Options{PlanOnly: true}, io.Discard)
 		if err != nil {
 			return err
 		}
-		projects, _, err := Export(ctx, home, Options{PlanOnly: true}, io.Discard)
-		if err != nil {
-			return err
-		}
-		return json.NewEncoder(stdout).Encode(Plan{All: all, Projects: projects})
+		return json.NewEncoder(stdout).Encode(Plan{All: all})
 	case len(args) == 1 && args[0] == "import":
 		result, err := Import(ctx, home, stdin)
 		if err != nil {
@@ -54,5 +41,5 @@ func Command(ctx context.Context, home string, args []string, stdin io.Reader, s
 		}
 		return json.NewEncoder(stdout).Encode(manifest)
 	}
-	return fmt.Errorf("usage: archive export [--no-sessions] | plan | import | inspect")
+	return fmt.Errorf("usage: archive export | plan | import | inspect")
 }

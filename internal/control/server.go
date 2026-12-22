@@ -10,7 +10,6 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"strings"
 	"syscall"
 	"time"
 )
@@ -26,17 +25,9 @@ var (
 
 func isLongControlRPC(method string, params json.RawMessage) bool {
 	switch method {
-	case "board.wait", "sessions.wait", "desktop.settings.watch",
+	case "sessions.wait", "desktop.settings.watch",
 		"hooks.execute", "wrapped.ask", "magpie.providers":
 		return true
-	case "board.call", "board.local.call", "board.agent.call":
-		var req struct {
-			Method string `json:"method"`
-			Path   string `json:"path"`
-		}
-		if json.Unmarshal(params, &req) == nil && (req.Method == "" || req.Method == "GET") {
-			return strings.Contains(req.Path, "/wait/") || strings.Contains(req.Path, "wait_ms=")
-		}
 	}
 	return false
 }
@@ -155,8 +146,8 @@ func ServeWithDrain(ctx context.Context, draining <-chan struct{}, path string, 
 					defer func() { <-pool }()
 					budget := 30 * time.Second
 					switch request.Method {
-					case "board.call", "board.local.call", "board.agent.call":
-						budget = boardBudget(request.Params)
+					case "usage.reset":
+						budget = time.Minute
 					case "hooks.execute":
 						budget = hookbridge.MaxCallDuration
 					case "wrapped.ask":
@@ -216,25 +207,4 @@ func isChannelClosed(ch <-chan struct{}) bool {
 	default:
 		return false
 	}
-}
-
-// Board reads of a large thread outlast the 30s default, so a board call may
-// ask for longer with timeout_ms (the CLI sends its remaining deadline). A
-// missing or non-positive value, as from an old client, gets the default.
-const (
-	BoardDefaultTimeout = 60 * time.Second
-	BoardMaxTimeout     = 10 * time.Minute
-)
-
-func boardBudget(params json.RawMessage) time.Duration {
-	var request struct {
-		TimeoutMS int64 `json:"timeout_ms"`
-	}
-	if json.Unmarshal(params, &request) != nil || request.TimeoutMS <= 0 {
-		return BoardDefaultTimeout
-	}
-	if request.TimeoutMS >= BoardMaxTimeout.Milliseconds() {
-		return BoardMaxTimeout
-	}
-	return time.Duration(request.TimeoutMS) * time.Millisecond
 }

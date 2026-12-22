@@ -8,6 +8,7 @@ import (
 	"fennec/internal/localssh"
 	"fennec/internal/runtime"
 	"fennec/internal/setup"
+	"fennec/internal/subscriptions"
 	"fennec/internal/tailnet"
 	"fmt"
 	"regexp"
@@ -18,24 +19,23 @@ import (
 // run different builds, so field names and order are fixed
 // (TestOperationWireFormat).
 type Operation struct {
-	Health            *localssh.LinkHealth         `json:"health,omitempty"`
-	MagpieCredentials map[string]string            `json:"magpie_credentials,omitempty"`
-	Connector         *localssh.LinkBootstrap      `json:"connector,omitempty"`
-	Preparation       *setup.PreparationHealth     `json:"preparation,omitempty"`
-	Configuration     *setup.RuntimeConfiguration  `json:"configuration,omitempty"`
-	Login             *setup.NativeLogin           `json:"login,omitempty"`
-	NativeModel       *setup.NativeModelSelection  `json:"native_model,omitempty"`
-	Accounts          *setup.ModelAccountsRequest  `json:"accounts,omitempty"`
-	Credential        *setup.NativeCredentialPush  `json:"credential,omitempty"`
-	CredentialWatch   *setup.NativeCredentialWatch `json:"credential_watch,omitempty"`
-	Routes            []setup.AgentRoute           `json:"routes,omitempty"`
-	Launch            *runtime.LocalLaunch         `json:"launch,omitempty"`
-	Kind              string                       `json:"kind"`
-	Address           string                       `json:"address,omitempty"`
-	SessionID         string                       `json:"session_id,omitempty"`
-	Text              string                       `json:"text,omitempty"`
-	Project           string                       `json:"project,omitempty"`
-	RequestNumber     int                          `json:"request_number,omitempty"`
+	Health            *localssh.LinkHealth             `json:"health,omitempty"`
+	MagpieCredentials map[string]string                `json:"magpie_credentials,omitempty"`
+	Connector         *localssh.LinkBootstrap          `json:"connector,omitempty"`
+	Preparation       *setup.PreparationHealth         `json:"preparation,omitempty"`
+	Configuration     *setup.RuntimeConfiguration      `json:"configuration,omitempty"`
+	Login             *setup.NativeLogin               `json:"login,omitempty"`
+	NativeModel       *setup.NativeModelSelection      `json:"native_model,omitempty"`
+	Accounts          *setup.ModelAccountsRequest      `json:"accounts,omitempty"`
+	Credential        *setup.NativeCredentialPush      `json:"credential,omitempty"`
+	CredentialWatch   *setup.NativeCredentialWatch     `json:"credential_watch,omitempty"`
+	Routes            []setup.AgentRoute               `json:"routes,omitempty"`
+	Launch            *runtime.LocalLaunch             `json:"launch,omitempty"`
+	Kind              string                           `json:"kind"`
+	Address           string                           `json:"address,omitempty"`
+	SessionID         string                           `json:"session_id,omitempty"`
+	Text              string                           `json:"text,omitempty"`
+	UsageReset        *subscriptions.UsageResetRequest `json:"usage_reset,omitempty"`
 	// Tailnet carries tailnet_* operations (FEN-104); last so older fields
 	// keep their order on the wire.
 	Tailnet *tailnet.Request `json:"tailnet,omitempty"`
@@ -60,29 +60,25 @@ type Operation struct {
 const MaxListWait = 30 * time.Second
 
 var (
-	threadProject   = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
 	terminalAddress = regexp.MustCompile(`^t[0-9a-z]+$`)
 )
 
 func (o Operation) Validate() error {
+	if o.Kind == "usage_reset" {
+		if o.UsageReset == nil || !o.UsageReset.Confirmed || o.UsageReset.Provider != "codex" || o.UsageReset.Account == "" || o.UsageReset.Credit == "" {
+			return subscriptions.ErrInvalid
+		}
+		return nil
+	}
 	if o.Kind == "list_wait" {
 		if o.WaitMS < 0 || time.Duration(o.WaitMS)*time.Millisecond > MaxListWait || len(o.Since) > 64 {
 			return fmt.Errorf("invalid list wait")
 		}
 		return nil
 	}
-	if o.Kind == "thread_session" {
-		if !threadProject.MatchString(o.Project) || o.RequestNumber < 1 {
-			return fmt.Errorf("invalid thread")
-		}
-		return nil
-	}
-	if o.Kind == "connector_health" || o.Kind == "mac_online" {
+	if o.Kind == "connector_health" {
 		if o.Health == nil {
 			return fmt.Errorf("health identity required")
-		}
-		if o.Kind == "mac_online" && (o.Health.Generation == "" || o.Health.Since <= 0) {
-			return fmt.Errorf("generation required")
 		}
 		return o.Health.Validate()
 	}
@@ -166,7 +162,7 @@ func (o Operation) Validate() error {
 		}
 		return o.Tailnet.Validate(o.Kind == "tailnet_add")
 	}
-	if o.Kind == "system_metrics" || o.Kind == "cloud_agents" {
+	if o.Kind == "system_metrics" || o.Kind == "cloud_agents" || o.Kind == "usage" {
 		return nil
 	}
 	if o.Kind == "model_accounts" && o.Accounts != nil {

@@ -21,9 +21,6 @@ func fenControlCommand(arguments []string, output io.Writer) (bool, error) {
 	if len(arguments) == 0 {
 		return false, nil
 	}
-	if arguments[0] == "webhook" {
-		return true, runWebhookCommand(arguments[1:], output, newSessionCaller())
-	}
 	if arguments[0] == "session" {
 		return true, fenSessionCommand(arguments[1:], output)
 	}
@@ -53,12 +50,6 @@ func fenControlCommand(arguments []string, output io.Writer) (bool, error) {
 		executable, _ := os.Executable()
 		_, err := fmt.Fprintln(output, updater.BundleVersion(updater.BundlePath(executable)))
 		return true, err
-	case "workspaces", "projects":
-		return true, fenProjectsCommand(args[1:], output)
-	case "threads":
-		return true, fenThreadsCommand(args[1:], output)
-	case "thread":
-		return true, fenThreadCommand(args[1:], output)
 	case "update":
 		return true, fenUpdateCommand(args[1:], output)
 	case "telemetry":
@@ -104,7 +95,7 @@ func fenControlCommand(arguments []string, output io.Writer) (bool, error) {
 			method = "settings.get"
 			break
 		}
-		if len(args) != 3 || (args[1] != "theme" && args[1] != "language" && args[1] != "magpie" && args[1] != "auto-update" && args[1] != "env" && args[1] != "environment" && args[1] != "ssh-nodelay" && args[1] != "fennec-desktop" && args[1] != "fenbase") {
+		if len(args) != 3 || (args[1] != "theme" && args[1] != "language" && args[1] != "magpie" && args[1] != "auto-update" && args[1] != "env" && args[1] != "environment" && args[1] != "ssh-nodelay" && args[1] != "fennec-desktop") {
 			return true, fmt.Errorf("usage: fen settings [theme|language <value> | magpie on|off | auto-update on|off | env <production|integration|url> | ssh-nodelay on|off | fennec-desktop on|off]")
 		}
 		method = "settings.set"
@@ -131,13 +122,6 @@ func fenControlCommand(arguments []string, output io.Writer) (bool, error) {
 				return true, fmt.Errorf("usage: fen settings fennec-desktop on|off")
 			}
 			params["fennec_desktop"] = args[2] == "on"
-			break
-		}
-		if args[1] == "fenbase" {
-			if args[2] != "on" && args[2] != "off" {
-				return true, fmt.Errorf("usage: fen settings fenbase on|off")
-			}
-			params["fenbase"] = args[2] == "on"
 			break
 		}
 		params[args[1]] = args[2]
@@ -417,7 +401,6 @@ func fenLoginCommand(args []string, output io.Writer) error {
 const fenControlHelp = `Fennec — one daemon, UI and CLI clients
 
 Usage: fen [attach [session-id]]
-  fen attach --fenbase [--after sequence] [--json] <session-id>  (FENBASE_URI)
   fen --version
   fen start
   fen install [--check] [--replace] [--destination <app-path>]
@@ -427,13 +410,9 @@ Usage: fen [attach [session-id]]
   fen daemon start|stop|status|run
   fen login [--reauth] [--wait] [--timeout <duration>] [--controller-only]
   fen status | logout | agents | account | billing
-  fen workspaces (alias projects) [--active] [--local] | threads <workspace> [--local]
-  fen webhook add|list|test|rm [--json]
-  fen session create|steer|status|output|answer|stop|retry|download [--json]
-    Manage workspace threads by workspace ID and thread number. States are working, idle, failed and stopped.
-    Run fen session --help for flags, stdin input and exit codes.
   fen runtime status|ensure|retry|start
-  fen cloud status | create | delete <runtime-id> [--confirm-runtime <runtime-id>] | export [--no-sessions] [--output <file>] | import <file> | inspect <file>
+  fen session download [--force] [-o <file>] <session-id> <remote-path>
+  fen cloud status | create | delete <runtime-id> [--confirm-runtime <runtime-id>] | export [--output <file>] | import <file> | inspect <file>
   fen cloud byoc status | key | pair <host>[:<port>] --fingerprint <SHA256:...> | deploy <[user@]server> | unpair [<machine-id>]  (a self-hosted cloud computer; run fen cloud byoc deploy for its flags)
   fen takeover [agent on [--dry-run] | agent off | routing]
   fen chatgpt [status|on|off|open]  (run ChatGPT.app's codex app-server in the cloud)

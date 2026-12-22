@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -17,20 +16,17 @@ import (
 	"testing"
 	"time"
 
-	"fennec/internal/board"
 	"fennec/internal/commandstream"
 	"fennec/internal/control"
 	"fennec/internal/cpusched"
 	"fennec/internal/sessiondownload"
 )
 
-// downloadFixture is a board request whose session workspace lives under home,
-// with the cloud computer replaced by the real Serve side run in-process.
+const downloadSession = "brave-otter"
+
+// The cloud computer is replaced by an in-process file server.
 type downloadFixture struct {
 	t         *testing.T
-	store     board.Store
-	project   board.Project
-	request   board.Request
 	home      string
 	workspace string
 	out       string
@@ -40,15 +36,9 @@ type downloadFixture struct {
 
 func newDownloadFixture(t *testing.T) *downloadFixture {
 	t.Helper()
-	f := &downloadFixture{t: t, store: board.Store{Home: t.TempDir()}, home: t.TempDir(), out: t.TempDir()}
+	f := &downloadFixture{t: t, home: t.TempDir(), out: t.TempDir()}
 	var err error
-	if f.project, err = f.store.CreateProject(board.Project{Name: "Download", Workers: []board.Worker{{Agent: "claude", On: true}}}); err != nil {
-		t.Fatal(err)
-	}
-	if f.request, err = f.store.CreateRequest(f.project.ID, "me", "Download test", "Start"); err != nil {
-		t.Fatal(err)
-	}
-	f.workspace = filepath.Join(f.home, ".fen", f.request.ExecutionSession())
+	f.workspace = filepath.Join(f.home, ".fen", downloadSession)
 	if err = os.MkdirAll(f.workspace, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -88,29 +78,11 @@ func (f *downloadFixture) write(rel string, data []byte) {
 	}
 }
 
-func (f *downloadFixture) call(ctx context.Context, method string, params map[string]any, into any) error {
-	if method != "board.call" {
-		f.t.Fatalf("unexpected daemon method %s", method)
-	}
-	body, _ := json.Marshal(params["body"])
-	recorder := httptest.NewRecorder()
-	request := httptest.NewRequest(params["method"].(string), params["path"].(string), bytes.NewReader(body))
-	request.Host = "board.fennec"
-	f.store.Handler().ServeHTTP(recorder, request)
-	if recorder.Code == 404 {
-		return &control.Fault{Code: "not_found", Message: "not found"}
-	}
-	if recorder.Code != 200 {
-		f.t.Fatalf("HTTP %d: %s", recorder.Code, recorder.Body.String())
-	}
-	return json.Unmarshal(recorder.Body.Bytes(), into)
-}
-
 func (f *downloadFixture) download(args ...string) (string, error) {
 	f.t.Helper()
-	all := append([]string{"download", "--project", f.project.ID, "--number", "1"}, args...)
+	all := append([]string{"download", downloadSession}, args...)
 	var output bytes.Buffer
-	err := runSessionCommand(all, strings.NewReader(""), &output, f.call)
+	err := runSessionCommand(all, &output, nil)
 	return output.String(), err
 }
 
@@ -148,8 +120,6 @@ func digest(data []byte) string {
 }
 
 type downloadResult struct {
-	Project      string
-	Number       int
 	Session      string
 	Path         string
 	Bytes        int64
@@ -186,7 +156,7 @@ func TestSessionDownloadReportsVerifiedResult(t *testing.T) {
 			t.Fatalf("%s: not JSON: %q", name, output)
 		}
 		local, _ := filepath.Abs("got.mbox")
-		if result.Project != f.project.ID || result.Number != 1 || result.Session != f.request.ExecutionSession() ||
+		if result.Session != downloadSession ||
 			result.Path != "out/0001.mbox" || result.Bytes != int64(len(payload)) || result.SHA256 != digest(payload) ||
 			result.RemoteSHA256 != result.SHA256 || !result.Verified || result.LocalPath != local {
 			t.Fatalf("%s: %+v", name, result)
@@ -304,106 +274,6 @@ func TestSessionDownloadSHAMismatchAndTruncatedStream(t *testing.T) {
 	}
 }
 
-func TestSessionDownloadMapsThreadAndServiceFailures(t *testing.T) {
-	f := newDownloadFixture(t)
-	f.write("a", []byte("a"))
-	_, err := f.download("missing", "--json")
-	downloadFailure(t, err, "not_found", 4, true)
-	for _, c := range []struct {
-		fault control.Fault
-		code  string
-		exit  int
-	}{
-		{control.Fault{Code: "login_required"}, "login_required", 3},
-		{control.Fault{Code: "not_ready", Retryable: true}, "unavailable", 5},
-	} {
-		openSessionDownload = func(context.Context, sessionCaller) (sessiondownload.Runner, func(), error) {
-			fault := c.fault
-			return nil, nil, &fault
-		}
-		_, err = f.download("a", "--json")
-		downloadFailure(t, err, c.code, c.exit, true)
-	}
-	// A dropped connection is retryable (a download only reads), not a mismatch.
-	openSessionDownload = func(context.Context, sessionCaller) (sessiondownload.Runner, func(), error) {
-		return func(context.Context, string, io.Writer, io.Writer) error { return io.ErrUnexpectedEOF }, func() {}, nil
-	}
-	_, err = f.download("a", "--json")
-	downloadFailure(t, err, "unavailable", 5, true)
-	// A timeout is reported as one.
-	openSessionDownload = func(context.Context, sessionCaller) (sessiondownload.Runner, func(), error) {
-		return func(ctx context.Context, _ string, _ io.Writer, _ io.Writer) error { <-ctx.Done(); return ctx.Err() }, func() {}, nil
-	}
-	_, err = f.download("a", "--timeout", "50ms", "--json")
-	downloadFailure(t, err, "timeout", 5, true)
-	f.noLocalFiles()
-}
-
-func TestSessionDownloadNeedsACloudSession(t *testing.T) {
-	f := newDownloadFixture(t)
-	f.write("a", []byte("a"))
-	// A thread that ran on the Mac has no cloud workspace.
-	if _, err := f.store.Reconcile(f.project.ID, 1, f.request.Session, "live"); err != nil {
-		t.Fatal(err)
-	}
-	request, _ := f.store.Request(f.project.ID, 1)
-	request.RunLocation = "local"
-	for i := range request.Runs {
-		request.Runs[i].Location = "local"
-	}
-	raw, _ := json.Marshal(request)
-	call := func(ctx context.Context, method string, params map[string]any, into any) error {
-		return json.Unmarshal(raw, into)
-	}
-	var output bytes.Buffer
-	err := runSessionCommand([]string{"download", "--project", f.project.ID, "--number", "1", "a", "--json"}, strings.NewReader(""), &output, call)
-	downloadFailure(t, err, "conflict", 6, true)
-	// No session yet.
-	request.RunLocation, request.Session, request.Runs = "", "", nil
-	raw, _ = json.Marshal(request)
-	err = runSessionCommand([]string{"download", "--project", f.project.ID, "--number", "1", "a", "--json"}, strings.NewReader(""), &output, call)
-	downloadFailure(t, err, "conflict", 6, true)
-}
-
-func TestSessionDownloadArgumentValidation(t *testing.T) {
-	f := newDownloadFixture(t)
-	f.write("a", []byte("a"))
-	os.WriteFile("exists", []byte("x"), 0o600)
-	for _, args := range [][]string{
-		{},               // no path
-		{"a", "b"},       // two paths
-		{"a", "-o", "-"}, // stdout is the JSON result
-		{"a", "-o", "x", "--output", "y"},
-		{"a", "-o", "nodir/x"},      // missing directory
-		{"a", "--body", "text"},     // not a download flag
-		{"a", "--attach", "exists"}, // not a download flag
-		{"a", "--unknown"},
-		{""}, // empty path
-	} {
-		_, err := f.download(append(args, "--json")...)
-		downloadFailure(t, err, "invalid_input", 2, true)
-	}
-	// Other commands do not accept the download flags or a positional path.
-	var out bytes.Buffer
-	for _, args := range [][]string{
-		{"status", "--project", f.project.ID, "--number", "1", "-o", "x"},
-		{"status", "--project", f.project.ID, "--number", "1", "--force"},
-		{"status", "--project", f.project.ID, "--number", "1", "--max-bytes", "5"},
-		{"status", "--project", f.project.ID, "--number", "1", "--", "a"},
-	} {
-		err := runSessionCommand(args, strings.NewReader(""), &out, f.call)
-		downloadFailure(t, err, "invalid_input", 2, false)
-	}
-	for _, args := range [][]string{{"download", "--project", f.project.ID, "a"}, {"download", "--number", "1", "a"}} {
-		err := runSessionCommand(args, strings.NewReader(""), &out, f.call)
-		downloadFailure(t, err, "invalid_input", 2, false)
-	}
-	var help bytes.Buffer
-	if err := runSessionCommand([]string{"--help"}, nil, &help, nil); err != nil || !strings.Contains(help.String(), "download --number <n> <remote-path> [-o <local>] [--max-bytes N]") {
-		t.Fatal("help does not document download")
-	}
-}
-
 // helperDownloadProcess is the cloud computer's fennec-terminal in the
 // end-to-end test: the shell runs this test binary under that name.
 func TestSessionDownloadHelperProcess(t *testing.T) {
@@ -444,16 +314,7 @@ func TestSessionDownloadEndToEndThroughTheResidentChannel(t *testing.T) {
 	if err = os.WriteFile(entry, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	store := board.Store{Home: t.TempDir()}
-	project, err := store.CreateProject(board.Project{Name: "E2E", Workers: []board.Worker{{Agent: "claude", On: true}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	request, err := store.CreateRequest(project.ID, "me", "E2E", "Start")
-	if err != nil {
-		t.Fatal(err)
-	}
-	workspace := filepath.Join(s.home, ".fen", request.ExecutionSession())
+	workspace := filepath.Join(s.home, ".fen", downloadSession)
 	os.MkdirAll(filepath.Join(workspace, "out"), 0o700)
 	payload := make([]byte, 96<<10+5) // the resident stream is paced; keep the test short
 	for i := range payload {
@@ -466,20 +327,12 @@ func TestSessionDownloadEndToEndThroughTheResidentChannel(t *testing.T) {
 	os.WriteFile(filepath.Join(s.home, "secret"), []byte("s"), 0o600)
 	client := control.Client{Socket: filepath.Join(s.home, ".config/fennec/ipc/control.sock")}
 	call := func(ctx context.Context, method string, params map[string]any, into any) error {
-		if method != "board.call" {
-			return client.Call(ctx, method, params, into)
-		}
-		body, _ := json.Marshal(params["body"])
-		recorder := httptest.NewRecorder()
-		r := httptest.NewRequest(params["method"].(string), params["path"].(string), bytes.NewReader(body))
-		r.Host = "board.fennec"
-		store.Handler().ServeHTTP(recorder, r)
-		return json.Unmarshal(recorder.Body.Bytes(), into)
+		return client.Call(ctx, method, params, into)
 	}
 	t.Chdir(t.TempDir())
 	run := func(args ...string) (string, error) {
 		var output bytes.Buffer
-		err := runSessionCommand(append([]string{"download", "--project", project.ID, "--number", "1", "--json"}, args...), strings.NewReader(""), &output, call)
+		err := runSessionCommand(append([]string{"download", "--json", downloadSession}, args...), &output, call)
 		return output.String(), err
 	}
 	output, err := run("out/bundle file.bundle", "-o", "got.bundle")

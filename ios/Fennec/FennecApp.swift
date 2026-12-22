@@ -3,19 +3,13 @@ import FennecCore
 
 @main
 struct FennecApp: App {
-    /// APNs tokens and notification taps (FEN-830, PushNotifications).
-    @UIApplicationDelegateAdaptor(FennecAppDelegate.self) private var delegate
     @State private var app: AppModel
-    /// Keeps the board stream open for a moment after leaving the app (FEN-234).
+    /// Keeps the session connection open for a moment after leaving the app (FEN-234).
     @State private var grace = BackgroundGrace()
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
-        #if DEBUG || PERF_BENCHMARK
-        PerfBuild.markAppInit()
-        #endif
         Task.detached(priority: .userInitiated) { _ = L10n.messages }
-        LegacyProjectState.migrate()
         let app = AppModel()
         #if DEBUG
         UITestIdleProbe.startIfRequested()
@@ -29,18 +23,12 @@ struct FennecApp: App {
     var body: some Scene {
         WindowGroup {
             Group {
-                if let form = previewForm {
-                    #if DEBUG
-                    MessageFormPreview(form: form).environment(app.workspaceStore)
-                    #endif
-                } else if isRestoring {
+                if isRestoring {
                     Theme.bg.ignoresSafeArea()
                 } else if app.auth.status == .signedIn || app.preview {
                     #if DEBUG
-                    if app.preview, let session = UserDefaults.standard.string(forKey: "PreviewWorkspaceSession") {
+                    if app.preview, let session = UserDefaults.standard.string(forKey: "PreviewSession") {
                         NavigationStack { ChatView(sessionID: session) }
-                    } else if PerfLaunchConfig.keyboardEnabled {
-                        NavigationStack { ChatView(sessionID: PerfKeyboardFixture.sessionID) }
                     } else {
                         MainView()
                     }
@@ -52,21 +40,6 @@ struct FennecApp: App {
                 }
             }
             .dismissesKeyboardOnOutsideTap()
-            #if DEBUG
-            .overlay(alignment: .bottom) {
-                if PushNotifications.selfTest {
-                    Text(PushNotifications.shared.selfTestState)
-                        .font(.caption).padding(8)
-                        .accessibilityIdentifier("push-self-test")
-                }
-            }
-            #endif
-            // FEN-1251: signing in or out replaces the window's content in
-            // one step. Sign out also swaps the board, so an animation from
-            // inside the old page (Activities animates its thread rows when
-            // they change) used to animate the swap: the old navigation
-            // stack, still on Account, stayed behind as a second window, and
-            // after the next sign-in the app showed Account, not home.
             .transaction(value: app.auth.status == .signedIn || app.preview) { transaction in
                 transaction.disablesAnimations = true
                 transaction.animation = nil
@@ -75,7 +48,6 @@ struct FennecApp: App {
             .environment(app)
             .environment(app.auth)
             .environment(app.store)
-            .environment(app.workspaceStore)
             .tint(Theme.fg)
             .environment(\.locale, Locale(identifier: L10n.language))
             .onChange(of: scenePhase) { _, phase in
@@ -90,12 +62,8 @@ struct FennecApp: App {
                 if phase == .background {
                     Telemetry.shared.setTimingActive(false)
                     Telemetry.shared.flush()
-                    // FEN-234: keep the board stream for a short while, so a
-                    // quick return finds the list live, and have iOS refresh
-                    // the cached list now and then while the app is away.
                     BackgroundRefresh.schedule()
                     grace.begin {
-                        app.workspaceStore.stopWatching()
                         // FEN-68: the connection may die while the app is
                         // suspended. Say so now, so the first read back in the
                         // foreground checks it (and dials a new one alongside)
@@ -108,7 +76,6 @@ struct FennecApp: App {
                 // Signed in (or restored at launch): connect while the home
                 // screen appears, and time the first list from here.
                 guard signedIn, let core = app.store.core else { return }
-                PushNotifications.shared.start(app)
                 app.store.startedAt = .now
                 app.store.firstListSeconds = nil
                 Task.detached { core.warm() }
@@ -130,17 +97,7 @@ struct FennecApp: App {
     }
 
     private var isRestoring: Bool {
-        #if DEBUG || PERF_BENCHMARK
-        if PerfLaunchConfig.startSignedOut { return false }
-        #endif
         return app.auth.status == .restoring && !app.preview
     }
 
-    private var previewForm: MessageForm? {
-        #if DEBUG
-        return MessageForm.preview(UserDefaults.standard.string(forKey: "PreviewMessageForm"))
-        #else
-        return nil
-        #endif
-    }
 }

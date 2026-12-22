@@ -7,7 +7,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fennec/internal/board"
 	cloudruntime "fennec/internal/runtime"
 	"fmt"
 	"hash"
@@ -26,11 +25,7 @@ import (
 
 // Options choose what an export carries.
 type Options struct {
-	// Sessions adds session folders, resume records and conversations.
-	Sessions bool
-	// BoardRoot overrides the default ~/.fen/board storage directory when set.
-	BoardRoot string
-	Now       func() time.Time
+	Now func() time.Time
 	// Planned receives the manifest before any file is written, so a caller
 	// can show progress against Counts.Bytes.
 	Planned func(Manifest)
@@ -53,86 +48,25 @@ type plannedSession struct {
 	files   []plannedFile
 }
 
-// Export writes the archive of home's projects (and sessions) to w.
+// Export writes the archive of home's sessions to w.
 func Export(ctx context.Context, home string, options Options, w io.Writer) (Manifest, Trailer, error) {
 	now := time.Now
 	if options.Now != nil {
 		now = options.Now
 	}
-	store := board.Store{Home: home, StorageRoot: options.BoardRoot, Role: "cloud"}
-	events, err := store.Journal()
-	if err != nil {
-		return Manifest{}, Trailer{}, fmt.Errorf("read projects: %w", err)
-	}
-	journal, err := json.Marshal(events)
-	if err != nil {
-		return Manifest{}, Trailer{}, err
-	}
-	manifest := Manifest{Format: Format, Version: Version, Created: now().UTC(), SourceHome: home, Sessions: options.Sessions}
-	manifest.Counts.Events = len(events)
-	manifest.Counts.Bytes = int64(len(journal))
-	projects, err := store.Projects()
-	if err != nil {
-		return Manifest{}, Trailer{}, fmt.Errorf("read projects: %w", err)
-	}
-	manifest.Counts.Projects = len(projects)
-	for _, project := range projects {
-		requests, err := store.Requests(project.ID)
-		if err != nil {
-			return Manifest{}, Trailer{}, fmt.Errorf("read project %s: %w", project.ID, err)
-		}
-		manifest.Counts.Requests += len(requests)
-	}
+	manifest := Manifest{Format: Format, Version: Version, Created: now().UTC(), SourceHome: home, Sessions: true}
 	var trailer Trailer
 	skip := func(name, reason string) { trailer.Skipped = append(trailer.Skipped, Skip{name, reason}) }
-
-	boardRoot := options.BoardRoot
-	if boardRoot == "" {
-		boardRoot = filepath.Join(home, ".fen", "board")
-	}
-	var files []plannedFile
-	entries, _ := os.ReadDir(filepath.Join(boardRoot, "attachments"))
-	for _, entry := range entries {
-		if !attachmentID.MatchString(entry.Name()) || !entry.Type().IsRegular() {
-			continue
+	sessions := planSessions(home, skip)
+	for _, session := range sessions {
+		if session.launch != "" {
+			manifest.Counts.Launches++
 		}
-		if info, err := entry.Info(); err == nil {
-			files = append(files, plannedFile{filepath.Join(boardRoot, "attachments", entry.Name()), "board/attachments/" + entry.Name(), info.Size()})
-			manifest.Counts.Attachments++
+		if session.workdir != "" {
+			manifest.Counts.Sessions++
 		}
-	}
-	projectDirs, _ := os.ReadDir(filepath.Join(boardRoot, "projects"))
-	for _, dir := range projectDirs {
-		if !dir.IsDir() || !board.ValidProjectID(dir.Name()) {
-			continue
-		}
-		root := store.KnowledgePath(dir.Name())
-		planned := planTree(root, "board/knowledge/"+dir.Name(), nil, skip)
-		manifest.Counts.Knowledge += len(planned)
-		files = append(files, planned...)
-	}
-	// FEN-454: the account's own knowledge (the global TASTE), shared by
-	// all projects.
-	planned := planTree(store.GlobalKnowledgePath(), "board/knowledge/"+GlobalKnowledge, nil, skip)
-	manifest.Counts.Knowledge += len(planned)
-	files = append(files, planned...)
-	for _, file := range files {
-		manifest.Counts.Bytes += file.size
-	}
-
-	var sessions []plannedSession
-	if options.Sessions {
-		sessions = planSessions(home, skip)
-		for _, session := range sessions {
-			if session.launch != "" {
-				manifest.Counts.Launches++
-			}
-			if session.workdir != "" {
-				manifest.Counts.Sessions++
-			}
-			for _, file := range session.files {
-				manifest.Counts.Bytes += file.size
-			}
+		for _, file := range session.files {
+			manifest.Counts.Bytes += file.size
 		}
 	}
 
@@ -151,21 +85,7 @@ func Export(ctx context.Context, home string, options Options, w io.Writer) (Man
 	if err := writer.bytes(manifestName, raw); err != nil {
 		return Manifest{}, Trailer{}, err
 	}
-	if err := writer.bytes(journalName, journal); err != nil {
-		return Manifest{}, Trailer{}, err
-	}
-	for _, file := range files {
-		if err := ctx.Err(); err != nil {
-			return Manifest{}, Trailer{}, err
-		}
-		if err := writer.file(file, skip); err != nil {
-			return Manifest{}, Trailer{}, err
-		}
-	}
-	var codex map[string][]cloudruntime.CodexConversation
-	if options.Sessions {
-		codex = cloudruntime.CodexDirectories(home)
-	}
+	codex := cloudruntime.CodexDirectories(home)
 	for _, session := range sessions {
 		if err := ctx.Err(); err != nil {
 			return Manifest{}, Trailer{}, err

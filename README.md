@@ -235,11 +235,8 @@ Install and sign in to Fennec (`fen` CLI):
 1. If `fen` is not in PATH, install it: `curl -fsSL https://runfennec.com/install.sh | sh && export PATH="$HOME/.local/bin:$PATH"` (Linux or macOS, amd64 or arm64; needs no Go or sudo).
 2. Run `fen login` (it auto-starts the local daemon and outputs JSON with `verification_url` and `user_code`).
 3. Send me the `verification_url` and `user_code` so I can approve sign-in in my browser. Never print tokens or credentials.
-4. After I approve, run `fen status` and `fen workspaces --active` to find the workspace ID.
-5. For ongoing notifications, run `fen webhook add --url <https-url> --workspace <id>`. For one callback, add `--webhook-url <https-url>` to the create command instead.
-6. Run `fen session create --workspace <id> --title "Task title" --body - --json` with the task on stdin. Keep the returned `number`. Optionally choose `--agent codex --model <model> --effort <level>` from `fen model codex`.
-7. While `working`, wait for a webhook. On `session.idle`, read the summary or question. Use `fen session status --workspace <id> --number <n> --summary` for a quick check or `output` for the full report or terminal text.
-8. Use `fen session answer --workspace <id> --number <n> --question <question-id> --text -` for a pending question or `fen session steer --workspace <id> --number <n> --body -` for another turn. After `failed`, `stopped` or a timeout, check status before retrying. See `fen session --help` for options.
+4. After I approve, run `fen status` and `fen sessions` to see the available sessions.
+5. Use `fen launch <agent>` to start a session and `fen attach <session-id>` to open it.
 ```
 
 </details>

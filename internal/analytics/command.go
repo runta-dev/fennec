@@ -7,15 +7,9 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"os"
 	"path/filepath"
 	"strings"
-	"time"
-
-	"fennec/internal/board"
 )
-
-const defaultAnalyticsIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>`
 
 // DefaultBinaryPath returns the standalone CLI install location on the cloud computer.
 func DefaultBinaryPath(home string) string {
@@ -25,7 +19,7 @@ func DefaultBinaryPath(home string) string {
 // Command dispatches `fennec-analytics <subcommand>`.
 func Command(ctx context.Context, home string, args []string, stdin io.Reader, stdout io.Writer) error {
 	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
-		return errors.New("usage: fennec-analytics <status|events|users|sql|check|configure|setup> [flags]")
+		return errors.New("usage: fennec-analytics <status|events|users|sql|check|configure> [flags]")
 	}
 	sub := args[0]
 	fs := flag.NewFlagSet("fennec-analytics "+sub, flag.ContinueOnError)
@@ -114,7 +108,6 @@ func Command(ctx context.Context, home string, args []string, stdin io.Reader, s
 
 	case "check":
 		fs.String("project", "", "deprecated compatibility flag")
-		fs.String("watcher", "", "deprecated compatibility flag")
 		if err := fs.Parse(args[1:]); err != nil {
 			return err
 		}
@@ -184,76 +177,8 @@ func Command(ctx context.Context, home string, args []string, stdin io.Reader, s
 			"status":              status,
 		})
 
-	case "setup":
-		project := fs.String("project", strings.TrimSpace(os.Getenv("FENNEC_PROJECT")), "project ID for the routine")
-		watcherName := fs.String("watcher", "fennec-analytics", "watcher name")
-		binaryPath := fs.String("binary", DefaultBinaryPath(home), "path to standalone fennec-analytics binary")
-		updateExisting := fs.Bool("update", false, "update existing monitor command")
-		if err := fs.Parse(args[1:]); err != nil {
-			return err
-		}
-		proj := strings.TrimSpace(*project)
-		if proj == "" {
-			return errors.New("fennec-analytics setup: --project is required")
-		}
-		client, err := Load(*configPath)
-		if err != nil {
-			return err
-		}
-		_, err = client.Status(ctx)
-		if err != nil {
-			return err
-		}
-		binPath := strings.TrimSpace(*binaryPath)
-		if binPath == "" {
-			binPath = DefaultBinaryPath(home)
-		}
-		cmd := fmt.Sprintf("%q check --project %q --watcher %q", binPath, proj, strings.TrimSpace(*watcherName))
-		store := board.Store{Home: home, Role: "cloud"}
-		file, err := store.Watchers(proj)
-		if err != nil {
-			return err
-		}
-		if existing := file.Find(strings.TrimSpace(*watcherName)); existing != nil {
-			if !*updateExisting {
-				return errors.New("fennec-analytics setup: monitor already exists (pass --update to update command)")
-			}
-			_, err := store.UpdateWatcher(proj, existing.Name, func(w *board.Watcher) {
-				w.Watch.Kind = board.WatchScript
-				w.Watch.Run = cmd
-			})
-			if err != nil {
-				return err
-			}
-			return json.NewEncoder(stdout).Encode(map[string]any{
-				"monitor": existing.Name,
-				"updated": true,
-				"binary":  binPath,
-			})
-		}
-		watcher := board.Watcher{
-			Name:  strings.TrimSpace(*watcherName),
-			Title: "Fennec Analytics",
-			Icon:  defaultAnalyticsIcon,
-			What:  "Verify read-only Cloudflare Analytics Engine SQL API credentials",
-			Watch: board.WatchSource{Kind: board.WatchScript, Run: cmd},
-			Every: board.Span(30 * time.Minute),
-			First: board.Span(5 * time.Second),
-			Wake:  board.WakeRule{On: board.WakeFire},
-			Why:   "Keep Fennec Analytics read-only credentials verified for direct owner CLI queries.",
-		}
-		message, err := store.ProposeWatcher(proj, board.ProposeCreate, watcher, watcher.Why, 0)
-		if err != nil {
-			return err
-		}
-		return json.NewEncoder(stdout).Encode(map[string]any{
-			"monitor": watcher.Name,
-			"message": message.ID,
-			"binary":  binPath,
-		})
-
 	default:
-		return fmt.Errorf("fennec-analytics: unknown subcommand %q (expected status, events, users, sql, check, configure, or setup)", sub)
+		return fmt.Errorf("fennec-analytics: unknown subcommand %q (expected status, events, users, sql, check, or configure)", sub)
 	}
 }
 

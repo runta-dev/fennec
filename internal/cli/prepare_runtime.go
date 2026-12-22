@@ -92,8 +92,7 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 		prefs.Magpie = false
 	}
 	magpie := prefs.Magpie
-	// FEN-902: the cloud computer always runs Magpie. The owner agent answers
-	// only through it, and it serves the native sign-ins the Mac uploads, so a
+	// The cloud gateway serves the native sign-ins the Mac uploads, so a
 	// Mac without Magpie (magpie false: agents keep their own accounts) still
 	// installs, starts and health-checks the cloud gateway. A checkpoint from
 	// a runtime prepared without it fails that check, so an upgraded Mac

@@ -208,12 +208,10 @@ func TestDeviceRelayRejectsUnscopedTargets(t *testing.T) {
 
 // FEN-248: a command socket doesn't wait for the receipt. DialSocket returns
 // while the target is still opening, the request written at once reaches it
-// when it opens, and the answer comes back. FEN-324: a board socket too.
+// when it opens, and the answer comes back.
 func TestCommandSocketSendsBeforeTheReceipt(t *testing.T) {
 	socketSendsBeforeTheReceipt(t, SocketCommand)
 }
-
-func TestBoardSocketSendsBeforeTheReceipt(t *testing.T) { socketSendsBeforeTheReceipt(t, SocketBoard) }
 
 func socketSendsBeforeTheReceipt(t *testing.T, target string) {
 	release := make(chan struct{})
@@ -266,13 +264,9 @@ func socketSendsBeforeTheReceipt(t *testing.T, target string) {
 	}
 }
 
-// A refused command (or board) socket ends the connection instead of hanging.
+// A refused command socket ends the connection instead of hanging.
 func TestCommandSocketRefusedAfterEarlyInputEnds(t *testing.T) {
 	refusedAfterEarlyInputEnds(t, SocketCommand)
-}
-
-func TestBoardSocketRefusedAfterEarlyInputEnds(t *testing.T) {
-	refusedAfterEarlyInputEnds(t, SocketBoard)
 }
 
 func refusedAfterEarlyInputEnds(t *testing.T, target string) {

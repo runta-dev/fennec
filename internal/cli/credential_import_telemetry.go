@@ -11,7 +11,7 @@ import (
 // name, what one preparation gave the cloud computer's agents and its
 // Magpie (FEN-902): how many agents are signed in there now, and whether
 // anything at all came from this Mac. "no_credentials" with no accounts is
-// the case where the owner agent has no model and asks the person to sign in.
+// a sign-in with no credentials available to the cloud computer.
 func credentialImportFields(native setup.ModelAccountsRequest, magpieStores int, result setup.ModelAccountsResult) telemetry.Fields {
 	gathered := magpieStores
 	for name := range native.Files {

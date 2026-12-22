@@ -1,7 +1,7 @@
 import SafariServices
 import SwiftUI
 
-/// 13 agents. Each switch is the Mac's Cloud computer switch.
+/// Chooses which agents appear in the new session menu.
 struct AgentsView: View {
     @Environment(SessionStore.self) private var store
 
@@ -108,9 +108,15 @@ struct AccountView: View {
                     WorkerComputersCard(workers: workers.workers)
                 }
                 BillingCard(billing: usage.billing, failed: usage.billingFailed)
+                ListCard {
+                    Button(action: openAgents) {
+                        ListRow(icon: "apple.terminal", title: L10n.text("ui.agents"), showDivider: false) {
+                            Image(systemName: "chevron.right").foregroundStyle(Theme.fg3)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                }
                 systemSettings
-                // FEN-650: the models Fennec replies on, in order.
-                ModelOrderSection()
                 ListCard {
                     Link(destination: PrivacyPolicy.url) {
                         ListRow(icon: "hand.raised", title: L10n.text("ios.privacy_policy"), showDivider: false) {
@@ -127,6 +133,7 @@ struct AccountView: View {
                         ListRow(icon: "rectangle.portrait.and.arrow.right", iconColor: Theme.danger, title: L10n.text("ui.sign_out"), titleColor: Theme.danger, showDivider: showDelete)
                     }
                     .buttonStyle(.plain)
+                    .accessibilityIdentifier("sign-out")
                     if showDelete {
                         Button { confirmingDeletion = true } label: {
                             ListRow(icon: "trash", iconColor: Theme.danger, title: L10n.text("ios.delete_account"), titleColor: Theme.danger, showDivider: false)

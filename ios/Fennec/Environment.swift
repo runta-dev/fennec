@@ -63,29 +63,15 @@ enum RuntaEnvironment: String, CaseIterable, Identifiable {
 final class AppModel {
     private(set) var environment: RuntaEnvironment
     private(set) var auth: RuntaAuth
-    private(set) var store: SessionStore {
-        didSet {
-            if !suppressStoreWorkspaceSync {
-                workspaceStore = WorkspaceStore.matching(store, environment: environment)
-            }
-        }
-    }
-    @ObservationIgnored private var suppressStoreWorkspaceSync = false
-    /// Workspaces (THI-124); read only while Show Workspaces is on.
-    private(set) var workspaceStore: WorkspaceStore
+    private(set) var store: SessionStore
     /// Example sessions instead of the cloud computer: the App Review demo
     /// (ReviewDemo), or `-PreviewSignedIn YES` in Debug builds.
     private(set) var preview: Bool
-    #if DEBUG || PERF_BENCHMARK
-    @ObservationIgnored private var perfBoard: PerfFixtureBoard?
-    #endif
 
     init() {
         #if DEBUG || PERF_BENCHMARK
-        let perfEnabled = PerfLaunchConfig.enabled
-        let perfSignedOut = perfEnabled && PerfLaunchConfig.startSignedOut
-        let previewArgument = UserDefaults.standard.bool(forKey: "PreviewSignedIn") || (perfEnabled && !perfSignedOut)
-        let preview = perfSignedOut ? false : (previewArgument || ReviewDemo.enabled)
+        let previewArgument = UserDefaults.standard.bool(forKey: "PreviewSignedIn")
+        let preview = previewArgument || ReviewDemo.enabled
         #else
         let previewArgument = false
         let preview = previewArgument || ReviewDemo.enabled
@@ -98,65 +84,8 @@ final class AppModel {
         self.auth = auth
         let store = preview ? SessionStore.demo() : SessionStore.live(auth: auth)
         self.store = store
-        #if DEBUG || PERF_BENCHMARK
-        if perfEnabled && PerfLaunchConfig.cachedLaunch {
-            self.workspaceStore = WorkspaceStore.cachedPerformanceStore()
-        } else if perfEnabled {
-            let board = PerfLaunchConfig.makeBoard()
-            self.perfBoard = board
-            if PerfLaunchConfig.keyboardEnabled { PerfKeyboardFixture.install(board: board, store: store) }
-            let q = WorkspaceStore(core: nil)
-            board.attach(to: q)
-            q.selectedID = board.primaryWorkspace
-            self.workspaceStore = q
-            if !perfSignedOut && !PerfLaunchConfig.keyboardEnabled {
-                Task {
-                    await q.refresh()
-                    if PerfLaunchConfig.prepareCache { try? q.preparePerfCache() }
-                }
-            }
-        } else {
-            self.workspaceStore = WorkspaceStore.matching(store, environment: environment)
-        }
-        #else
-        self.workspaceStore = WorkspaceStore.matching(store, environment: environment)
-        #endif
         if ReviewDemo.enabled { auth.showDemoProfile(true) }
-        #if DEBUG
-        if let bridge = Telemetry.ownerQABridge {
-            workspaceStore.boardCaller = { method, path, body in
-                guard let url = URL(string: path, relativeTo: bridge) else { throw URLError(.badURL) }
-                var request = URLRequest(url: url)
-                request.httpMethod = method
-                request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-                if let body { request.httpBody = try JSONSerialization.data(withJSONObject: body) }
-                let (data, response) = try await URLSession.shared.data(for: request)
-                guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
-                return data
-            }
-        }
-        #endif
     }
-
-    #if DEBUG || PERF_BENCHMARK
-    /// Transitions from sign-in to the real-scale benchmark fixture (FEN-649).
-    func enterPerfFixture() {
-        PerfLoginReadyProbe.shared.signInTapped()
-        let board = perfBoard ?? PerfLaunchConfig.makeBoard()
-        perfBoard = board
-        if let oldCore = store.core { Task.detached { oldCore.close() } }
-        let q = WorkspaceStore(core: nil)
-        board.attach(to: q)
-        q.selectedID = board.primaryWorkspace
-        suppressStoreWorkspaceSync = true
-        store = SessionStore.demo()
-        suppressStoreWorkspaceSync = false
-        workspaceStore = q
-        auth.showDemoProfile(true)
-        preview = true
-        Task { await q.refresh() }
-    }
-    #endif
 
     /// Opens the App Review demo; it stays on across launches until Sign out.
     func enterReviewDemo() {

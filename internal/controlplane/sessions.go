@@ -4,20 +4,27 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fennec/internal/agentservice"
 	"fennec/internal/control"
 	cloudruntime "fennec/internal/runtime"
 	"fennec/internal/sessionid"
 	"fennec/internal/telemetry"
 	"io"
 	"regexp"
-	"strings"
 	"time"
 )
 
 // SessionParams contains client-controlled fields only. Runtime identity and
 // authorization always come from daemon-owned account/runtime state.
-type SessionParams = agentservice.SessionParams
+type SessionParams struct {
+	Backend           string   `json:"backend,omitempty"`
+	ExpectedRuntimeID string   `json:"expected_runtime_id,omitempty"`
+	SessionID         string   `json:"session_id,omitempty"`
+	Agent             string   `json:"agent,omitempty"`
+	Directory         string   `json:"directory,omitempty"`
+	Address           string   `json:"address,omitempty"`
+	Text              string   `json:"text,omitempty"`
+	Arguments         []string `json:"arguments,omitempty"`
+}
 
 func (c *Controller) sessionHandler(operation string) control.Handler {
 	return func(ctx context.Context, raw json.RawMessage) (result any, resultErr error) {
@@ -32,25 +39,8 @@ func (c *Controller) sessionHandler(operation string) control.Handler {
 				return nil, &control.Fault{Code: "invalid_params", Message: "Invalid session parameters"}
 			}
 		}
-		if params.Backend != "" && params.Backend != "runta" && params.Backend != "fenbase" {
+		if params.Backend != "" && params.Backend != "runta" {
 			return nil, &control.Fault{Code: "invalid_params", Message: "Invalid session backend"}
-		}
-		isFenbaseRuntime := strings.HasPrefix(params.ExpectedRuntimeID, "fenbase:")
-		if (params.Backend == "fenbase" && params.ExpectedRuntimeID != "" && !isFenbaseRuntime) ||
-			(params.Backend == "runta" && isFenbaseRuntime) {
-			return nil, &control.Fault{Code: "runtime_mismatch", Message: "Session runtime mismatch"}
-		}
-		targetsFenbase := params.Backend == "fenbase" || isFenbaseRuntime
-		if !targetsFenbase && params.Backend == "" && params.ExpectedRuntimeID == "" && isSessionScopedOperation(operation) && params.SessionID != "" {
-			targetsFenbase = c.fenbaseSessionOwned(params.SessionID)
-		}
-		if targetsFenbase {
-			if fenbaseSession := c.fenbaseSessionHandler(); fenbaseSession != nil {
-				if value, handled, err := fenbaseSession(ctx, operation, raw); handled {
-					return value, err
-				}
-			}
-			return nil, &control.Fault{Code: "fenbase_disabled", Message: "Fenbase is disabled"}
 		}
 		if operation != "list" && operation != "refresh" && !sessionid.Valid(params.SessionID) {
 			return nil, &control.Fault{Code: "invalid_params", Message: "Session identity required"}

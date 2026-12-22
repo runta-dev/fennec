@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"time"
 
-	"fennec/internal/board"
 	"fennec/internal/commandstream"
 	"fennec/internal/control"
 	"fennec/internal/sessiondownload"
@@ -59,8 +58,7 @@ var openSessionDownload = func(ctx context.Context, call sessionCaller) (session
 }
 
 type sessionDownloadRequest struct {
-	project  string
-	number   int
+	session  string
 	path     string
 	output   string
 	maxBytes int64 // 0: default
@@ -76,9 +74,6 @@ func downloadError(err error) error {
 	return err
 }
 
-// runSessionDownload is `fen session download`: it finds the thread's cloud
-// session, then pulls one workspace file over the resident channel, verifying
-// its sha256 end to end (see package sessiondownload).
 func runSessionDownload(ctx context.Context, call sessionCaller, r sessionDownloadRequest, output io.Writer) error {
 	limit := r.maxBytes
 	if limit == 0 {
@@ -98,26 +93,7 @@ func runSessionDownload(ctx context.Context, call sessionCaller, r sessionDownlo
 	if err != nil {
 		return downloadError(err)
 	}
-	var raw json.RawMessage
-	threadPath := fmt.Sprintf("/v1/projects/%s/requests/%d", r.project, r.number)
-	if err := call(ctx, "board.call", map[string]any{"method": "GET", "path": threadPath, "body": nil}, &raw); err != nil {
-		return err
-	}
-	var request board.Request
-	if err := json.Unmarshal(raw, &request); err != nil {
-		return err
-	}
-	session := request.ExecutionSession()
-	if session == "" {
-		return &sessionCommandError{code: "conflict", message: "Thread has no current session", exit: 6}
-	}
-	location := request.RunLocation
-	if n := len(request.Runs); n > 0 && request.Runs[n-1].Location != "" {
-		location = request.Runs[n-1].Location
-	}
-	if location == "local" {
-		return &sessionCommandError{code: "conflict", message: "This thread ran on your Mac; session download reads cloud session workspaces", exit: 6}
-	}
+	session := r.session
 	if !sessionid.Valid(session) {
 		return &sessionCommandError{code: "operation_failed", message: "Session operation failed; inspect status before retrying", exit: 1}
 	}
@@ -131,8 +107,6 @@ func runSessionDownload(ctx context.Context, call sessionCaller, r sessionDownlo
 		return downloadError(err)
 	}
 	return json.NewEncoder(output).Encode(map[string]any{
-		"project":       r.project,
-		"number":        r.number,
 		"session":       session,
 		"path":          result.Path,
 		"bytes":         result.Bytes,

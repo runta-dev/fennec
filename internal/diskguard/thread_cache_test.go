@@ -8,58 +8,6 @@ import (
 	"time"
 )
 
-func TestRequestSuffixes(t *testing.T) {
-	statuses := map[RequestKey]string{{Prefix: "fen", Number: 787}: "resolved"}
-	for _, name := range []string{"fennec-fen787f", "fennec-fen787-retry", "fennec-FEN-787", "fen787.log", "fen787f.tar.gz"} {
-		key, status, found := MatchRequestStatus(name, statuses)
-		if !found || key.Number != 787 || status != "resolved" {
-			t.Errorf("%s: %v %q %v", name, key, status, found)
-		}
-	}
-	for _, name := range []string{"fennec-fen7870f", "fennec-fen787f9", "notfen787", "fen0", "fen999999999999999999999999999"} {
-		if _, _, found := MatchRequestStatus(name, statuses); found {
-			t.Errorf("unexpected match: %s", name)
-		}
-	}
-}
-
-func TestTmpRequestStatusPrecedesEveryAgeRule(t *testing.T) {
-	for _, pressure := range []bool{false, true} {
-		for _, status := range []string{"working", "review", "queued", "failed", "", "done", "resolved", "closed"} {
-			for _, name := range []string{"fen767-repro.go", "fen767f.tar.gz", "claude-0/fen767-repro.log", "go-build-fen767-output"} {
-				t.Run(status+"/"+name, func(t *testing.T) {
-					home, tmp := t.TempDir(), t.TempDir()
-					path := filepath.Join(tmp, name)
-					if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-						t.Fatal(err)
-					}
-					if err := os.WriteFile(path, []byte("keep"), 0o600); err != nil {
-						t.Fatal(err)
-					}
-					old := time.Now().Add(-96 * time.Hour)
-					if err := os.Chtimes(path, old, old); err != nil {
-						t.Fatal(err)
-					}
-					if filepath.Dir(path) != tmp {
-						if err := os.Chtimes(filepath.Dir(path), old, old); err != nil {
-							t.Fatal(err)
-						}
-					}
-					statuses := map[RequestKey]string{}
-					if status != "" {
-						statuses[RequestKey{Prefix: "fen", Number: 767}] = status
-					}
-					CleanTmp(Config{Home: home, TmpDir: tmp}, statuses, nil, pressure)
-					_, err := os.Stat(path)
-					if os.IsNotExist(err) != isFinishedStatus(status) {
-						t.Fatalf("status=%q pressure=%v stat=%v", status, pressure, err)
-					}
-				})
-			}
-		}
-	}
-}
-
 func TestThreadCachesShareCapsAndProtectLiveData(t *testing.T) {
 	for _, kind := range []string{"go", "cargo"} {
 		for _, pressure := range []bool{false, true} {

@@ -15,7 +15,7 @@ import (
 	"time"
 )
 
-func TestChatGPTPathFilterMovesThreadsIntoFennecWorkspaces(t *testing.T) {
+func TestChatGPTPathFilterMovesThreadsIntoSessionDirectories(t *testing.T) {
 	home := t.TempDir()
 	client, filterSide := net.Pipe()
 	serverSide, server := net.Pipe()
@@ -75,11 +75,10 @@ func TestChatGPTPathFilterMovesThreadsIntoFennecWorkspaces(t *testing.T) {
 	}
 	cloud := received.Params.Cwd
 	if filepath.Dir(cloud) != filepath.Join(home, ".fen") {
-		t.Fatal("cwd not moved to a Fennec workspace", cloud)
+		t.Fatal("cwd not moved to a session directory", cloud)
 	}
-	instructions, err := os.ReadFile(filepath.Join(cloud, "AGENTS.md"))
-	if err != nil || !strings.Contains(string(instructions), mac) || !strings.Contains(string(instructions), "The cloud computer is where your agent loop runs") {
-		t.Fatal("Fennec instructions missing", string(instructions), err)
+	if _, err := os.Stat(filepath.Join(cloud, "AGENTS.md")); !os.IsNotExist(err) {
+		t.Fatalf("unexpected generated instructions: %v", err)
 	}
 
 	// The server reports the cloud directory; ChatGPT sees its Mac project.

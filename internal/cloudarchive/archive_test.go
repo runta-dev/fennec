@@ -5,10 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fennec/internal/board"
 	cloudruntime "fennec/internal/runtime"
-	"image"
-	"image/png"
 	"os"
 	"path/filepath"
 	"strings"
@@ -36,32 +33,8 @@ func write(t *testing.T, file, text string) {
 	}
 }
 
-// source builds a cloud computer home at <tmp>/root with one project, two
-// requests (one with an image), a knowledge entry and one Claude session.
-func source(t *testing.T) (string, string) {
+func source(t *testing.T) string {
 	home := filepath.Join(t.TempDir(), "root")
-	store := board.Store{Home: home, Role: "cloud"}
-	project, err := store.CreateProject(board.Project{Name: "Fennec", Org: "runta"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var picture bytes.Buffer
-	png.Encode(&picture, image.NewGray(image.Rect(0, 0, 4, 3)))
-	attachment, err := store.SaveAttachment(picture.Bytes())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.CreateRequestWithAttachments(project.ID, "jordanlee", "First", "body", []board.Attachment{attachment}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.CreateRequest(project.ID, "jordanlee", "Second", "more"); err != nil {
-		t.Fatal(err)
-	}
-	knowledge := store.KnowledgePath(project.ID)
-	write(t, filepath.Join(knowledge, "architecture", "same.md"), "same\n")
-	write(t, filepath.Join(knowledge, "architecture", "differs.md"), "from the old computer\n")
-	write(t, filepath.Join(knowledge, "runbooks", "new.md"), "new\n")
-
 	// The old computer routes agents through Magpie: Claude keeps conversations
 	// in ~/.claude.
 	write(t, filepath.Join(home, ".local/fennec/agent-mode.json"), `{"native":false}`)
@@ -83,65 +56,39 @@ func source(t *testing.T) (string, string) {
 	write(t, filepath.Join(earlier, earlierID+".jsonl"), `{"type":"user","cwd":"`+workdir+`","uuid":"e1"}`+"\n")
 	os.Chtimes(filepath.Join(earlier, earlierID+".jsonl"), olderTime, olderTime)
 	os.Chtimes(filepath.Join(project_, conversationID+".jsonl"), latestTime, latestTime)
-	return home, project.ID
+	return home
 }
 
-func export(t *testing.T, home string, sessions bool) []byte {
+func export(t *testing.T, home string) []byte {
 	t.Helper()
 	var archive bytes.Buffer
-	_, _, err := Export(context.Background(), home, Options{Sessions: sessions, Now: func() time.Time { return time.Date(2026, 11, 25, 9, 0, 0, 0, time.UTC) }}, &archive)
+	_, _, err := Export(context.Background(), home, Options{Now: func() time.Time { return time.Date(2026, 11, 25, 9, 0, 0, 0, time.UTC) }}, &archive)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return archive.Bytes()
 }
 
-func TestExportImportMovesProjectsAndSessionsToAnotherHome(t *testing.T) {
-	from, projectID := source(t)
-	archive := export(t, from, true)
+func TestExportImportMovesSessionsToAnotherHome(t *testing.T) {
+	from := source(t)
+	archive := export(t, from)
 
 	manifest, err := Inspect(bytes.NewReader(archive))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if manifest.Counts.Projects != 1 || manifest.Counts.Requests != 2 || manifest.Counts.Attachments != 1 || manifest.Counts.Knowledge != 3 || manifest.Counts.Sessions != 1 || manifest.Counts.Launches != 2 || manifest.SourceHome != from {
+	if manifest.Counts.Sessions != 1 || manifest.Counts.Launches != 2 || manifest.SourceHome != from {
 		t.Fatalf("manifest %+v", manifest)
 	}
 
-	// The target is a self-hosted computer with its own home and a knowledge
-	// file of the same name.
 	to := filepath.Join(t.TempDir(), "home", "fennec")
-	target := board.Store{Home: to, Role: "cloud"}
-	write(t, filepath.Join(target.KnowledgePath(projectID), "architecture", "differs.md"), "written on the new computer\n")
 
 	result, err := Import(context.Background(), to, bytes.NewReader(archive))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.ProjectsAdded != 1 || result.RequestsAdded != 2 || result.AttachmentsAdded != 1 || result.KnowledgeAdded != 2 || len(result.KnowledgeConflicts) != 1 || result.SessionsRestored != 1 || result.LaunchesRestored != 2 || result.ConversationsCopied != 2 || result.ConversationsFailed != 0 {
+	if result.SessionsRestored != 1 || result.LaunchesRestored != 2 || result.ConversationsCopied != 2 || result.ConversationsFailed != 0 {
 		t.Fatalf("result %+v", result)
-	}
-
-	requests, err := target.Requests(projectID)
-	if err != nil || len(requests) != 2 {
-		t.Fatal(requests, err)
-	}
-	for _, summary := range requests {
-		if summary.Title != "First" {
-			continue
-		}
-		request, err := target.Request(projectID, summary.Number)
-		if err != nil || len(board.RequestAttachments(request)) != 1 || !target.AttachmentsReady(request) {
-			t.Fatal("attachment missing", err, summary.Number)
-		}
-	}
-	if _, err := os.Stat(filepath.Join(target.ThreadsPath(projectID), "INDEX.md")); err != nil {
-		t.Fatal("thread mirror not rebuilt:", err)
-	}
-	kept, _ := os.ReadFile(filepath.Join(target.KnowledgePath(projectID), "architecture", "differs.md"))
-	imported, _ := os.ReadFile(filepath.Join(target.KnowledgePath(projectID), "architecture", "differs.imported.md"))
-	if string(kept) != "written on the new computer\n" || string(imported) != "from the old computer\n" {
-		t.Fatalf("knowledge conflict: %q %q", kept, imported)
 	}
 
 	workdir := filepath.Join(to, ".fen", "brave-otter")
@@ -188,7 +135,7 @@ func TestExportImportMovesProjectsAndSessionsToAnotherHome(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if again.ProjectsAdded != 0 || again.RequestsAdded != 0 || again.RequestsExisting != 2 || again.AttachmentsAdded != 0 || again.KnowledgeAdded != 0 || len(again.KnowledgeConflicts) != 0 || again.SessionsRestored != 0 || again.SessionsExisting != 1 || again.LaunchesRestored != 0 {
+	if again.SessionsRestored != 0 || again.SessionsExisting != 1 || again.LaunchesRestored != 0 {
 		t.Fatalf("second import %+v", again)
 	}
 	if entries, _ := os.ReadDir(filepath.Join(to, ".local/fennec/archive-import")); len(entries) != 0 {
@@ -196,39 +143,9 @@ func TestExportImportMovesProjectsAndSessionsToAnotherHome(t *testing.T) {
 	}
 }
 
-func TestImportKeepsNewerChangesOnTheTarget(t *testing.T) {
-	from, projectID := source(t)
-	archive := export(t, from, false)
-	to := filepath.Join(t.TempDir(), "home")
-	if _, err := Import(context.Background(), to, bytes.NewReader(archive)); err != nil {
-		t.Fatal(err)
-	}
-	target := board.Store{Home: to, Role: "cloud"}
-	second := 0
-	summaries, _ := target.Requests(projectID)
-	for _, summary := range summaries {
-		if summary.Title == "Second" {
-			second = summary.Number
-		}
-	}
-	if _, err := target.Reply(projectID, second, "jordanlee", "", "written after the import"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Import(context.Background(), to, bytes.NewReader(archive)); err != nil {
-		t.Fatal(err)
-	}
-	request, err := target.Request(projectID, second)
-	if err != nil || len(request.Messages) != 2 || request.Messages[1].Body != "written after the import" {
-		t.Fatalf("reply lost: %+v %v", request.Messages, err)
-	}
-	if _, err := os.Stat(filepath.Join(to, ".fen", "brave-otter")); !errors.Is(err, os.ErrNotExist) {
-		t.Fatal("a projects-only archive restored a session")
-	}
-}
-
 func TestDamagedArchiveChangesNothing(t *testing.T) {
-	from, _ := source(t)
-	archive := export(t, from, true)
+	from := source(t)
+	archive := export(t, from)
 	for name, damaged := range map[string][]byte{
 		"truncated": archive[:len(archive)*2/3],
 		"flipped":   append(append(append([]byte{}, archive[:len(archive)/2]...), archive[len(archive)/2]^0xff), archive[len(archive)/2+1:]...),
@@ -270,7 +187,7 @@ func TestNamesStayInsideTheLayout(t *testing.T) {
 // The export dialog shows what an export would hold before it starts
 // (THI-188): `archive plan` writes nothing and counts the same as export.
 func TestPlanMatchesExport(t *testing.T) {
-	home, _ := source(t)
+	home := source(t)
 	var out, errs bytes.Buffer
 	if err := Command(context.Background(), home, []string{"plan"}, nil, &out, &errs); err != nil {
 		t.Fatal(err)
@@ -280,14 +197,11 @@ func TestPlanMatchesExport(t *testing.T) {
 		t.Fatal(err)
 	}
 	var archive bytes.Buffer
-	manifest, _, err := Export(context.Background(), home, Options{Sessions: true}, &archive)
+	manifest, _, err := Export(context.Background(), home, Options{}, &archive)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if plan.All.Counts != manifest.Counts || !plan.All.Sessions {
 		t.Fatalf("plan %+v, export %+v", plan.All.Counts, manifest.Counts)
-	}
-	if plan.Projects.Sessions || plan.Projects.Counts.Sessions != 0 || plan.Projects.Counts.Requests != 2 || plan.Projects.Counts.Bytes >= plan.All.Counts.Bytes {
-		t.Fatalf("projects-only plan %+v", plan.Projects)
 	}
 }

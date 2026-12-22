@@ -3,7 +3,6 @@ package cloudops
 import (
 	"context"
 	"encoding/json"
-	"fennec/internal/board"
 	"fennec/internal/localssh"
 	"fennec/internal/runtime"
 	"fennec/internal/setup"
@@ -51,13 +50,8 @@ func TestOperationsGolden(t *testing.T) {
 	}{
 		{name: "unknown kind", op: Operation{Kind: "format_disk"}},
 		{name: "empty kind", op: Operation{}},
-		{name: "thread_session invalid project", op: Operation{Kind: "thread_session", Project: "Bad Project", RequestNumber: 1}},
-		{name: "thread_session invalid number", op: Operation{Kind: "thread_session", Project: "thread", RequestNumber: 0}},
-		{name: "thread_session live", op: Operation{Kind: "thread_session", Project: "PROJECT", RequestNumber: -1}},
-		{name: "thread_session missing request", op: Operation{Kind: "thread_session", Project: "PROJECT", RequestNumber: 99}},
 		{name: "connector_health without health", op: Operation{Kind: "connector_health"}},
 		{name: "connector_health invalid health", op: Operation{Kind: "connector_health", Health: &localssh.LinkHealth{}}},
-		{name: "mac_online without generation", op: Operation{Kind: "mac_online", Health: &localssh.LinkHealth{Device: "1234abcd"}}},
 		{name: "preparation_health without check", op: Operation{Kind: "preparation_health"}},
 		{name: "preparation_health invalid check", op: Operation{Kind: "preparation_health", Preparation: &setup.PreparationHealth{}}},
 		{name: "system_metrics", op: Operation{Kind: "system_metrics"}},
@@ -127,19 +121,6 @@ func TestOperationsGolden(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		store := board.Store{Home: home, Role: "cloud", RunID: board.RunIDs(id)}
-		store.SetRouting(board.Routing{Device: "1234abcd"})
-		p, err := store.CreateProject(board.Project{Name: "Thread"})
-		if err != nil {
-			t.Fatal(err)
-		}
-		request, err := store.CreateRequestForAgent(p.ID, "me", "Question", "Ask", nil, "codex")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if request.Session != id || request.Agent != "codex" || request.RunLocation != "cloud" {
-			t.Fatal(request)
-		}
 		killed := map[string]bool{}
 		sessions := map[string]string{"t1": id, "t2": id, "t3": "login-fixture"}
 		var calls []call
@@ -172,7 +153,7 @@ func TestOperationsGolden(t *testing.T) {
 				calls = append(calls, call{Via: "query " + method, Args: params})
 				if method == "terminal.list" {
 					return json.RawMessage(`{"terminals":[` +
-						`{"address":"t1","name":"one","state":"live","title":"Work","argv":["/usr/bin/codex","secret prompt"],"labels":{"fennec.session":"` + id + `","fennec.agent":"codex","fennec.workspace":"` + p.ID + `","fennec.project":"` + p.ID + `","fennec.request":"1","where":"cloud"},"status":{"app":"codex","state":"idle"}},` +
+						`{"address":"t1","name":"one","state":"live","title":"Work","argv":["/usr/bin/codex","secret prompt"],"labels":{"fennec.session":"` + id + `","fennec.agent":"codex","where":"cloud"},"status":{"app":"codex","state":"idle"}},` +
 						`{"address":"t2","state":"finished","argv":["/usr/local/bin/claude"],"labels":{}}` +
 						`],"machines":[{"name":"m","state":"up","since_ms":1,"why":"ok","host":"10.0.0.1","key":"secret"}],"version":"x"}`), nil
 				}
@@ -185,12 +166,6 @@ func TestOperationsGolden(t *testing.T) {
 			}
 		}
 		op := c.op
-		if op.Project == "PROJECT" {
-			op.Project = p.ID
-		}
-		if op.RequestNumber == -1 {
-			op.RequestNumber = request.Number
-		}
 		result, err := operateForGolden(rt, op)
 		if c.secret != "" && strings.Contains(string(result), c.secret) {
 			t.Fatalf("%s: response exposes credential material: %s", c.name, result)
@@ -213,7 +188,6 @@ func TestOperationsGolden(t *testing.T) {
 		}
 		raw, _ := json.Marshal(o)
 		raw = []byte(strings.ReplaceAll(string(raw), home, "$HOME"))
-		raw = []byte(strings.ReplaceAll(string(raw), p.ID, "$PROJECT"))
 		var normalized outcome
 		json.Unmarshal(raw, &normalized)
 		normalized.Result = stripTimings(normalized.Result)
@@ -279,7 +253,7 @@ func TestOperationWireFormat(t *testing.T) {
 		Preparation: &setup.PreparationHealth{}, Configuration: &setup.RuntimeConfiguration{}, Login: &setup.NativeLogin{},
 		NativeModel: &setup.NativeModelSelection{}, Accounts: &setup.ModelAccountsRequest{}, Credential: &setup.NativeCredentialPush{},
 		CredentialWatch: &setup.NativeCredentialWatch{}, Routes: []setup.AgentRoute{{}}, Launch: &runtime.LocalLaunch{},
-		Kind: "k", Address: "t1", SessionID: "s", Text: "x", Project: "p", RequestNumber: 2}
+		Kind: "k", Address: "t1", SessionID: "s", Text: "x"}
 	raw, err := json.Marshal(o)
 	if err != nil {
 		t.Fatal(err)
@@ -299,7 +273,7 @@ func TestOperationWireFormat(t *testing.T) {
 		t.Fatalf("wire format changed:\n%s\nwant:\n%s", raw, want)
 	}
 	var back Operation
-	if err := json.Unmarshal(want, &back); err != nil || back.Kind != "k" || back.RequestNumber != 2 || back.Launch == nil {
+	if err := json.Unmarshal(want, &back); err != nil || back.Kind != "k" || back.Launch == nil {
 		t.Fatalf("golden no longer decodes: %v %+v", err, back)
 	}
 }

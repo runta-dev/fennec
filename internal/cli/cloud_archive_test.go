@@ -22,7 +22,7 @@ func (f *fakeArchiveCaller) Call(_ context.Context, method string, params, resul
 	var reply any
 	switch method {
 	case "cloud.archive.inspect":
-		reply = cloudarchive.Manifest{Format: cloudarchive.Format, Version: 1, Counts: cloudarchive.Counts{Requests: 3, Sessions: 2}}
+		reply = cloudarchive.Manifest{Format: cloudarchive.Format, Version: 1, Counts: cloudarchive.Counts{Sessions: 2}}
 	case "cloud.archive.export", "cloud.archive.import":
 		reply = archiveStatus{State: "running"}
 	case "cloud.archive.status":
@@ -46,7 +46,7 @@ func TestFenCloudExportFollowsTheJobAndMovesTheFile(t *testing.T) {
 	target := filepath.Join(dir, "chosen")
 	os.Mkdir(target, 0700)
 	var output, progress bytes.Buffer
-	if err := cloudArchiveCommand(context.Background(), caller, []string{"export", "--no-sessions", "--output", target}, &output, &progress, time.Millisecond); err != nil {
+	if err := cloudArchiveCommand(context.Background(), caller, []string{"export", "--output", target}, &output, &progress, time.Millisecond); err != nil {
 		t.Fatal(err)
 	}
 	moved := filepath.Join(target, filepath.Base(exported))

@@ -327,9 +327,7 @@ final class RuntaAuth {
         Telemetry.shared.identify(nil)
         let core = self.core
         profile = nil
-        // The board drops this phone first: that call still needs the sign-in.
         Task {
-            await PushNotifications.shared.signOut()
             await Task.detached { try? core.logout() }.value
         }
     }
@@ -411,7 +409,7 @@ final class RuntaAuth {
         if !isAuthorizing, !redeemStarting { pairing = false }
         if status == .signedIn, previous != .signedIn { Task { await loadProfile() } }
         // Signed out (or the key was rejected): the cached list was this account's.
-        if previous == .signedIn, status != .signedIn, status != .restoring { SessionStore.clearListCache(environment); WorkspaceStore.clearCache(environment) }
+        if previous == .signedIn, status != .signedIn, status != .restoring { SessionStore.clearListCache(environment) }
     }
 
     nonisolated static func loginFailureDetail(_ snapshot: AccountSnapshot, environment: String, date: Date = .now) -> String? {

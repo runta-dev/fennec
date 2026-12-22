@@ -55,127 +55,6 @@ func TestIsProtectedBlocksUserDataAndBrowserProfile(t *testing.T) {
 	}
 }
 
-func TestReclaimWorktreesRespectsStatusActiveAndUnpushed(t *testing.T) {
-	home := t.TempDir()
-	// Create board request statuses:
-	// FEN-100: resolved (clean, pushed -> should remove whole worktree + target)
-	// FEN-101: resolved (dirty/unpushed -> keep checkout, remove desktop/target + node_modules)
-	// FEN-102: working (clean -> MUST KEEP everything)
-	// FEN-103: resolved (active process cwd inside -> MUST KEEP everything)
-	projDir := filepath.Join(home, ".fen", "board", "projects", "fennec-c98514")
-	reqDir := filepath.Join(projDir, "requests")
-	if err := os.MkdirAll(reqDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	_ = os.WriteFile(filepath.Join(projDir, "project.json"), []byte(`{"key":"FEN"}`), 0o644)
-	for _, r := range []struct {
-		name string
-		body string
-	}{
-		{"100.json", `{"number":100,"status":"resolved"}`},
-		{"101.json", `{"number":101,"status":"done"}`},
-		{"102.json", `{"number":102,"status":"working"}`},
-		{"103.json", `{"number":103,"status":"resolved"}`},
-		{"104.json", `{"number":104,"status":"resolved"}`},
-	} {
-		if err := os.WriteFile(filepath.Join(reqDir, r.name), []byte(r.body), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	ownerDir := filepath.Join(home, "repos", "runta-dev")
-	mkRepo := func(name string, withTarget bool, withNodeModules bool) string {
-		dir := filepath.Join(ownerDir, name)
-		if err := os.MkdirAll(filepath.Join(dir, ".git"), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if withTarget {
-			p := filepath.Join(dir, "desktop", "target", "debug")
-			_ = os.MkdirAll(p, 0o755)
-			_ = os.WriteFile(filepath.Join(p, "bin"), make([]byte, 1024), 0o644)
-		}
-		if withNodeModules {
-			p := filepath.Join(dir, "website", "node_modules", "pkg")
-			_ = os.MkdirAll(p, 0o755)
-			_ = os.WriteFile(filepath.Join(p, "index.js"), make([]byte, 512), 0o644)
-		}
-		return dir
-	}
-
-	wt100 := mkRepo("fennec-fen100f", true, true)
-	wt101 := mkRepo("fennec-fen101-retry", true, true)
-	wt102 := mkRepo("fennec-fen102a", true, false)
-	wt103 := mkRepo("fennec-fen103-check", true, false)
-	wt104 := mkRepo("fennec-fen104f", false, false)
-	mainRepo := mkRepo("fennec", true, false)
-
-	cfg := Config{
-		Home:        home,
-		ProcRunning: func(names ...string) bool { return false },
-		RunCmd: func(ctx context.Context, name string, args ...string) (string, error) {
-			// args: ["-C", dir, "status", "--porcelain"] or ["-C", dir, "log", ...]
-			if name == "git" && len(args) >= 3 {
-				dir := args[1]
-				sub := args[2]
-				if sub == "status" {
-					if dir == wt104 {
-						return " M source.go\n", nil
-					}
-					if dir == wt100 {
-						// Vendor symlinks should be ignored when checking cleanliness.
-						return " T desktop/vendor/ghostty\n T desktop/vendor/herdr-core\n", nil
-					}
-					return "", nil
-				}
-				if sub == "log" {
-					if dir == wt101 {
-						return "abc1234 unpushed local commit\n", nil
-					}
-					return "", nil
-				}
-			}
-			return "", nil
-		},
-	}
-
-	statuses := LoadRequestStatuses(home)
-	active := []string{filepath.Join(wt103, "internal")}
-	res := ReclaimWorktrees(context.Background(), cfg, statuses, active)
-	if res.Removed == 0 {
-		t.Fatalf("expected worktree reclamations, got 0")
-	}
-
-	// wt100: clean & pushed resolved -> completely removed.
-	if _, err := os.Stat(wt100); !os.IsNotExist(err) {
-		t.Errorf("expected resolved clean worktree %s to be removed", wt100)
-	}
-	// wt101: unpushed resolved -> source kept, desktop/target & website/node_modules removed.
-	if _, err := os.Stat(wt101); err != nil {
-		t.Errorf("expected unpushed worktree %s to be preserved", wt101)
-	}
-	if _, err := os.Stat(wt104); err != nil {
-		t.Errorf("expected dirty suffixed worktree %s to be preserved", wt104)
-	}
-	if _, err := os.Stat(filepath.Join(wt101, "desktop", "target")); !os.IsNotExist(err) {
-		t.Errorf("expected desktop/target in resolved unpushed worktree to be removed")
-	}
-	if _, err := os.Stat(filepath.Join(wt101, "website", "node_modules")); !os.IsNotExist(err) {
-		t.Errorf("expected website/node_modules in resolved unpushed worktree to be removed")
-	}
-	// wt102: working -> untouched.
-	if _, err := os.Stat(filepath.Join(wt102, "desktop", "target", "debug", "bin")); err != nil {
-		t.Errorf("expected working worktree %s and its target to stay untouched", wt102)
-	}
-	// wt103: active cwd -> untouched.
-	if _, err := os.Stat(filepath.Join(wt103, "desktop", "target", "debug", "bin")); err != nil {
-		t.Errorf("expected active-cwd worktree %s to stay untouched", wt103)
-	}
-	// mainRepo: protected -> untouched.
-	if _, err := os.Stat(filepath.Join(mainRepo, "desktop", "target", "debug", "bin")); err != nil {
-		t.Errorf("expected main checkout %s to stay untouched", mainRepo)
-	}
-}
-
 func TestTrimGoCacheEnforcesCapOldestFirst(t *testing.T) {
 	home := t.TempDir()
 	cacheDir := filepath.Join(home, ".cache", "go-build", "00")
@@ -442,26 +321,22 @@ func TestCleanTmpRespectsActiveAndSystemPaths(t *testing.T) {
 	workingFen := mkDir("fen668-artifacts", 2*time.Hour)
 	sysDir := mkDir("systemd-private-123", 96*time.Hour)
 
-	statuses := map[RequestKey]string{
-		{Prefix: "fen", Number: 547}: "resolved",
-		{Prefix: "fen", Number: 668}: "working",
-	}
 	cfg := Config{
 		Home:   home,
 		TmpDir: tmpDir,
 		Now:    func() time.Time { return now },
 	}
 
-	res := CleanTmp(cfg, statuses, []string{filepath.Join(activePerf, "f")}, false)
-	if res.Removed != 4 {
-		t.Fatalf("expected 4 tmp dirs removed, got %d", res.Removed)
+	res := CleanTmp(cfg, []string{filepath.Join(activePerf, "f")}, false)
+	if res.Removed != 3 {
+		t.Fatalf("expected 3 tmp dirs removed, got %d", res.Removed)
 	}
-	for _, gone := range []string{staleGoBuild, stalePerf, stalePuppeteer, resolvedFen} {
+	for _, gone := range []string{staleGoBuild, stalePerf, stalePuppeteer} {
 		if _, err := os.Stat(gone); !os.IsNotExist(err) {
 			t.Errorf("expected %s to be removed", gone)
 		}
 	}
-	for _, kept := range []string{activePerf, workingFen, sysDir} {
+	for _, kept := range []string{activePerf, resolvedFen, workingFen, sysDir} {
 		if _, err := os.Stat(kept); err != nil {
 			t.Errorf("expected %s to be preserved", kept)
 		}
@@ -479,12 +354,8 @@ func TestSelectObsoleteDockerImages(t *testing.T) {
 		{Repository: "fennec-cloud", Tag: "fen668", ID: "sha256:fen668", CreatedAt: base.Add(time.Hour)},
 	}
 	inUse := map[string]bool{"sha256:inuse": true}
-	statuses := map[RequestKey]string{
-		{Prefix: "fen", Number: 559}: "resolved",
-		{Prefix: "fen", Number: 668}: "working",
-	}
 
-	got := SelectObsoleteDockerImages(imgs, inUse, statuses)
+	got := SelectObsoleteDockerImages(imgs, inUse)
 	want := []string{
 		"fennec-cloud:fen559",
 		"public.ecr.aws/supabase/postgres:17.6.1.165",
@@ -671,7 +542,7 @@ func TestCleanDockerRemovesOrphanByocTestBeforeImagePrune(t *testing.T) {
 			return "", nil
 		},
 	}
-	res := CleanDocker(context.Background(), cfg, nil, true)
+	res := CleanDocker(context.Background(), cfg, true)
 	joined := strings.Join(calls, "\n")
 	for _, want := range []string{"rm -f fennec-byoc-test-e69a", "volume rm fennec-byoc-e2e-7d5e"} {
 		if !strings.Contains(joined, want) {
@@ -692,7 +563,7 @@ func TestCleanDockerRemovesOrphanByocTestBeforeImagePrune(t *testing.T) {
 
 	calls = nil
 	cfg.ProcRunning = func(names ...string) bool { return len(names) == 1 && names[0] == "byoc.test" }
-	CleanDocker(context.Background(), cfg, nil, true)
+	CleanDocker(context.Background(), cfg, true)
 	if joined := strings.Join(calls, "\n"); strings.Contains(joined, "fennec-byoc-") {
 		t.Errorf("touched BYOC test objects while a byoc test runs:\n%s", joined)
 	}
@@ -729,7 +600,7 @@ func TestCleanTmpRecursesClaudeSessionsAndRunnerPrivateTmp(t *testing.T) {
 		Now:         func() time.Time { return now },
 		ProcRunning: func(names ...string) bool { return false },
 	}
-	res := CleanTmp(cfg, nil, []string{filepath.Join(activeRunner, "bin", "fen")}, true)
+	res := CleanTmp(cfg, []string{filepath.Join(activeRunner, "bin", "fen")}, true)
 	if res.Removed != 2 {
 		t.Fatalf("expected 2 removals (oldSession + oldRunnerGo), got %+v", res)
 	}
@@ -849,7 +720,7 @@ func TestCleanDockerCriticalPrunesUnusedImagesAndVolumes(t *testing.T) {
 			return "", nil
 		},
 	}
-	CleanDocker(context.Background(), cfg, nil, true)
+	CleanDocker(context.Background(), cfg, true)
 	joined := strings.Join(calls, "\n")
 	if !strings.Contains(joined, "image prune -af") || !strings.Contains(joined, "volume prune -f") {
 		t.Errorf("expected critical docker prune commands, got:\n%s", joined)
@@ -884,7 +755,7 @@ func TestCleanDockerKeepsImagesWhileACIJobRuns(t *testing.T) {
 				return "", nil
 			},
 		}
-		CleanDocker(context.Background(), cfg, nil, true)
+		CleanDocker(context.Background(), cfg, true)
 		joined := strings.Join(calls, "\n")
 		if got := strings.Contains(joined, "image prune -af"); got != tc.wantAll {
 			t.Errorf("%s: image prune -af ran=%v, want %v:\n%s", tc.name, got, tc.wantAll, joined)
@@ -893,4 +764,8 @@ func TestCleanDockerKeepsImagesWhileACIJobRuns(t *testing.T) {
 			t.Errorf("%s: volume prune ran=%v, want %v", tc.name, got, tc.wantAll)
 		}
 	}
+}
+func exists(path string) bool {
+	_, err := os.Lstat(path)
+	return err == nil
 }

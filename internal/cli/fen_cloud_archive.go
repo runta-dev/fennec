@@ -15,7 +15,7 @@ import (
 // cloudArchiveCommand is `fen cloud export|import|inspect`, the command-line
 // form of the Settings › Cloud computer export and import (THI-165).
 func cloudArchiveCommand(ctx context.Context, client cloudCaller, args []string, output, progress io.Writer, poll time.Duration) error {
-	usage := fmt.Errorf("usage: fen cloud export [--no-sessions] [--output <file>] | import <file> | inspect <file>")
+	usage := fmt.Errorf("usage: fen cloud export [--output <file>] | import <file> | inspect <file>")
 	switch args[0] {
 	case "inspect", "import":
 		if len(args) != 2 {
@@ -32,7 +32,7 @@ func cloudArchiveCommand(ctx context.Context, client cloudCaller, args []string,
 		if args[0] == "inspect" {
 			return json.NewEncoder(output).Encode(manifest)
 		}
-		fmt.Fprintf(progress, "Importing %d requests and %d sessions exported %s\n", manifest.Counts.Requests, manifest.Counts.Sessions, manifest.Created.Local().Format("2006-01-02 15:04"))
+		fmt.Fprintf(progress, "Importing %d sessions exported %s\n", manifest.Counts.Sessions, manifest.Created.Local().Format("2006-01-02 15:04"))
 		job, err := runArchiveJob(ctx, client, "cloud.archive.import", map[string]string{"path": path}, progress, poll)
 		if err != nil {
 			return err
@@ -43,8 +43,6 @@ func cloudArchiveCommand(ctx context.Context, client cloudCaller, args []string,
 		destination := ""
 		for i := 1; i < len(args); i++ {
 			switch {
-			case args[i] == "--no-sessions":
-				params["sessions"] = false
 			case args[i] == "--output" && i+1 < len(args):
 				i++
 				destination = args[i]

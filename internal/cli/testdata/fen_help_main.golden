@@ -1,7 +1,6 @@
 Fennec — one daemon, UI and CLI clients
 
 Usage: fen [attach [session-id]]
-  fen attach --fenbase [--after sequence] [--json] <session-id>  (FENBASE_URI)
   fen --version
   fen start
   fen install [--check] [--replace] [--destination <app-path>]
@@ -11,13 +10,9 @@ Usage: fen [attach [session-id]]
   fen daemon start|stop|status|run
   fen login [--reauth] [--wait] [--timeout <duration>] [--controller-only]
   fen status | logout | agents | account | billing
-  fen workspaces (alias projects) [--active] [--local] | threads <workspace> [--local]
-  fen webhook add|list|test|rm [--json]
-  fen session create|steer|status|output|answer|stop|retry|download [--json]
-    Manage workspace threads by workspace ID and thread number. States are working, idle, failed and stopped.
-    Run fen session --help for flags, stdin input and exit codes.
   fen runtime status|ensure|retry|start
-  fen cloud status | create | delete <runtime-id> [--confirm-runtime <runtime-id>] | export [--no-sessions] [--output <file>] | import <file> | inspect <file>
+  fen session download [--force] [-o <file>] <session-id> <remote-path>
+  fen cloud status | create | delete <runtime-id> [--confirm-runtime <runtime-id>] | export [--output <file>] | import <file> | inspect <file>
   fen cloud byoc status | key | pair <host>[:<port>] --fingerprint <SHA256:...> | deploy <[user@]server> | unpair [<machine-id>]  (a self-hosted cloud computer; run fen cloud byoc deploy for its flags)
   fen takeover [agent on [--dry-run] | agent off | routing]
   fen chatgpt [status|on|off|open]  (run ChatGPT.app's codex app-server in the cloud)

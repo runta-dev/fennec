@@ -147,9 +147,6 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     private var authorizationRendered = false
     private var isOnline = true
     private var profileLoaded = false
-    private var iosUsageLoading = false
-    private var hasUsedIOS = false
-    private var lastIOSUsagePoll = Date.distantPast
     private var activeDashboardURL = "https://dashboard.runta.com"
     private var updateState: [String:Any] = [:]
     private var preparationState: [String:String] = [:]
@@ -182,14 +179,6 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     private var openedTailnetURL = ""
     private var discoveringAgents = false
     private var visibleRefreshTab = "sessions"
-    private var fenbaseEnabled = false
-    private var activeServiceContext: String? = nil
-    // FEN-1380: the daemon keeps the selected service for every client. A
-    // choice made here is on its way there until these clear.
-    private var pendingServiceContext: String? = nil
-    private var serviceChosenAt = Date.distantPast
-    private var fenbaseDataGeneration = 0
-    private var fenbaseInstallPollScheduled = false
     private var activeAuditFilter = "all"
     private var rendererRecoveryTimes: [Date] = []
     private var lastLoginMessage = ""
@@ -214,8 +203,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     // Magpie's decaying wing/bird rhythm; shared with SVG, no whole-body scaling.
     // The fox's twitch (time, left ear, right ear, eye openness, body rotation
     // in degrees) and its length: UI/fox-motion.json, the one definition the
-    // panel's title fox (sent to panel.js) and Fennec Terminal's channel
-    // waiting fox use too. Unreadable, the fox simply rests.
+    // panel uses for its title icon.
     private lazy var foxMotion: (frames: [[Double]], duration: Double) = {
         guard let url = Bundle.main.resourceURL?.appendingPathComponent("UI/fox-motion.json"),
               let data = try? Data(contentsOf: url),
@@ -763,12 +751,8 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         }
         if type == "terminal-open" {
             guard UUID(uuidString: generation) != nil else { return }
-            // A Fenbase session opens the same terminal on `fen fenbase attach`,
-            // which needs neither the Runta sign-in nor a cloud computer.
-            let fenbaseContext = activeServiceContext
-            let runtimeID = fenbaseContext == nil ? (authorized ? preparationState["runtime_id"] ?? "" : "") : "fenbase"
-            guard message["address"] is String, let sessionID = message["session_id"] as? String,
-                  fenbaseContext == nil || sessionID.range(of: "^(?:[a-z]{3,12}-[a-z]{3,12}|[a-f0-9]{32})$", options: .regularExpression) != nil,
+            guard authorized, let runtimeID = preparationState["runtime_id"],
+                  message["address"] is String, let sessionID = message["session_id"] as? String,
                   let cols = message["cols"] as? Int, let rows = message["rows"] as? Int,
                   !runtimeID.isEmpty, (1...500).contains(cols), (1...300).contains(rows) else {
                 let payload = try! JSONSerialization.data(withJSONObject: [generation,true] as [Any])
@@ -782,8 +766,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             terminalTransport = transport; terminalGeneration = generation
             let executable = URL(fileURLWithPath:installedApplicationPath).appendingPathComponent("Contents/MacOS/fen")
             do {
-                let attach = fenbaseContext.map { ["fen","fenbase","attach","--context",$0,sessionID] } ?? ["fen","attach",sessionID]
-                try transport.start(executable: executable, arguments: attach, cols: UInt16(cols), rows: UInt16(rows), output: { [weak self] bytes in
+                try transport.start(executable: executable, arguments: ["fen","attach",sessionID], cols: UInt16(cols), rows: UInt16(rows), output: { [weak self] bytes in
                     for offset in stride(from: 0, to: bytes.count, by: 16384) {
                         let chunk = bytes.subdata(in: offset..<min(offset + 16384, bytes.count))
                         guard outputWindow.reserve(chunk.count) else { return }
@@ -826,18 +809,6 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     }
 
     private func copyCloudAttachCommand(_ address: String, _ sessionID: String) {
-        if activeServiceContext != nil {
-            guard sessionID.range(of: "^(?:[a-z]{3,12}-[a-z]{3,12}|[a-f0-9]{32}|[a-f0-9-]{36})$", options: .regularExpression) != nil else { return }
-            let context = (activeServiceContext ?? "").replacingOccurrences(of: "'", with: "'\\''")
-            let command = "fen fenbase attach --context '\(context)' \(sessionID)"
-            NSPasteboard.general.clearContents()
-            let copied = NSPasteboard.general.setString(command, forType: .string)
-            if let data = try? JSONSerialization.data(withJSONObject: [sessionID, copied] as [Any]),
-               let arguments = String(data: data, encoding: .utf8) {
-                web.evaluateJavaScript("window.renderAttachCopyResult(...\(arguments))", completionHandler: nil)
-            }
-            return
-        }
         guard authorized, let runtimeID = preparationState["runtime_id"],
               runtimeID.range(of: "^[a-f0-9-]{36}$", options: .regularExpression) != nil,
               address.range(of: "^t[0-9a-z]+$", options: .regularExpression) != nil,
@@ -1056,8 +1027,8 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
                 if case .success(let value) = result { self?.render("renderArchivePlan", [value]) }
                 else { self?.render("renderArchivePlan", [NSNull()]) }
             }
-        case "archive-export:sessions", "archive-export:projects":
-            startArchiveJob("cloud.archive.export", ["sessions": action.hasSuffix(":sessions")])
+        case "archive-export:sessions":
+            startArchiveJob("cloud.archive.export", ["sessions": true])
         case "archive-import":
             guard let path = archiveImportPath else { render("renderArchiveStartFailed", ["", ""]); return }
             startArchiveJob("cloud.archive.import", ["path": path])
@@ -1151,28 +1122,16 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     private func pollState() {
         if authorized && !selfHosted && Date().timeIntervalSince(lastBillingPoll) >= 30 { loadBilling() }
         guard controlReady,!stateLoading else { return }
-        if popup.isVisible { loadIOSUsage() }
-        if activeServiceContext != nil {
-            if popup.isVisible, visibleRefreshTab == "computers", Date().timeIntervalSince(lastMetricsPoll) >= 1 { loadMetrics() }
-            if popup.isVisible, visibleRefreshTab == "computers", Date().timeIntervalSince(lastHostPoll) >= 1 { loadHostMetrics() }
-            let signingIn = tailnetLoginUntil.map { Date() < $0 } ?? false
-            if (popup.isVisible && ["computers", "tailscale"].contains(visibleRefreshTab)) || signingIn {
-                if Date().timeIntervalSince(lastTailnetPoll) >= (signingIn ? 2 : 5) { loadTailnet(probe: visibleRefreshTab == "computers") }
-            }
-            if popup.isVisible, visibleRefreshTab == "providers", Date().timeIntervalSince(lastProvidersPoll) >= 120 { loadProviders() }
-            if popup.isVisible, (visibleRefreshTab == "sessions" || lastSessionsData == nil), Date().timeIntervalSince(lastSessionsPoll) >= 2.0 { loadRuntimes() }
-        } else {
-            if popup.isVisible, authorized, Date().timeIntervalSince(lastProvidersPoll) >= 120 { loadProviders() }
-            if popup.isVisible, authorized, (visibleRefreshTab == "sessions" || lastSessionsData == nil), Date().timeIntervalSince(lastSessionsPoll) >= 2.0 { loadRuntimes() }
-            if popup.isVisible, authorized, visibleRefreshTab == "computers", Date().timeIntervalSince(lastMetricsPoll) >= 1.0 {
-                loadMetrics()
-            }
-            if popup.isVisible, visibleRefreshTab == "computers", Date().timeIntervalSince(lastHostPoll) >= 1.0 { loadHostMetrics() }
-            let tailnetSigningIn = tailnetLoginUntil.map { Date() < $0 } ?? false
-            let tailnetShown = popup.isVisible && (visibleRefreshTab == "computers" || visibleRefreshTab == "tailscale")
-            if authorized, tailnetShown || tailnetSigningIn, Date().timeIntervalSince(lastTailnetPoll) >= (tailnetSigningIn ? 2.0 : 5.0) {
-                loadTailnet(probe: popup.isVisible && visibleRefreshTab == "computers")
-            }
+        if popup.isVisible, authorized, Date().timeIntervalSince(lastProvidersPoll) >= 120 { loadProviders() }
+        if popup.isVisible, authorized, (visibleRefreshTab == "sessions" || lastSessionsData == nil), Date().timeIntervalSince(lastSessionsPoll) >= 2.0 { loadRuntimes() }
+        if popup.isVisible, authorized, visibleRefreshTab == "computers", Date().timeIntervalSince(lastMetricsPoll) >= 1.0 {
+            loadMetrics()
+        }
+        if popup.isVisible, visibleRefreshTab == "computers", Date().timeIntervalSince(lastHostPoll) >= 1.0 { loadHostMetrics() }
+        let tailnetSigningIn = tailnetLoginUntil.map { Date() < $0 } ?? false
+        let tailnetShown = popup.isVisible && (visibleRefreshTab == "computers" || visibleRefreshTab == "tailscale")
+        if authorized, tailnetShown || tailnetSigningIn, Date().timeIntervalSince(lastTailnetPoll) >= (tailnetSigningIn ? 2.0 : 5.0) {
+            loadTailnet(probe: popup.isVisible && visibleRefreshTab == "computers")
         }
         stateLoading = true
         if !onboardingAttempt.isEmpty { OnboardingBenchmark.record("poll_start", attempt: onboardingAttempt) }
@@ -1195,33 +1154,6 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         if OnboardingBenchmark.enabled { render("enableOnboardingBenchmark", [true]) }
 	    if let preferences=state["settings"] as? [String:Any] {
 	        if let dash=preferences["dashboard_url"] as? String, !dash.isEmpty { activeDashboardURL = dash }
-	        let nextFenbase = preferences["fenbase"] as? Bool == true
-	        if nextFenbase != fenbaseEnabled {
-	            fenbaseEnabled = nextFenbase
-	            if !fenbaseEnabled {
-	                if activeServiceContext != nil {
-	                    switchService(context: nil)
-	                } else {
-	                    render("renderServiceState", [["enabled": false, "mode": "fennec"]])
-	                }
-	            } else {
-	                render("renderServiceState", [["enabled": true, "mode": "fennec"]])
-	                loadFenbaseContexts()
-	            }
-	        }
-	        // FEN-1380: follow the service selected in Desktop, by fen or
-	        // before a restart. A choice just made here is not undone by a
-	        // state read that started before it; the next read decides.
-	        if fenbaseEnabled {
-	            let service = preferences["fenbase_service"] as? String ?? ""
-	            if service != (activeServiceContext ?? "") {
-	                if pendingServiceContext != nil || Date().timeIntervalSince(serviceChosenAt) < 3 {
-	                    lastState = nil
-	                } else {
-	                    switchService(context: service, adopt: true)
-	                }
-	            }
-	        }
 	        if preferences["initialized"] as? Bool != true {
 	            render("renderMagpiePreference",[preferences["magpie"] as? Bool ?? false])
 	            render("renderDeveloperPreferences",[preferences])
@@ -1252,9 +1184,6 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         let epochChanged = epoch != accountEpoch
         if epochChanged { resetPlanPurchase(); render("resetPlans"); render("renderCreditNotice", [["billing_notice": ""]]) }
         if epochChanged {
-            iosUsageLoading = false
-            hasUsedIOS = false
-            lastIOSUsagePoll = .distantPast
             render("renderIOSDownload")
         }
         if epoch != accountEpoch { accountEpoch = epoch; lastSessionsData = nil; render("resetSessionList"); profileLoaded = false; openedLoginURL = nil; launchRequests.removeAll(); closeTerminal(); render("resetAgentLogin");render("resetNativeAccountViews") }
@@ -1387,36 +1316,15 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             self.render("renderProfile", [name ?? "", name == nil])
         }
     }
-    private func loadIOSUsage() {
-        guard authorized, !selfHosted, isOnline, !hasUsedIOS, !iosUsageLoading,
-              Date().timeIntervalSince(lastIOSUsagePoll) >= 5 else { return }
-        let epoch = accountEpoch
-        iosUsageLoading = true
-        lastIOSUsagePoll = .now
-        control.call("board.call", ["method": "GET", "path": "/v1/client_usage/ios"], timeout: 5) { [weak self] result in
-            guard let self, self.accountEpoch == epoch else { return }
-            self.iosUsageLoading = false
-            guard case .success(let value) = result, let usage = value as? [String: Any],
-                  let used = usage["used"] as? Bool else { return }
-            self.hasUsedIOS = used
-            self.render("renderIOSDownload", [used])
-        }
-    }
     @objc private func refreshAgents() {
         guard controlReady,!discoveringAgents else { return }
         discoveringAgents = true; renderRefreshActivity()
         render("renderAgentDiscovery", ["loading"])
-        serviceCall("agents.list") { [weak self] result in
+        control.call("agents.list") { [weak self] result in
             guard let self else { return }; self.discoveringAgents = false; self.renderRefreshActivity()
             switch result {
             case .success(let agents):
                 self.render("renderAgents", [agents])
-                if self.activeServiceContext != nil {
-                    self.loadFenbaseGateway()
-                    if let rows = agents as? [[String:Any]], rows.contains(where: { ($0["installing"] as? Bool) == true }) {
-                        self.pollFenbaseInstall(generation: self.fenbaseDataGeneration)
-                    }
-                }
                 self.render("renderAgentDiscovery", ["loaded"])
             case .failure:
                 self.render("renderAgentDiscovery", ["failed"])
@@ -1424,50 +1332,17 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         }
     }
     private func loadRuntimes() {
-        if activeServiceContext != nil {
-            guard fenbaseEnabled, !loadingRuntimes else { return }
-            loadingRuntimes = true
-            lastSessionsPoll = Date()
-            render("renderSessionListLoading", [true])
-            let generation = fenbaseDataGeneration
-            control.call("sessions.list", ["backend": "fenbase"]) { [weak self] result in
-                guard let self else { return }
-                guard self.fenbaseDataGeneration == generation, self.activeServiceContext != nil else { return }
-                self.loadingRuntimes = false
-                switch result {
-                case .success(let value):
-                    guard let listing = value as? [String:Any] else { return }
-                    let rows = listing["terminals"] as? [[String:Any]] ?? []
-                    self.render("renderSessionListLoading", [false])
-                    let data = try? JSONSerialization.data(withJSONObject: rows, options: [.sortedKeys])
-                    guard data != self.lastSessionsData else { return }
-                    self.lastSessionsData = data
-                    self.render("renderSessionSnapshot", [rows])
-                case .failure(let error):
-                    let code = (error as NSError).userInfo["FennecCode"] as? String ?? "unavailable"
-                    if code == "fenbase_disabled" {
-                        self.fenbaseEnabled = false
-                        self.switchService(context: nil)
-                        return
-                    }
-                    self.lastSessionsData = nil
-                    self.render("renderFenbaseSessionsError", [code.isEmpty ? "unavailable" : code])
-                }
-            }
-            return
-        }
         guard authorized,sessionServiceReady,!loadingRuntimes else { return }
         loadingRuntimes = true
         lastSessionsPoll = Date()
         render("renderSessionListLoading", [true])
         let epoch = accountEpoch
-        let generation = fenbaseDataGeneration
         // A cache snapshot schedules a coalesced background refresh without waiting
         // for cloud I/O. The next independent poll receives the confirmed list.
         control.call("sessions.list") { [weak self] result in
             guard let self else { return }
-            defer { self.loadingRuntimes = false }
-            guard self.accountEpoch == epoch, self.fenbaseDataGeneration == generation else { return }
+            self.loadingRuntimes = false
+            guard self.accountEpoch == epoch else { return }
             guard case .success(let value) = result, let listing = value as? [String:Any] else { return }
             guard listing["loaded"] as? Bool != false, let rows = listing["terminals"] as? [[String:Any]] else { return }
             self.render("renderSessionListLoading", [false])
@@ -1479,22 +1354,6 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         }
     }
     private func loadProviders() {
-        if activeServiceContext != nil {
-            guard !loadingProviders else { return }
-            loadingProviders = true
-            lastProvidersPoll = Date()
-            render("renderProvidersLoading")
-            render("preloadProviderManagement")
-            serviceCall("providers.usage") { [weak self] result in
-                guard let self else { return }
-                self.loadingProviders = false
-                switch result {
-                case .success(let value): self.render("renderProviders", [value])
-                case .failure: self.render("renderProviders", [["error": true]])
-                }
-            }
-            return
-        }
         guard !loadingProviders else { return }
         guard authorized, isOnline else {
             render("renderProviders", [["error": true]])
@@ -1504,11 +1363,10 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         lastProvidersPoll = Date()
         render("renderProvidersLoading")
         let epoch = accountEpoch
-        let generation = fenbaseDataGeneration
-        control.call("board.call", ["method": "GET", "path": "/v1/usage"], timeout: 20) { [weak self] result in
+        control.call("usage.get", timeout: 25) { [weak self] result in
             guard let self else { return }
             self.loadingProviders = false
-            guard self.accountEpoch == epoch, self.fenbaseDataGeneration == generation else { return }
+            guard self.accountEpoch == epoch else { return }
             switch result {
             case .success(let value): self.render("renderProviders", [value])
             case .failure: self.render("renderProviders", [["error": true]])
@@ -1756,24 +1614,18 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         }
     }
     private func loadMetrics() {
-        guard (authorized || activeServiceContext != nil), !loadingMetrics else { return }
+        guard authorized, !loadingMetrics else { return }
         // Offline the daemon isn't asked; without this the card kept its last
         // numbers (or "Checking…") with no word that the Mac is offline.
         guard isOnline else { render("renderRuntimeMetrics", [["ready": false, "status": "offline"]]); return }
         loadingMetrics = true
         lastMetricsPoll = Date()
         let epoch = accountEpoch
-        serviceCall("runtime.metrics") { [weak self] result in
+        control.call("runtime.metrics") { [weak self] result in
             guard let self else { return }
             self.loadingMetrics = false
-            guard self.accountEpoch == epoch else { return }
-            switch result {
-            case .success(let value): self.render("renderRuntimeMetrics", [value])
-            case .failure:
-                if self.fenbaseEnabled, self.activeServiceContext != nil {
-                    self.render("renderRuntimeMetrics", [["ready": false, "status": "unavailable"]])
-                }
-            }
+            guard self.accountEpoch == epoch, case .success(let value) = result else { return }
+            self.render("renderRuntimeMetrics", [value])
         }
     }
     private func loadHostMetrics() {
@@ -1783,14 +1635,14 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     // Settings › Tailscale and the Computers tailnet card read this; with
     // probe, the cloud computer also refreshes added computers' metrics.
     private func loadTailnet(probe: Bool = false) {
-        guard (authorized || activeServiceContext != nil), !tailnetLoading else { return }
+        guard authorized, !tailnetLoading else { return }
         lastTailnetPoll = Date()
         // Offline the cloud computer isn't asked; without this the worker
         // computers kept saying "Online" with frozen numbers (FEN-705).
         guard isOnline else { render("renderTailnet", [["error": "offline"]]); return }
         tailnetLoading = true
         let epoch = accountEpoch
-        serviceCall("tailnet.status", ["probe": probe]) { [weak self] result in
+        control.call("tailnet.status", ["probe": probe]) { [weak self] result in
             guard let self else { return }
             self.tailnetLoading = false
             guard self.accountEpoch == epoch else { return }
@@ -1821,7 +1673,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         let epoch = accountEpoch
         tailnetLoginUntil = Date().addingTimeInterval(600)
         openedTailnetURL = ""
-        serviceCall("tailnet.login") { [weak self] result in
+        control.call("tailnet.login") { [weak self] result in
             guard let self, self.accountEpoch == epoch else { return }
             switch result {
             case .success(let value): self.applyTailnet(value)
@@ -1835,7 +1687,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         let epoch = accountEpoch
         // Adding signs in over SSH (and may first authorize the key with a
         // password), which can take longer than the default 30 s.
-        serviceCall(method, params, timeout: method == "tailnet.add" ? 65 : 30) { [weak self] result in
+        control.call(method, params, timeout: method == "tailnet.add" ? 65 : 30) { [weak self] result in
             guard let self, self.accountEpoch == epoch else { return }
             switch result {
             case .success(let value):
@@ -2044,195 +1896,6 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         }
         NSWorkspace.shared.activateFileViewerSelecting([path])
     }
-    // Developer-only bridge. Recheck the shared gate before every Fenbase RPC;
-    // never log the connection string or return raw server errors to JavaScript.
-    private func developerFenbase(_ request: [String:Any]) {
-        guard let id = request["id"] as? String,
-              let method = request["method"] as? String,
-              ["fenbase.status", "fenbase.connect", "fenbase.use", "fenbase.logout"].contains(method) else { return }
-        let params = request["params"] as? [String:Any] ?? [:]
-        control.call("settings.get") { [weak self] result in
-            guard let self else { return }
-            guard case .success(let value) = result, let prefs = value as? [String:Any] else {
-                self.render("renderDeveloperFenbase", [id, NSNull(), "unavailable"])
-                return
-            }
-            guard prefs["fenbase"] as? Bool == true else {
-                self.render("renderDeveloperFenbase", [id, NSNull(), "fenbase_disabled"])
-                return
-            }
-            self.control.call(method, params) { [weak self] result in
-                guard let self else { return }
-                switch result {
-                case .success(let value):
-                    self.render("renderDeveloperFenbase", [id, value, ""])
-                    self.syncFenbaseContexts(value)
-                case .failure(let error):
-                    let code = (error as NSError).userInfo["FennecCode"] as? String ?? "unavailable"
-                    if code == "fenbase_disabled" {
-                        self.fenbaseEnabled = false
-                        self.switchService(context: nil)
-                    }
-                    self.render("renderDeveloperFenbase", [id, NSNull(), code.isEmpty ? "unavailable" : code])
-                }
-            }
-        }
-    }
-    private func loadFenbaseContexts() {
-        guard fenbaseEnabled else { return }
-        control.call("fenbase.status") { [weak self] result in
-            guard let self, self.fenbaseEnabled else { return }
-            switch result {
-            case .success(let value): self.syncFenbaseContexts(value)
-            case .failure(let error):
-                let code = (error as NSError).userInfo["FennecCode"] as? String ?? ""
-                if code == "fenbase_disabled" {
-                    self.fenbaseEnabled = false
-                    self.switchService(context: nil)
-                }
-            }
-        }
-    }
-    private func syncFenbaseContexts(_ value: Any) {
-        guard let snapshot = value as? [String:Any] else { return }
-        render("renderFenbaseContexts", [snapshot])
-        if let active = activeServiceContext {
-            let contexts = snapshot["contexts"] as? [[String:Any]] ?? []
-            let stillExists = contexts.contains { ($0["name"] as? String) == active }
-            if !stillExists {
-                switchService(context: nil)
-            }
-        }
-    }
-    // chosen: the person picked it here, so the daemon is told and every
-    // other entry (Desktop, terminal commands, fen) starts sessions there.
-    // adopt: the daemon already has it; only this panel follows.
-    private func switchService(context: String?, chosen: Bool = false, adopt: Bool = false) {
-        let target = context?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        if chosen { serviceChosenAt = Date() }
-        fenbaseDataGeneration += 1
-        sessionReadRevision += 1
-        fenbaseInstallPollScheduled = false
-        let switchGeneration = fenbaseDataGeneration
-        loadingMetrics = false; tailnetLoading = false; loadingProviders = false; discoveringAgents = false
-        loadingRuntimes = false
-        tailnetLoginUntil = nil; tailnetAuthURL = nil; openedTailnetURL = ""
-        if target.isEmpty {
-            pendingServiceContext = nil
-            if chosen, fenbaseEnabled {
-                control.call("fenbase.select", ["name": ""]) { [weak self] _ in self?.lastState = nil }
-            }
-            activeServiceContext = nil
-            lastSessionsData = nil
-            lastState = nil
-            loadingRuntimes = false
-            render("renderServiceState", [["enabled": fenbaseEnabled, "mode": "fennec"]])
-            render("resetSessionList")
-            pollState()
-            loadRuntimes()
-            if visibleRefreshTab == "computers" {
-                loadMetrics()
-                loadHostMetrics()
-                loadTailnet(probe: true)
-            } else if visibleRefreshTab == "agents" {
-                refreshAgents()
-            } else if visibleRefreshTab == "providers" {
-                loadProviders()
-            }
-            return
-        }
-        guard fenbaseEnabled else {
-            switchService(context: nil)
-            return
-        }
-        pendingServiceContext = target
-        let useParams: [String:Any] = adopt ? [:] : ["name": target]
-        control.call(adopt ? "fenbase.status" : "fenbase.use", useParams) { [weak self] result in
-            guard let self else { return }
-            if self.pendingServiceContext == target { self.pendingServiceContext = nil }
-            guard self.fenbaseDataGeneration == switchGeneration else { return }
-            guard self.fenbaseEnabled else {
-                self.switchService(context: nil)
-                return
-            }
-            switch result {
-            case .success(let value):
-                self.fenbaseDataGeneration += 1
-                self.loadingMetrics = false; self.tailnetLoading = false; self.loadingProviders = false; self.discoveringAgents = false
-                self.activeServiceContext = target
-                self.lastSessionsData = nil
-                self.loadingRuntimes = false
-                self.syncFenbaseContexts(value)
-                self.render("renderServiceState", [["enabled": true, "mode": "fenbase", "context": target, "snapshot": value]])
-                self.loadFenbaseAll()
-            case .failure(let error):
-                let code = (error as NSError).userInfo["FennecCode"] as? String ?? "unavailable"
-                if code == "fenbase_disabled" {
-                    self.fenbaseEnabled = false
-                    self.switchService(context: nil)
-                    return
-                }
-                self.render("renderServiceSwitchError", [code.isEmpty ? "unavailable" : code])
-            }
-        }
-    }
-    private func loadFenbaseAll() {
-        guard fenbaseEnabled, activeServiceContext != nil else { return }
-        loadRuntimes()
-        loadFenbaseAgents()
-        loadFenbaseProviders()
-        loadFenbaseMachines()
-    }
-    // Shared Menubar operations are scoped to the selected service. A reply
-    // from a previous context must never repaint the new context.
-    private func serviceCall(_ method: String, _ params: [String:Any] = [:], timeout: Int = 30, completion: @escaping (Result<Any, Error>) -> Void) {
-        let generation = fenbaseDataGeneration
-        let receive: (Result<Any, Error>) -> Void = { [weak self] result in
-            guard let self, self.fenbaseDataGeneration == generation else { return }
-            completion(result)
-        }
-        if activeServiceContext != nil {
-            guard fenbaseEnabled else { return }
-            control.call("fenbase.call", ["op": method, "params": params], timeout: timeout, completion: receive)
-        } else {
-            control.call(method, params, timeout: timeout, completion: receive)
-        }
-    }
-    private func pollFenbaseInstall(generation: Int) {
-        guard !fenbaseInstallPollScheduled else { return }
-        fenbaseInstallPollScheduled = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
-            guard let self, self.fenbaseDataGeneration == generation, self.activeServiceContext != nil else { return }
-            self.fenbaseInstallPollScheduled = false
-            self.refreshAgents()
-        }
-    }
-    private func loadFenbaseGateway() {
-        guard fenbaseEnabled, activeServiceContext != nil else { return }
-        serviceCall("magpie.gateway") { [weak self] result in
-            guard let self, self.activeServiceContext != nil else { return }
-            switch result {
-            case .success(let value):
-                guard let panel = value as? [String:Any] else { return }
-                if let models = panel["models"] {
-                    if let catalog = panel["catalog"] {
-                        self.render("renderModelCatalog", [models, catalog])
-                    } else {
-                        self.render("renderModelCatalog", [models])
-                    }
-                }
-                if let routes = panel["routes"] {
-                    self.render("renderRouteResults", [routes])
-                }
-            case .failure(let error):
-                let message = error.localizedDescription.trimmingCharacters(in: .whitespacesAndNewlines)
-                self.render("renderModelCatalogError", [message.isEmpty ? "unavailable" : message])
-            }
-        }
-    }
-    private func loadFenbaseAgents() { refreshAgents(); loadFenbaseGateway() }
-    private func loadFenbaseProviders() { loadProviders() }
-    private func loadFenbaseMachines() { loadMetrics(); loadHostMetrics(); loadTailnet(probe: true) }
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.frameInfo.isMainFrame, message.frameInfo.request.url?.isFileURL == true, let action = message.body as? String else { return }
         if action.hasPrefix("plan-purchase:"), let data = String(action.dropFirst(14)).data(using: .utf8),
@@ -2245,12 +1908,6 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             if let data = action.data(using:.utf8),let value = (try? JSONSerialization.jsonObject(with:data)) as? [String:Any] { handleTerminal(value) }
             return
         }
-        if action.hasPrefix("developer-fenbase:"), let data = String(action.dropFirst("developer-fenbase:".count)).data(using: .utf8),
-           let request = (try? JSONSerialization.jsonObject(with: data)) as? [String:Any] { developerFenbase(request); return }
-        if action.hasPrefix("service-switch:"), let data = String(action.dropFirst("service-switch:".count)).data(using: .utf8),
-           let request = (try? JSONSerialization.jsonObject(with: data)) as? [String:Any] { switchService(context: request["context"] as? String, chosen: true); return }
-        if action == "service-fenbase-status" { loadFenbaseContexts(); return }
-        if action == "service-fenbase-refresh" { loadFenbaseAll(); return }
         if action.hasPrefix("archive-") { archiveAction(action); return }
         if action.hasPrefix("native-language:") {nativeLanguage=String(action.dropFirst(16));return}
         if action.hasPrefix("open-license:") { licenseViewer.open(String(action.dropFirst(13)), language: nativeLanguage); return }
@@ -2258,8 +1915,8 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
 	    if action.hasPrefix("settings:"),let data=String(action.dropFirst(9)).data(using:.utf8),let params=(try? JSONSerialization.jsonObject(with:data)) as? [String:Any] {mutate("settings.set",params);return}
         if action.hasPrefix("provider-request:"), let data = String(action.dropFirst(17)).data(using: .utf8), let params = (try? JSONSerialization.jsonObject(with: data)) as? [String:Any], let id = params["id"] as? String {
             let epoch = accountEpoch
-            guard (authorized || activeServiceContext != nil), isOnline else { render("providerResponse", [id, ["error": true]]); return }
-            serviceCall("magpie.providers", params, timeout: 65) { [weak self] result in
+            guard authorized, isOnline else { render("providerResponse", [id, ["error": true]]); return }
+            control.call("magpie.providers", params, timeout: 65) { [weak self] result in
                 guard let self, self.accountEpoch == epoch else { return }
                 switch result {
                 case .success(let value): self.render("providerResponse", [id, value])
@@ -2271,19 +1928,10 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             }
             return
         }
-        if action.hasPrefix("agent-install:"), activeServiceContext != nil {
-            let id = String(action.dropFirst("agent-install:".count))
-            serviceCall("agents.install", ["agent": id]) { [weak self] result in
-                guard let self else { return }
-                if case .failure(let error) = result { self.render("showError", [error.localizedDescription]) }
-                self.refreshAgents()
-            }
-            return
-        }
         if action.hasPrefix("local-provider-imports:"), let data = String(action.dropFirst(23)).data(using: .utf8), let params = (try? JSONSerialization.jsonObject(with: data)) as? [String:Any] {
             let epoch = accountEpoch
-            guard authorized || activeServiceContext != nil else { render("localProviderImportsResponse", [["error": true]]); return }
-            serviceCall("providers.local_imports", params, timeout: 60) { [weak self] result in
+            guard authorized else { render("localProviderImportsResponse", [["error": true]]); return }
+            control.call("providers.local_imports", params, timeout: 60) { [weak self] result in
                 guard let self, self.accountEpoch == epoch else { return }
                 switch result {
                 case .success(let value): self.render("localProviderImportsResponse", [value])
@@ -2431,31 +2079,8 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             setPopupHeight(CGFloat(raw))
             return
         }
-        if action.hasPrefix("visible-tab:") {
-            visibleRefreshTab = String(action.dropFirst(12))
-            if activeServiceContext != nil {
-                if visibleRefreshTab == "sessions" { loadRuntimes() }
-                else if visibleRefreshTab == "agents" { loadFenbaseAgents() }
-                else if visibleRefreshTab == "providers" { loadFenbaseProviders() }
-                else if visibleRefreshTab == "computers" { loadFenbaseMachines() }
-                else if visibleRefreshTab == "notifications" { loadAuditLog() }
-                pollState(); renderRefreshActivity(); return
-            }
-            if visibleRefreshTab == "notifications" { loadAuditLog() }; if visibleRefreshTab == "sessions" { loadRuntimes() }; if visibleRefreshTab == "computers" { loadMetrics(); loadHostMetrics(); loadTailnet(probe: true) }; pollState(); renderRefreshActivity(); return
-        }
-        if action.hasPrefix("refresh:") {
-            visibleRefreshTab = String(action.dropFirst(8))
-            if activeServiceContext != nil {
-                if visibleRefreshTab == "sessions" { loadRuntimes() }
-                else if visibleRefreshTab == "agents" { loadFenbaseAgents() }
-                else if visibleRefreshTab == "providers" { loadFenbaseProviders() }
-                else if visibleRefreshTab == "computers" { loadFenbaseMachines() }
-                else if visibleRefreshTab == "notifications" { loadAuditLog() }
-                else if visibleRefreshTab == "account" { loadBilling() }
-                return
-            }
-            if visibleRefreshTab == "sessions" { loadRuntimes() } else if visibleRefreshTab == "account" { loadBilling() } else if visibleRefreshTab == "computers" { loadMetrics(); loadHostMetrics(); loadTailnet(probe: true) } else if visibleRefreshTab == "notifications" { loadAuditLog() } else { refreshAgents() }; return
-        }
+        if action.hasPrefix("visible-tab:") { visibleRefreshTab = String(action.dropFirst(12)); if visibleRefreshTab == "notifications" { loadAuditLog() }; if visibleRefreshTab == "sessions" { loadRuntimes() }; if visibleRefreshTab == "computers" { loadMetrics(); loadHostMetrics(); loadTailnet(probe: true) }; pollState(); renderRefreshActivity(); return }
+        if action.hasPrefix("refresh:") { visibleRefreshTab = String(action.dropFirst(8)); if visibleRefreshTab == "sessions" { loadRuntimes() } else if visibleRefreshTab == "account" { loadBilling() } else if visibleRefreshTab == "computers" { loadMetrics(); loadHostMetrics(); loadTailnet(probe: true) } else if visibleRefreshTab == "notifications" { loadAuditLog() } else { refreshAgents() }; return }
         if action.hasPrefix("onboarding-benchmark:") {
             guard OnboardingBenchmark.enabled,
                   let data = String(action.dropFirst(21)).data(using: .utf8),
@@ -2476,19 +2101,6 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             var payload: [String: Any] = ["client": "menubar", "event": event]
             if let fields = params["fields"] as? [String: Any] { payload["fields"] = fields }
             control.call("telemetry.record", payload, timeout: 5) { _ in }
-            return
-        }
-        if action.hasPrefix("fenbase-agent-location:"), activeServiceContext != nil,
-           let data = String(action.dropFirst("fenbase-agent-location:".count)).data(using: .utf8),
-           let params = (try? JSONSerialization.jsonObject(with: data)) as? [String:Any] {
-            serviceCall("agents.settings.set", params) { [weak self] result in
-                guard let self else { return }
-                if case .failure(let error) = result {
-                    self.render("renderAgentToggleResult", [["agent":params["agent"] ?? "","action":"enable","ok":false,"error":error.localizedDescription]])
-                }
-                self.render("resetNativeAccountViews")
-                self.refreshAgents()
-            }
             return
         }
         if action.hasPrefix("toggle-takeover:") {
@@ -2568,13 +2180,9 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             case "start-agent-login:":
                 let agent = params["agent"] as? String ?? ""
                 let key = "login:" + agent
-                // The selected Fenbase service signs the agent in on its own server.
-                let loginService: [String:Any] = activeServiceContext != nil ? ["backend":"fenbase"] : [:]
                 let start: (String) -> Void = { [weak self] requestID in
                     guard let self else { return };self.launchRequests[key] = requestID
-                    var startParams: [String:Any] = ["agent":agent,"session_id":requestID]
-                    for (name,value) in loginService { startParams[name] = value }
-                    self.mutate("agent.login.start",startParams) { [weak self] success,value in
+                    self.mutate("agent.login.start",["agent":agent,"session_id":requestID]) { [weak self] success,value in
                         guard let self else{return}
                         guard success,let receipt=value as? [String:Any],let sessionID=receipt["session_id"] as? String,let runtimeID=receipt["runtime_id"] as? String else {self.render("renderAgentLoginStarted",[NSNull(),agent]);return}
                         self.openBrowserSession(["session_id":sessionID,"expected_runtime_id":runtimeID]) { opened in
@@ -2593,9 +2201,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
                 }
                 if let requestID=launchRequests[key] {
                     if !requestID.isEmpty {
-                        var finishParams: [String:Any] = ["agent":agent,"session_id":requestID]
-                        for (name,value) in loginService { finishParams[name] = value }
-                        mutate("agent.login.finish",finishParams) { [weak self] success,value in
+                        mutate("agent.login.finish",["agent":agent,"session_id":requestID]) { [weak self] success,value in
                             guard let self else{return}
                             if success,let state=value as? [String:Any] {
                                 if state["signed_in"] as? Bool == true {
@@ -2612,51 +2218,32 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
                     }
                 } else {allocate()}
             case "finish-agent-login:":
-                var finishParams = params
-                if activeServiceContext != nil { finishParams["backend"] = "fenbase" }
-                mutate("agent.login.finish",finishParams) { [weak self] success,value in
+                mutate("agent.login.finish",params) { [weak self] success,value in
                     if let state=value as? [String:Any],state["signed_in"] as? Bool==true || state["running"] as? Bool==false {self?.launchRequests.removeValue(forKey:"login:"+(params["agent"] as? String ?? ""))}
                     self?.render("renderAgentLoginFinished",[success ? value ?? NSNull() : NSNull()])
                 }
             case "cancel-agent-login:":
-                var cancelParams = params
-                if activeServiceContext != nil { cancelParams["backend"] = "fenbase" }
-                mutate("agent.login.cancel",cancelParams) { [weak self] success,_ in
+                mutate("agent.login.cancel",params) { [weak self] success,_ in
                     if success {self?.launchRequests.removeValue(forKey:"login:"+(params["agent"] as? String ?? ""))}
                     self?.render("renderAgentLoginCanceled",[success])
                 }
             case "copy-attach:": copyCloudAttachCommand(address,id)
-            case "browser-attach:":
-                var browserParams = params
-                if activeServiceContext != nil { browserParams["backend"] = "fenbase" }
-                openBrowserSession(browserParams)
-            case "stop-session:":
-                let generation = fenbaseDataGeneration
-                var stopParams = params
-                if activeServiceContext != nil { stopParams["backend"] = "fenbase" }
-                mutate("sessions.stop",stopParams) { [weak self] success,_ in
-                    guard let self, self.fenbaseDataGeneration == generation else { return }
-                    self.render(success ? "renderSessionStopped" : "renderSessionActionError",success ? [id] : [])
-                }
-            case "send-session:":
-                var sendParams = params
-                if activeServiceContext != nil { sendParams["backend"] = "fenbase" }
-                mutate("sessions.send",sendParams) { [weak self] success,_ in self?.render("renderSessionSent",[id,success]) }
+            case "browser-attach:": openBrowserSession(params)
+            case "stop-session:": mutate("sessions.stop",params) { [weak self] success,_ in self?.render(success ? "renderSessionStopped" : "renderSessionActionError",success ? [id] : []) }
+            case "send-session:": mutate("sessions.send",params) { [weak self] success,_ in self?.render("renderSessionSent",[id,success]) }
             case "read-session:":
                 sessionReadRevision += 1; let revision = sessionReadRevision
-                var readParams = params
-                if activeServiceContext != nil { readParams["backend"] = "fenbase" }
-                mutate("sessions.read",readParams) { [weak self] success,value in guard let self,self.sessionReadRevision == revision else { return }; self.render("renderSessionDetail",[success ? value ?? ["error":true] : ["error":true]]) }
+                mutate("sessions.read",params) { [weak self] success,value in guard let self,self.sessionReadRevision == revision else { return }; self.render("renderSessionDetail",[success ? value ?? ["error":true] : ["error":true]]) }
             case "get-agent-account:":
                 let epoch=accountEpoch
-                serviceCall("agent.account.get",params) { [weak self] result in
+                control.call("agent.account.get",params) { [weak self] result in
                     guard let self,self.accountEpoch==epoch else{return}
                     if case .success(let value)=result {self.render("renderNativeAccount",[value])}
                     else {self.render("renderNativeAccount",[["agent":params["agent"] as? String ?? "","location":params["location"] as? String ?? "local","status":"unavailable","accounts":[]] as [String:Any]])}
                 }
             case "agent-account-logout:":
                 let epoch=accountEpoch
-                serviceCall("agent.account.logout",params) { [weak self] result in
+                control.call("agent.account.logout",params) { [weak self] result in
                     guard let self,self.accountEpoch==epoch else{return}
                     if case .success(let value)=result {self.render("renderNativeAccount",[value])}
                     else {self.render("renderNativeAccount",[["agent":params["agent"] as? String ?? "","location":params["location"] as? String ?? "local","status":"unavailable","accounts":[]] as [String:Any]])}
@@ -2681,17 +2268,14 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
                 }
             case "get-model:":
                 let epoch=accountEpoch
-                serviceCall("model.get",params) { [weak self] result in
+                control.call("model.get",params) { [weak self] result in
                     guard let self,self.accountEpoch==epoch else{return}
                     if case .success(let value)=result {self.render("renderNativeModels",[value])}
                     else {self.render("renderNativeModelFailure",[params["agent"] as? String ?? ""])}
                 }
             case "select-model:":
                 render("renderModelSaving",[true])
-                serviceCall("model.set",params) { [weak self] result in
-                    let success: Bool
-                    let value: Any?
-                    switch result { case .success(let payload): success = true; value = payload; case .failure: success = false; value = nil }
+                mutate("model.set",params) { [weak self] success,value in
                     if success, let value {
                         if let reply = value as? [String:Any], let routes = reply["routes"] {
                             self?.render("renderRouteResults", [routes])

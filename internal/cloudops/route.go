@@ -5,15 +5,13 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"fennec/internal/agentservice"
-	"fennec/internal/board"
 	"fennec/internal/gateway"
 	"fennec/internal/localssh"
 	"fennec/internal/placement"
 	"fennec/internal/runtime"
 	"fennec/internal/setup"
+	"fennec/internal/subscriptions"
 	"fennec/internal/tailnet"
-	"fennec/internal/threadrunner"
 	"fmt"
 	"path/filepath"
 	"time"
@@ -25,18 +23,13 @@ func Operate(ctx context.Context, r *runtime.LocalRuntime, o Operation) (json.Ra
 		return nil, err
 	}
 	switch o.Kind {
-	case "thread_session":
-		terminal, err := threadrunner.ThreadSession(ctx, r, board.Store{Home: r.Home, Role: "cloud"}, o.Project, o.RequestNumber)
-		if err != nil {
-			return nil, err
-		}
-		return json.Marshal(terminal)
-	case "connector_health", "mac_online":
+	case "usage":
+		return json.Marshal(subscriptions.Store{Home: r.Home}.SubscriptionUsage(ctx))
+	case "usage_reset":
+		return marshal((subscriptions.Store{Home: r.Home}).ResetSubscriptionUsage(ctx, *o.UsageReset))
+	case "connector_health":
 		if err := localssh.ProbeMac(ctx, r.Home, *o.Health); err != nil {
 			return nil, err
-		}
-		if o.Kind == "mac_online" {
-			return r.NotifyMacOnline(ctx, *o.Health)
 		}
 		return json.RawMessage(`{"healthy":true}`), nil
 	case "preparation_health":
@@ -73,9 +66,9 @@ func Operate(ctx context.Context, r *runtime.LocalRuntime, o Operation) (json.Ra
 	case "reconfigure_runtime":
 		return marshal(setup.ReconfigureRuntime(ctx, r.Home, *o.Configuration))
 	case "native_account":
-		return marshal(agentservice.Default(r.Home).Account(o.NativeModel.Agent))
+		return marshal(setup.NativeCloudAccount(r.Home, o.NativeModel.Agent))
 	case "native_account_logout":
-		return marshal(agentservice.Default(r.Home).Logout(ctx, o.NativeModel.Agent))
+		return marshal(setup.ClearCloudNativeAccount(ctx, r.Home, o.NativeModel.Agent))
 	case "native_login_status", "native_login_cancel":
 		return nativeLogin(ctx, r, o)
 	case "native_models", "native_model_set":
@@ -91,18 +84,18 @@ func Operate(ctx context.Context, r *runtime.LocalRuntime, o Operation) (json.Ra
 					return nil, err
 				}
 			}
-			return marshal(agentservice.Default(r.Home).NativeModels(ctx, o.NativeModel.Agent, true))
+			return marshal(setup.NativeModels(ctx, r.Home, o.NativeModel.Agent, true))
 		}
-		return marshal(agentservice.Default(r.Home).SetNativeModel(ctx, *o.NativeModel))
+		return marshal(setup.SetNativeModel(ctx, r.Home, *o.NativeModel))
 	// One Mac credential applied with the same rules and baseline as a full
 	// sync, and the long-lived watch that reports cloud refreshes to the Mac.
 	case "native_credential_set":
-		result, err := agentservice.Default(r.Home).ApplyCredential(ctx, *o.Credential)
+		result, err := setup.ApplyNativeCredential(ctx, r.Home, *o.Credential)
 		// The gateway offers this agent's account once it is signed in here.
 		setup.NoticeModelLists(r.Home)
 		return marshal(result, err)
 	case "native_credential_watch":
-		return marshal(agentservice.Default(r.Home).WatchCredentials(ctx, *o.CredentialWatch))
+		return marshal(setup.WatchNativeCredentials(ctx, r.Home, *o.CredentialWatch))
 	case "model_catalog":
 		// A list fetched since the last read reaches the gateway now, not
 		// up to a minute later (FEN-1285).
@@ -115,7 +108,7 @@ func Operate(ctx context.Context, r *runtime.LocalRuntime, o Operation) (json.Ra
 	case "cloud_provider_remove":
 		return marshal(setup.RemoveCloudProviderCredentials(ctx, r.Home, *o.ProviderRemoval))
 	case "magpie_credentials_sync":
-		report, err := agentservice.Default(r.Home).SyncMagpie(ctx, o.MagpieCredentials)
+		report, err := setup.SyncMagpieCredentials(ctx, r.Home, o.MagpieCredentials)
 		if err == nil && len(o.ShowProviders) > 0 {
 			err = setup.ShowMagpieProviders(r.Home, o.ShowProviders)
 		}
@@ -124,7 +117,7 @@ func Operate(ctx context.Context, r *runtime.LocalRuntime, o Operation) (json.Ra
 		return marshal(localssh.BootstrapExistingLink(ctx, r.Home, *o.Connector))
 	case "enable_agent_sync":
 		started := time.Now()
-		report, err := agentservice.Default(r.Home).SyncMagpie(ctx, o.MagpieCredentials)
+		report, err := setup.SyncMagpieCredentials(ctx, r.Home, o.MagpieCredentials)
 		if err != nil {
 			return nil, err
 		}
@@ -141,7 +134,7 @@ func Operate(ctx context.Context, r *runtime.LocalRuntime, o Operation) (json.Ra
 		return marshal(setup.EnableCloudAgent(ctx, r.Home, o.Routes[0]))
 	case "reconcile_routes":
 		if len(o.MagpieCredentials) > 0 {
-			if _, err := agentservice.Default(r.Home).SyncMagpie(ctx, o.MagpieCredentials); err != nil {
+			if _, err := setup.SyncMagpieCredentials(ctx, r.Home, o.MagpieCredentials); err != nil {
 				return nil, err
 			}
 		}

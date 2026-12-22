@@ -1,8 +1,4 @@
-//! FEN-203: back and forward through the places visited, as in Slack. A
-//! place is the route on screen (FEN-316: threads open in the session
-//! modal, so they are no place of their own). Every render
-//! notes the place, so any way of getting there (rail, cards, search,
-//! links, shortcuts) adds to the history without each caller recording it.
+//! Back and forward through session tabs and Settings.
 use super::*;
 
 /// How many places back are kept.
@@ -68,7 +64,9 @@ impl History {
 
 impl FennecWindow {
     pub(super) fn current_place(&self) -> Option<Place> {
-        Some(Place { route: self.route.clone()? })
+        Some(Place {
+            route: self.route.clone()?,
+        })
     }
 
     /// Called from render: records where the window is now.
@@ -78,15 +76,12 @@ impl FennecWindow {
         }
     }
 
-    /// FEN-675: Esc leaves Settings or a project's settings the
-    /// way their back arrow does. Not while a text field there has the
-    /// cursor (Esc belongs to it); the channel's box counts as none, since
-    /// those pages don't show it.
+    /// Escape leaves Settings when no input or dialog is active.
     pub(super) fn escape_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         // FEN-677: a button focused with Tab doesn't count as typing.
         let typing = self.key_taken("escape", window, cx);
         // A dialog over the page (backup, close tabs) keeps Esc to itself.
-        if typing || self.archive.is_some() || self.developer.open || self.close_others.is_some() {
+        if typing || self.close_others.is_some() {
             return false;
         }
         match self.route.clone() {
@@ -97,7 +92,6 @@ impl FennecWindow {
                     cx.notify();
                 }
             },
-            Some(Route::Settings(id, _)) => self.go(Route::Project(id), window, cx),
             _ => return false,
         }
         true
@@ -118,10 +112,12 @@ impl FennecWindow {
 
 #[cfg(test)]
 mod tests {
-    use super::{History, Place, Route, LIMIT};
+    use super::{History, LIMIT, Place, Route};
 
     fn at(id: &str) -> Place {
-        Place { route: Route::Project(id.into()) }
+        Place {
+            route: Route::Session(id.into()),
+        }
     }
 
     #[test]

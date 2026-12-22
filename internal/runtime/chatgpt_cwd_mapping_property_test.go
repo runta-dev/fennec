@@ -94,7 +94,7 @@ func TestPropertyChatGPTCwdRewriteMapsPathsAndFileURIsAlike(t *testing.T) {
 }
 
 // Each Mac directory gets one word-pair ~/.fen workspace with Fennec instructions naming it, shared by every connection, and any connection shows the Mac directory again.
-func TestPropertyChatGPTThreadsRunInNamedFennecWorkspaces(t *testing.T) {
+func TestPropertyChatGPTThreadsRunInNamedSessionDirectories(t *testing.T) {
 	proptest.Run(t, 25, func(t *testing.T, r *rand.Rand) {
 		home := t.TempDir()
 		open := func() *chatgptPathFilter {
@@ -137,9 +137,8 @@ func TestPropertyChatGPTThreadsRunInNamedFennecWorkspaces(t *testing.T) {
 			if filepath.Dir(cloud) != filepath.Join(home, ".fen") || !sessionid.Memorable(filepath.Base(cloud)) {
 				t.Fatalf("step %d: %s runs in %q, not ~/.fen/<word>-<word>", step, mac, cloud)
 			}
-			instructions, err := os.ReadFile(filepath.Join(cloud, "AGENTS.md"))
-			if err != nil || !strings.Contains(string(instructions), mac) {
-				t.Fatalf("step %d: instructions for %s missing: %v", step, mac, err)
+			if _, err := os.Stat(filepath.Join(cloud, "AGENTS.md")); !os.IsNotExist(err) {
+				t.Fatalf("unexpected generated instructions: %v", err)
 			}
 			for _, kept := range []string{cloud + "/sub", "relative/" + proptest.Word(r, 4)} {
 				if got := cwdOf(sender.toCloud([]byte(fmt.Sprintf(`{"id":1,"params":{"cwd":%q}}`, kept)))); got != kept {

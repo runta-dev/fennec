@@ -29,7 +29,7 @@ func TestWorkspaceServiceAndMetricsIsolation(t *testing.T) {
 }
 
 func TestScopedSSHControlSocketFits(t *testing.T) {
-	p := paths{"/srv/fenbase/workers/0123456789abcdef0123456789abcdef"}
+	p := paths{"/srv/fennec/workers/0123456789abcdef0123456789abcdef"}
 	for _, option := range sshOptions(p) {
 		if value, ok := strings.CutPrefix(option, "ControlPath="); ok && len(strings.ReplaceAll(value, "%C", strings.Repeat("a", 40))) >= 104 {
 			t.Fatal("SSH control socket path is too long")

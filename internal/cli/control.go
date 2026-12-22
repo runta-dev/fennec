@@ -244,7 +244,7 @@ func newControlApplication(ctx context.Context, home, executable string) (*accou
 	controller := registerControlApplication(ctx, services, executable, settings, auditStore)
 	installUpdateControl(home, executable, settings, network, controller)
 	installPlanResize(ctx, services)
-	startBoard(ctx, services)
+
 	return manager, services, controller
 }
 
@@ -289,22 +289,16 @@ func registerControlApplication(ctx context.Context, services *daemonServices, e
 	}
 	installBrowserTerminal(ctx, services, controller)
 	installMagpiePanel(ctx, services, controller, settings)
-	fenbase := installFenbase(ctx, services, controller, settings)
 	installCloudCredentials(services, controller)
 	installProviderLocalImports(services, controller)
 	installPreviewCache(ctx, services, controller)
-	installBoard(ctx, services, controller)
+	installSessionActions(services, controller)
 	installSessionsWait(services, controller)
 	installDesktopWindowSettings(home, controller, settings)
 	installLogExport(home, executable, controller)
 	controller.Settings = func() any {
 		auditRes, _ := auditStore.Query(audit.QueryOptions{SummaryOnly: true})
 		response := desktopSettingsResponse(home, settings.snapshot().(desktopPreferences), auditRes.Summary)
-		// FEN-1380: the selected service, only while it is a Fenbase context
-		// (never with the developer switch off).
-		if service := fenbase.serviceContext(); service != "" {
-			response["fenbase_service"] = service
-		}
 		return response
 	}
 	controller.Additional["audit.list"] = func(_ context.Context, raw json.RawMessage) (any, error) {
@@ -325,7 +319,6 @@ func registerControlApplication(ctx context.Context, services *daemonServices, e
 	controller.Additional["settings.get"] = func(context.Context, json.RawMessage) (any, error) { return controller.Settings(), nil }
 	controller.Additional["settings.set"] = func(ctx context.Context, raw json.RawMessage) (any, error) {
 		prevPreset := effectivePermissionPreset(settings.snapshot().(desktopPreferences))
-		prevFenbase := settings.fenbaseEnabled()
 		prevControllerOnly := settings.controllerOnlyEnabled()
 		_, err := settings.update(ctx, raw, func() error {
 			env := runta.ActiveEnvironment(home)
@@ -355,9 +348,6 @@ func registerControlApplication(ctx context.Context, services *daemonServices, e
 		}
 		if nextControllerOnly := settings.controllerOnlyEnabled(); nextControllerOnly != prevControllerOnly {
 			services.syncControllerOnly(nextControllerOnly)
-		}
-		if nextFenbase := settings.fenbaseEnabled(); nextFenbase != prevFenbase && fenbase != nil {
-			fenbase.syncEnabled()
 		}
 		nextPreset := effectivePermissionPreset(settings.snapshot().(desktopPreferences))
 		if nextPreset == sandbox.PresetAsk && prevPreset != sandbox.PresetAsk {

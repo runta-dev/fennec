@@ -45,8 +45,7 @@ Real-machine tests and UX inspections must use an independent test machine and
 an independent cloud computer (a dedicated test account or an isolated
 Integration runtime), never the user's production account and shared cloud
 computer. Set `FENNEC_TEST_MODE=1` or create `~/.config/fennec/test-mode` in QA
-environments so the daemon cannot publish `board/routing.json` or claim primary
-execution; `scripts/qa/test-slot.sh` enforces this automatically for Jarvis VMs.
+environments. The Jarvis VM setup in `scripts/qa/test-slot.sh` also enables this flag.
 See [scripts/qa/README.md](scripts/qa/README.md).
 
 

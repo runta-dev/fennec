@@ -7,7 +7,7 @@ final class EnvironmentSwitchUITests: XCTestCase {
     /// shows the INT badge and sign-in opens auth.runta.xyz.
     func testFiveTapsSwitchToIntegrationAndSignInUsesIntegrationProvider() {
         let app = XCUIApplication()
-        app.launchArguments += ["-homeMode", "tasks", "-RuntaEnvironment", "production"]
+        app.launchArguments += ["-RuntaEnvironment", "production"]
         app.launch()
         app.signOutIfSignedIn()
 

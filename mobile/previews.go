@@ -59,21 +59,6 @@ func (s *Sessions) CachedPreview(session, ref, root string, foreground bool) (st
 	return string(data), err
 }
 
-func (s *Sessions) CachedAttachment(id, name string, size int64, root string) (string, error) {
-	_, principal, _, signedIn := s.auth.manager.Session()
-	token, valid := principal.RuntaToken()
-	if !signedIn || !valid {
-		return "", errSignedOut
-	}
-	scope := sha256.Sum256([]byte(s.auth.environment.Key() + "\n" + token))
-	root = filepath.Join(root, hex.EncodeToString(scope[:]))
-	path, err := preview.CachedAttachment(root, id, name, size, func() ([]byte, error) { return s.ImageData(id, size) })
-	if err != nil {
-		return "", err
-	}
-	return preview.AudioPlaybackPath(path, root)
-}
-
 func (s *Sessions) previewClient(ctx context.Context) (*http.Client, func(), error) {
 	client, _, err := s.connect(ctx)
 	if err != nil {

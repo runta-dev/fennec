@@ -15,20 +15,11 @@ import (
 
 func (s *daemonServices) nativeLogin(ctx context.Context, raw json.RawMessage, operation string, controller *controlplane.Controller) (any, error) {
 	var request struct {
-		Agent   string `json:"agent"`
-		ID      string `json:"session_id"`
-		Backend string `json:"backend"`
+		Agent string `json:"agent"`
+		ID    string `json:"session_id"`
 	}
 	if json.Unmarshal(raw, &request) != nil {
 		return nil, &control.Fault{Code: "invalid_params", Message: "Choose an agent"}
-	}
-	// The selected Fenbase service signs the agent in on its own server.
-	if request.Backend == "fenbase" {
-		fb := s.activeFenbase()
-		if fb == nil {
-			return nil, fenbaseDisabledFault()
-		}
-		return fb.agentLogin(ctx, raw, operation)
 	}
 	plan := setup.NativeLogin{ID: request.ID, Agent: request.Agent}
 	if err := plan.Validate(); err != nil {

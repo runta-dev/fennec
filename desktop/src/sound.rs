@@ -1,4 +1,4 @@
-//! FEN-550 / FEN-718: notification sound for owner agent messages.
+//! FEN-550 / FEN-718: notification sound preview.
 //!
 //! In macOS app bundles, asks the Fennec parent to submit a sound-only notification
 //! (no title, body, or banner) so macOS itself enforces Focus / Do Not Disturb
@@ -157,7 +157,7 @@ pub fn preview() {
     macos::preview();
 }
 
-/// Triggers the notification chime for a newly arrived owner agent message.
+/// Triggers the notification chime through the native notification bridge.
 /// `triggered_at` should be captured at the moment the message is inserted into
 /// the UI state so we can measure and log the exact trigger-to-play interval.
 pub fn play(project: &str, message_id: u64, triggered_at: Instant) {

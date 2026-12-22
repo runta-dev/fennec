@@ -46,7 +46,6 @@ struct ChatView: View {
     var body: some View {
         if let session = store.session(sessionID) {
             content(session)
-                .safeAreaInset(edge: .top, spacing: 0) { SessionFailureNotice(sessionID: sessionID) }
                 .environment(\.workspaceSessionID, sessionID)
                 .fileImporter(isPresented: $showFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
                     switch result {
@@ -82,7 +81,6 @@ struct ChatView: View {
                 }
         } else {
             VStack(spacing: 0) {
-                SessionFailureNotice(sessionID: sessionID)
                 Text(L10n.text("ios.session_ended")).foregroundStyle(Theme.fg2)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }

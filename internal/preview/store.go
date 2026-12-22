@@ -46,8 +46,7 @@ type Upload struct {
 	Preview Metadata `json:"preview"`
 }
 type Store struct {
-	Home          string
-	WorkspacePath func(string) (string, error)
+	Home string
 }
 
 func validName(name string) bool {
@@ -61,22 +60,6 @@ func nonce() string {
 	return hex.EncodeToString(b[:])
 }
 
-var workspaceIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
-
-func (s Store) sessionWorkspaceID(session string) string {
-	data, err := os.ReadFile(filepath.Join(s.Home, ".local", "fennec", "launches", session+".json"))
-	if err != nil {
-		return ""
-	}
-	var launch struct {
-		Workspace string `json:"workspace"`
-	}
-	if json.Unmarshal(data, &launch) == nil && workspaceIDPattern.MatchString(launch.Workspace) {
-		return launch.Workspace
-	}
-	return ""
-}
-
 func (s Store) workspace(session string) (*os.Root, error) {
 	dir, _, err := s.workspaceWithPath(session)
 	return dir, err
@@ -85,14 +68,6 @@ func (s Store) workspace(session string) (*os.Root, error) {
 func (s Store) workspaceWithPath(session string) (*os.Root, string, error) {
 	if !sessionid.Valid(session) {
 		return nil, "", ErrInvalid
-	}
-	if s.WorkspacePath != nil {
-		path, err := s.WorkspacePath(session)
-		if err != nil {
-			return nil, "", err
-		}
-		root, err := os.OpenRoot(path)
-		return root, path, err
 	}
 	home, err := os.OpenRoot(s.Home)
 	if err != nil {
@@ -104,15 +79,6 @@ func (s Store) workspaceWithPath(session string) (*os.Root, string, error) {
 		return nil, "", err
 	}
 	defer fenDir.Close()
-	if wsID := s.sessionWorkspaceID(session); wsID != "" {
-		wsRoot, err := openDirectory(fenDir, "workspaces")
-		if err == nil {
-			defer wsRoot.Close()
-			if dir, err := openDirectory(wsRoot, wsID); err == nil {
-				return dir, filepath.Join(s.Home, ".fen", "workspaces", wsID), nil
-			}
-		}
-	}
 	dir, err := openDirectory(fenDir, session)
 	if err != nil {
 		return nil, "", err

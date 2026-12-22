@@ -27,12 +27,8 @@ window.providerResponse = (id, value) => {
   if (!pending) return;
   clearTimeout(pending.timer);
   providerRequests.delete(id);
-  if (value?.error) {
-    const message = value.error === 'Providers aren’t available on self-hosted computers. Agents use their own sign-in.'
-      ? '[[i18n:ui.providers_self_hosted_unavailable]]'
-      : typeof value.error === 'string' && value.error.trim() ? value.error.trim() : providerText('provider_action_failed');
-    pending.reject(new Error(message));
-  } else pending.resolve(value);
+  if (value?.error) pending.reject(new Error(typeof value.error === 'string' && value.error.trim() ? value.error.trim() : providerText('provider_action_failed')));
+  else pending.resolve(value);
 };
 
 function resetProviderManagement() {
@@ -159,7 +155,7 @@ function providerEnglishNames(value) {
 }
 
 window.preloadProviderManagement = () => {
-  if (authorized || window.isFenbaseServiceActive?.()) loadProviderManagement();
+  if (authorized) loadProviderManagement();
 };
 
 async function loadProviderManagement() {
@@ -178,9 +174,9 @@ async function loadProviderManagement() {
     for (const [key, editor] of providerEditors) {
       if (!editor.dataset.editing) providerEditors.delete(key);
     }
-  } catch (error) {
+  } catch {
     if (generation !== providerManagementGeneration) return;
-    providerManagementError = error.message === '[[i18n:ui.providers_self_hosted_unavailable]]' ? error.message : true;
+    providerManagementError = true;
   } finally {
     if (generation === providerManagementGeneration) {
       providerManagementLoading = false;
@@ -968,7 +964,7 @@ let localProviderImportsRequested = false;
 let localProviderImportsBusy = '';
 let localProviderImportsError = '';
 window.loadLocalProviderImports = (force = false) => {
-  if ((!authorized && !window.isFenbaseServiceActive?.()) || (localProviderImportsRequested && !force)) return;
+  if (!authorized || (localProviderImportsRequested && !force)) return;
   localProviderImportsRequested = true;
   send('local-provider-imports:' + JSON.stringify({action: 'list'}));
 };

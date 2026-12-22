@@ -14,8 +14,6 @@ import (
 
 const (
 	defaultBrowserComputerDir = "/var/lib/fennec-browser/.fennec-computer"
-	browserProfileAge         = time.Hour
-	browserProfilePressureAge = 15 * time.Minute
 	latencyProfileAge         = 24 * time.Hour
 	latencyProfilePressureAge = 2 * time.Hour
 
@@ -37,12 +35,8 @@ func isReservedBrowserComputerEntry(name string) bool {
 	return strings.HasPrefix(name, "backup-") || strings.HasPrefix(name, "runtime-")
 }
 
-// CleanBrowserTestProfiles removes throwaway Chrome profile directories under
-// /var/lib/fennec-browser/.fennec-computer left behind by finished (done/resolved)
-// threads when no process is using them. The user's persistent shared profile
-// ("profile"), backups, transfers, runtime sockets, and active/working/unknown
-// thread profiles are never touched.
-func CleanBrowserTestProfiles(cfg Config, statuses map[RequestKey]string, activePaths []string, pressure bool) StepResult {
+// CleanBrowserTestProfiles removes inactive latency benchmark profiles.
+func CleanBrowserTestProfiles(cfg Config, activePaths []string, pressure bool) StepResult {
 	cfg = cfg.withDefaults()
 	res := StepResult{Name: "browser_test_profiles"}
 	root := filepath.Clean(cfg.BrowserComputerDir)
@@ -51,10 +45,8 @@ func CleanBrowserTestProfiles(cfg Config, statuses map[RequestKey]string, active
 		return res
 	}
 	now := cfg.Now()
-	minAge := browserProfileAge
 	latencyAge := latencyProfileAge
 	if pressure {
-		minAge = browserProfilePressureAge
 		latencyAge = latencyProfilePressureAge
 	}
 	for _, e := range entries {
@@ -76,8 +68,6 @@ func CleanBrowserTestProfiles(cfg Config, statuses map[RequestKey]string, active
 		eligible := false
 		if name == "latency-profile" {
 			eligible = age >= latencyAge
-		} else if _, status, ok := MatchRequestStatus(name, statuses); ok && isFinishedStatus(status) {
-			eligible = age >= minAge
 		}
 		if !eligible {
 			continue

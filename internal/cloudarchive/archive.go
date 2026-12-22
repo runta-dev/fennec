@@ -1,4 +1,4 @@
-// Package cloudarchive exports a cloud computer's projects and sessions to one
+// Package cloudarchive exports a cloud computer's sessions to one
 // archive file and imports it on another cloud computer (THI-165).
 //
 // The user moves their core assets by hand: export on the old computer, import
@@ -6,10 +6,6 @@
 // part of it. The archive is a zstd-compressed tar stream:
 //
 //	manifest.json                       what the archive holds (read first)
-//	board/journal.json                  every board mutation (projects, requests)
-//	board/attachments/<sha256>.<ext>    request images
-//	board/knowledge/<project>/<path>    each project's knowledge bundle
-//	board/knowledge/_global/<path>      the account's own knowledge (global TASTE.md)
 //	sessions/<id>/launch.json           ~/.local/fennec/launches/<id>.json
 //	sessions/<id>/workdir/<path>        ~/.fen/<id>, without build output
 //	sessions/<id>/conversations/<n>/bundle.json
@@ -32,7 +28,6 @@ const (
 
 	manifestName  = "manifest.json"
 	checksumsName = "checksums.json"
-	journalName   = "board/journal.json"
 )
 
 // Manifest opens the archive, so a preview needs only the first entry.
@@ -41,7 +36,7 @@ type Manifest struct {
 	Version    int       `json:"version"`
 	Created    time.Time `json:"created"`
 	SourceHome string    `json:"source_home"`
-	// Sessions is false for a projects-only archive.
+	// Sessions is false on some older archives.
 	Sessions bool   `json:"sessions"`
 	Counts   Counts `json:"counts"`
 }
@@ -49,14 +44,9 @@ type Manifest struct {
 // Counts are taken before the files are written. Conversations are counted
 // in the trailer, because they are found while writing.
 type Counts struct {
-	Projects    int   `json:"projects"`
-	Requests    int   `json:"requests"`
-	Events      int   `json:"events"`
-	Attachments int   `json:"attachments"`
-	Knowledge   int   `json:"knowledge"`
-	Sessions    int   `json:"sessions"`
-	Launches    int   `json:"launches"`
-	Bytes       int64 `json:"bytes"`
+	Sessions int   `json:"sessions"`
+	Launches int   `json:"launches"`
+	Bytes    int64 `json:"bytes"`
 }
 
 // Trailer closes the archive. Import rejects an archive whose entries do not
@@ -76,14 +66,6 @@ type Skip struct {
 // Result is what an import changed on the target computer.
 type Result struct {
 	Manifest            Manifest `json:"manifest"`
-	ProjectsAdded       int      `json:"projects_added"`
-	RequestsAdded       int      `json:"requests_added"`
-	RequestsExisting    int      `json:"requests_existing"`
-	EventsApplied       int      `json:"events_applied"`
-	AttachmentsAdded    int      `json:"attachments_added"`
-	KnowledgeAdded      int      `json:"knowledge_added"`
-	KnowledgeUnchanged  int      `json:"knowledge_unchanged"`
-	KnowledgeConflicts  []string `json:"knowledge_conflicts,omitempty"`
 	SessionsRestored    int      `json:"sessions_restored"`
 	SessionsExisting    int      `json:"sessions_existing"`
 	LaunchesRestored    int      `json:"launches_restored"`
@@ -93,8 +75,7 @@ type Result struct {
 }
 
 var (
-	sessionID    = regexp.MustCompile(`^(?:[a-z]{3,12}-[a-z]{3,12}|[a-f0-9]{32})$`)
-	attachmentID = regexp.MustCompile(`^[a-f0-9]{64}\.(?:png|jpg)$`)
+	sessionID = regexp.MustCompile(`^(?:[a-z]{3,12}-[a-z]{3,12}|[a-f0-9]{32})$`)
 )
 
 // excludedDirectories are rebuilt from source and never worth carrying.
@@ -105,7 +86,3 @@ var excludedDirectories = map[string]bool{
 
 // maxFile skips single files that would dominate the archive.
 const maxFile = 1 << 30
-
-// GlobalKnowledge names the account's own knowledge folder in an archive
-// (FEN-454); no project ID starts with "_".
-const GlobalKnowledge = "_global"

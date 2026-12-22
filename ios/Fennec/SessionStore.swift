@@ -145,7 +145,7 @@ final class SessionStore {
     @ObservationIgnored private var sessionListRevision = 0
 
     init(sessions: [Session], macOnline: Bool = true, cloudRunning: Bool = true,
-         enabledAgents: Set<AgentKind> = [.claudeCode, .codex, .grokBuild, .kimiCode, .pi, .antigravity, .zcode, .cursor],
+         enabledAgents: Set<AgentKind> = [.claudeCode, .codex, .grokBuild, .kimiCode, .pi, .antigravity, .zcode, .cursor, .openCode],
          core: FennecmobileSessions? = nil) {
         self.core = core
         self.loaded = core == nil
@@ -193,12 +193,6 @@ final class SessionStore {
     }
 
     func send(_ text: String, to id: String) {
-        #if DEBUG
-        if PerfLaunchConfig.keyboardEnabled, id == PerfKeyboardFixture.sessionID {
-            PerfKeyboardFixture.send(text, store: self)
-            return
-        }
-        #endif
         if let core, let session = session(id), let address = session.address {
             guard pendingSends[id] == nil else { return }
             pendingSends[id] = PendingSend(message: .init(kind: .user(text), time: .now), session: session)
@@ -275,27 +269,13 @@ final class SessionStore {
         sessions.removeAll { $0.id == id }
     }
 
-    /// Agents home's + menu offers for a new request (FEN-110; new sessions
-    /// before FEN-108). Only agents that can start on the cloud
-    /// computer: one the Mac hasn't moved there has no sign-in on it, and its
-    /// session fails to start (FEN-73). Until the cloud computer says, or when
-    /// it is too old to, every agent turned on in Settings.
+    /// Only offer agents with credentials or a configured model on this computer.
     var newSessionAgents: [AgentKind] {
-        // The agents you already have sessions with; before your first
-        // session, every agent you enabled.
-        let used = Set(sessions.map(\.agent))
-        let enabled = AgentKind.allCases.filter { used.isEmpty ? enabledAgents.contains($0) || $0 == .codex : used.contains($0) }
+        let enabled = AgentKind.allCases.filter { enabledAgents.contains($0) }
         guard core != nil, let cloudAgents else { return enabled }
         guard cloudAgents.connected else { return [] }
         guard cloudAgents.known else { return enabled }
         return enabled.filter { cloudAgents.agents[$0.launcherID]?.ready == true }
-    }
-
-    /// FEN-491: every agent a workspace can schedule, the ones that can start
-    /// on the cloud computer; all of them until the cloud computer says.
-    var readyAgents: [AgentKind] {
-        guard core != nil, let cloudAgents, cloudAgents.connected, cloudAgents.known else { return AgentKind.allCases }
-        return AgentKind.allCases.filter { cloudAgents.agents[$0.launcherID]?.ready == true }
     }
 
     func loadCloudAgents() async {
@@ -304,12 +284,6 @@ final class SessionStore {
         guard let json = await live({ try goCall { core.cloudAgents($0) } }),
               let state = try? JSONDecoder().decode(CloudAgents.self, from: Data(json.utf8)) else { return }
         cloudAgents = state
-    }
-
-    /// Reads which agents are ready unless that was read in the last minute.
-    func loadCloudAgentsIfStale() async {
-        guard cloudAgentsReadAt.map({ Date.now.timeIntervalSince($0) > 60 }) ?? true else { return }
-        await loadCloudAgents()
     }
 
     /// Creates an empty session. The first message is sent from the chat page.
@@ -503,43 +477,6 @@ struct SessionSummary: Codable {
     var activity: String?
     var status_ms: Int64?
     var created_ms: Int64?
-    /// The workspace and request this session works on; nil for one started on its own.
-    var workspace: String?
-    var request: Int?
-
-    private enum CodingKeys: String, CodingKey {
-        case address, session_id, agent, title, status, activity, status_ms, created_ms, workspace, request
-        /// What the list kept on the phone by a version before FEN-1272 calls the workspace.
-        case project
-    }
-
-    init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        address = try c.decode(String.self, forKey: .address)
-        session_id = try c.decode(String.self, forKey: .session_id)
-        agent = try c.decode(String.self, forKey: .agent)
-        title = try c.decode(String.self, forKey: .title)
-        status = try c.decode(String.self, forKey: .status)
-        activity = try c.decodeIfPresent(String.self, forKey: .activity)
-        status_ms = try c.decodeIfPresent(Int64.self, forKey: .status_ms)
-        created_ms = try c.decodeIfPresent(Int64.self, forKey: .created_ms)
-        workspace = try c.decodeIfPresent(String.self, forKey: .workspace) ?? c.decodeIfPresent(String.self, forKey: .project)
-        request = try c.decodeIfPresent(Int.self, forKey: .request)
-    }
-
-    func encode(to encoder: Encoder) throws {
-        var c = encoder.container(keyedBy: CodingKeys.self)
-        try c.encode(address, forKey: .address)
-        try c.encode(session_id, forKey: .session_id)
-        try c.encode(agent, forKey: .agent)
-        try c.encode(title, forKey: .title)
-        try c.encode(status, forKey: .status)
-        try c.encodeIfPresent(activity, forKey: .activity)
-        try c.encodeIfPresent(status_ms, forKey: .status_ms)
-        try c.encodeIfPresent(created_ms, forKey: .created_ms)
-        try c.encodeIfPresent(workspace, forKey: .workspace)
-        try c.encodeIfPresent(request, forKey: .request)
-    }
 }
 
 /// transcript.Item from internal/transcript.
@@ -723,8 +660,6 @@ extension SessionStore {
             session.activity = row.activity
             session.statusSince = row.status_ms.map { Date(timeIntervalSince1970: TimeInterval($0) / 1000) }
             if let created = row.created_ms { session.createdAt = Date(timeIntervalSince1970: TimeInterval(created) / 1000) }
-            session.boardWorkspace = row.workspace
-            session.boardRequest = row.request
             // Seen working, or done after the message: the real state takes over.
             if let sent = awaitingWork[row.session_id], state == .working || (session.statusSince ?? .distantPast) > sent {
                 awaitingWork[row.session_id] = nil

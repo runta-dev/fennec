@@ -21,15 +21,7 @@ pub static FRAME_US: AtomicU64 = AtomicU64::new(0);
 /// (8.3 ms), and the longest frame, in microseconds.
 pub static SLOW: AtomicU64 = AtomicU64::new(0);
 pub static FRAME_MAX_US: AtomicU64 = AtomicU64::new(0);
-/// FEN-368: times the channel's message list was built again (the rest of
-/// the frames reused it).
-pub static CHANNEL: AtomicU64 = AtomicU64::new(0);
-/// FEN-452: messages built in full for the list (the rest were spacers),
-/// and microseconds spent building the list.
-pub static CHANNEL_ROWS: AtomicU64 = AtomicU64::new(0);
-pub static CHANNEL_US: AtomicU64 = AtomicU64::new(0);
-
-/// FEN-392: why the window was notified, per second: `cause("board")` at
+/// FEN-392: why the window was notified, per second: `cause("window")` at
 /// each notify site that runs without user input, and "window" for every
 /// notify of the window (counted where the panes observe it). The line gets
 /// an `n_<cause>` field for each.
@@ -56,8 +48,6 @@ fn take_causes() -> String {
 /// FEN-464: the bench is writing lines (counters below are kept only then).
 static MEASURING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// FEN-464: control calls per second while measuring: per method (a board
-/// call per path, ids as `*`), the calls, the calling thread's CPU time in
 /// microseconds (sending, reading and parsing the reply; not the wait) and
 /// the reply's bytes.
 static RPC: std::sync::Mutex<Vec<(String, u64, u64, u64)>> = std::sync::Mutex::new(Vec::new());
@@ -69,28 +59,11 @@ pub struct RpcCost {
 }
 
 /// Starts measuring a control call, while the bench measures.
-pub fn rpc_start(method: &str, params: &serde_json::Value) -> Option<RpcCost> {
+pub fn rpc_start(method: &str, _params: &serde_json::Value) -> Option<RpcCost> {
     if !MEASURING.load(Relaxed) {
         return None;
     }
-    let key = match params.get("path").and_then(|p| p.as_str()) {
-        Some(path) => {
-            let path = path.split('?').next().unwrap_or_default();
-            let mut prev = "";
-            let parts: Vec<&str> = path
-                .split('/')
-                .map(|part| {
-                    let id = matches!(prev, "projects" | "requests" | "sessions" | "threads" | "triggers" | "ingestions")
-                        || (!part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()));
-                    prev = part;
-                    if id { "*" } else { part }
-                })
-                .collect();
-            format!("{} {}", params.get("method").and_then(|m| m.as_str()).unwrap_or(""), parts.join("/"))
-        }
-        None => method.to_owned(),
-    };
-    Some(RpcCost { key, cpu: thread_cpu_us() })
+    Some(RpcCost { key: method.to_owned(), cpu: thread_cpu_us() })
 }
 
 impl RpcCost {
@@ -211,9 +184,7 @@ pub fn frame_start() {
 /// Put last in the window: painted last, it ends the frame's clock.
 pub fn frame_end() -> impl gpui::IntoElement {
     gpui::canvas(|_, _, _| {}, |_, _, _, _| {
-        crate::shot::measure_list_painted();
         let us = FRAME_START.lock().unwrap().take().map(|t| t.elapsed().as_micros() as u64);
-        crate::interaction::frame_end(us);
         if let Some(us) = us {
             FRAME_US.fetch_add(us, Relaxed);
             FRAME_MAX_US.fetch_max(us, Relaxed);
@@ -251,23 +222,6 @@ impl Drop for Timed {
     }
 }
 
-thread_local! {
-    /// FEN-452: list builds on this thread, for tests (the global counter
-    /// also counts other tests' windows built in parallel).
-    static CHANNEL_HERE: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
-}
-
-/// The channel's message list was built.
-pub fn channel_built() {
-    count(&CHANNEL);
-    CHANNEL_HERE.with(|c| c.set(c.get() + 1));
-}
-
-/// List builds so far on this thread.
-pub fn channel_builds_here() -> u64 {
-    CHANNEL_HERE.with(|c| c.get())
-}
-
 pub fn count(c: &AtomicU64) {
     c.fetch_add(1, Relaxed);
 }
@@ -296,7 +250,7 @@ pub fn start() {
                     last_threads.clear();
                     gpui::frame_requests::set_counting(false);
                     // Not measuring: start the next second from zero.
-                    for c in [&WINDOW, &TERMINAL, &GRID, &ROWS, &WINDOW_US, &FRAME_US, &SLOW, &FRAME_MAX_US, &CHANNEL, &CHANNEL_ROWS, &CHANNEL_US] {
+                    for c in [&WINDOW, &TERMINAL, &GRID, &ROWS, &WINDOW_US, &FRAME_US, &SLOW, &FRAME_MAX_US] {
                         c.store(0, Relaxed);
                     }
                     take_causes();
@@ -315,7 +269,7 @@ pub fn start() {
             let frame_us = FRAME_US.swap(0, Relaxed);
             let _ = writeln!(
                 f,
-                r#"{{"t":{t},"cached":{},"fen392":{},"native":{},"cull":{},"nested":{},"native_caret":{},"fps":{frames},"frame_ms":{},"frame_avg_ms":{:.2},"frame_max_ms":{:.2},"over_8_3ms":{},"window_ms":{},"channel":{},"channel_rows":{},"channel_ms":{:.2},"terminal":{},"grid":{},"rows":{},"scripts":{},"script_ms":{},"materialize":{},"materialize_ms":{}{}{}{}}}"#,
+                r#"{{"t":{t},"cached":{},"fen392":{},"native":{},"cull":{},"nested":{},"native_caret":{},"fps":{frames},"frame_ms":{},"frame_avg_ms":{:.2},"frame_max_ms":{:.2},"over_8_3ms":{},"window_ms":{},"terminal":{},"grid":{},"rows":{},"scripts":{},"script_ms":{},"materialize":{},"materialize_ms":{}{}{}{}}}"#,
                 true,
                 true,
                 true,
@@ -327,9 +281,6 @@ pub fn start() {
                 FRAME_MAX_US.swap(0, Relaxed) as f64 / 1000.0,
                 SLOW.swap(0, Relaxed),
                 WINDOW_US.swap(0, Relaxed) as f64 / 1000.0,
-                CHANNEL.swap(0, Relaxed),
-                CHANNEL_ROWS.swap(0, Relaxed),
-                CHANNEL_US.swap(0, Relaxed) as f64 / 1000.0,
                 TERMINAL.swap(0, Relaxed),
                 GRID.swap(0, Relaxed),
                 ROWS.swap(0, Relaxed),

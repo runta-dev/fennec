@@ -21,7 +21,7 @@ import (
 	"time"
 )
 
-// Cloud archive (THI-165): the user exports the cloud computer's projects and
+// Cloud archive (THI-165): the user exports the cloud computer's
 // sessions to a file on the Mac and imports that file on another cloud
 // computer. The cloud does the work (`fennec-terminal archive`); the daemon
 // carries the stream over the resident command socket and runs one job at a
@@ -200,7 +200,9 @@ func (c *archiveControl) export(_ context.Context, raw json.RawMessage) (any, er
 	if len(raw) > 0 && json.Unmarshal(raw, &request) != nil {
 		return nil, &control.Fault{Code: "invalid_params", Message: "Invalid export request"}
 	}
-	sessions := request.Sessions == nil || *request.Sessions
+	if request.Sessions != nil && !*request.Sessions {
+		return nil, &control.Fault{Code: "invalid_params", Message: "Archives require sessions"}
+	}
 	return c.start("export", func(ctx context.Context, job *archiveJob) error {
 		directory := archiveDirectory(c.s.home)
 		if err := os.MkdirAll(directory, 0700); err != nil {
@@ -229,9 +231,6 @@ func (c *archiveControl) export(_ context.Context, raw json.RawMessage) (any, er
 		stop := context.AfterFunc(ctx, func() { session.Close() })
 		defer stop()
 		command := archiveCommand + "export"
-		if !sessions {
-			command += " --no-sessions"
-		}
 		if err := session.Run(command); err != nil {
 			return remoteError(err, &stderr)
 		}

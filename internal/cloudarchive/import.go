@@ -2,14 +2,12 @@ package cloudarchive
 
 import (
 	"archive/tar"
-	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fennec/internal/board"
 	cloudruntime "fennec/internal/runtime"
 	"fmt"
 	"io"
@@ -17,7 +15,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"sort"
 	"strings"
 	"syscall"
 
@@ -57,22 +54,10 @@ func checkManifest(manifest Manifest) error {
 	return nil
 }
 
-// ImportOptions configures where an archive's board data is restored.
-type ImportOptions struct {
-	// BoardRoot overrides the default ~/.fen/board storage directory when set.
-	BoardRoot string
-}
-
 // Import verifies the whole archive first, then merges it into home without
 // overwriting anything already there. Importing the same archive again
 // changes nothing.
 func Import(ctx context.Context, home string, r io.Reader) (Result, error) {
-	return ImportWithOptions(ctx, home, ImportOptions{}, r)
-}
-
-// ImportWithOptions verifies and merges an archive using optional custom
-// storage roots (such as a Fenbase workspace board root).
-func ImportWithOptions(ctx context.Context, home string, options ImportOptions, r io.Reader) (Result, error) {
 	stagingRoot := filepath.Join(home, ".local/fennec/archive-import")
 	if err := os.MkdirAll(stagingRoot, 0700); err != nil {
 		return Result{}, err
@@ -86,15 +71,6 @@ func ImportWithOptions(ctx context.Context, home string, options ImportOptions, 
 		return Result{}, err
 	}
 	result := Result{Manifest: manifest, Skipped: trailer.Skipped}
-	if err := applyAttachments(home, options.BoardRoot, staging, &result); err != nil {
-		return result, err
-	}
-	if err := applyKnowledge(home, options.BoardRoot, staging, &result); err != nil {
-		return result, err
-	}
-	if err := applyBoard(ctx, home, options.BoardRoot, staging, &result); err != nil {
-		return result, err
-	}
 	if err := applySessions(ctx, home, staging, &result); err != nil {
 		return result, err
 	}
@@ -156,7 +132,7 @@ func extract(ctx context.Context, r io.Reader, staging string) (Manifest, Traile
 			continue
 		}
 		sum := sha256.New()
-		if staging == "" {
+		if staging == "" || !strings.HasPrefix(header.Name, "sessions/") {
 			// Verify only.
 			written, err := io.Copy(sum, reader)
 			if err != nil || written != header.Size {
@@ -197,201 +173,25 @@ func extract(ctx context.Context, r io.Reader, staging string) (Manifest, Traile
 
 // validName accepts only the archive's own relative layout.
 func validName(name string) bool {
-	if name == manifestName || name == checksumsName || name == journalName {
+	if name == manifestName || name == checksumsName {
 		return true
 	}
 	if path.Clean(name) != name || path.IsAbs(name) || strings.HasPrefix(name, "../") || strings.Contains(name, "/../") || strings.ContainsAny(name, "\x00\\") {
 		return false
 	}
 	parts := strings.Split(name, "/")
+	// Old archives may contain additional entries. Verify their checksums
+	// without extracting them or writing them into the destination.
+	if len(parts) >= 2 && parts[0] == "board" {
+		return true
+	}
 	switch {
-	case len(parts) == 3 && parts[0] == "board" && parts[1] == "attachments":
-		return attachmentID.MatchString(parts[2])
-	case len(parts) >= 4 && parts[0] == "board" && parts[1] == "knowledge":
-		return board.ValidProjectID(parts[2]) || parts[2] == GlobalKnowledge
 	case len(parts) >= 3 && parts[0] == "sessions" && sessionID.MatchString(parts[1]):
 		return parts[2] == "launch.json" && len(parts) == 3 || parts[2] == "workdir" && len(parts) >= 4 || parts[2] == "conversations" && len(parts) >= 5
 	}
 	return false
 }
 
-func applyAttachments(home, boardRoot, staging string, result *Result) error {
-	source := filepath.Join(staging, "board", "attachments")
-	entries, _ := os.ReadDir(source)
-	root := boardRoot
-	if root == "" {
-		root = filepath.Join(home, ".fen", "board")
-	}
-	target := filepath.Join(root, "attachments")
-	store := board.Store{Home: home, StorageRoot: boardRoot, Role: "cloud"}
-	for _, entry := range entries {
-		data, err := os.ReadFile(filepath.Join(source, entry.Name()))
-		if err != nil {
-			return err
-		}
-		// An attachment is named by its content.
-		sum := sha256.Sum256(data)
-		if hex.EncodeToString(sum[:]) != strings.SplitN(entry.Name(), ".", 2)[0] {
-			result.Skipped = append(result.Skipped, Skip{"board/attachments/" + entry.Name(), "content does not match its name"})
-			continue
-		}
-		_, imageErr := os.Lstat(filepath.Join(target, entry.Name()))
-		_, metaErr := os.Lstat(filepath.Join(target, hex.EncodeToString(sum[:])+".json"))
-		if imageErr == nil && metaErr == nil {
-			continue
-		}
-		// SaveAttachment checks the image and writes its metadata and thumbnail.
-		if _, err := store.SaveAttachment(data); err != nil {
-			result.Skipped = append(result.Skipped, Skip{"board/attachments/" + entry.Name(), "not a valid image"})
-			continue
-		}
-		result.AttachmentsAdded++
-	}
-	return nil
-}
-
-// applyKnowledge adds missing files. A file that exists with other content
-// keeps its content; the imported one is saved next to it as
-// <name>.imported<ext>.
-func applyKnowledge(home, boardRoot, staging string, result *Result) error {
-	source := filepath.Join(staging, "board", "knowledge")
-	store := board.Store{Home: home, StorageRoot: boardRoot, Role: "cloud"}
-	containmentRoot := filepath.Join(home, ".fen")
-	if boardRoot != "" {
-		containmentRoot = boardRoot
-	}
-	return filepath.WalkDir(source, func(file string, entry fs.DirEntry, err error) error {
-		if err != nil || entry.IsDir() {
-			return nil
-		}
-		relative, _ := filepath.Rel(source, file)
-		parts := strings.SplitN(filepath.ToSlash(relative), "/", 2)
-		if len(parts) != 2 || !board.ValidProjectID(parts[0]) && parts[0] != GlobalKnowledge {
-			return nil
-		}
-		root := store.KnowledgePath(parts[0])
-		if parts[0] == GlobalKnowledge {
-			root = store.GlobalKnowledgePath()
-		}
-		destination := filepath.Join(root, filepath.FromSlash(parts[1]))
-		data, err := os.ReadFile(file)
-		if err != nil {
-			return err
-		}
-		if err := insideWithoutSymlinks(containmentRoot, destination); err != nil {
-			return err
-		}
-		existing, err := os.ReadFile(destination)
-		switch {
-		case err == nil && bytes.Equal(existing, data):
-			result.KnowledgeUnchanged++
-			return nil
-		case err == nil:
-			ext := filepath.Ext(destination)
-			destination = strings.TrimSuffix(destination, ext) + ".imported" + ext
-			if previous, err := os.ReadFile(destination); err == nil && bytes.Equal(previous, data) {
-				return nil
-			}
-			result.KnowledgeConflicts = append(result.KnowledgeConflicts, parts[0]+"/"+parts[1])
-			return writeReplace(destination, data)
-		case errors.Is(err, os.ErrNotExist):
-			result.KnowledgeAdded++
-			return writeNew(destination, data, 0600)
-		default:
-			return err
-		}
-	})
-}
-
-// applyBoard merges the journal through the board's own replication merge:
-// fields already newer on this computer win, and a repeated import is a no-op.
-func applyBoard(ctx context.Context, home, boardRoot, staging string, result *Result) error {
-	data, err := os.ReadFile(filepath.Join(staging, filepath.FromSlash(journalName)))
-	if err != nil {
-		return ErrInvalid
-	}
-	var events []board.Mutation
-	if json.Unmarshal(data, &events) != nil {
-		return ErrInvalid
-	}
-	store := board.Store{Home: home, StorageRoot: boardRoot, Role: "cloud"}
-	before, err := requestKeys(store)
-	if err != nil {
-		return err
-	}
-	// Sync skips an origin's events at or below the clock it has seen, so each
-	// origin's events must arrive in clock order across batches.
-	sort.SliceStable(events, func(i, j int) bool {
-		if events[i].Origin != events[j].Origin {
-			return events[i].Origin < events[j].Origin
-		}
-		return events[i].Clock < events[j].Clock
-	})
-	seen := map[string]uint64{}
-	for _, event := range events {
-		if event.Clock > seen[event.Origin] {
-			seen[event.Origin] = event.Clock
-		}
-	}
-	for start := 0; start < len(events); start += board.SyncBatch {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		end := min(start+board.SyncBatch, len(events))
-		if _, err := store.Sync(board.Exchange{Seen: seen, Events: events[start:end]}); err != nil {
-			return fmt.Errorf("merge projects: %w", err)
-		}
-	}
-	after, err := requestKeys(store)
-	if err != nil {
-		return err
-	}
-	result.EventsApplied = len(events)
-	for key := range after {
-		if before[key] {
-			continue
-		}
-		if strings.HasSuffix(key, "/") {
-			result.ProjectsAdded++
-		} else {
-			result.RequestsAdded++
-		}
-	}
-	for key := range before {
-		if !strings.HasSuffix(key, "/") && after[key] {
-			result.RequestsExisting++
-		}
-	}
-	projects, _ := store.Projects()
-	for _, project := range projects {
-		store.MirrorThreads(project.ID)
-	}
-	return nil
-}
-
-// requestKeys names every project ("id/") and request ("id/n").
-func requestKeys(store board.Store) (map[string]bool, error) {
-	keys := map[string]bool{}
-	projects, err := store.Projects()
-	if err != nil && !errors.Is(err, board.ErrNotFound) {
-		return nil, err
-	}
-	for _, project := range projects {
-		keys[project.ID+"/"] = true
-		requests, err := store.Requests(project.ID)
-		if err != nil {
-			return nil, err
-		}
-		for _, request := range requests {
-			keys[fmt.Sprintf("%s/%d", project.ID, request.Number)] = true
-		}
-	}
-	return keys, nil
-}
-
-// applySessions restores sessions this computer does not have. A session
-// folder that already exists is left alone; its conversations are still
-// offered to the agent store, which keeps a newer copy.
 func applySessions(ctx context.Context, home, staging string, result *Result) error {
 	source := filepath.Join(staging, "sessions")
 	entries, _ := os.ReadDir(source)
@@ -553,18 +353,6 @@ func writeNew(destination string, data []byte, mode fs.FileMode) error {
 		return err
 	}
 	return file.Close()
-}
-
-func writeReplace(destination string, data []byte) error {
-	if info, err := os.Lstat(destination); err == nil && !info.Mode().IsRegular() {
-		return fmt.Errorf("%s is not a regular file", destination)
-	}
-	temporary := destination + ".tmp"
-	os.Remove(temporary)
-	if err := writeNew(temporary, data, 0600); err != nil {
-		return err
-	}
-	return os.Rename(temporary, destination)
 }
 
 // Verify reads the whole archive and checks every entry against its

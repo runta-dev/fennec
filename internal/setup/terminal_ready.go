@@ -26,8 +26,6 @@ bin="$HOME/.local/fennec/terminal/$digest/fennec-terminal"
 test -x "$bin"
 printf '%%s  %%s\n' "$digest" "$bin" | sha256sum -c - >/dev/null
 "$HOME/.local/bin/herdr-core" server status >/dev/null 2>&1
-# Switch the stable link before serve starts: serve's first board connection
-# restarts fennec-threads.service at whatever the link resolves to (FEN-656).
 bin_dir="$HOME/.local/fennec/bin"
 mkdir -p "$bin_dir"
 chmod 700 "$bin_dir"

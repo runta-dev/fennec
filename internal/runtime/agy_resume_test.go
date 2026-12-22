@@ -11,10 +11,10 @@ import (
 	"fennec/internal/agylog"
 )
 
-func TestAgySharedWorkspaceResumesBoundConversationAcrossRuns(t *testing.T) {
+func TestAgySessionResumesBoundConversationAcrossRuns(t *testing.T) {
 	home := t.TempDir()
 	original := strings.Repeat("a", 32)
-	cwd := WorkspaceDir(home, "shared")
+	cwd := filepath.Join(home, ".fen", original)
 	nativeID := "11111111-aaaa-4bbb-8ccc-000000000001"
 	path := filepath.Join(agylog.Dir(home), "brain", nativeID, ".system_generated/logs/transcript_full.jsonl")
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
@@ -31,7 +31,7 @@ func TestAgySharedWorkspaceResumesBoundConversationAcrossRuns(t *testing.T) {
 	if err := os.MkdirAll(launchDir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	previous := LocalLaunch{ID: original, Workspace: "shared", Agent: "agy", Device: "original-device", Labels: map[string]string{"fennec.project": "shared", "fennec.request": "1163"}}
+	previous := LocalLaunch{ID: original, Agent: "agy", Device: "original-device"}
 	backend := &LocalRuntime{Home: home}
 	for _, nextID := range []string{strings.Repeat("b", 32), strings.Repeat("c", 32)} {
 		data, _ := json.Marshal(previous)
@@ -50,9 +50,9 @@ func TestAgySharedWorkspaceResumesBoundConversationAcrossRuns(t *testing.T) {
 			t.Fatalf("lost native binding: %+v %v", binding, err)
 		}
 		foreign := request
-		foreign.Labels = map[string]string{"fennec.project": "shared", "fennec.request": "1165"}
+		foreign.Agent = "claude"
 		if _, _, err := backend.resumeArguments(&foreign, "agy"); err == nil {
-			t.Fatal("resumed another thread's native conversation")
+			t.Fatal("resumed another agent's native conversation")
 		}
 		previous = request
 	}

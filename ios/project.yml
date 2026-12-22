@@ -24,26 +24,8 @@ targets:
       properties:
         com.apple.developer.applesignin:
           - Default
-        # FEN-830: APNs. Export for TestFlight/App Store rewrites it to
-        # production; Debug and simulator builds use the sandbox.
-        aps-environment: development
     sources:
       - path: Fennec
-      - path: ../desktop/assets/icons/archive.svg
-        buildPhase: resources
-      - path: ../desktop/assets/icons/routine-progress.svg
-        buildPhase: resources
-        buildPhase: resources
-      - path: ../desktop/assets/icons/routine-recovery.svg
-        buildPhase: resources
-      - path: ../desktop/assets/icons/routine-upkeep.svg
-        buildPhase: resources
-      - path: ../desktop/assets/icons/watcher-board-patrol.svg
-        buildPhase: resources
-      - path: ../desktop/assets/icons/watcher-review.svg
-        buildPhase: resources
-      - path: ../desktop/assets/icons/watcher-default.svg
-        buildPhase: resources
       - path: ../native/macos/UI/translations.json
         buildPhase: resources
       - path: ../website/deploy/telemetry-schema.json
