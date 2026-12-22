@@ -4,7 +4,7 @@
 # has less than FENNEC_DISK_GUARD_MIN_GIB (32, above the 30 GiB build pool
 # floor) free, it removes least recently used regenerable caches until
 # FENNEC_DISK_GUARD_TARGET_GIB (40) is free:
-#   - inactive build-exec snapshots in /Users/shiqi/.cache/fennec/build (non-
+#   - inactive worker snapshots in /Users/shiqi/.cache/fennec/build (non-
 #     symlink, no live lock),
 #   - fennecci CI caches on the internal disk (cargo targets, iOS DerivedData,
 #     old .xcresult bundles), skipped while a CI compiler runs,

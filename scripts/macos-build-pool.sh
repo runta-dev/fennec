@@ -97,7 +97,7 @@ pool_reclaim_candidates() {
     "$HOME"/.cache/fennec-ci-internal/ios/*.xcresult; do
     [ -e "$path" ] && printf '%s\n' "$path"
   done
-  # Inactive build-exec snapshots (skip symlinks and live locks).
+  # Inactive worker snapshots (skip symlinks and live locks).
   for path in "$HOME"/.cache/fennec/build/*; do
     [ -d "$path" ] || continue
     [ ! -L "$path" ] || continue

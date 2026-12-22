@@ -104,6 +104,7 @@ func sessionDeviceNote(home, cwd string, request LocalLaunch) string {
 		note.WriteByte('\n')
 	}
 	note.WriteString("- Current configuration via `fennec-server context`\n")
+	note.WriteString("- `fennec-server run [--platform linux|macos|any] -- <command>` selects an available host and syncs source when using a worker.\n")
 	return note.String()
 }
 

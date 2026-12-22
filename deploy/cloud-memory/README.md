@@ -2,7 +2,7 @@
 
 ## Build placement (FEN-763, FEN-771)
 
-`fennec-server build-exec [--platform linux|any|macos] [--submodules] [--wait 10m] -- command args...`
+`fennec-server run [--platform linux|any|macos] [--submodules] [--wait 10m] -- command args...`
 runs one heavy build or test where there is room (`internal/placement`,
 `internal/builddispatch`).
 
@@ -29,12 +29,12 @@ runs one heavy build or test where there is room (`internal/placement`,
   command is never run again anywhere, whatever its exit status or a dropped
   connection.
 - **Mac relay time limit (FEN-1225).** The Mac relay caps an ordinary
-  command at 10 minutes. build-exec sends its build as
+  command at 10 minutes. `fennec-server run` sends its build as
   `FENNEC_BUILD_EXEC=1 sh -c ...`; the relay gives such a command 6 hours
   instead. Either way the command's process group is killed as soon as the
   caller disconnects or signals. When the relay stops a command at its limit
   it writes `Fennec: the Mac relay stopped this command at its time limit
-  (...)` to stderr; build-exec then says so and exits 124 instead of the bare
+  (...)` to stderr; `fennec-server run` then says so and exits 124 instead of the bare
   130.
 - **Source sync.** HEAD plus every tracked change and untracked, unignored file
   become one snapshot commit built with a private index (the caller's index
@@ -46,7 +46,7 @@ runs one heavy build or test where there is room (`internal/placement`,
   credentials or environment variables are copied. On the worker, Cargo
   defaults to two jobs and Go to `-p=2`, keeping explicit settings. Each slot's
   `lock.<n>` holds its shell's pid; a lock whose pid is gone is taken over.
-- **Records.** Every build-exec decision is one line in
+- **Records.** Every `fennec-server run` decision is one line in
   `~/.local/state/fennec/placement/decisions.jsonl` (rotated at 16 MiB to
   `decisions.1.jsonl`): time, kind, session, destination, reason,
   platform, the cloud's and every worker's sample and state, workers tried,
@@ -55,7 +55,7 @@ runs one heavy build or test where there is room (`internal/placement`,
   counts commands per computer with the average load each had when
   picked. Leases of running builds are in `placement/active/` (flock held
   while running); the Computers page lists the sessions using each worker. FEN-763's `build-dispatch.jsonl` is no longer written.
-- **Not covered.** Raw shell builds that bypass `build-exec`, old sessions'
+- **Not covered.** Raw shell builds that bypass `fennec-server run`, old sessions'
   instructions, and moving a whole agent session to another computer.
 
 Run `sudo bash deploy/cloud-memory/install-swap.sh` on a systemd Linux cloud

@@ -9,13 +9,13 @@ import (
 // relayExecLimit caps an ordinary relay command.
 const relayExecLimit = 10 * time.Minute
 
-// BuildExecLimit caps a build that `fennec-server build-exec` sends to
+// BuildExecLimit caps a build that `fennec-server run` sends to
 // this Mac. Builds routinely run past relayExecLimit (FEN-1225); the cap only
 // stops a build that would otherwise never end. A caller that disconnects or
 // signals still has the build's process group killed at once.
 const BuildExecLimit = 6 * time.Hour
 
-// BuildExecPrefix starts a command that build-exec sends to a worker. It is
+// BuildExecPrefix starts a command that `fennec-server run` sends to a worker. It is
 // an ordinary environment assignment, so a regular sshd runs the command
 // unchanged; the relay reads it as "this is a build" and uses BuildExecLimit.
 const BuildExecPrefix = "FENNEC_BUILD_EXEC=1 "

@@ -117,7 +117,7 @@ through stdin. The tool rejects a successful command unless its log confirms
 `download, 0 bytes sent`. This extra measurement covers the client's preparation
 command, including agent setup, but does not claim an input-ready TUI.
 
-Run through `fennec-terminal build-exec --platform macos` with
+Run through `fennec-server run --platform macos --` with
 `go run ./cmd/benchmark-terminal-download --artifacts <directory> --version <version> --samples 3`.
 Both paths use identical release bytes and reset terminal and Herdr state
 between samples. Herdr and terminal install concurrently, as they do in the

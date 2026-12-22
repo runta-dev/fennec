@@ -10,7 +10,7 @@ Two separate measurements are intentional. A local prerequisite result is not
 successful agent enablement. No inference calls or account deletion are needed.
 
 ```sh
-fennec-terminal build-exec --platform linux -- go test ./internal/cli -run '^$' -bench '^BenchmarkConfiguringModels$' -benchtime=10x -count=3
+fennec-server run --platform linux -- go test ./internal/cli -run '^$' -bench '^BenchmarkConfiguringModels$' -benchtime=10x -count=3
 ```
 
 This exercises the actual preparation scheduler with eight known local model
@@ -129,10 +129,10 @@ because Get started had been hidden. That preference was temporarily cleared
 through settings.set and the UI relaunched in the background for the test;
 Hide was restored afterward. Credentials, environment and theme were preserved.
 
-Build admission note: run the build-only phase via `build-exec`, then reuse the
+Build admission note: run the build-only phase via `fennec-server run`, then reuse the
 signed artifact for installation outside that build lease, retaining the
 installer's install lock and build-idle gate. Running an installing script
-inside build-exec can wait on its own shared build lease. This run terminated
+inside `fennec-server run` can wait on its own shared build lease. This run terminated
 only its own waiting installer after BUILD_OK, released its build lease, then
 reused the signed artifact; it did not terminate another build.
 

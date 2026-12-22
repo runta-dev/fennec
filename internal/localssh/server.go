@@ -354,7 +354,7 @@ func RunWithApproval(ctx context.Context, directory string, input io.Reader, out
 			return
 		}
 		started := time.Now()
-		// build-exec builds get a longer cap than ordinary commands; both are
+		// Commands from `fennec-server run` get a longer cap than ordinary commands; both are
 		// killed as soon as the caller disconnects or signals (FEN-1225).
 		limit := relayExecLimitFor(command)
 		runCtx, cancelRun := context.WithTimeout(operation, limit)

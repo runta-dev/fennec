@@ -23,11 +23,44 @@ func TestMain(m *testing.M) {
 	if os.Getenv("FENNEC_CPU_GROUP_ROOT") == "" {
 		os.Setenv("FENNEC_CPU_GROUP_ROOT", filepath.Join(os.TempDir(), "fennec-server-test-cpu"))
 	}
-	if len(os.Args) >= 2 && (os.Args[1] == "traffic-broker" || os.Args[1] == "receive-project" || os.Args[1] == "workload-exec" || os.Args[1] == "sftp-stdio" || os.Args[1] == "session-download") {
-		main()
-		return
+	if len(os.Args) >= 2 {
+		switch os.Args[1] {
+		case "run", "traffic-broker", "receive-project", "workload-exec", "sftp-stdio", "session-download":
+			main()
+			return
+		}
 	}
 	os.Exit(m.Run())
+}
+
+func TestRunCommandHelpAndUsage(t *testing.T) {
+	home := t.TempDir()
+	binary, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"--help"}, {"-h"}, {}, {"--platform", "linux", "--"}, {"--unknown"}} {
+		cmd := exec.CommandContext(t.Context(), binary, append([]string{"run"}, args...)...)
+		cmd.Env = append(os.Environ(), "HOME="+home)
+		var stdout, stderr bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &stdout, &stderr
+		err := cmd.Run()
+		if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
+			if err != nil || stderr.Len() != 0 {
+				t.Fatalf("run %v: %v, %s", args, err, stderr.String())
+			}
+			for _, want := range []string{"fennec-server run [flags] -- <command>", "worker", "syncs", "--platform macos --", "-wait"} {
+				if !strings.Contains(stdout.String(), want) {
+					t.Fatalf("run %v is missing %q in %q", args, want, stdout.String())
+				}
+			}
+		} else if err == nil || stdout.Len() != 0 || !strings.Contains(stderr.String(), "fennec-server run [flags] -- <command>") {
+			t.Fatalf("run %v: %v, stdout %q, stderr %q", args, err, stdout.String(), stderr.String())
+		}
+	}
+	if entries, err := os.ReadDir(home); err != nil || len(entries) != 0 {
+		t.Fatalf("help or invalid arguments started a job: %v, %v", entries, err)
+	}
 }
 
 func TestProtocolGateRejectsBeforeReadingLaunch(t *testing.T) {

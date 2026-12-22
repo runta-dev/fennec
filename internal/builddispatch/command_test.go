@@ -48,7 +48,7 @@ type simulation struct {
 	metrics map[string]*tailnet.Metrics
 	clock   time.Time
 	sleeps  int
-	// onSleep changes the simulated load while build-exec waits.
+	// onSleep changes the simulated load while the command waits.
 	onSleep func(s *simulation)
 }
 
@@ -157,7 +157,7 @@ func (s *simulation) runner() runner {
 	}
 }
 
-// run is one build-exec. The payload records where it ran by appending the
+// run invokes `fennec-server run` once. The payload records where it ran by appending the
 // worker's $HOME (or the cloud home) to a shared count file, so a command
 // that ran twice shows up twice.
 func (s *simulation) run(args ...string) (int, error, string, placement.Record) {

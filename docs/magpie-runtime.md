@@ -112,7 +112,7 @@ source is Magpie commit `3f2a4c670`.
 To upgrade:
 
 1. Validate and tag the private downstream on `main`. Build with its `Runta
-   runtime` workflow or `fennec-server build-exec` from a clean checkout;
+   runtime` workflow or `fennec-server run` from a clean checkout;
    verify the embedded source SHA and artifact checksums. Exclude validation
    fixtures from the release tree, since worker snapshots include untracked files.
 2. Publish its Linux binaries, `LICENSE`, `THIRD_PARTY_NOTICES`, `SHA256SUMS`

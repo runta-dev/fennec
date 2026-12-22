@@ -257,7 +257,7 @@ wait_builds_idle() {
   limit=${FENNEC_DEV_BUILD_WAIT_SECONDS:-900}
   case "$limit" in ''|*[!0-9]*) limit=900 ;; esac
   deadline=$(( $(date +%s) + limit ))
-  step "pausing new build-exec work; waiting up to ${limit}s for running builds"
+  step "pausing new fennec-server run jobs and waiting up to ${limit}s for running builds"
   until perl -MFcntl=:flock -e 'open(my $h, ">&=", 6) or die "$!"; flock($h, LOCK_EX|LOCK_NB) or exit 75'; do
     if [ "$(date +%s)" -ge "$deadline" ]; then
       step "deferring installation; running builds retain their leases"

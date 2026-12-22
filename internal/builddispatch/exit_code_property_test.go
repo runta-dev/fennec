@@ -10,7 +10,7 @@ import (
 	"fennec/internal/proptest"
 )
 
-// build-exec keeps its own nonzero status, including the deferral code,
+// `fennec-server run` keeps its own nonzero status, including the deferral code,
 // even when it also reports an error, and only an error without a status
 // becomes the generic failure 1.
 func TestPropertyBuildExecKeepsItsOwnExitStatus(t *testing.T) {
