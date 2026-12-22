@@ -157,7 +157,7 @@
     "ui.pause": {"en-US": "Pause", "zh-CN": "暂停", "zh-TW": "暫停", "ja": "一時停止", "ko": "일시 정지"},
     "desktop.rail_sessions": {"en-US": "Sessions", "zh-CN": "会话"},
     "desktop.rail_local_terminal": {"en-US": "Terminal", "zh-CN": "终端"},
-    "desktop.context_stop_session": {"en-US": "Stop session", "zh-CN": "停止会话"},
+    "desktop.context_close_session": {"en-US": "Close session", "zh-CN": "关闭会话"},
     "desktop.billing_plan": {"en-GB": "Billing & Runta saving plan", "en-US": "Billing & Runta saving plan", "zh-CN": "账单与 Runta 月度节省计划", "zh-TW": "帳單與 Runta 月度節省計畫", "ja": "請求と Runta 月額節約プラン", "ko": "청구 및 Runta 월간 절약 요금제"},
     "desktop.plan_label": {"en-GB": "Runta saving plan", "en-US": "Runta saving plan", "zh-CN": "Runta 月度节省计划", "zh-TW": "Runta 月度節省計畫", "ja": "Runta 月額節約プラン", "ko": "Runta 월간 절약 요금제"},
     "desktop.plan_status": {"en-GB": "Status", "en-US": "Status", "zh-CN": "状态"},

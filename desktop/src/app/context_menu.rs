@@ -20,11 +20,11 @@ enum Action {
     CopyText(String),
     StartTerminal,
     StartAgent(String),
-    StopSession(String),
+    CloseSession(String),
 }
 impl Action {
     fn destructive(&self) -> bool {
-        matches!(self, Action::StopSession(_))
+        matches!(self, Action::CloseSession(_))
     }
     fn separated(&self) -> bool {
         matches!(self, Action::CloseTab(_)) || self.destructive()
@@ -116,18 +116,11 @@ impl FennecWindow {
                 action: Action::CopyText(text),
             }],
             Target::NewSession(agents) => new_session_items(agents),
-            Target::OtherSession(address) => vec![
-                Item {
-                    label: "context_open_terminal",
-                    icon: "term",
-                    action: Action::OpenTerminal(address.clone(), address.clone()),
-                },
-                Item {
-                    label: "context_stop_session",
-                    icon: "stop",
-                    action: Action::StopSession(address),
-                },
-            ],
+            Target::OtherSession(address) => vec![Item {
+                label: "context_close_session",
+                icon: "close",
+                action: Action::CloseSession(address),
+            }],
             Target::Terminal { session, tab } => {
                 let mut items = vec![Item {
                     label: "context_open_terminal",
@@ -318,18 +311,15 @@ impl FennecWindow {
             Some(Action::CopyDirectory(path) | Action::CopyText(path)) => {
                 cx.write_to_clipboard(ClipboardItem::new_string(path))
             }
-            Some(Action::CloseTab(key)) if !crate::preview::active() => {
+            Some(Action::CloseTab(key) | Action::CloseSession(key))
+                if !crate::preview::active() =>
+            {
                 self.close_tab_key(key, window, cx)
             }
             Some(Action::StartTerminal) => {
                 self.start_session_selection(String::new(), true, window, cx)
             }
             Some(Action::StartAgent(agent)) => self.start_cloud_session(agent, window, cx),
-            // A cloud session: the listing drops the row at once and the
-            // cloud stops it; a local terminal is killed (as Close tab).
-            Some(Action::StopSession(key)) if !crate::preview::active() => {
-                self.close_tab_key(key, window, cx)
-            }
             Some(Action::SplitTab(key)) => {
                 let drag = self.drag_tab(&key);
                 self.move_tab(&drag, String::new(), String::new(), cx);
@@ -352,7 +342,8 @@ impl FennecWindow {
             "up" => {
                 menu.selected = Some(menu.selected.map_or(count - 1, |i| (i + count - 1) % count))
             }
-            "enter" => {
+            // Never let Enter close a session by default when the menu opens.
+            "enter" if menu.selected.is_some() || !menu.items[0].action.destructive() => {
                 let selected = menu.selected.unwrap_or(0);
                 self.choose_context_item(selected, window, cx);
             }
