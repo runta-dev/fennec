@@ -44,11 +44,6 @@ fn rail_compact_row(icon: impl IntoElement, name: SharedString, bright: bool) ->
                 .child(name),
         )
 }
-fn rail_group_plus(id: &'static str) -> Stateful<Div> {
-    ui::key_stop(ui::icon_button(id, "plus"), ui::tab_tier::RAIL, true)
-        .debug_selector(move || id.into())
-        .my(px(-6.0))
-}
 
 impl FennecWindow {
     pub(super) fn home_route(&self) -> Option<Route> {
@@ -116,6 +111,20 @@ impl FennecWindow {
     }
 
     fn rail_top(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let plus = ui::key_stop(
+            ui::icon_button("rail-new-session", "plus"),
+            ui::tab_tier::RAIL_TOP,
+            true,
+        )
+        .debug_selector(|| "rail-new-session".into())
+        .when(self.context_menu_for_new_session(), |d| d.bg(c("f_line")))
+        .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
+            let at = match event {
+                ClickEvent::Mouse(m) => m.up.position,
+                _ => window.mouse_position(),
+            };
+            this.open_new_session_menu(at, window, cx);
+        }));
         h_flex()
             .id("rail-top")
             .debug_selector(|| "rail-top".into())
@@ -137,6 +146,7 @@ impl FennecWindow {
                 .when(self.search_shown_flag(), |d| d.bg(c("f_line")))
                 .on_click(cx.listener(|this, _, window, cx| this.toggle_search(window, cx))),
             )
+            .child(plus)
     }
 
     /// Whether the sidebar shows its search field: while it has the cursor
@@ -234,7 +244,6 @@ impl FennecWindow {
         self.search_shown.set(focused || !query.is_empty());
         let hits = self.search_hits(&query);
         let picked = self.search_pick.min(hits.len().saturating_sub(1));
-        let count = hits.len();
         let rows = hits
             .into_iter()
             .enumerate()
@@ -284,16 +293,6 @@ impl FennecWindow {
                     .into_any_element()
             })
             .collect::<Vec<_>>();
-        let open = self.context_menu_for_new_session();
-        let plus = rail_group_plus("rail-new-session")
-            .when(open, |d| d.bg(c("f_line")))
-            .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
-                let at = match event {
-                    ClickEvent::Mouse(m) => m.up.position,
-                    _ => window.mouse_position(),
-                };
-                this.open_new_session_menu(at, window, cx);
-            }));
         let search_shown = self.search_shown.get();
         v_flex()
             .id("rail")
@@ -316,20 +315,6 @@ impl FennecWindow {
                         .child(self.search_field()),
                 )
             })
-            .child(
-                h_flex()
-                    .w_full()
-                    .flex_none()
-                    .px(px(20.0))
-                    .h(px(32.0))
-                    .gap(px(6.0))
-                    .text_size(px(12.0))
-                    .text_color(c("f_muted"))
-                    .child(t("rail_sessions"))
-                    .child(count.to_string())
-                    .child(div().flex_1())
-                    .child(plus),
-            )
             .child(
                 v_flex()
                     .id("session-list")
