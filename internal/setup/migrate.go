@@ -88,7 +88,7 @@ func MigrateMagpieCredentials(ctx context.Context, client *ssh.Client, home stri
 	session.Stderr = io.Discard
 	stop := context.AfterFunc(ctx, func() { session.Close() })
 	defer stop()
-	if err = session.Run("\"$HOME/.local/fennec/bin/fennec-terminal\" migrate-credentials"); err != nil {
+	if err = session.Run("\"$HOME/.local/fennec/bin/fennec-server\" migrate-credentials"); err != nil {
 		return 0, fmt.Errorf("credential migration unavailable; existing remote credentials preserved")
 	}
 	return len(files), nil

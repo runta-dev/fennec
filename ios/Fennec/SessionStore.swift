@@ -5,7 +5,7 @@ import Observation
 
 /// Sessions shown by the app. Live sessions come from the Fennec client
 /// (mobile/fennecmobile via gomobile): it connects to the shared cloud
-/// computer over SSH like the Mac daemon and runs fennec-terminal list, read,
+/// computer over SSH like the Mac daemon and runs fennec-server list, read,
 /// send, and stop. `SessionStore.demo()` keeps example data for previews.
 @MainActor
 @Observable

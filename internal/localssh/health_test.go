@@ -72,9 +72,9 @@ func TestGoRelayEndToEndRecoveryAndHealthAuthorization(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
 	defer cancel()
 	device := "aabbccdd"
-	binary := filepath.Join(home, ".local/fennec/bin/fennec-terminal")
+	binary := filepath.Join(home, ".local/fennec/bin/fennec-server")
 	os.MkdirAll(filepath.Dir(binary), 0700)
-	if out, e := exec.Command("go", "build", "-o", binary, "../../cmd/fennec-terminal").CombinedOutput(); e != nil {
+	if out, e := exec.Command("go", "build", "-o", binary, "../../cmd/fennec-server").CombinedOutput(); e != nil {
 		t.Fatalf("build: %v %s", e, out)
 	}
 	macDir := filepath.Join(home, "mac")

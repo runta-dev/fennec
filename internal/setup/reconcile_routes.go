@@ -137,7 +137,7 @@ func ReconcileRoutes(ctx context.Context, client *ssh.Client, routes []AgentRout
 	defer session.Close()
 	stop := context.AfterFunc(ctx, func() { session.Close() })
 	defer stop()
-	data, err = session.Output(`"$HOME/.local/fennec/bin/fennec-terminal" reconcile-routes ` + payload)
+	data, err = session.Output(`"$HOME/.local/fennec/bin/fennec-server" reconcile-routes ` + payload)
 	if err != nil {
 		return nil, fmt.Errorf("route reconciliation not confirmed")
 	}

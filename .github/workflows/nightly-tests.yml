@@ -27,7 +27,9 @@ jobs:
         with:
           node-version: '22'
       - name: Full Linux checks
-        run: fennec-terminal build-exec --platform linux --wait 30m -- sh scripts/check-linux.sh
+        run: |
+          server=$(command -v fennec-server || command -v fennec-terminal)
+          "$server" build-exec --platform linux --wait 30m -- sh scripts/check-linux.sh
   macos:
     if: github.ref == 'refs/heads/main'
     runs-on: [self-hosted, macOS, ARM64, fennec-nightly]

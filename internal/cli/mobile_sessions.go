@@ -12,7 +12,7 @@ type SessionSummary struct {
 }
 
 // ParseSessions applies the Mac panel's filtering, agent detection, title
-// cleanup and status labels to a `fennec-terminal list` result.
+// cleanup and status labels to a `fennec-server list` result.
 func ParseSessions(data []byte, runtimeID string) ([]SessionSummary, error) {
 	sessions, err := fenParseSessions(data, runtimeID)
 	if err != nil {

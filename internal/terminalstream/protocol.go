@@ -93,7 +93,7 @@ const (
 	// viewer's output is merged into one frame per hiddenMergeInterval
 	// (FEN-468).
 	CapabilityViewHold = "view_hold_v1"
-	// CapabilityCloudArchive: `fennec-terminal archive` exports and imports
+	// CapabilityCloudArchive: `fennec-server archive` exports and imports
 	// queues and sessions over the command stream (THI-165).
 	CapabilityCloudArchive = "cloud_archive_v1"
 	SocketCommand          = "command"

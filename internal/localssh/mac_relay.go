@@ -37,7 +37,7 @@ import (
 // and verifies the cloud identity; the relay verifies the Mac's host key.
 // Agents keep using plain `ssh <alias> command`, scp, rsync and sftp.
 
-// MacRelayCommand is the fennec-terminal subcommand an alias uses as its
+// MacRelayCommand is the fennec-server subcommand an alias uses as its
 // ProxyCommand: mac-relay <device> <port>.
 const MacRelayCommand = "mac-relay"
 

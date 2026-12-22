@@ -89,7 +89,7 @@ non-loopback WebSocket listener.
 ### Transport and recovery
 
 Add an app-server stream capability to `internal/terminalstream` and the cloud
-`fennec-terminal` service. It dials the private Unix socket and carries complete
+`fennec-server` service. It dials the private Unix socket and carries complete
 JSON-RPC messages with bounded size and backpressure. The outer stream needs a
 unique RPC connection ID and explicit open/data/close semantics; it must not
 confuse these messages with PTY bytes or terminal operation receipts.

@@ -21,7 +21,7 @@ func checkDeviceNote(t *testing.T, cwd, details string) {
 		t.Fatalf("unexpected AGENTS.md permissions %v (%v)", info, err)
 	}
 	want := fmt.Sprintf("# Fennec devices\n\n- Cloud directory %q\n", cwd) + details +
-		"- Current configuration via `fennec-terminal context`\n"
+		"- Current configuration via `fennec-server context`\n"
 	if data, err := os.ReadFile(filepath.Join(cwd, "AGENTS.md")); err != nil || string(data) != want {
 		t.Fatalf("AGENTS.md = %q (%v), want %q", data, err, want)
 	}

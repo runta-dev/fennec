@@ -31,7 +31,7 @@ func TestReconcileRoutesOverSSH(t *testing.T) {
 	requests := 0
 	srv := &server.Server{Handler: func(s server.Session) {
 		command := s.RawCommand()
-		prefix := `"$HOME/.local/fennec/bin/fennec-terminal" reconcile-routes `
+		prefix := `"$HOME/.local/fennec/bin/fennec-server" reconcile-routes `
 		if !strings.HasPrefix(command, prefix) {
 			s.Exit(127)
 			return

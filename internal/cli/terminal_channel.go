@@ -263,7 +263,7 @@ func (channel *terminalChannel) get(ctx context.Context) (*terminalstream.Transp
 				connectionFailed = err != nil
 			}
 			if transport == nil && err == nil && channel.preparedSSH != nil {
-				transport, err = terminalstream.StartSSHContext(operation, channel.preparedSSH, `"$HOME/.local/fennec/bin/fennec-terminal" serve --protocol=`+strconv.Itoa(terminalstream.ProtocolVersion))
+				transport, err = terminalstream.StartSSHContext(operation, channel.preparedSSH, `"$HOME/.local/fennec/bin/fennec-server" serve --protocol=`+strconv.Itoa(terminalstream.ProtocolVersion))
 				if err != nil {
 					channel.preparedSSH.Close()
 					channel.preparedSSH = nil
@@ -272,7 +272,7 @@ func (channel *terminalChannel) get(ctx context.Context) (*terminalstream.Transp
 						channel.onAuthError()
 						if freshSSH, freshErr := channel.connect(operation); freshErr == nil && freshSSH != nil {
 							channel.preparedSSH = freshSSH
-							transport, err = terminalstream.StartSSHContext(operation, channel.preparedSSH, `"$HOME/.local/fennec/bin/fennec-terminal" serve --protocol=`+strconv.Itoa(terminalstream.ProtocolVersion))
+							transport, err = terminalstream.StartSSHContext(operation, channel.preparedSSH, `"$HOME/.local/fennec/bin/fennec-server" serve --protocol=`+strconv.Itoa(terminalstream.ProtocolVersion))
 							if err != nil {
 								channel.preparedSSH.Close()
 								channel.preparedSSH = nil

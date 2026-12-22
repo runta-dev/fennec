@@ -104,7 +104,7 @@ fi
 # Resources do, in share/fennec beside bin/fen (FEN-540).
 mkdir -p "$work/share/fennec"
 for arch in amd64 arm64; do
-  (cd "$source_dir" && CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath -ldflags="-s -w -X fennec/internal/updater.BuildVersion=$version" -o "$work/share/fennec/fennec-terminal-linux-$arch" ./cmd/fennec-terminal)
+  (cd "$source_dir" && CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath -ldflags="-s -w -X fennec/internal/updater.BuildVersion=$version" -o "$work/share/fennec/fennec-server-linux-$arch" ./cmd/fennec-server)
 done
 for target in "${targets[@]}"; do
   os="${target%-*}" arch="${target#*-}"
@@ -148,7 +148,7 @@ for target in "${targets[@]}"; do
   archive="fen-$version-$target.tar.gz"
   mkdir -p "$work/stage-$target/bin" "$work/stage-$target/share/fennec"
   install -m 0755 "$work/$target/fen" "$work/stage-$target/bin/fen"
-  install -m 0755 "$work/share/fennec/"fennec-terminal-linux-* "$work/stage-$target/share/fennec/"
+  install -m 0755 "$work/share/fennec/"fennec-server-linux-* "$work/stage-$target/share/fennec/"
   # COPYFILE_DISABLE keeps macOS tar from adding AppleDouble files.
   COPYFILE_DISABLE=1 tar -C "$work/stage-$target" -czf "$out_dir/$archive" bin share
   archives+=("$archive")
@@ -158,7 +158,7 @@ done
 for target in "${targets[@]}"; do
   mkdir "$work/check-$target"
   tar -C "$work/check-$target" -xzf "$out_dir/fen-$version-$target.tar.gz"
-  [[ -x "$work/check-$target/bin/fen" && -x "$work/check-$target/share/fennec/fennec-terminal-linux-amd64" && -x "$work/check-$target/share/fennec/fennec-terminal-linux-arm64" ]] || { echo "Bad archive for $target" >&2; exit 1; }
+  [[ -x "$work/check-$target/bin/fen" && -x "$work/check-$target/share/fennec/fennec-server-linux-amd64" && -x "$work/check-$target/share/fennec/fennec-server-linux-arm64" ]] || { echo "Bad archive for $target" >&2; exit 1; }
   if [[ $signed == 1 && $target == darwin-* ]]; then codesign --verify --strict "$work/check-$target/bin/fen"; fi
 done
 host="$(uname -s | tr '[:upper:]' '[:lower:]')-$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')"

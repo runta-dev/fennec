@@ -19,9 +19,9 @@ import (
 // Dispatch that real entrypoint when this test binary is used as the service.
 func TestMain(m *testing.M) {
 	// The resident's entrypoints run below as subprocesses, some through a
-	// link named fennec-terminal; keep their CPU groups off the host.
+	// link named fennec-server; keep their CPU groups off the host.
 	if os.Getenv("FENNEC_CPU_GROUP_ROOT") == "" {
-		os.Setenv("FENNEC_CPU_GROUP_ROOT", filepath.Join(os.TempDir(), "fennec-terminal-test-cpu"))
+		os.Setenv("FENNEC_CPU_GROUP_ROOT", filepath.Join(os.TempDir(), "fennec-server-test-cpu"))
 	}
 	if len(os.Args) >= 2 && (os.Args[1] == "traffic-broker" || os.Args[1] == "receive-project" || os.Args[1] == "workload-exec" || os.Args[1] == "sftp-stdio" || os.Args[1] == "session-download") {
 		main()
@@ -45,7 +45,7 @@ func TestCmuxHookCommandChild(t *testing.T) {
 	if os.Getenv("FENNEC_CMUX_HOOK_COMMAND_CHILD") != "1" {
 		return
 	}
-	os.Args = []string{"fennec-terminal", "hook", "petite-neat", strings.Repeat("a", 64)}
+	os.Args = []string{"fennec-server", "hook", "petite-neat", strings.Repeat("a", 64)}
 	code, err := run()
 	if err != nil {
 		os.Exit(99)

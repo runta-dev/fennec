@@ -18,11 +18,11 @@ func TestRelayLifecycle(t *testing.T) {
 		t.Skip("guest relay requires Linux /proc")
 	}
 	home := t.TempDir()
-	binary := filepath.Join(home, ".local/fennec/bin/fennec-terminal")
+	binary := filepath.Join(home, ".local/fennec/bin/fennec-server")
 	if err := os.MkdirAll(filepath.Dir(binary), 0700); err != nil {
 		t.Fatal(err)
 	}
-	build := exec.Command("go", "build", "-o", binary, "../../cmd/fennec-terminal")
+	build := exec.Command("go", "build", "-o", binary, "../../cmd/fennec-server")
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build relay: %v %s", err, out)
 	}

@@ -52,7 +52,7 @@ approvals cannot hold up the probe. The per-attempt timeout remains five seconds
 
 ## Validation
 
-`go test -race ./internal/localssh ./cmd/fennec-terminal` covers real connector
+`go test -race ./internal/localssh ./cmd/fennec-server` covers real connector
 registration, dynamic port allocation and cancellation, connection ownership,
 large payloads, half-close responses, approval and denial, malformed requests,
 capacity limits, pairing revocation and disconnect cleanup. The OpenSSH regression

@@ -47,11 +47,11 @@ func (h PreparationHealth) Script() string {
 export PATH="$HOME/.local/fennec/node/bin:$HOME/.local/fennec/agents/bin:$HOME/.local/bin:$PATH"
 test "$(cat "$HOME/.config/fennec/` + h.Marker + `")" = '` + h.Fingerprint + `'
 command -v node >/dev/null
-test -x "$HOME/.local/fennec/bin/fennec-terminal"
+test -x "$HOME/.local/fennec/bin/fennec-server"
 herdr-core server status >/dev/null 2>&1
 `
 	if h.Magpie {
-		script += "test -x \"$HOME/.local/fennec/gateway/fennec-terminal\"\ncommand -v magpie >/dev/null\ncurl --fail --silent --max-time 2 http://127.0.0.1:3425/v1/models >/dev/null\n"
+		script += "test -x \"$HOME/.local/fennec/gateway/fennec-server\"\ncommand -v magpie >/dev/null\ncurl --fail --silent --max-time 2 http://127.0.0.1:3425/v1/models >/dev/null\n"
 	}
 	for _, id := range h.Agents {
 		script += "command -v " + agentcmd.BinaryName(id) + " >/dev/null\n"

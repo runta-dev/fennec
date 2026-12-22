@@ -60,7 +60,7 @@ func startSessionPrewarmDone(artifacts string, prewarm func(ctx context.Context,
 	return true
 }
 
-// copyPrewarmArtifacts copies only the fennec-terminal-linux-* files into a
+// copyPrewarmArtifacts copies only the fennec-server-linux-* files into a
 // fresh 0700 directory outside the staged application.
 func copyPrewarmArtifacts(artifacts string) (string, error) {
 	entries, err := os.ReadDir(artifacts)
@@ -73,7 +73,7 @@ func copyPrewarmArtifacts(artifacts string) (string, error) {
 	}
 	copied := 0
 	for _, entry := range entries {
-		if !strings.HasPrefix(entry.Name(), "fennec-terminal-linux-") || !entry.Type().IsRegular() {
+		if !strings.HasPrefix(entry.Name(), "fennec-server-linux-") || !entry.Type().IsRegular() {
 			continue
 		}
 		if err := copyPrewarmFile(filepath.Join(artifacts, entry.Name()), filepath.Join(private, entry.Name())); err != nil {

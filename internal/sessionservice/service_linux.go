@@ -31,7 +31,7 @@ func Systemd() bool {
 // EnsureService owns only the session service. Agent sessions remain owned by
 // herdr-core and survive a runner restart or a lost Mac transport.
 func EnsureService(ctx context.Context, home string) error {
-	binary, err := filepath.EvalSymlinks(filepath.Join(home, ".local/fennec/bin/fennec-terminal"))
+	binary, err := filepath.EvalSymlinks(filepath.Join(home, ".local/fennec/bin/fennec-server"))
 	if err != nil {
 		return err
 	}

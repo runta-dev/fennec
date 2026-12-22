@@ -18,7 +18,7 @@ func TestStreamServiceCommandChild(t *testing.T) {
 	if os.Getenv("FENNEC_STREAM_SERVICE_CHILD") != "1" {
 		return
 	}
-	os.Args = []string{"fennec-terminal", "serve", "--protocol=" + strconv.Itoa(terminalstream.ProtocolVersion)}
+	os.Args = []string{"fennec-server", "serve", "--protocol=" + strconv.Itoa(terminalstream.ProtocolVersion)}
 	code, err := run()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)

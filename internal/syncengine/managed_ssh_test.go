@@ -60,7 +60,7 @@ func TestManagedSSHAcceptsMutagenAndSFTPInvocations(t *testing.T) {
 	}
 	args := []string{"-x", "-oPermitLocalCommand=no", "-oClearAllForwardings=yes", "-oRemoteCommand=none", "-oRequestTTY=no", "-oForwardAgent=no", "-s", "--", "fennec-cloud", "sftp"}
 	got, err := ManagedSSHCommand(args, managedTestRuntime)
-	if err != nil || got != `"$HOME/.local/fennec/bin/fennec-terminal" sftp-stdio` {
+	if err != nil || got != `"$HOME/.local/fennec/bin/fennec-server" sftp-stdio` {
 		t.Fatal(got, err)
 	}
 }

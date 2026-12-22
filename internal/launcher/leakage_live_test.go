@@ -31,7 +31,7 @@ func TestLiveTerminalLeakage(t *testing.T) {
 	}
 	serveCmd := os.Getenv("FENNEC_LIVE_SERVE_CMD")
 	if serveCmd == "" {
-		t.Fatal("FENNEC_LIVE_SERVE_CMD is required (e.g. '/path/to/fennec-terminal serve --protocol=11')")
+		t.Fatal("FENNEC_LIVE_SERVE_CMD is required (e.g. '/path/to/fennec-server serve --protocol=11')")
 	}
 	parts := strings.Fields(serveCmd)
 

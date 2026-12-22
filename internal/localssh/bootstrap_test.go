@@ -15,6 +15,22 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
+func TestRelayProcessSurvivesServerRename(t *testing.T) {
+	root := filepath.Join(t.TempDir(), ".local/fennec")
+	device := "aabbccdd"
+	base := filepath.Join(root, "relay-"+device)
+	for _, name := range []string{"fennec-server", "fennec-terminal"} {
+		path := filepath.Join(root, "bin", name)
+		args := []byte(path + "\x00relay-serve\x00" + device + "\x00" + relayRevision + "\x00")
+		if !relayProcessMatches(args, base, device) {
+			t.Errorf("did not recognize running %s", name)
+		}
+		if relayProcessMatches(args, base, "11223344") || relayProcessMatches(args, filepath.Join(root, "other", "relay-"+device), device) {
+			t.Errorf("accepted %s with the wrong device or installation path", name)
+		}
+	}
+}
+
 func TestExistingRelayRequiresRevisionProcessIdentityAndListener(t *testing.T) {
 	home := t.TempDir()
 	device := "aabbccdd"
@@ -37,7 +53,7 @@ func TestExistingRelayRequiresRevisionProcessIdentityAndListener(t *testing.T) {
 	}
 	save()
 	read := func(string) ([]byte, error) {
-		return []byte(filepath.Join(home, ".local/fennec/bin/fennec-terminal") + "\x00relay-serve\x00" + device + "\x00"), nil
+		return []byte(filepath.Join(home, ".local/fennec/bin/fennec-server") + "\x00relay-serve\x00" + device + "\x00"), nil
 	}
 	process, err := inspectRelayProcess(home, device, read)
 	if err != nil || !process.Ready || process.BridgePort != port || process.AgentPort != port {

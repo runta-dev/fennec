@@ -139,7 +139,7 @@ func ReconcileModelPlugins(ctx context.Context, client *ssh.Client, plugins []Mo
 	stop := context.AfterFunc(ctx, func() { session.Close() })
 	defer stop()
 	// Only allowlisted package/version metadata goes in argv; no auth data.
-	if err := session.Run(`"$HOME/.local/fennec/bin/fennec-terminal" reconcile-plugins ` + base64.StdEncoding.EncodeToString(data)); err != nil {
+	if err := session.Run(`"$HOME/.local/fennec/bin/fennec-server" reconcile-plugins ` + base64.StdEncoding.EncodeToString(data)); err != nil {
 		return fmt.Errorf("model plugin reconciliation failed")
 	}
 	return nil

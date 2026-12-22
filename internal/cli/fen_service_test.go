@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fennec/internal/launcher"
+	cloudruntime "fennec/internal/runtime"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -57,7 +58,7 @@ func TestFenRefreshCannotResurrectKilledSession(t *testing.T) {
 	started, release, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	service := fenSessionService{runtimeID: runtimeID, sessions: []fenSession{session}, refresh: make(chan struct{}, 1)}
 	service.execute = func(_ context.Context, script string) ([]byte, error) {
-		if strings.Contains(script, "fennec-terminal\" list") {
+		if strings.Contains(script, strings.TrimSpace(cloudruntime.ListScript)) {
 			close(started)
 			<-release
 			data, _ := json.Marshal(map[string]any{"terminals": []map[string]any{{"address": "t1", "state": "live", "agent": "codex", "labels": map[string]string{"fennec.session": id}}}})

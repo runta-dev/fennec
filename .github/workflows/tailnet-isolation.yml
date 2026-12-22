@@ -21,4 +21,6 @@ jobs:
           go-version-file: go.mod
           cache: false
       - name: Isolated tenant network and transport regression
-        run: fennec-terminal build-exec --platform linux --wait 20m -- sh scripts/check-tailnet-isolation.sh
+        run: |
+          server=$(command -v fennec-server || command -v fennec-terminal)
+          "$server" build-exec --platform linux --wait 20m -- sh scripts/check-tailnet-isolation.sh

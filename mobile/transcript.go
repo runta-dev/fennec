@@ -9,16 +9,17 @@ import (
 	"strings"
 
 	"fennec/internal/chatlog"
+	"fennec/internal/toolpath"
 )
 
 // The chat view reads the agent's own session log; Herdr only supplies the
 // live state. internal/chatlog finds and reads the log.
 //
-// The cloud computer's `fennec-terminal transcript` does the whole read in
+// The cloud computer's `fennec-server transcript` does the whole read in
 // one round trip and sends parsed items (THI-201). A cloud computer whose
-// fennec-terminal predates it is read step by step from here, as before.
+// fennec-server predates it is read step by step from here, as before.
 
-// oldTerminal is the error an older fennec-terminal gives for a command it
+// oldTerminal is the error an older fennec-server gives for a command it
 // doesn't know with these arguments.
 const oldTerminal = "expected launch or attach"
 
@@ -41,7 +42,7 @@ func (s *Sessions) readBulk(command string) ([]byte, error) {
 	return output, err
 }
 
-// stepwise is the reader for a cloud computer without `fennec-terminal transcript`.
+// stepwise is the reader for a cloud computer without `fennec-server transcript`.
 func (s *Sessions) stepwise() *chatlog.Reader {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -64,7 +65,7 @@ func (s *Sessions) Transcript(address, sessionID string, offset int64) (out0 str
 	plain := s.plainTranscript
 	s.mu.Unlock()
 	if !old {
-		cmd := `"$HOME/.local/fennec/bin/fennec-terminal" transcript ` + address + " " + sessionID + " " + strconv.FormatInt(offset, 10) + " --lazy-images"
+		cmd := toolpath.RemoteServer + ` transcript ` + address + " " + sessionID + " " + strconv.FormatInt(offset, 10) + " --lazy-images"
 		run := s.read
 		if offset < 0 {
 			run = s.readBulk
@@ -134,6 +135,6 @@ func (s *Sessions) TranscriptImage(ref string) (out0 string, err error) {
 	if _, _, _, err := chatlog.ParseImageRef(ref); err != nil {
 		return "", err
 	}
-	raw, err := s.read(`exec "$HOME/.local/fennec/bin/fennec-terminal" transcript-image ` + chatlog.ShellQuote(ref))
+	raw, err := s.read(`exec ` + toolpath.RemoteServer + ` transcript-image ` + chatlog.ShellQuote(ref))
 	return strings.TrimSpace(string(raw)), err
 }

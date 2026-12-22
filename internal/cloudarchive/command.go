@@ -12,7 +12,7 @@ type Plan struct {
 	All Manifest `json:"all"`
 }
 
-// Command is `fennec-terminal archive export|import|inspect`. Export writes
+// Command is `fennec-server archive export|import|inspect`. Export writes
 // the archive to stdout and one JSON line with the manifest to stderr before
 // the first file; import and inspect read the archive from stdin and print a
 // JSON result.

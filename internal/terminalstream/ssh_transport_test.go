@@ -71,7 +71,7 @@ func TestSSHTransportClosePreservesSharedConnection(t *testing.T) {
 							return commandstream.Dial(ctx), nil
 						})
 					} else if command.Command == "missing-terminal" {
-						_, _ = channel.Stderr().Write([]byte("fennec-terminal: missing binary\n"))
+						_, _ = channel.Stderr().Write([]byte("fennec-server: missing binary\n"))
 						_, _ = channel.SendRequest("exit-status", false, ssh.Marshal(struct{ Code uint32 }{127}))
 						return
 					} else {

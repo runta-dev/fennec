@@ -23,7 +23,7 @@ import (
 
 // Cloud archive (THI-165): the user exports the cloud computer's
 // sessions to a file on the Mac and imports that file on another cloud
-// computer. The cloud does the work (`fennec-terminal archive`); the daemon
+// computer. The cloud does the work (`fennec-server archive`); the daemon
 // carries the stream over the resident command socket and runs one job at a
 // time in the background, so the Settings pages can poll its progress.
 //
@@ -124,7 +124,7 @@ func (c *archiveControl) start(kind string, work func(ctx context.Context, job *
 	return c.snapshot(), nil
 }
 
-// open runs one fennec-terminal command on the cloud computer over the
+// open runs one fennec-server command on the cloud computer over the
 // resident command socket.
 func (c *archiveControl) open(ctx context.Context) (*commandstream.Session, error) {
 	if _, _, _, ok := c.s.account.Session(); !ok {
@@ -153,7 +153,7 @@ func (c *archiveControl) open(ctx context.Context) (*commandstream.Session, erro
 	return commandstream.NewStream(ctx, conn), nil
 }
 
-const archiveCommand = `"$HOME/.local/fennec/bin/fennec-terminal" archive `
+const archiveCommand = `"$HOME/.local/fennec/bin/fennec-server" archive `
 
 // remoteError keeps the cloud's one-line reason, without the exit status.
 func remoteError(err error, stderr *bytes.Buffer) error {

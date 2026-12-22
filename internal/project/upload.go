@@ -62,7 +62,7 @@ func Upload(ctx context.Context, client *ssh.Client, id string, manifest Manifes
 	session.Stdin = io.MultiReader(strings.NewReader(string(header)+"\n"), archive)
 	stop := context.AfterFunc(ctx, func() { session.Close() })
 	defer stop()
-	raw, err := session.Output(`"$HOME/.local/fennec/bin/fennec-terminal" receive-project ` + id)
+	raw, err := session.Output(`"$HOME/.local/fennec/bin/fennec-server" receive-project ` + id)
 	if err != nil {
 		return UploadResult{}, fmt.Errorf("project upload unconfirmed; inspect snapshot before retrying")
 	}

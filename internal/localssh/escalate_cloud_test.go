@@ -39,7 +39,7 @@ func TestInstallEscalateEntryKeepsUserFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	entry := filepath.Join(home, ".local", "bin", "fennec-escalate")
-	if target, err := os.Readlink(entry); err != nil || target != filepath.Join(home, ".local", "fennec", "bin", "fennec-terminal") {
+	if target, err := os.Readlink(entry); err != nil || target != filepath.Join(home, ".local", "fennec", "bin", "fennec-server") {
 		t.Fatalf("entry %q %v", target, err)
 	}
 	if err := InstallEscalateEntry(home); err != nil {

@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"fennec/internal/toolpath"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -45,7 +46,7 @@ func StartRelay(ctx context.Context, client *ssh.Client, device string) (int, in
 }
 
 func relaySetupScript(device string) string {
-	return `FENNEC_RELAY_REVISION=go-relay-v2 exec "$HOME/.local/fennec/bin/fennec-terminal" relay-ensure ` + device
+	return `FENNEC_RELAY_REVISION=go-relay-v2 exec ` + toolpath.RemoteServer + ` relay-ensure ` + device
 }
 
 // Relay capacity: parkedBridges idle device sockets wait for agents at all

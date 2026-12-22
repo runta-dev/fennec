@@ -95,5 +95,5 @@ mv "$work/magpie" "$HOME/.local/bin/magpie"
 
 // The cloud service manager owns gateway lifetime, independently of SSH.
 const MagpieServiceScript = `set -eu
-"$HOME/.local/fennec/bin/fennec-terminal" magpie-service install
+"$HOME/.local/fennec/bin/fennec-server" magpie-service install
 `

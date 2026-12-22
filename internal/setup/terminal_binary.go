@@ -75,7 +75,7 @@ func installTerminalBinary(ctx context.Context, artifacts string, open func(cont
 	if arch == "" {
 		return fmt.Errorf("unsupported terminal service architecture")
 	}
-	data, err := os.ReadFile(filepath.Join(artifacts, "fennec-terminal-linux-"+arch))
+	data, err := os.ReadFile(filepath.Join(artifacts, "fennec-server-linux-"+arch))
 	if err != nil {
 		return fmt.Errorf("bundled Go terminal service unavailable: %w", err)
 	}
@@ -86,26 +86,23 @@ func installTerminalBinary(ctx context.Context, artifacts string, open func(cont
 	version := hex.EncodeToString(digest[:])
 	cachedVersion := ""
 	if directory := terminalCacheDir(); directory != "" {
-		if cached, err := os.ReadFile(filepath.Join(directory, "fennec-terminal-linux-"+arch)); err == nil {
+		if cached, err := readTerminalCache(directory, arch); err == nil {
 			cachedVersion = fmt.Sprintf("%x", sha256.Sum256(cached))
 		}
 	}
 	checkScript := fmt.Sprintf(`set -eu
 root="$HOME/.local/fennec/terminal/%s"
-bin="$root/fennec-terminal"
+bin="$root/fennec-server"
 if [ -x "$bin" ] && printf '%%s  %%s\n' '%s' "$bin" | sha256sum -c - >/dev/null 2>&1; then
  if %t; then
- mkdir -p "$HOME/.local/fennec/bin"
- chmod 700 "$HOME/.local/fennec/bin"
- ln -sfn "$bin" "$HOME/.local/fennec/bin/fennec-terminal"
- entry="$HOME/.local/bin/fennec-escalate"
- if [ ! -e "$entry" ] || [ -L "$entry" ]; then mkdir -p "$HOME/.local/bin"; ln -sfn "$HOME/.local/fennec/bin/fennec-terminal" "$entry"; fi
- fi
+`+activateServerLinks+` fi
  printf 'already_installed\n'
 else
  rm -f "$bin" "$root"/.upload-*
- current=$(readlink "$HOME/.local/fennec/bin/fennec-terminal" 2>/dev/null || true)
- cached="$HOME/.local/fennec/terminal/%s/fennec-terminal"
+ current=$(readlink "$HOME/.local/fennec/bin/fennec-server" 2>/dev/null || readlink "$HOME/.local/fennec/bin/fennec-terminal" 2>/dev/null || true)
+ cached_dir="$HOME/.local/fennec/terminal/%s"
+ cached="$cached_dir/fennec-server"
+ [ -x "$cached" ] || cached="$cached_dir/fennec-terminal"
  if [ -x "$cached" ] && printf '%%s  %%s\n' '%s' "$cached" | sha256sum -c - >/dev/null 2>&1; then
   current="$cached"
  fi
@@ -134,7 +131,7 @@ fi
 	// installScript stages the binary produced by decode, verifies it and
 	// switches the stable link to it.
 	installScript := func(decode string) string {
-		return fmt.Sprintf(installTemplate, version, suffix, decode, version, activate, suffix)
+		return fmt.Sprintf(installTemplate, version, suffix, decode, version, activate)
 	}
 	if download := terminalDownloadCommand(releaseVersion, arch); download != "" {
 		mode = "download"
@@ -151,8 +148,11 @@ fi
 	if old := cachedTerminalBinary(arch, current); old != nil && current != version {
 		if patch, err := EncodeTerminalPatch(old, data); err == nil && len(patch) < len(data)/2 {
 			mode = "patch"
-			previous := fmt.Sprintf(`"$HOME/.local/fennec/terminal/%s/fennec-terminal"`, current)
-			if _, err := run(installScript(previous+" apply-patch "+previous), patch); err == nil {
+			decode := fmt.Sprintf(`previous_dir="$HOME/.local/fennec/terminal/%s"
+previous="$previous_dir/fennec-server"
+[ -x "$previous" ] || previous="$previous_dir/fennec-terminal"
+"$previous" apply-patch "$previous"`, current)
+			if _, err := run(installScript(decode), patch); err == nil {
 				rememberTerminalBinary(arch, data)
 				return nil
 			}
@@ -181,8 +181,26 @@ func terminalDownloadCommand(version, arch string) string {
 	if !terminalReleaseVersion.MatchString(version) || (arch != "amd64" && arch != "arm64") {
 		return ""
 	}
-	return fmt.Sprintf(`curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --connect-timeout 5 --max-time 30 --speed-limit 1024 --speed-time 5 'https://runfennec.com/download/fennec/v%s/fennec-terminal-linux-%s.gz' -o "$staged.gz" && gzip -dc "$staged.gz"`, version, arch)
+	return fmt.Sprintf(`curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --connect-timeout 5 --max-time 30 --speed-limit 1024 --speed-time 5 'https://runfennec.com/download/fennec/v%s/fennec-server-linux-%s.gz' -o "$staged.gz" && gzip -dc "$staged.gz"`, version, arch)
 }
+
+// Older phones and existing agent hooks still invoke fennec-terminal.
+// Each link points directly to the verified build so older clients can
+// also recover its digest from the target directory.
+const activateServerLinks = `bin_dir="$HOME/.local/fennec/bin"
+mkdir -p "$bin_dir"
+chmod 700 "$bin_dir"
+for name in fennec-server fennec-terminal; do
+ if [ "$(readlink "$bin_dir/$name" 2>/dev/null || true)" != "$bin" ]; then
+  tmp_link="$bin_dir/.terminal-ready-$$"
+  rm -f "$tmp_link"
+  ln -s "$bin" "$tmp_link"
+  mv -f "$tmp_link" "$bin_dir/$name"
+ fi
+done
+entry="$HOME/.local/bin/fennec-escalate"
+if [ ! -e "$entry" ] || [ -L "$entry" ]; then mkdir -p "$HOME/.local/bin"; ln -sfn "$bin_dir/fennec-server" "$entry"; fi
+`
 
 const installTemplate = `set -eu
 umask 077
@@ -196,15 +214,10 @@ trap 'rm -f "$staged" "$staged.gz"' EXIT
 %s > "$staged"
 printf '%%s  %%s\n' '%s' "$staged" | sha256sum -c - >/dev/null
 chmod 700 "$staged"
-mv -f "$staged" "$root/fennec-terminal"
+mv -f "$staged" "$root/fennec-server"
 rm -f "$staged.gz"
 trap - EXIT
 if %t; then
-tmp_link="$bin_dir/.terminal-%s"
-ln -s "$root/fennec-terminal" "$tmp_link"
-mv -f "$tmp_link" "$bin_dir/fennec-terminal"
-# Agents request Mac escalation with fennec-escalate; never replace a user's own file.
-entry="$HOME/.local/bin/fennec-escalate"
-if [ ! -e "$entry" ] || [ -L "$entry" ]; then mkdir -p "$HOME/.local/bin"; ln -sfn "$HOME/.local/fennec/bin/fennec-terminal" "$entry"; fi
-fi
+bin="$root/fennec-server"
+` + activateServerLinks + `fi
 `

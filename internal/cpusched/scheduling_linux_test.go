@@ -29,14 +29,15 @@ func TestOnlyVerifiedControlProcessesAreElevated(t *testing.T) {
 		15: {15, 1, filepath.Join(home, ".local/fennec/node/bin/codex"), "app-server", "1", home},
 		19: {19, 1, "/usr/sbin/sshd", "", "1", "/"},
 		20: {20, 19, "/usr/sbin/sshd", "", "1", "/"},
-		21: {21, 20, filepath.Join(home, ".local/fennec/terminal/build/fennec-terminal"), "serve", "1", "/"},
+		21: {21, 20, filepath.Join(home, ".local/fennec/terminal/build/fennec-server"), "serve", "1", "/"},
 		22: {22, 21, herdr, "attach", "1", "/"},
+		23: {23, 20, filepath.Join(home, ".local/fennec/terminal/older/fennec-terminal"), "attach", "1", "/"},
 		30: {30, 1, "/unrelated/herdr-core", "", "1", "/"},
 		31: {31, 30, "/unrelated/claude", "", "1", session},
 	}
 	got := classify(home, all, 21)
 	want := map[int]string{
-		10: "control", 20: "control", 21: "control", 22: "control",
+		10: "control", 20: "control", 21: "control", 22: "control", 23: "control",
 		// An agent and everything it starts, wherever they run, are the
 		// session's.
 		11: "workload/seal-holder", 12: "workload/seal-holder",
@@ -69,7 +70,7 @@ func TestSessionGroups(t *testing.T) {
 	if got := CommandFor(home, "seal-holder", []string{"claude"}); len(got) != 1 {
 		t.Fatalf("without a resident binary the command is unchanged: %q", got)
 	}
-	binary := filepath.Join(home, ".local/fennec/bin/fennec-terminal")
+	binary := filepath.Join(home, ".local/fennec/bin/fennec-server")
 	os.MkdirAll(filepath.Dir(binary), 0700)
 	os.WriteFile(binary, nil, 0700)
 	got := CommandFor(home, "seal-holder", []string{"claude", "--resume"})

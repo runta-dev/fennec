@@ -17,7 +17,7 @@ var (
 )
 
 // Local reads logs on this machine: the cloud computer side of
-// `fennec-terminal transcript`.
+// `fennec-server transcript`.
 func Local() *Reader {
 	return &Reader{local: true, Run: func(command string) ([]byte, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)

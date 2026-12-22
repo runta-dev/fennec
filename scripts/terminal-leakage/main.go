@@ -16,8 +16,8 @@
 //
 // Usage:
 //
-//	# Full local/cloud pipeline: builds fennec-terminal and the launcher test
-//	# binary from this checkout, then runs real fennec-terminal serve +
+//	# Full local/cloud pipeline: builds fennec-server and the launcher test
+//	# binary from this checkout, then runs real fennec-server serve +
 //	# herdr-core + claude and codex under four simulated terminal profiles.
 //	go run ./scripts/terminal-leakage -mode pipeline
 //
@@ -25,7 +25,7 @@
 //	go run ./scripts/terminal-leakage -mode macos -terminals terminal,ghostty,iterm2 -agents claude,codex
 //
 //	# Real macOS terminals with a freshly built test client and a tunnelled
-//	# cloud fennec-terminal serve (without touching /Applications/Fennec.app):
+//	# cloud fennec-server serve (without touching /Applications/Fennec.app):
 //	go run ./scripts/terminal-leakage -mode macos -terminals terminal,ghostty,iterm2 \
 //	    -agents claude,codex -client-bin /tmp/launcher.test -serve-cmd "nc 127.0.0.1 19211"
 package main
@@ -117,7 +117,7 @@ func main() {
 	terminals := flag.String("terminals", "terminal,ghostty,iterm2,wezterm", "comma-separated terminal profiles")
 	agents := flag.String("agents", "claude,codex", "comma-separated cloud agents")
 	settle := flag.Duration("settle", 5*time.Second, "time to let the agent TUI settle before detach")
-	serverBin := flag.String("server-bin", "", "prebuilt fennec-terminal (pipeline mode)")
+	serverBin := flag.String("server-bin", "", "prebuilt fennec-server (pipeline mode)")
 	clientBin := flag.String("client-bin", "", "prebuilt internal/launcher test binary")
 	serveCmd := flag.String("serve-cmd", "", "serve command for -client-bin (macos mode)")
 	inner := flag.String("inner", "", "internal: run the relay inside a terminal window, configured by this directory")
@@ -188,13 +188,13 @@ func splitList(s string) []string {
 	return out
 }
 
-// buildPipelineBinaries builds fennec-terminal and the launcher test binary
+// buildPipelineBinaries builds fennec-server and the launcher test binary
 // from the checkout this command runs in.
 func buildPipelineBinaries(dir string) (server, client string, err error) {
-	server, client = filepath.Join(dir, "fennec-terminal"), filepath.Join(dir, "launcher.test")
-	fmt.Println("[build] building fennec-terminal & launcher.test ...")
+	server, client = filepath.Join(dir, "fennec-server"), filepath.Join(dir, "launcher.test")
+	fmt.Println("[build] building fennec-server & launcher.test ...")
 	for _, args := range [][]string{
-		{"build", "-o", server, "./cmd/fennec-terminal"},
+		{"build", "-o", server, "./cmd/fennec-server"},
 		{"test", "-c", "-o", client, "./internal/launcher"},
 	} {
 		cmd := exec.Command("go", args...)

@@ -997,7 +997,7 @@ parent and deadline:
 
 ```sh
 go build -o /tmp/fennec-tui-probe ./cmd/profile-tui-load
-go build -o /tmp/fennec-tui-terminal ./cmd/fennec-terminal
+go build -o /tmp/fennec-tui-terminal ./cmd/fennec-server
 systemd-run --unit=fennec-tui-acceptance --property=RuntimeMaxSec=33m \
   --property=Nice=-5 \
   --property=StandardOutput=append:/tmp/fennec-tui-result.json \

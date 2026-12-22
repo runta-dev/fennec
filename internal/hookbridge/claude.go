@@ -151,7 +151,7 @@ func PrepareClaude(arguments []string, session string, resolve Resolver) ([]stri
 						if err := binding.Validate(); err != nil {
 							return nil, nil, nil, err
 						}
-						handler["command"], _ = json.Marshal(`"$HOME/.local/fennec/bin/fennec-terminal" hook ` + session + " " + binding.ID)
+						handler["command"], _ = json.Marshal(`"$HOME/.local/fennec/bin/fennec-server" hook ` + session + " " + binding.ID)
 						handler["timeout"], _ = json.Marshal(int(binding.Wait().Seconds()) + 1)
 						if !seen[binding.ID] {
 							bindings = append(bindings, *binding)

@@ -3,7 +3,7 @@
 //
 // It runs the same way in two places. The phone runs each step as a command
 // over SSH (mobile/transcript.go). The cloud computer runs all of it in one
-// `fennec-terminal transcript` process, so the phone pays one round trip and
+// `fennec-server transcript` process, so the phone pays one round trip and
 // receives parsed items instead of raw log lines (THI-201): an assistant line
 // carries thinking, signatures and whole tool inputs, and the first read of a
 // Claude log sent 0.6–4.8 MB for 30–140 KB of items.
@@ -20,7 +20,7 @@
 //     ({"sessionDir","workDir"}); the latest one for the agent's cwd is its
 //     session, logged to <sessionDir>/agents/main/wire.jsonl.
 //   - Antigravity CLI lists conversations with their folder in
-//     ~/.gemini/antigravity-cli/conversation_summaries.db; `fennec-terminal
+//     ~/.gemini/antigravity-cli/conversation_summaries.db; `fennec-server
 //     agy-transcript <cwd>` prints the newest one's transcript_full.jsonl.
 //   - Cursor CLI appends to <CURSOR_DATA_DIR or ~/.cursor>/projects/<cwd,
 //     other characters as ->/agent-transcripts/<chat>/<chat>.jsonl; the
@@ -42,6 +42,7 @@ import (
 	"time"
 
 	"fennec/internal/preview"
+	"fennec/internal/toolpath"
 	"fennec/internal/transcript"
 )
 
@@ -156,7 +157,7 @@ func (r *Reader) path(address, sessionID string) (string, error) {
 	}
 	if terminal.Labels["fennec.agent"] == "agy" {
 		p := strconv.Itoa(pids[len(pids)-1])
-		fmt.Fprintf(&script, `c=$(readlink /proc/%s/cwd 2>/dev/null); out=$("$HOME/.local/fennec/bin/fennec-terminal" agy-transcript "$c" 2>/dev/null); [ -n "$out" ] || out=$("$HOME/.local/fennec/bin/fennec-terminal" agy-transcript %s 2>/dev/null); printf '%%s\n' "$out" | sed -n 's|^/|agy /|p'; `, p, ShellQuote(terminal.Cwd))
+		fmt.Fprintf(&script, `c=$(readlink /proc/%s/cwd 2>/dev/null); out=$(`+toolpath.RemoteServer+` agy-transcript "$c" 2>/dev/null); [ -n "$out" ] || out=$(`+toolpath.RemoteServer+` agy-transcript %s 2>/dev/null); printf '%%s\n' "$out" | sed -n 's|^/|agy /|p'; `, p, ShellQuote(terminal.Cwd))
 	}
 	if terminal.Labels["fennec.agent"] == "cursor" {
 		// Cursor CLI's data folder is CURSOR_DATA_DIR (set on a process of

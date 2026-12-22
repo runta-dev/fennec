@@ -37,7 +37,7 @@ import (
 var role = flag.String("role", "client", "client, server, echo, burn, flood")
 var duration = flag.Duration("duration", 30*time.Minute, "loaded measurement duration")
 var workers = flag.Int("workers", 2, "CPU workers; use the cloud CPU count")
-var terminal = flag.String("terminal", "", "candidate cloud fennec-terminal for workload-exec")
+var terminal = flag.String("terminal", "", "candidate cloud fennec-server for workload-exec")
 var remote = flag.String("remote", "", "already staged Linux probe path; use the Mac's paired cloud SSH identity")
 var budget = flag.Duration("max-added-p95", 50*time.Millisecond, "busy minus idle echo P95 gate")
 

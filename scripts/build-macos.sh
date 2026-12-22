@@ -64,9 +64,9 @@ cp "$helper" "$app/Contents/MacOS/fennec-credentials"
 swiftc -target "$swift_target" native/macos/ClipboardHelper.swift -o "$app/Contents/MacOS/fennec-clipboard" -framework AppKit
 sign_artifact "$app/Contents/MacOS/fennec-clipboard"
 mkdir -p "$app/Contents/Resources"
-go run ./cmd/fennec-terminal protocol-version > "$app/Contents/Resources/terminal-protocol-version"
+go run ./cmd/fennec-server protocol-version > "$app/Contents/Resources/terminal-protocol-version"
 for remote_arch in amd64 arm64; do
-  CGO_ENABLED=0 GOOS=linux GOARCH="$remote_arch" go build -buildvcs=false -trimpath -ldflags="-s -w -X fennec/internal/updater.BuildVersion=$app_version" -o "$app/Contents/Resources/fennec-terminal-linux-$remote_arch" ./cmd/fennec-terminal
+  CGO_ENABLED=0 GOOS=linux GOARCH="$remote_arch" go build -buildvcs=false -trimpath -ldflags="-s -w -X fennec/internal/updater.BuildVersion=$app_version" -o "$app/Contents/Resources/fennec-server-linux-$remote_arch" ./cmd/fennec-server
 done
 if [ -n "${FENNEC_DAEMON_BINARY:-}" ]; then
   test -f "$FENNEC_DAEMON_BINARY"

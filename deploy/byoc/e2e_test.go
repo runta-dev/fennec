@@ -205,7 +205,7 @@ func buildFennec(t *testing.T, root string) {
 	}
 	builds := [][]string{{"bin/fen", ".", "", ""}}
 	for _, arch := range []string{"amd64", "arm64"} {
-		builds = append(builds, []string{"Resources/fennec-terminal-linux-" + arch, "./cmd/fennec-terminal", "linux", arch})
+		builds = append(builds, []string{"Resources/fennec-server-linux-" + arch, "./cmd/fennec-server", "linux", arch})
 	}
 	for _, b := range builds {
 		command := exec.Command("go", "build", "-trimpath", "-ldflags=-s -w", "-o", filepath.Join(root, b[0]), b[1])
@@ -224,7 +224,7 @@ func buildFennec(t *testing.T, root string) {
 // extra environment. By default both, and the terminal service, are built from
 // this source. With FENNEC_BYOC_E2E_APP (a built Fennec.app) the daemon is the
 // app's own fen, preparing the computer with the app's bundled
-// Resources/fennec-terminal-linux-*. The app is copied to a temporary
+// Resources/fennec-server-linux-*. The app is copied to a temporary
 // directory, where fen does not consider itself installed: the foreground
 // daemon then starts no Trash watcher. The CLI client stays the source build:
 // an installed-looking client would register the per-user launchd daemon job
@@ -250,7 +250,7 @@ func e2eBinaries(t *testing.T, root string) (string, string, []string) {
 		t.Fatalf("the app under test is not validly signed: %v\n%s", err, output)
 	}
 	for _, arch := range []string{"amd64", "arm64"} {
-		if _, err := os.Stat(filepath.Join(copied, "Contents/Resources/fennec-terminal-linux-"+arch)); err != nil {
+		if _, err := os.Stat(filepath.Join(copied, "Contents/Resources/fennec-server-linux-"+arch)); err != nil {
 			t.Fatalf("the app does not bundle the %s terminal service: %v", arch, err)
 		}
 	}
@@ -382,8 +382,8 @@ func TestEndToEnd(t *testing.T) {
 	// The terminal service on the computer is the one shipped next to the
 	// daemon under test (content-addressed by its SHA-256).
 	arch := map[string]string{"x86_64": "amd64", "aarch64": "arm64"}[docker(t, "exec", c.name, "uname", "-m")]
-	shipped := fileDigest(filepath.Join(filepath.Dir(h.daemonBinary), "..", "Resources", "fennec-terminal-linux-"+arch))
-	installed := docker(t, "exec", "-u", "fennec", c.name, "sh", "-c", `basename "$(dirname "$(readlink "$HOME/.local/fennec/bin/fennec-terminal")")"`)
+	shipped := fileDigest(filepath.Join(filepath.Dir(h.daemonBinary), "..", "Resources", "fennec-server-linux-"+arch))
+	installed := docker(t, "exec", "-u", "fennec", c.name, "sh", "-c", `basename "$(dirname "$(readlink "$HOME/.local/fennec/bin/fennec-server")")"`)
 	if installed != shipped {
 		t.Fatalf("the computer runs terminal service %s, the daemon ships %s", installed, shipped)
 	}

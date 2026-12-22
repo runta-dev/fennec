@@ -88,7 +88,7 @@ func run() error {
 		return err
 	}
 	session.Stdin = bytes.NewReader(payload)
-	raw, err := session.Output(`"$HOME/.local/fennec/bin/fennec-terminal" launch`)
+	raw, err := session.Output(`"$HOME/.local/fennec/bin/fennec-server" launch`)
 	session.Close()
 	if err != nil {
 		return err

@@ -4,7 +4,7 @@
 
 Run `bash scripts/mac-relay-daily.sh` from the cloud checkout. Dependencies are
 Bash, GNU date/coreutils (including timeout), gzip, jq, configured noninteractive SSH,
-and the existing installed `fennec-terminal mac-relay-report`. No build is needed.
+and the existing installed `fennec-server mac-relay-report`. No build is needed.
 The default SSH alias is the authorized real MacBook `Shiqis-MacBook-Pro.local`;
 the device ID is checked remotely before collecting daily daemon logs. The script
 reads three calendar days (including pre-window context), exports all retained
@@ -67,10 +67,10 @@ eight parked bridges do not multiply an episode. An unfinished episode remains
 open. The report separately exposes command-path failures, because probes can
 miss short interruptions between samples.
 
-The installed Mac `fen` and cloud `fennec-terminal` expose a read-only command:
+The installed Mac `fen` and cloud `fennec-server` expose a read-only command:
 
 ```sh
-fennec-terminal mac-relay-report \
+fennec-server mac-relay-report \
   --device 5d4282fd9e41e0dc1f42f5ee126e6eb7 \
   --mac-log '/path/to/mac-logs/fennec-*.log' \
   --cloud-log "$HOME/.local/fennec/relay-5d4282fd9e41e0dc1f42f5ee126e6eb7/log" \

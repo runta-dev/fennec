@@ -50,7 +50,7 @@ func TestCloudLaunchDelegatesStructuredContextToGo(t *testing.T) {
 	if err := os.MkdirAll(bin, 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(bin, "fennec-terminal"), []byte("#!/bin/sh\n[ \"$1\" = launch ] || exit 1\ncat\n"), 0700); err != nil {
+	if err := os.WriteFile(filepath.Join(bin, "fennec-server"), []byte("#!/bin/sh\n[ \"$1\" = launch ] || exit 1\ncat\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	args := []string{"literal $(touch should-not-exist)", "a'b", "line\nbreak"}

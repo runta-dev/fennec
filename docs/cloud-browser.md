@@ -46,10 +46,10 @@ an actual WebView capture, not a composited full-window screenshot.
 ## Persistent Profile, Shared CDP Browser, and Keep-Alive (FEN-647)
 
 - **Fixed persistent profile:** `fen computer` stores Chromium's user-data-dir at `<browser-home>/.fennec-computer/profile` (`/var/lib/fennec-browser/.fennec-computer/profile` on machines initialized by `deploy/computer/setup.sh`, or `/home/runta/.fennec-computer/profile` on fresh managed VMs). `FENNEC_COMPUTER_PROFILE` overrides this path for isolated tests. Per-process runtime files (`Xauthority`, `vnc.sock`) live in a separate temporary `runtime-*` directory that is cleaned up on exit without touching the profile.
-- **Disk-sweep safety:** `/root/.local/bin/cloud-disk-sweep` only cleans rebuildable Cargo/Go caches, old `fennec-terminal` binaries, stale `/tmp` entries, apt caches, journals, and dangling Docker images; it never touches `/var/lib/fennec-browser/.fennec-computer/profile` or `~/.fen`.
-- **No SingletonLock conflicts:** `fennec-terminal computer serve` maintains one shared resident Chromium instance on the fixed profile. Additional `fen computer start` calls open and activate new tabs in that browser via CDP instead of spawning competing Chrome processes. `fen computer done` closes only that session's tab (keeping an `about:blank` tab if it was the last tab) so cookies stay warm and flush cleanly on shutdown (`Browser.close` via CDP before `SIGTERM`). After a crash or reboot, stale `SingletonLock`/`SingletonSocket`/`SingletonCookie`/`DevToolsActivePort` files belonging to dead PIDs are cleaned before launch.
-- **CDP endpoint for agents and Monitors:** `fennec-terminal computer cdp` ensures the shared resident browser is running and prints its loopback DevTools endpoint JSON (`profile`, `http_url`, `ws_url`, `port`, `running`).
-- **Login keep-alive script:** `scripts/browser-keepalive.mjs` connects to `fennec-terminal computer cdp`, opens a background tab (never stealing focus from an interactive login screen), visits the service's lightweight check URL to refresh sliding cookies, closes the temporary tab, and emits a Monitor `fire` JSON line (deduplicated per service per day) only when the session is logged out. It never exports or logs cookies, tokens, headers, or response bodies.
+- **Disk-sweep safety:** `/root/.local/bin/cloud-disk-sweep` only cleans rebuildable Cargo/Go caches, old `fennec-server` binaries, stale `/tmp` entries, apt caches, journals, and dangling Docker images; it never touches `/var/lib/fennec-browser/.fennec-computer/profile` or `~/.fen`.
+- **No SingletonLock conflicts:** `fennec-server computer serve` maintains one shared resident Chromium instance on the fixed profile. Additional `fen computer start` calls open and activate new tabs in that browser via CDP instead of spawning competing Chrome processes. `fen computer done` closes only that session's tab (keeping an `about:blank` tab if it was the last tab) so cookies stay warm and flush cleanly on shutdown (`Browser.close` via CDP before `SIGTERM`). After a crash or reboot, stale `SingletonLock`/`SingletonSocket`/`SingletonCookie`/`DevToolsActivePort` files belonging to dead PIDs are cleaned before launch.
+- **CDP endpoint for agents and Monitors:** `fennec-server computer cdp` ensures the shared resident browser is running and prints its loopback DevTools endpoint JSON (`profile`, `http_url`, `ws_url`, `port`, `running`).
+- **Login keep-alive script:** `scripts/browser-keepalive.mjs` connects to `fennec-server computer cdp`, opens a background tab (never stealing focus from an interactive login screen), visits the service's lightweight check URL to refresh sliding cookies, closes the temporary tab, and emits a Monitor `fire` JSON line (deduplicated per service per day) only when the session is logged out. It never exports or logs cookies, tokens, headers, or response bodies.
   - Built-in services: `google` (every `6h`), `stripe` (every `4h`), `metronome` (every `4h`), `discord` (every `12h`; skip if `discord-web-dm` is active), `github` (every `12h`).
   - Add a new service to `~/.fen/computer/keepalive-services.json`:
     `node scripts/browser-keepalive.mjs --add <id> --name "<Name>" --check-url "<URL>" --login-url "<URL>" --logged-out "<pattern>" --every "4h"`
@@ -252,7 +252,7 @@ Without running `setup.sh`, that fresh Ubuntu 24.04 cloud-computer base
 contained `Xtigervnc`, `vncserver`, `xauth`, `google-chrome`, `certutil` and
 the unprivileged `runta` user. `openbox` and the dedicated `fennec-browser`
 user were absent; the existing `runta` fallback worked. The report records
-`fennec-terminal computer start starter https://example.com` opening browser
+`fennec-server computer start starter https://example.com` opening browser
 session `5cc7749281e926a858d7de4904b84333` and loading that URL. After
 `computer done`, the Desktop message collapsed to the completed state.
 FEN-597 switched back to the primary machine, deleted QA-597, and verified
@@ -396,7 +396,7 @@ fen computer done ID
 ```
 
 The cloud terminal binary also accepts these commands as
-`fennec-terminal computer ...`. Start posts a normal agent message containing
+`fennec-server computer ...`. Start posts a normal agent message containing
 the browser attachment and returns its ID. Status includes current page URLs
 and the private profile path. After independently checking the desired page
 or application state, the agent calls `done`. The browser processes stop and
@@ -410,21 +410,21 @@ Agents can drive the same shared persistent browser and Xtigervnc desktop
 without stealing the human's active VNC tab or losing logged-in cookies:
 
 ```sh
-fennec-terminal computer tabs
-fennec-terminal computer open [--background|--foreground] [--idle-ms 150] URL
-fennec-terminal computer nav [--tab ID] [--idle-ms 150] [--selector SEL] URL
-fennec-terminal computer wait [--tab ID] [--selector SEL] [--text STR] [--url SUBSTR]
-fennec-terminal computer snapshot [--tab ID]            # compact interactive DOM with @e1 refs
-fennec-terminal computer click [--tab ID] SEL_OR_REF    # auto-wait, scroll, background-safe
-fennec-terminal computer fill [--tab ID] SEL_OR_REF VAL # React/Vue-compatible value + events
-fennec-terminal computer select [--tab ID] SEL_OR_REF VAL
-fennec-terminal computer press [--tab ID] KEY
-fennec-terminal computer eval [--tab ID] EXPR
-fennec-terminal computer screenshot [--tab ID] [--format jpeg|webp|png] [--quality 75] [--out PATH]
-fennec-terminal computer upload [--tab ID] SEL_OR_REF FILE...   # auto-stages across user boundary
-fennec-terminal computer download [--tab ID] [--out PATH] SEL_OR_REF
-fennec-terminal computer close-tab TARGET_ID
-fennec-terminal computer desktop screenshot|click|key|type ...  # pure-Go RFB over vnc.sock
+fennec-server computer tabs
+fennec-server computer open [--background|--foreground] [--idle-ms 150] URL
+fennec-server computer nav [--tab ID] [--idle-ms 150] [--selector SEL] URL
+fennec-server computer wait [--tab ID] [--selector SEL] [--text STR] [--url SUBSTR]
+fennec-server computer snapshot [--tab ID]            # compact interactive DOM with @e1 refs
+fennec-server computer click [--tab ID] SEL_OR_REF    # auto-wait, scroll, background-safe
+fennec-server computer fill [--tab ID] SEL_OR_REF VAL # React/Vue-compatible value + events
+fennec-server computer select [--tab ID] SEL_OR_REF VAL
+fennec-server computer press [--tab ID] KEY
+fennec-server computer eval [--tab ID] EXPR
+fennec-server computer screenshot [--tab ID] [--format jpeg|webp|png] [--quality 75] [--out PATH]
+fennec-server computer upload [--tab ID] SEL_OR_REF FILE...   # auto-stages across user boundary
+fennec-server computer download [--tab ID] [--out PATH] SEL_OR_REF
+fennec-server computer close-tab TARGET_ID
+fennec-server computer desktop screenshot|click|key|type ...  # pure-Go RFB over vnc.sock
 ```
 
 Key reliability and performance fixes from the FEN-712 cloud-local audit
@@ -457,7 +457,7 @@ profile, local HTTP test app, no WAN):
 
 ```sh
 FENNEC_COMPUTER_LIVE=1 go test -race -v ./internal/computer
-go test ./internal/board ./internal/terminalstream ./cmd/fennec-terminal
+go test ./internal/board ./internal/terminalstream ./cmd/fennec-server
 make check
 node --test internal/computer/web/client.test.cjs
 ```
@@ -475,7 +475,7 @@ Start the temporary synthetic login site and real board project on the cloud:
 
 ```sh
 go run ./scripts/computer-acceptance --output /tmp/computer-acceptance \
-  --terminal "$HOME/.local/fennec/bin/fennec-terminal"
+  --terminal "$HOME/.local/fennec/bin/fennec-server"
 ```
 
 Keep it running during acceptance. `session.json` contains the project and

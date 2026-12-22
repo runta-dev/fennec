@@ -26,7 +26,7 @@ import (
 const session = "quiet-meadow"
 
 // The shell-quoting test runs the real command line through sh, re-executing
-// this test binary as `fennec-terminal`.
+// this test binary as `fennec-server`.
 func TestMain(m *testing.M) {
 	if os.Getenv("SESSIONDOWNLOAD_HELPER") == "1" {
 		home, _ := os.UserHomeDir()
@@ -67,7 +67,7 @@ func (f *fixture) write(rel string, data []byte) string {
 	return path
 }
 
-var commandLine = regexp.MustCompile(`^"\$HOME/\.local/fennec/bin/fennec-terminal" session-download --session '([^']*)' --max-bytes (\d+) -- '(.*)'$`)
+var commandLine = regexp.MustCompile(`^"\$HOME/\.local/fennec/bin/fennec-server" session-download --session '([^']*)' --max-bytes (\d+) -- '(.*)'$`)
 
 // runner serves requests in-process, through the same command-line the client
 // builds. transform may rewrite the whole stdout stream (fault injection).
@@ -521,7 +521,7 @@ func TestShellQuotingThroughTheRealCommandLine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	entry := filepath.Join(f.home, ".local/fennec/bin/fennec-terminal")
+	entry := filepath.Join(f.home, ".local/fennec/bin/fennec-server")
 	os.MkdirAll(filepath.Dir(entry), 0o700)
 	os.WriteFile(entry, []byte("#!/bin/sh\nexec "+strconv.Quote(binary)+" \"$@\"\n"), 0o700)
 	name := "it's a $(touch pwned) `x` \"q\" & name.mbox"

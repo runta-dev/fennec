@@ -23,7 +23,7 @@ func TestMacRelayCommandChild(t *testing.T) {
 	if os.Getenv("FENNEC_RELAY_COMMAND_CHILD") != "1" {
 		return
 	}
-	os.Args = []string{"fennec-terminal", "mac-relay", "aabbccdd", "1"}
+	os.Args = []string{"fennec-server", "mac-relay", "aabbccdd", "1"}
 	code, err := run()
 	if err != nil {
 		os.Exit(99)

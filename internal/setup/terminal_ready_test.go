@@ -14,12 +14,12 @@ func TestInstalledTerminalStartsExactPrewarmedBinary(t *testing.T) {
 	home, artifacts := t.TempDir(), t.TempDir()
 	data := []byte("#!/bin/sh\nprintf 'ready:%s' \"$*\"\n")
 	for _, arch := range []string{"amd64", "arm64"} {
-		if err := os.WriteFile(filepath.Join(artifacts, "fennec-terminal-linux-"+arch), data, 0700); err != nil {
+		if err := os.WriteFile(filepath.Join(artifacts, "fennec-server-linux-"+arch), data, 0700); err != nil {
 			t.Fatal(err)
 		}
 	}
 	digest := fmt.Sprintf("%x", sha256.Sum256(data))
-	binary := filepath.Join(home, ".local/fennec/terminal", digest, "fennec-terminal")
+	binary := filepath.Join(home, ".local/fennec/terminal", digest, "fennec-server")
 	if err := os.MkdirAll(filepath.Dir(binary), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -70,16 +70,19 @@ func TestInstalledTerminalStartsExactPrewarmedBinary(t *testing.T) {
 // resolves to, so the link must name the new binary before serve starts.
 func TestInstalledTerminalSwitchesLinkBeforeServe(t *testing.T) {
 	home, artifacts := t.TempDir(), t.TempDir()
-	data := []byte("#!/bin/sh\nprintf 'link:%s' \"$(readlink \"$HOME/.local/fennec/bin/fennec-terminal\")\"\n")
+	data := []byte(`#!/bin/sh
+[ "$HOME/.local/fennec/bin/fennec-terminal" -ef "$0" ] || exit 1
+printf 'link:%s' "$(readlink "$HOME/.local/fennec/bin/fennec-server")"
+`)
 	for _, arch := range []string{"amd64", "arm64"} {
-		if err := os.WriteFile(filepath.Join(artifacts, "fennec-terminal-linux-"+arch), data, 0700); err != nil {
+		if err := os.WriteFile(filepath.Join(artifacts, "fennec-server-linux-"+arch), data, 0700); err != nil {
 			t.Fatal(err)
 		}
 	}
 	digest := fmt.Sprintf("%x", sha256.Sum256(data))
-	binary := filepath.Join(home, ".local/fennec/terminal", digest, "fennec-terminal")
-	previous := filepath.Join(home, ".local/fennec/terminal/previous/fennec-terminal")
-	link := filepath.Join(home, ".local/fennec/bin/fennec-terminal")
+	binary := filepath.Join(home, ".local/fennec/terminal", digest, "fennec-server")
+	previous := filepath.Join(home, ".local/fennec/terminal/previous/fennec-server")
+	link := filepath.Join(home, ".local/fennec/bin/fennec-server")
 	core := filepath.Join(home, ".local/bin/herdr-core")
 	for _, dir := range []string{filepath.Dir(binary), filepath.Dir(previous), filepath.Dir(link), filepath.Dir(core)} {
 		if err := os.MkdirAll(dir, 0700); err != nil {

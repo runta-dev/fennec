@@ -409,7 +409,7 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 	}
 	json.NewEncoder(output).Encode(map[string]string{"type": "connector_ready", "runtime_id": runtime.ID})
 	// Fast ~5s onboarding critical path: verify guest capacity, start Herdr session
-	// daemon, and upload static Go fennec-terminal concurrently. Node.js and the
+	// daemon, and upload static Go fennec-server concurrently. Node.js and the
 	// primary onboarding agent CLIs (Codex, Claude Code) start warming in the
 	// background here without blocking session readiness.
 	var preinstall *earlyPreinstall
@@ -499,7 +499,7 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 	}
 	if retained && retain[0].Terminal != nil && resident == nil {
 		start, cancel := context.WithTimeout(ctx, 5*time.Second)
-		err := startResident(start, fmt.Sprintf(`"$HOME/.local/fennec/bin/fennec-terminal" serve --protocol=%d`, terminalstream.ProtocolVersion))
+		err := startResident(start, fmt.Sprintf(`"$HOME/.local/fennec/bin/fennec-server" serve --protocol=%d`, terminalstream.ProtocolVersion))
 		cancel()
 		if err != nil {
 			return failStep("start_resident", runtime.ID, "session service startup failed", connection, err)
@@ -1010,11 +1010,11 @@ func runShellCheckWithRetry(
 // fen CLI (install.sh puts fen in <prefix>/bin) <prefix>/share/fennec (FEN-540).
 func artifactsDir(executable string) string {
 	bundle := filepath.Join(filepath.Dir(executable), "..", "Resources")
-	if _, err := os.Stat(filepath.Join(bundle, "fennec-terminal-linux-amd64")); err == nil {
+	if _, err := os.Stat(filepath.Join(bundle, "fennec-server-linux-amd64")); err == nil {
 		return bundle
 	}
 	standalone := filepath.Join(filepath.Dir(executable), "..", "share", "fennec")
-	if _, err := os.Stat(filepath.Join(standalone, "fennec-terminal-linux-amd64")); err == nil {
+	if _, err := os.Stat(filepath.Join(standalone, "fennec-server-linux-amd64")); err == nil {
 		return standalone
 	}
 	return bundle

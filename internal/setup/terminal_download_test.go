@@ -17,7 +17,7 @@ func TestTerminalDownloadVersion(t *testing.T) {
 	for _, version := range []string{"0.5.38", "0.5.38-nightly.20261203.123456abcdef"} {
 		for _, arch := range []string{"amd64", "arm64"} {
 			command := terminalDownloadCommand(version, arch)
-			if !strings.Contains(command, "/v"+version+"/fennec-terminal-linux-"+arch+".gz") || !strings.Contains(command, "--max-time 30") {
+			if !strings.Contains(command, "/v"+version+"/fennec-server-linux-"+arch+".gz") || !strings.Contains(command, "--max-time 30") {
 				t.Fatal(command)
 			}
 		}
@@ -48,7 +48,7 @@ func TestTerminalDownloadAndFallback(t *testing.T) {
 			artifacts, mock := t.TempDir(), t.TempDir()
 			data := append([]byte("\x7fELF"), bytes.Repeat([]byte("matching client artifact"), 100)...)
 			for _, arch := range []string{"amd64", "arm64"} {
-				if err := os.WriteFile(filepath.Join(artifacts, "fennec-terminal-linux-"+arch), data, 0600); err != nil {
+				if err := os.WriteFile(filepath.Join(artifacts, "fennec-server-linux-"+arch), data, 0600); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -102,7 +102,7 @@ done
 			if (cloud.uploaded() == 0) != downloaded {
 				t.Fatalf("uploaded %d bytes, downloaded=%t", cloud.uploaded(), downloaded)
 			}
-			matches, _ := filepath.Glob(filepath.Join(cloud.home, ".local/fennec/terminal/*/fennec-terminal"))
+			matches, _ := filepath.Glob(filepath.Join(cloud.home, ".local/fennec/terminal/*/fennec-server"))
 			if len(matches) != 1 {
 				t.Fatalf("installed artifacts: %v", matches)
 			}
@@ -110,10 +110,16 @@ done
 			if !bytes.Equal(installed, data) {
 				t.Fatal("unverified binary activated")
 			}
-			_, linkErr := os.Lstat(filepath.Join(cloud.home, ".local/fennec/bin/fennec-terminal"))
-			if (linkErr == nil) != activate {
-				t.Fatalf("activation=%t, link error=%v", activate, linkErr)
+			checkLinks := func() {
+				t.Helper()
+				for _, name := range []string{"fennec-server", "fennec-terminal"} {
+					target, err := os.Readlink(filepath.Join(cloud.home, ".local/fennec/bin", name))
+					if activate && (err != nil || target != matches[0]) || !activate && !os.IsNotExist(err) {
+						t.Fatalf("%s activation=%t, target=%q, error=%v", name, activate, target, err)
+					}
+				}
 			}
+			checkLinks()
 			leftovers, _ := filepath.Glob(filepath.Join(filepath.Dir(matches[0]), ".upload-*"))
 			if len(leftovers) != 0 {
 				t.Fatalf("staging files remain: %v", leftovers)
@@ -125,14 +131,18 @@ done
 				}
 				return
 			}
-			if !strings.Contains(string(args), "https://runfennec.com/download/fennec/v"+releaseVersion+"/fennec-terminal-linux-") {
+			if !strings.Contains(string(args), "https://runfennec.com/download/fennec/v"+releaseVersion+"/fennec-server-linux-") {
 				t.Fatalf("wrong download: %s", args)
 			}
 			if scenario == "download" {
 				os.Remove(filepath.Join(mock, "args"))
+				if err := os.Remove(filepath.Join(cloud.home, ".local/fennec/bin/fennec-terminal")); err != nil {
+					t.Fatal(err)
+				}
 				if err := InstallTerminalBinary(context.Background(), cloud.client, artifacts); err != nil {
 					t.Fatal(err)
 				}
+				checkLinks()
 				if _, err := os.Stat(filepath.Join(mock, "args")); !os.IsNotExist(err) || cloud.uploaded() != 0 {
 					t.Fatal("verified cache hit must not download or upload")
 				}

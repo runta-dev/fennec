@@ -253,7 +253,7 @@ acceptance through the installed Mac client and shared resident connection.
 
 ```sh
 FENNEC_LIVE_IMAGE_PASTE=1 go test -run TestLiveCodexImagePaste -v ./internal/terminalstream
-go build -o /tmp/fennec-image-adapter ./cmd/fennec-terminal
+go build -o /tmp/fennec-image-adapter ./cmd/fennec-server
 FENNEC_LIVE_IMAGE_PASTE=1 FENNEC_LIVE_CLIPBOARD_ADAPTER=/tmp/fennec-image-adapter go test -run TestLiveKimiImagePaste -v ./internal/terminalstream
 ```
 

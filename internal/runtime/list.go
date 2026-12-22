@@ -1,4 +1,6 @@
 package runtime
 
+import "fennec/internal/toolpath"
+
 // Compatibility entrypoint; the daemon uses LocalRuntime.List on its resident channel.
-const ListScript = "exec \"$HOME/.local/fennec/bin/fennec-terminal\" list\n"
+const ListScript = "exec " + toolpath.RemoteServer + " list\n"

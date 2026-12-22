@@ -153,7 +153,10 @@ func TestStandaloneUninstallFilesAndPurge(t *testing.T) {
 	home, _ := filepath.EvalSymlinks(t.TempDir())
 	fen := filepath.Join(home, ".local/bin/fen")
 	share := filepath.Join(home, ".local/share/fennec")
-	helpers := []string{filepath.Join(share, "fennec-terminal-linux-amd64"), filepath.Join(share, "fennec-terminal-linux-arm64")}
+	helpers := []string{
+		filepath.Join(share, "fennec-server-linux-amd64"), filepath.Join(share, "fennec-server-linux-arm64"),
+		filepath.Join(share, "fennec-terminal-linux-amd64"), filepath.Join(share, "fennec-terminal-linux-arm64"),
+	}
 	config := filepath.Join(home, ".config/fennec/settings.json")
 	for _, p := range append([]string{fen, config}, helpers...) {
 		os.MkdirAll(filepath.Dir(p), 0700)

@@ -46,10 +46,10 @@ func cloudLaunchScript(id, agent, localDirectory, device string, arguments []str
 		return "", err
 	}
 	if attach {
-		return "exec \"$HOME/.local/fennec/bin/fennec-terminal\" start " + base64.StdEncoding.EncodeToString(payload) + "\n", nil
+		return "exec " + toolpath.RemoteServer + " start " + base64.StdEncoding.EncodeToString(payload) + "\n", nil
 	}
 	quoted := "'" + strings.ReplaceAll(string(payload), "'", "'\"'\"'") + "'"
-	return "printf '%s' " + quoted + " | \"$HOME/.local/fennec/bin/fennec-terminal\" launch\n", nil
+	return "printf '%s' " + quoted + " | " + toolpath.RemoteServer + " launch\n", nil
 }
 
 func launchScript(id, agent, cwd string, arguments []string, version string, attach bool) (string, error) {

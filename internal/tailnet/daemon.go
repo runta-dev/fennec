@@ -202,9 +202,9 @@ func responding(ctx context.Context, p paths) bool {
 
 // StartLogin begins signing the cloud computer in. Installing Tailscale and
 // waiting for the browser can take minutes, so a detached worker
-// (`fennec-terminal tailnet up`, see RunUp) does it; the Mac polls Status.
+// (`fennec-server tailnet up`, see RunUp) does it; the Mac polls Status.
 func StartLogin(ctx context.Context, home string) (Status, error) {
-	return StartLoginCommand(ctx, home, filepath.Join(home, ".local/fennec/bin/fennec-terminal"), "tailnet", "up")
+	return StartLoginCommand(ctx, home, filepath.Join(home, ".local/fennec/bin/fennec-server"), "tailnet", "up")
 }
 
 // StartLoginCommand uses the embedding server executable for the scoped login worker.

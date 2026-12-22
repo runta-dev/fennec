@@ -26,7 +26,7 @@ func TestProjectUploadThroughResidentCommand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	entry := filepath.Join(home, ".local/fennec/bin/fennec-terminal")
+	entry := filepath.Join(home, ".local/fennec/bin/fennec-server")
 	if err = os.MkdirAll(filepath.Dir(entry), 0700); err != nil {
 		t.Fatal(err)
 	}

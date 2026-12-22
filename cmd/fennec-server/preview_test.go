@@ -23,9 +23,9 @@ func TestPreviewEntryPointChild(t *testing.T) {
 		return
 	}
 	if os.Getenv("FENNEC_PREVIEW_MODE") == "register" {
-		os.Args = []string{"fennec-terminal", "preview", "--session", "amber-cedar", "--title", "Report", "report.txt"}
+		os.Args = []string{"fennec-server", "preview", "--session", "amber-cedar", "--title", "Report", "report.txt"}
 	} else {
-		os.Args = []string{"fennec-terminal", "serve"}
+		os.Args = []string{"fennec-server", "serve"}
 	}
 	code, err := run()
 	if err != nil {

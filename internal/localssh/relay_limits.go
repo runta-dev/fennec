@@ -9,7 +9,7 @@ import (
 // relayExecLimit caps an ordinary relay command.
 const relayExecLimit = 10 * time.Minute
 
-// BuildExecLimit caps a build that `fennec-terminal build-exec` sends to
+// BuildExecLimit caps a build that `fennec-server build-exec` sends to
 // this Mac. Builds routinely run past relayExecLimit (FEN-1225); the cap only
 // stops a build that would otherwise never end. A caller that disconnects or
 // signals still has the build's process group killed at once.

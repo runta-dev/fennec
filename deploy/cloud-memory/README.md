@@ -2,7 +2,7 @@
 
 ## Build placement (FEN-763, FEN-771)
 
-`fennec-terminal build-exec [--platform linux|any|macos] [--submodules] [--wait 10m] -- command args...`
+`fennec-server build-exec [--platform linux|any|macos] [--submodules] [--wait 10m] -- command args...`
 runs one heavy build or test where there is room (`internal/placement`,
 `internal/builddispatch`).
 
@@ -51,7 +51,7 @@ runs one heavy build or test where there is room (`internal/placement`,
   `decisions.1.jsonl`): time, kind, session, destination, reason,
   platform, the cloud's and every worker's sample and state, workers tried,
   wait, whether it started, exit status and duration. Arguments and output are
-  never stored. `fennec-terminal placement-stats [--since 24h] [--json]`
+  never stored. `fennec-server placement-stats [--since 24h] [--json]`
   counts commands per computer with the average load each had when
   picked. Leases of running builds are in `placement/active/` (flock held
   while running); the Computers page lists the sessions using each worker. FEN-763's `build-dispatch.jsonl` is no longer written.
@@ -78,7 +78,7 @@ Never run swapoff while memory is under pressure.
 ## Compiles
 
 Agents share one machine, so their compiles are capped together (FEN-754).
-`fennec-terminal workload-exec`, which starts every agent and command
+`fennec-server workload-exec`, which starts every agent and command
 stream, sets `CARGO_BUILD_JOBS` and adds Go's `-p` to `GOFLAGS` unless they
 are already set (also in `go env -w`'s file). The session service moves
 compilers started under `/sys/fs/cgroup/fennec/workload` (cargo, rustc,

@@ -12,7 +12,7 @@ func TestArtifactsDirFindsBundleOrStandaloneLayout(t *testing.T) {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(dir, "fennec-terminal-linux-amd64"), []byte("x"), 0o755); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, "fennec-server-linux-amd64"), []byte("x"), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}

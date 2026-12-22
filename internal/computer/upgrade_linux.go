@@ -59,7 +59,7 @@ func serviceLogPath(home string) string {
 }
 
 func installedTerminalLink(home string) string {
-	return filepath.Join(home, ".local", "fennec", "bin", "fennec-terminal")
+	return filepath.Join(home, ".local", "fennec", "bin", "fennec-server")
 }
 
 func openServiceLog(home string) (*os.File, error) {

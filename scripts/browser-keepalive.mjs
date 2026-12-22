@@ -2,7 +2,7 @@
 // Lightweight browser login keep-alive checker for Fennec Routines (FEN-647).
 //
 // Connects to the shared resident cloud browser over loopback CDP
-// (`fennec-terminal computer cdp`), opens a background tab in the fixed
+// (`fennec-server computer cdp`), opens a background tab in the fixed
 // persistent profile, checks whether a service is still signed in (refreshing
 // sliding session cookies automatically), closes the temporary tab, and emits
 // a single Routine FIRE JSON line only when the session has expired.
@@ -239,12 +239,14 @@ async function resolveCDPEndpoint() {
     } catch {}
   }
   const bins = [];
-  if (process.env.FENNEC_TERMINAL_BIN) {
-    bins.push(process.env.FENNEC_TERMINAL_BIN);
+  const override = process.env.FENNEC_SERVER_BIN || process.env.FENNEC_TERMINAL_BIN;
+  if (override) {
+    bins.push(override);
   } else {
-    const installed = path.join(home, ".local", "fennec", "bin", "fennec-terminal");
-    if (fs.existsSync(installed)) bins.push(installed);
-    bins.push("fennec-terminal");
+    const dir = path.join(home, ".local", "fennec", "bin");
+    const installed = ["fennec-server", "fennec-terminal"].map(name => path.join(dir, name)).find(bin => fs.existsSync(bin));
+    if (installed) bins.push(installed);
+    bins.push("fennec-server", "fennec-terminal");
   }
   let lastErr = null;
   for (const bin of bins) {

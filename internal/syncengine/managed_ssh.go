@@ -158,7 +158,7 @@ func ManagedSSHCommand(args []string, runtimeID string) (string, error) {
 		if len(args)-index != 1 || args[index] != "sftp" {
 			return "", fmt.Errorf("unsupported managed SSH subsystem")
 		}
-		return `"$HOME/.local/fennec/bin/fennec-terminal" sftp-stdio`, nil
+		return `"$HOME/.local/fennec/bin/fennec-server" sftp-stdio`, nil
 	}
 	return strings.Join(args[index:], " "), nil
 }

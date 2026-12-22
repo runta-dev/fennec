@@ -3,7 +3,7 @@
 // lines per wheel step, a full coloured redraw, like the agents' own
 // transcript views) in a Herdr terminal, attaches through herdr-core attach
 // as Fennec does, injects a wheel gesture with a given cadence, and counts
-// the attachment's output (what fennec-terminal streams to the Mac).
+// the attachment's output (what fennec-server streams to the Mac).
 //
 //	profile-scroll [-steps 40] [-gap 16ms] [-rtt 250ms] [-merge 0,8ms,16ms,33ms]
 //

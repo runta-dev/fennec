@@ -84,7 +84,7 @@ func TestVendorLaunchRespectsMagpieSupport(t *testing.T) {
 				t.Fatalf("missing device for build dispatch: %v", command)
 			}
 			command = command[3:]
-			if id == "cursor" && (command[0] != filepath.Join(home, ".local/fennec/bin/fennec-terminal") || command[1] != "native-agent" || command[2] != id) {
+			if id == "cursor" && (command[0] != filepath.Join(home, ".local/fennec/bin/fennec-server") || command[1] != "native-agent" || command[2] != id) {
 				t.Fatal(command)
 			}
 			if id == "grok" && (len(command) < 5 || strings.Join(command[:5], " ") != "env GROK_DISABLE_AUTOUPDATER=1 env FENNEC_GATEWAY_DEPENDENCY=1 /bin/grok") {

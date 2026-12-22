@@ -56,7 +56,7 @@ both current components enables the complete session-specific check.
 
 ## Verification
 
-`go test -race ./internal/localssh ./cmd/fennec-terminal` includes:
+`go test -race ./internal/localssh ./cmd/fennec-server` includes:
 
 - A paced megabyte-scale transfer queued longer than the old watchdog's budget,
   without control redial or data loss.
@@ -125,7 +125,7 @@ against all future network outages. Silent blackholes, approval blocking and
 control-only recovery are additionally covered by the race-tested regressions.
 
 Linux and macOS race tests passed for `internal/localssh` and
-`cmd/fennec-terminal`; UI, source-language and localization checks passed.
+`cmd/fennec-server`; UI, source-language and localization checks passed.
 After installation the connector reported connected, takeover reported
 `broker_ready=true`, and the existing cloud sessions remained live.
 Raw transfer results and connection snapshots are retained in the task's

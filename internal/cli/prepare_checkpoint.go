@@ -44,7 +44,7 @@ func checkedServiceCommand(check, service string) string {
 }
 
 func checkpointTerminalCommandForMarker(fingerprint string, agents []string, marker string, magpie ...bool) string {
-	return checkedServiceCommand(checkpointHealthScriptForMarker(fingerprint, agents, marker, magpie...), fmt.Sprintf(`"$HOME/.local/fennec/bin/fennec-terminal" serve --protocol=%d`, terminalstream.ProtocolVersion))
+	return checkedServiceCommand(checkpointHealthScriptForMarker(fingerprint, agents, marker, magpie...), fmt.Sprintf(`"$HOME/.local/fennec/bin/fennec-server" serve --protocol=%d`, terminalstream.ProtocolVersion))
 }
 
 // Contains only digests and public preparation results, never credential contents.
@@ -94,7 +94,7 @@ func preparationFingerprints(home, token, runtimeID string, inputs any, artifact
 		fmt.Fprintf(h, "\x00%s:%x", name, sha256.Sum256(preparationCredentialContent(name, data)))
 	}
 	configuration = hex.EncodeToString(h.Sum(nil))
-	for _, name := range []string{"fennec-terminal-linux-amd64", "fennec-terminal-linux-arm64"} {
+	for _, name := range []string{"fennec-server-linux-amd64", "fennec-server-linux-arm64"} {
 		file, err := os.Open(filepath.Join(artifacts, name))
 		if err != nil {
 			return "", "", err

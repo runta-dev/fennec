@@ -68,7 +68,7 @@ func TestUninstallCommandStandaloneDefaultAndPurge(t *testing.T) {
 	t.Setenv("HOME", home)
 	fen := filepath.Join(home, ".local/bin/fen")
 	share := filepath.Join(home, ".local/share/fennec")
-	helpers := []string{filepath.Join(share, "fennec-terminal-linux-amd64"), filepath.Join(share, "fennec-terminal-linux-arm64")}
+	helpers := []string{filepath.Join(share, "fennec-server-linux-amd64"), filepath.Join(share, "fennec-server-linux-arm64")}
 	writeInstall := func() {
 		for _, p := range append([]string{fen}, helpers...) {
 			os.MkdirAll(filepath.Dir(p), 0700)

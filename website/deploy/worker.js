@@ -55,10 +55,10 @@ const PRODUCTS = {
 //          3 requests; 300 a minute is 100 installs a minute from one
 //          address. Past it the updater falls back to GitHub (fallback_urls
 //          below) and install.sh retries.
-//   cloud  fennec-terminal-linux-*.gz from any other address, same as meta.
+//   cloud  fennec-server-linux-*.gz from any other address, same as meta.
 export const DOWNLOAD_LIMITS = { meta: 3000, file: 300, cloud: 3000 };
 export const DOWNLOAD_PERIOD = 60;
-const CLOUD_BINARY = /^fennec-terminal-linux-(amd64|arm64)\.gz$/;
+const CLOUD_BINARY = /^fennec-(?:server|terminal)-linux-(amd64|arm64)\.gz$/;
 const SMALL_FILE = /(^|-)SHA256SUMS$|\.sha256$|\.json$/;
 
 // downloadBudget names the budget a /download/ request counts against.

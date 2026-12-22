@@ -8,6 +8,7 @@ import (
 	cloudruntime "fennec/internal/runtime"
 	"fennec/internal/terminalstate"
 	"fennec/internal/terminalstream"
+	"fennec/internal/toolpath"
 	"fmt"
 	"golang.org/x/term"
 	"os"
@@ -60,10 +61,10 @@ func ExecuteColdStream(ctx context.Context, plan LaunchPlan, intent LaunchIntent
 		return err
 	}
 	// The payload contains validated launch arguments, never the daemon API token.
-	remote := `"$HOME/.local/fennec/bin/fennec-terminal" serve-initial ` + base64.StdEncoding.EncodeToString(payload)
+	remote := toolpath.RemoteServer + ` serve-initial ` + base64.StdEncoding.EncodeToString(payload)
 	framed := opening.HookBridge || len(plan.Launch.ClaudeSettings) > 0
 	if framed {
-		remote = fmt.Sprintf(`"$HOME/.local/fennec/bin/fennec-terminal" serve --protocol=%d`, terminalstream.ProtocolVersion)
+		remote = fmt.Sprintf(toolpath.RemoteServer+` serve --protocol=%d`, terminalstream.ProtocolVersion)
 	}
 	target, err := cloudtarget.Active(home)
 	if err != nil {

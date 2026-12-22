@@ -133,7 +133,7 @@ License texts: `docs/licenses/chai2010-webp-BSD.txt` and
 
 ## SVG project icons
 
-`fen` and `fennec-terminal` render the SVG icon an agent draws for a project
+`fen` and `fennec-server` render the SVG icon an agent draws for a project
 (`queue icon`, FEN-267) with `github.com/srwiley/oksvg`
 v0.0.0-20221011165216-be6e8873101c (BSD-3-Clause; Fennec keeps a patched copy
 in `third_party/github.com/srwiley/oksvg`, see its `FENNEC.md`),

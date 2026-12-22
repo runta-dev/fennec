@@ -428,7 +428,7 @@ Reconnect round stages (`relay_reconnect_step.step`):
 | `relay_probe_rebuild` | First health probe failed specifically while rebuilding the replacement SSH ControlMaster (`ProbeMac` `rebuilding=true`) |
 | `relay_waiting_paused` | Not a stage. The cloud computer is paused or stopped, so the Mac stopped reconnecting until it resumes (FEN-1367). Sent once per outage with `outcome` = `ok` and no `duration_ms`; `attempts` is how many rounds the outage had run by then. While it waits, no rounds are run and none are reported |
 
-Note that `ProbeMac` runs inside the cloud computer's resident (`fennec-terminal`):
+Note that `ProbeMac` runs inside the cloud computer's resident (`fennec-server`):
 the cloud resident does not emit separate relay telemetry events, but once it
 runs a version with FEN-1221 it classifies OpenSSH stderr locally into a fixed
 reason word (`timeout`, `refused`, `auth`, `canceled`, `network`,

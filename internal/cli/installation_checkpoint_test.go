@@ -31,7 +31,7 @@ func TestPreparationIgnoresObservationButRetainsCredentialAndPolicyChanges(t *te
 
 func TestCredentialRotationInvalidatesConfigurationNotInstallation(t *testing.T) {
 	home, artifacts := t.TempDir(), t.TempDir()
-	for _, name := range []string{"fennec-terminal-linux-amd64", "fennec-terminal-linux-arm64"} {
+	for _, name := range []string{"fennec-server-linux-amd64", "fennec-server-linux-arm64"} {
 		if err := os.WriteFile(filepath.Join(artifacts, name), []byte("artifact-v1"), 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -71,7 +71,7 @@ func TestCredentialRotationInvalidatesConfigurationNotInstallation(t *testing.T)
 			t.Fatal("installation reused across scope")
 		}
 	}
-	if err := os.WriteFile(filepath.Join(artifacts, "fennec-terminal-linux-amd64"), []byte("artifact-v2"), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(artifacts, "fennec-server-linux-amd64"), []byte("artifact-v2"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if installation("account-a", "runtime-a") == beforeInstallation {
@@ -107,7 +107,7 @@ func TestExecutableUpdatePreservesConfigurationButCredentialChangeDoesNot(t *tes
 		}
 	}
 	for _, arch := range []string{"amd64", "arm64"} {
-		write(filepath.Join(artifacts, "fennec-terminal-linux-"+arch), "version-one")
+		write(filepath.Join(artifacts, "fennec-server-linux-"+arch), "version-one")
 	}
 	digest := func(token, runtime, model string, magpie bool) (string, string) {
 		t.Helper()
@@ -118,7 +118,7 @@ func TestExecutableUpdatePreservesConfigurationButCredentialChangeDoesNot(t *tes
 		return full, configuration
 	}
 	beforeFull, beforeConfig := digest("account-a", "runtime-a", "model-a", true)
-	write(filepath.Join(artifacts, "fennec-terminal-linux-amd64"), "version-two")
+	write(filepath.Join(artifacts, "fennec-server-linux-amd64"), "version-two")
 	afterFull, afterConfig := digest("account-a", "runtime-a", "model-a", true)
 	if beforeFull == afterFull || beforeConfig != afterConfig {
 		t.Fatal("binary update conflated with configuration update")

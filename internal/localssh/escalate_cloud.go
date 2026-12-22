@@ -89,7 +89,7 @@ func InstallEscalateEntry(home string) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	target := filepath.Join(home, ".local", "fennec", "bin", "fennec-terminal")
+	target := filepath.Join(home, ".local", "fennec", "bin", "fennec-server")
 	entry := filepath.Join(dir, sandbox.EscalateCommand)
 	if info, err := os.Lstat(entry); err == nil {
 		if info.Mode()&os.ModeSymlink == 0 {

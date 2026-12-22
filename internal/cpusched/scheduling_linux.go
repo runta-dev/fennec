@@ -31,7 +31,7 @@ func init() {
 		groupRoot = root
 	} else if exe, err := os.Executable(); err == nil && strings.HasSuffix(filepath.Base(exe), ".test") {
 		// The running executable, not os.Args[0]: tests also run the test
-		// binary through a link named fennec-terminal.
+		// binary through a link named fennec-server.
 		groupRoot = filepath.Join(os.TempDir(), "fennec-cpusched-test")
 	}
 }
@@ -187,9 +187,10 @@ func processes() map[int]process {
 func classify(home string, all map[int]process, self int) map[int]string {
 	classes := map[int]string{}
 	herdr, _ := filepath.EvalSymlinks(filepath.Join(home, ".local/bin/herdr-core"))
-	terminal, _ := filepath.EvalSymlinks(filepath.Join(home, ".local/fennec/bin/fennec-terminal"))
+	terminal, _ := filepath.EvalSymlinks(filepath.Join(home, ".local/fennec/bin/fennec-server"))
 	for pid, p := range all {
-		isTerminal := p.exe == terminal || strings.HasPrefix(p.exe, filepath.Join(home, ".local/fennec/terminal")+"/") && filepath.Base(p.exe) == "fennec-terminal"
+		name := filepath.Base(p.exe)
+		isTerminal := (terminal != "" && p.exe == terminal) || strings.HasPrefix(p.exe, filepath.Join(home, ".local/fennec/terminal")+"/") && (name == "fennec-server" || name == "fennec-terminal")
 		if p.exe == herdr && herdr != "" || isTerminal && (p.mode == "serve" || p.mode == "serve-initial" || p.mode == "attach" || p.mode == "mac-relay") {
 			classes[pid] = "control"
 		} else if strings.HasPrefix(p.exe, filepath.Join(home, ".local/fennec")+"/") {

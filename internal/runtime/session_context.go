@@ -103,6 +103,6 @@ func sessionDeviceNote(home, cwd string, request LocalLaunch) string {
 		}
 		note.WriteByte('\n')
 	}
-	note.WriteString("- Current configuration via `fennec-terminal context`\n")
+	note.WriteString("- Current configuration via `fennec-server context`\n")
 	return note.String()
 }

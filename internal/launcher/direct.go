@@ -10,6 +10,7 @@ import (
 	"fennec/internal/launchprofile"
 	cloudruntime "fennec/internal/runtime"
 	"fennec/internal/terminalstate"
+	"fennec/internal/toolpath"
 	"fmt"
 	"golang.org/x/term"
 	"io"
@@ -114,7 +115,7 @@ func ExecutePlan(plan LaunchPlan, intent LaunchIntent, home string, ready func()
 		if err != nil {
 			return err
 		}
-		remote = `"$HOME/.local/fennec/bin/fennec-terminal" start '` + base64.StdEncoding.EncodeToString(payload) + `'`
+		remote = toolpath.RemoteServer + ` start '` + base64.StdEncoding.EncodeToString(payload) + `'`
 	}
 	args := []string{"-tt", "-S", "none", "-o", "LogLevel=ERROR", "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes", "-o", "StrictHostKeyChecking=yes", "-o", "ForwardAgent=no", "-o", "ClearAllForwardings=yes", "-o", "ConnectTimeout=20", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=8"}
 	if connection != nil {

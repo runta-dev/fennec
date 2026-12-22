@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"context"
+	"fennec/internal/toolpath"
 	"fmt"
 	"regexp"
 	"time"
@@ -11,7 +12,7 @@ func StopScript(address, sessionID string) (string, error) {
 	if !regexp.MustCompile(`^t[0-9a-z]+$`).MatchString(address) || !sessionIDPattern.MatchString(sessionID) {
 		return "", fmt.Errorf("valid Herdr address and Fennec session ID required")
 	}
-	return "exec \"$HOME/.local/fennec/bin/fennec-terminal\" stop " + address + " " + sessionID + "\n", nil
+	return "exec " + toolpath.RemoteServer + " stop " + address + " " + sessionID + "\n", nil
 }
 
 func (runtime *LocalRuntime) Stop(ctx context.Context, address, id string) (LocalTerminal, error) {

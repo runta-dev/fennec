@@ -195,7 +195,7 @@ func TestFenSessionTitleMatchesMacPanel(t *testing.T) {
 // attach` reaches it; an unlabeled shell still is not.
 func TestFenSessionListKeepsCloudShellSessions(t *testing.T) {
 	data, _ := json.Marshal(map[string]any{"terminals": []map[string]any{
-		{"address": "t1", "state": "live", "agent": "fennec-terminal", "labels": map[string]string{"fennec.session": "quiet-pond", "fennec.agent": "shell"}},
+		{"address": "t1", "state": "live", "agent": "fennec-server", "labels": map[string]string{"fennec.session": "quiet-pond", "fennec.agent": "shell"}},
 		{"address": "t2", "state": "live", "agent": "bash"},
 	}})
 	sessions, err := fenParseSessions(data, "01a1b144-56c1-7fc2-a4ab-cf8d84f8543e")

@@ -110,7 +110,7 @@ Run `make test-e2e-ops` against the installed paths. Each warm operation sample 
 
 Before optimizing latency, trace one operation and attribute every wait to a link round trip, a transfer or remote work, then remove round trips structurally; never claim a budget from averages that hide them.
 
-Agents keep plain `ssh <device alias> command` (and scp, rsync, sftp, `-L`); do not invent another client or syntax. The alias goes through `fennec-terminal mac-relay` (`internal/localssh/mac_relay.go`):
+Agents keep plain `ssh <device alias> command` (and scp, rsync, sftp, `-L`); do not invent another client or syntax. The alias goes through `fennec-server mac-relay` (`internal/localssh/mac_relay.go`):
 
 - Keep the Mac's pairing, approval, sandbox and audit checks on every command, the relay's check of the Mac host key, ssh's check of the relay key, and device-identity-only authentication.
 - Nothing but the SSH stream may be written to the relay's stdout. It outlives the client that started it: it ignores SIGHUP/SIGINT/SIGPIPE and stops on end of stdio or SIGTERM.
@@ -160,7 +160,7 @@ ChatGPT fails requests behind an unfinished WebSocket handshake, never refetches
 
 ## Verification
 
-Never add large uploads to the preparation path; the cloud SSH gateway can drop to about 80 KB/s. Keep the terminal service's zstd patch upgrade (`fennec-terminal apply-patch`, full upload only as fallback) working when changing the installer.
+Never add large uploads to the preparation path; the cloud SSH gateway can drop to about 80 KB/s. Keep the terminal service's zstd patch upgrade (`fennec-server apply-patch`, full upload only as fallback) working when changing the installer.
 
 For a manual cloud terminal deployment, check the guest's `uname -m` and build
 with explicit `CGO_ENABLED=0 GOOS=linux GOARCH=amd64` for x86_64 (or `arm64` for

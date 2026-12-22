@@ -1,4 +1,4 @@
-// Package builddispatch is `fennec-terminal build-exec`: it runs one heavy
+// Package builddispatch is `fennec-server build-exec`: it runs one heavy
 // build or test command on the cloud computer while it has room, and
 // otherwise on the worker computer with the most room (FEN-763, FEN-771).
 // The caller's source, uncommitted and untracked files included, is synced
@@ -99,7 +99,7 @@ func ExitCode(code int, err error, stderr io.Writer) int {
 	return code
 }
 
-// Command is `fennec-terminal build-exec [flags] -- command args...`.
+// Command is `fennec-server build-exec [flags] -- command args...`.
 func Command(ctx context.Context, home string, args []string, stdout, stderr io.Writer) (int, error) {
 	// Its own short-lived SSH master: one handshake for the prepare, push and
 	// run steps, and never stuck behind the alias's shared master.

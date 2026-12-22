@@ -230,7 +230,10 @@ cloud path, the local Mac's SSH alias and starting directory when available,
 and configured worker SSH aliases. The primary worker is marked. Reopening
 the directory leaves existing files and any edits or deletions alone.
 
-Run `fennec-terminal context` on the cloud computer to print the session directory,
+The cloud CLI is now `fennec-server`. Upgrades keep `fennec-terminal` as a
+link to the same executable for existing clients and scripts.
+
+Run `fennec-server context` on the cloud computer to print the session directory,
 the Mac starting directory and SSH alias when available, and the configured
 worker aliases and primary worker as JSON. This reads local configuration without
 contacting the computers. `$FENNEC_SESSION_DIR` keeps the launch directory

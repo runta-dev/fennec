@@ -32,7 +32,7 @@ func TestManagedMutagenOverResident(t *testing.T) {
 	s.mu.Lock()
 	s.config.RuntimeID = "01a1b016-11bc-7e63-b3d6-c4955e17b73b"
 	s.mu.Unlock()
-	entry := filepath.Join(s.home, ".local/fennec/bin/fennec-terminal")
+	entry := filepath.Join(s.home, ".local/fennec/bin/fennec-server")
 	if err = os.MkdirAll(filepath.Dir(entry), 0700); err != nil {
 		t.Fatal(err)
 	}

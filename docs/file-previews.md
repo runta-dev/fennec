@@ -6,7 +6,7 @@ Register a file inside the session workspace:
 fen preview --session amber-cedar --title "Sales chart" ~/.fen/amber-cedar/chart.png
 ```
 
-`fennec-terminal preview` accepts the same arguments. Registration snapshots the
+`fennec-server preview` accepts the same arguments. Registration snapshots the
 file and returns an immutable reference:
 
 ```json

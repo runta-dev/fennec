@@ -17,7 +17,7 @@ func fixture(t *testing.T) (string, string) {
 	t.Helper()
 	home := t.TempDir()
 	for _, id := range []string{"image-first", "image-second"} {
-		if err := Prepare(home, id, "/test/fennec-terminal"); err != nil {
+		if err := Prepare(home, id, "/test/fennec-server"); err != nil {
 			t.Fatal(err)
 		}
 	}

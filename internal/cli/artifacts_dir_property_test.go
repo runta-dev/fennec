@@ -30,9 +30,9 @@ func TestPropertyArtifactsDirPrefersTheLayoutHoldingTheBinaries(t *testing.T) {
 			if err := os.MkdirAll(layout.dir, 0o755); err != nil {
 				t.Fatal(err)
 			}
-			name := "fennec-terminal-linux-amd64"
+			name := "fennec-server-linux-amd64"
 			if !layout.present {
-				name = proptest.Pick(r, "fennec-terminal-linux-arm64", "README")
+				name = proptest.Pick(r, "fennec-server-linux-arm64", "README")
 			}
 			if err := os.WriteFile(filepath.Join(layout.dir, name), []byte("x"), 0o755); err != nil {
 				t.Fatal(err)

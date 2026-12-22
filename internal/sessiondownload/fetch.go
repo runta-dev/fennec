@@ -101,7 +101,7 @@ func Fetch(ctx context.Context, run Runner, o Options) (*Result, error) {
 	if e := ValidatePath(o.Path); e != nil {
 		return nil, e
 	}
-	command := fmt.Sprintf(`"$HOME/.local/fennec/bin/fennec-terminal" %s --session %s --max-bytes %d -- %s`, Subcommand, shellQuote(o.Session), limit, shellQuote(o.Path))
+	command := fmt.Sprintf(`"$HOME/.local/fennec/bin/fennec-server" %s --session %s --max-bytes %d -- %s`, Subcommand, shellQuote(o.Session), limit, shellQuote(o.Path))
 	pr, pw := io.Pipe()
 	stderr := &boundedBuffer{limit: 16 << 10}
 	done := make(chan error, 1)

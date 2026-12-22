@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"fennec/internal/tailnet"
+	"fennec/internal/toolpath"
 )
 
 func operationScript(operation Operation) (string, error) {
@@ -16,7 +17,7 @@ func operationScript(operation Operation) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return "exec \"$HOME/.local/fennec/bin/fennec-terminal\" operation " + base64.StdEncoding.EncodeToString(data) + "\n", nil
+	return "exec " + toolpath.RemoteServer + " operation " + base64.StdEncoding.EncodeToString(data) + "\n", nil
 }
 
 // TailnetStatusScript prints the cloud computer's tailnet with its worker
@@ -38,7 +39,7 @@ func SendScript(address, sessionID, text string) (string, error) {
 // CloudAgentsScript prints, in one round trip, the device key name of the Mac
 // connected to this cloud computer ("device\t<name>", empty when none is, and
 // then Launch can't start anything), then "agents\t" and the cloud_agents
-// operation's JSON (empty when this cloud computer's fennec-terminal predates
+// operation's JSON (empty when this cloud computer's fennec-server predates
 // that operation).
 func CloudAgentsScript() string {
 	script, _ := operationScript(Operation{Kind: "cloud_agents"})

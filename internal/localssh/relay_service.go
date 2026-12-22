@@ -204,7 +204,7 @@ func EnsureRelayProtocol(ctx context.Context, home, device, revision string, for
 		return current, err
 	}
 	defer logFile.Close()
-	binary := filepath.Join(home, ".local/fennec/bin/fennec-terminal")
+	binary := filepath.Join(home, ".local/fennec/bin/fennec-server")
 	child := exec.Command(binary, "relay-serve", device, revision)
 	child.Env = append(os.Environ(), "HOME="+home)
 	child.Stdout = logFile
@@ -229,10 +229,13 @@ func EnsureRelayProtocol(ctx context.Context, home, device, revision string, for
 
 func relayProcessMatches(raw []byte, base, device string) bool {
 	args := splitRelayArgs(raw)
-	binary := filepath.Join(filepath.Dir(base), "bin/fennec-terminal")
 	validRevision := len(args) == 4 || (len(args) == 5 && (string(args[3]) == relayRevision || string(args[3]) == legacyRelayRevision))
-	return (validRevision && string(args[0]) == binary && string(args[1]) == "relay-serve" && string(args[2]) == device) ||
-		(containsArg(args, filepath.Join(base, "relay.py")) && containsArg(args, "--state") && containsArg(args, filepath.Join(base, "state.json")))
+	if validRevision && string(args[1]) == "relay-serve" && string(args[2]) == device {
+		// A running relay keeps the argv from before the CLI upgrade.
+		bin := filepath.Join(filepath.Dir(base), "bin")
+		return string(args[0]) == filepath.Join(bin, "fennec-server") || string(args[0]) == filepath.Join(bin, "fennec-terminal")
+	}
+	return containsArg(args, filepath.Join(base, "relay.py")) && containsArg(args, "--state") && containsArg(args, filepath.Join(base, "state.json"))
 }
 
 // ServeRelay owns only loopback byte forwarding; SSH authentication stays on Mac.

@@ -39,7 +39,7 @@ func gatewayRouteScript(route GatewayRoute, configurationOnly bool) (string, err
 	script.WriteString("set -eu\nexport PATH=\"$HOME/.local/fennec/node/bin:$HOME/.local/fennec/agents/bin:$HOME/.local/bin:$PATH\"\n")
 	// Check the route is exposed before changing any agent configuration.
 	if !configurationOnly {
-		script.WriteString("\"$HOME/.local/fennec/bin/fennec-terminal\" verify-gateway-model " + shellQuote(route.Provider+"/"+route.Model) + "\n")
+		script.WriteString("\"$HOME/.local/fennec/bin/fennec-server\" verify-gateway-model " + shellQuote(route.Provider+"/"+route.Model) + "\n")
 	}
 	for _, id := range route.Agents {
 		if !allowed[id] || seen[id] {
@@ -47,7 +47,7 @@ func gatewayRouteScript(route GatewayRoute, configurationOnly bool) (string, err
 		}
 		seen[id] = true
 		if id == "zcode" {
-			script.WriteString("\"$HOME/.local/fennec/bin/fennec-terminal\" configure-zcode-magpie " + shellQuote(route.Provider+"/"+route.Model) + "\n")
+			script.WriteString("\"$HOME/.local/fennec/bin/fennec-server\" configure-zcode-magpie " + shellQuote(route.Provider+"/"+route.Model) + "\n")
 			continue
 		}
 		selected := magpieCLIModel(id, route.Provider+"/"+route.Model)

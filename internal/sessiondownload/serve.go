@@ -2,7 +2,7 @@
 // (~/.fen/<session>) to the caller, so artifacts such as a git format-patch
 // mbox or a git bundle never travel as reply text and cannot be truncated.
 //
-// The cloud side (Serve, run as `fennec-terminal session-download`) confines
+// The cloud side (Serve, run as `fennec-server session-download`) confines
 // the path to the session directory and streams the file on stdout:
 //
 //	{"fennec_download":1,"path":"<session-relative>","bytes":N}\n   header
@@ -44,7 +44,7 @@ const (
 	HardMaxBytes int64 = 512 << 20
 	// MaxPathBytes bounds the requested path.
 	MaxPathBytes = 4096
-	// Subcommand is the fennec-terminal command that serves a download.
+	// Subcommand is the fennec-server command that serves a download.
 	Subcommand = "session-download"
 
 	maxHeaderLine  = 4096
@@ -326,7 +326,7 @@ func (c *contextReader) Read(p []byte) (int, error) {
 	return c.r.Read(p)
 }
 
-// Command is the `fennec-terminal session-download` entry: flags
+// Command is the `fennec-server session-download` entry: flags
 // --session <id> [--max-bytes N] -- <path>. It returns the process exit code
 // and reports a failure as one JSON line on stderr.
 func Command(ctx context.Context, home string, args []string, stdout, stderr io.Writer) int {

@@ -142,7 +142,7 @@ func (c Client) List(ctx context.Context, repo, query string, limit int, pull bo
 
 func Command(ctx context.Context, args []string, stdout io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("usage: fennec-terminal github <status|issue|pr|issues|prs> --repo owner/name [--number N]")
+		return errors.New("usage: fennec-server github <status|issue|pr|issues|prs> --repo owner/name [--number N]")
 	}
 	fs := flag.NewFlagSet("github "+args[0], flag.ContinueOnError)
 	repo := fs.String("repo", "", "GitHub repository owner/name")

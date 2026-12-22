@@ -2,7 +2,7 @@
 
 A copy of `github.com/srwiley/oksvg` v0.0.0-20221011165216-be6e8873101c
 (BSD-3-Clause, see `LICENSE`), used through the `replace` in the repository's
-`go.mod`. `fen`/`fennec-terminal queue icon` (FEN-267) uses it to turn the SVG
+`go.mod`. `fen`/`fennec-server queue icon` (FEN-267) uses it to turn the SVG
 an agent draws into the project's PNG icon.
 
 ## Patches

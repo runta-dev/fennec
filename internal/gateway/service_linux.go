@@ -125,7 +125,7 @@ func Install(ctx context.Context, home string) error {
 		if err != nil {
 			return err
 		}
-		helper := filepath.Join(home, ".local/fennec/gateway/fennec-terminal")
+		helper := filepath.Join(home, ".local/fennec/gateway/fennec-server")
 		if err = atomicWrite(helper, data, 0700); err != nil {
 			return err
 		}

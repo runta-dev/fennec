@@ -13,7 +13,7 @@ import (
 // Test runtimes and older installations without a resident binary retain their
 // original command. The production resident is installed before any launch.
 func Command(home string, command []string) []string {
-	binary := filepath.Join(home, ".local/fennec/bin/fennec-terminal")
+	binary := filepath.Join(home, ".local/fennec/bin/fennec-server")
 	if info, err := os.Stat(binary); err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0111 != 0 {
 		return append([]string{binary, "workload-exec"}, command...)
 	}

@@ -48,8 +48,9 @@ and later worker-build synchronization are separate from this preparation path.
 ## Download and trust contract
 
 The client requests
-`https://runfennec.com/download/fennec/v<VERSION>/fennec-terminal-linux-<ARCH>.gz`.
-The R2 key is `fennec/v<VERSION>/fennec-terminal-linux-<ARCH>.gz`, sharing the
+`https://runfennec.com/download/fennec/v<VERSION>/fennec-server-linux-<ARCH>.gz`.
+Earlier releases retain their `fennec-terminal-linux-<ARCH>.gz` filenames.
+The R2 key for new releases is `fennec/v<VERSION>/fennec-server-linux-<ARCH>.gz`, sharing the
 FEN-790 product/version namespace and existing download worker route. It never
 resolves `latest` or calls GitHub during terminal installation.
 
@@ -87,8 +88,8 @@ the completed app bundle**, with reproducible `gzip -n`, and includes the two
 archives in `SHA256SUMS`. It does not rebuild them independently. The existing
 errand release workflow already collects `release/*`.
 
-Publish both `fennec-terminal-linux-amd64.gz` and
-`fennec-terminal-linux-arm64.gz` alongside the existing release assets.
+Publish both `fennec-server-linux-amd64.gz` and
+`fennec-server-linux-arm64.gz` alongside the existing release assets.
 `scripts/nightly-release-macos.sh` includes them automatically. Stable-release
 operators must include them when publishing the errand artifacts. No release
 or latest-pointer update is performed by this request.

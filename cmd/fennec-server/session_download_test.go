@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-// The real entry point: `fennec-terminal session-download` streams a
+// The real entry point: `fennec-server session-download` streams a
 // workspace file and reports refusals as one JSON line plus the table's exit
 // code, with the home directory taken from the environment.
 func TestSessionDownloadSubcommand(t *testing.T) {

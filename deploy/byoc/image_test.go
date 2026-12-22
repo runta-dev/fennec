@@ -249,7 +249,7 @@ func TestImage(t *testing.T) {
 		t.Fatalf("replacement container: %v", err)
 	}
 	if os.Getenv("FENNEC_BYOC_BOOTSTRAP") == "1" {
-		if out, err := run(t, again, `"$HOME/.local/fennec/bin/fennec-terminal" protocol-version`); err != nil || out == "" {
+		if out, err := run(t, again, `"$HOME/.local/fennec/bin/fennec-server" protocol-version`); err != nil || out == "" {
 			t.Fatalf("bootstrapped terminal service did not survive replacement: %q (%v)", out, err)
 		}
 	}
@@ -290,7 +290,7 @@ func bootstrap(ctx context.Context, t *testing.T, client *ssh.Client) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	build := exec.Command("go", "build", "-trimpath", "-ldflags=-s -w", "-o", filepath.Join(artifacts, "fennec-terminal-linux-"+goarch), "./cmd/fennec-terminal")
+	build := exec.Command("go", "build", "-trimpath", "-ldflags=-s -w", "-o", filepath.Join(artifacts, "fennec-server-linux-"+goarch), "./cmd/fennec-server")
 	build.Dir = root
 	build.Env = append(os.Environ(), "GOOS=linux", "GOARCH="+goarch, "CGO_ENABLED=0")
 	if output, err := build.CombinedOutput(); err != nil {
@@ -308,7 +308,7 @@ func bootstrap(ctx context.Context, t *testing.T, client *ssh.Client) {
 		t.Fatalf("install codex: %v", err)
 	}
 	for _, check := range []string{
-		`"$HOME/.local/fennec/bin/fennec-terminal" protocol-version`,
+		`"$HOME/.local/fennec/bin/fennec-server" protocol-version`,
 		`"$HOME/.local/bin/herdr-core" --version`,
 		`PATH="$HOME/.local/fennec/node/bin:$HOME/.local/bin:$PATH" codex --version`,
 	} {

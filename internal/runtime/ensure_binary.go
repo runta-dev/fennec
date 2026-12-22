@@ -10,11 +10,11 @@ import (
 
 func ensureLocalAgentBinary(ctx context.Context, home, agentID string) error {
 	// Only run live on-demand installation inside an initialized Fennec cloud
-	// runtime (where fennec-terminal itself is installed), never in unit-test mocks.
+	// runtime (where fennec-server itself is installed), never in unit-test mocks.
 	if home == "" {
 		return os.ErrNotExist
 	}
-	if _, err := os.Stat(filepath.Join(home, ".local/fennec/bin/fennec-terminal")); err != nil {
+	if _, err := os.Stat(filepath.Join(home, ".local/fennec/bin/fennec-server")); err != nil {
 		return err
 	}
 	script, err := setup.EnsureAgentScript(setup.Agent{ID: agentID, Version: "latest"})

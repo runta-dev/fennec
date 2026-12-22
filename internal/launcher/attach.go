@@ -3,6 +3,7 @@ package launcher
 import (
 	"fennec/internal/cloudtarget"
 	"fennec/internal/terminalstate"
+	"fennec/internal/toolpath"
 	"fmt"
 	"golang.org/x/term"
 	"io"
@@ -33,7 +34,7 @@ func AttachArgs(runtimeID, address, sessionID, directory string) ([]string, erro
 	if !filepath.IsAbs(directory) {
 		return nil, fmt.Errorf("absolute SSH identity directory required")
 	}
-	remote := "\"$HOME/.local/fennec/bin/fennec-terminal\" attach " + address + " " + sessionID
+	remote := toolpath.RemoteServer + " attach " + address + " " + sessionID
 	control, err := SessionControlPath(directory, runtimeID, sessionID)
 	if err != nil {
 		return nil, err

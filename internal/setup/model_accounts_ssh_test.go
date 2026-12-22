@@ -39,7 +39,7 @@ func TestModelAccountsUsesOneSSHRequestAndPrivateStdin(t *testing.T) {
 	var requests atomic.Int32
 	srv := &server.Server{Handler: func(s server.Session) {
 		requests.Add(1)
-		if s.RawCommand() != `"$HOME/.local/fennec/bin/fennec-terminal" sync-model-accounts` {
+		if s.RawCommand() != `"$HOME/.local/fennec/bin/fennec-server" sync-model-accounts` {
 			t.Error("unexpected command or credential in argv")
 			s.Exit(1)
 			return

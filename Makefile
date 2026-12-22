@@ -111,7 +111,7 @@ test-e2e-performance:
 .PHONY: test-cmux
 test-cmux:
 	test -n "$(CMUX_BINARY)" && test -x "$(CMUX_BINARY)"
-	FENNEC_CMUX_BINARY="$(CMUX_BINARY)" go test -race -count=1 -timeout=90s ./internal/cmuxhooks ./internal/hookbridge ./internal/hookplugins ./internal/localssh ./internal/control ./internal/terminalstream ./internal/launcher ./internal/cli ./cmd/fennec-terminal
+	FENNEC_CMUX_BINARY="$(CMUX_BINARY)" go test -race -count=1 -timeout=90s ./internal/cmuxhooks ./internal/hookbridge ./internal/hookplugins ./internal/localssh ./internal/control ./internal/terminalstream ./internal/launcher ./internal/cli ./cmd/fennec-server
 # Self-hosted (BYOC) end to end with a locally built image and an isolated daemon.
 # Set FENNEC_BYOC_E2E_CODEX_AUTH=~/.codex/auth.json to launch a real agent.
 .PHONY: test-e2e-byoc

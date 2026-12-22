@@ -106,11 +106,11 @@ else:raise SystemExit(99)
 
 func installAttachTestBinary(t *testing.T, home string) {
 	t.Helper()
-	path := filepath.Join(home, ".local/fennec/bin/fennec-terminal")
+	path := filepath.Join(home, ".local/fennec/bin/fennec-server")
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		t.Fatal(err)
 	}
-	if output, err := exec.Command("go", "build", "-o", path, "../../cmd/fennec-terminal").CombinedOutput(); err != nil {
+	if output, err := exec.Command("go", "build", "-o", path, "../../cmd/fennec-server").CombinedOutput(); err != nil {
 		t.Fatalf("build terminal: %v %s", err, output)
 	}
 }

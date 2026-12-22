@@ -24,7 +24,7 @@ function bucket(context, versions, pointer, { tamper = false } = {}) {
     mkdirSync(join(stage, 'share', 'fennec'), { recursive: true });
     writeFileSync(join(stage, 'bin', 'fen'), `#!/bin/sh\necho "fen ${version} $*"\n`);
     chmodSync(join(stage, 'bin', 'fen'), 0o755);
-    for (const arch of ['amd64', 'arm64']) writeFileSync(join(stage, 'share', 'fennec', `fennec-terminal-linux-${arch}`), `terminal ${version}`);
+    for (const arch of ['amd64', 'arm64']) writeFileSync(join(stage, 'share', 'fennec', `fennec-server-linux-${arch}`), `terminal ${version}`);
     const sums = [];
     for (const target of ['linux-amd64', 'linux-arm64', 'darwin-amd64', 'darwin-arm64']) {
       const name = `fen-${version}-${target}.tar.gz`;
@@ -86,7 +86,7 @@ test('installs the latest stable fen into ~/.local/bin after checking SHA256', {
   const run = spawnSync(join(root, '.local/bin/fen'), ['login'], { encoding: 'utf8' });
   assert.equal(run.stdout.trim(), 'fen 0.5.28 login');
   for (const arch of ['amd64', 'arm64']) {
-    assert.equal(readFileSync(join(root, '.local/share/fennec', `fennec-terminal-linux-${arch}`), 'utf8'), 'terminal 0.5.28');
+    assert.equal(readFileSync(join(root, '.local/share/fennec', `fennec-server-linux-${arch}`), 'utf8'), 'terminal 0.5.28');
   }
 });
 

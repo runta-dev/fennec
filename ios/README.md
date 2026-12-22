@@ -13,7 +13,7 @@ same packages the Mac client uses:
 | --- | --- |
 | Google, GitHub, email-code sign-in (device flow, token expiry) | `internal/account` |
 | Find the shared cloud computer, provision the device SSH key, connect | `internal/runta` |
-| List, read, send, stop sessions (`fennec-terminal` on the cloud computer) | `internal/runtime` |
+| List, read, send, stop sessions (`fennec-server` on the cloud computer) | `internal/runtime` |
 | Session filtering, titles, status labels | `internal/cli.ParseSessions` (the Mac panel's parser) |
 
 Swift only adds the Keychain token store and the UI. The phone never creates a

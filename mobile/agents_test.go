@@ -28,10 +28,18 @@ func TestParseCloudAgents(t *testing.T) {
 	}
 }
 
-// The script under sh with a fake fennec-terminal that knows cloud_agents,
+// The script under sh with a fake fennec-server that knows cloud_agents,
 // and one that predates it.
 func TestCloudAgentsScriptRuns(t *testing.T) {
-	for _, known := range []bool{true, false} {
+	for _, fixture := range []struct {
+		name  string
+		known bool
+	}{
+		{"fennec-server", true},
+		{"fennec-terminal", true},
+		{"fennec-terminal", false},
+	} {
+		known := fixture.known
 		home := t.TempDir()
 		bin := filepath.Join(home, ".local/fennec/bin")
 		os.MkdirAll(bin, 0o755)
@@ -41,7 +49,11 @@ func TestCloudAgentsScriptRuns(t *testing.T) {
 		if known {
 			fake = "#!/bin/sh\ncase \"$(echo \"$2\" | base64 -d)\" in *cloud_agents*) printf '{\"claude\":\\n{\"account\":\"signed_in\",\"ready\":true}}\\n';; *) exit 1;; esac\n"
 		}
-		os.WriteFile(filepath.Join(bin, "fennec-terminal"), []byte(fake), 0o755)
+		if fixture.name == "fennec-server" {
+			// Both names can exist during a rolling upgrade. Prefer the current one.
+			os.WriteFile(filepath.Join(bin, "fennec-terminal"), []byte("#!/bin/sh\nexit 1\n"), 0o755)
+		}
+		os.WriteFile(filepath.Join(bin, fixture.name), []byte(fake), 0o755)
 		cmd := exec.Command("sh", "-c", cloudops.CloudAgentsScript())
 		cmd.Env = append(os.Environ(), "HOME="+home)
 		out, err := cmd.Output()

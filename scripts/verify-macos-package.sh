@@ -31,8 +31,8 @@ for binary in Fennec fennec-daemon fennec-credentials fennec-clipboard; do
   awk -v version="$minimum" 'BEGIN { n=split(version,v,"."); exit !(n>=2 && (v[1]<13 || (v[1]==13 && v[2]==0))) }' || { echo "$binary requires macOS $minimum; expected macOS 13.0 or earlier" >&2; exit 1; }
 done
 for arch in amd64 arm64; do
-  [[ -s "$app/Contents/Resources/fennec-terminal-linux-$arch" ]]
-  file "$app/Contents/Resources/fennec-terminal-linux-$arch" | grep -q ELF
+  [[ -s "$app/Contents/Resources/fennec-server-linux-$arch" ]]
+  file "$app/Contents/Resources/fennec-server-linux-$arch" | grep -q ELF
 done
 [[ -s "$app/Contents/Resources/UI/index.html" ]]
 [[ -s "$app/Contents/Resources/UI/translations.json" ]]

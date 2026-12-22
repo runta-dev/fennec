@@ -15,6 +15,7 @@ import (
 	cloudruntime "fennec/internal/runtime"
 	"fennec/internal/sessionid"
 	"fennec/internal/terminalstream"
+	"fennec/internal/toolpath"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -37,7 +38,7 @@ func (s *Sessions) resident(ctx context.Context, client *ssh.Client) (*terminals
 		s.transport = nil
 	}
 	if s.transport == nil {
-		transport, err := terminalstream.StartSSHContext(ctx, client, `exec "$HOME/.local/fennec/bin/fennec-terminal" serve`)
+		transport, err := terminalstream.StartSSHContext(ctx, client, `exec `+toolpath.RemoteServer+` serve`)
 		if err != nil {
 			return nil, err
 		}

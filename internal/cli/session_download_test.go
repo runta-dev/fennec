@@ -274,7 +274,7 @@ func TestSessionDownloadSHAMismatchAndTruncatedStream(t *testing.T) {
 	}
 }
 
-// helperDownloadProcess is the cloud computer's fennec-terminal in the
+// helperDownloadProcess is the cloud computer's fennec-server in the
 // end-to-end test: the shell runs this test binary under that name.
 func TestSessionDownloadHelperProcess(t *testing.T) {
 	if os.Getenv("FEN_SESSION_DOWNLOAD_HELPER") != "1" {
@@ -297,7 +297,7 @@ func TestSessionDownloadHelperProcess(t *testing.T) {
 }
 
 // The whole path: CLI -> daemon control socket -> one-shot stream offer ->
-// resident terminal stream -> command stream -> the cloud's fennec-terminal.
+// resident terminal stream -> command stream -> the cloud's fennec-server.
 func TestSessionDownloadEndToEndThroughTheResidentChannel(t *testing.T) {
 	s, ctx, _ := managedTransferFixture(t, 40*time.Second)
 	t.Setenv("HOME", s.home)
@@ -306,7 +306,7 @@ func TestSessionDownloadEndToEndThroughTheResidentChannel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	entry := filepath.Join(s.home, ".local/fennec/bin/fennec-terminal")
+	entry := filepath.Join(s.home, ".local/fennec/bin/fennec-server")
 	if err = os.MkdirAll(filepath.Dir(entry), 0o700); err != nil {
 		t.Fatal(err)
 	}

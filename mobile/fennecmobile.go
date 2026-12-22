@@ -1,7 +1,7 @@
 // Package fennecmobile exposes the Fennec client to the iPhone app through
 // gomobile. It reuses the Mac client's packages: account for the Runta device
 // login, runta for discovering and connecting to the cloud computer, runtime
-// for the fennec-terminal operations, and cli for parsing session listings.
+// for the fennec-server operations, and cli for parsing session listings.
 // Results cross the binding as JSON strings.
 package fennecmobile
 
@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fennec/internal/cloudops"
+	"fennec/internal/toolpath"
 	"fmt"
 	"io"
 	"net/http"
@@ -245,8 +246,8 @@ type Sessions struct {
 	client          *ssh.Client
 	runtimeID       string
 	token           string
-	log             *chatlog.Reader // reads chats when the cloud's fennec-terminal is older
-	oldTerminal     bool            // its fennec-terminal has no transcript command
+	log             *chatlog.Reader // reads chats when the cloud's fennec-server is older
+	oldTerminal     bool            // its fennec-server has no transcript command
 	plainTranscript bool            // remote host lacks bash/gzip for compressed transcript reads
 	metrics         cloudruntime.RemoteSampler
 	residentMu      sync.Mutex
@@ -588,7 +589,7 @@ func (s *Sessions) drop(client *ssh.Client) {
 	}
 }
 
-// run executes a fennec-terminal script on the cloud computer, reconnecting
+// run executes a fennec-server script on the cloud computer, reconnecting
 // once if the cached SSH connection went stale.
 func (s *Sessions) run(script func(runtimeID string) (string, error)) ([]byte, string, error) {
 	return s.runInput(script, nil)
@@ -806,7 +807,7 @@ var (
 	sessionPattern = regexp.MustCompile(`^(?:[a-z]{3,12}-[a-z]{3,12}|[a-f0-9]{32})$`)
 )
 
-// Attach opens a new viewer through fennec-terminal attach (the entry
+// Attach opens a new viewer through fennec-server attach (the entry
 // `fen attach` uses), on a PTY of cols x rows.
 func (s *Sessions) Attach(address, sessionID string, cols, rows int, out TerminalOutput) (out0 *Terminal, err error) {
 	defer func() { err = classify(err) }()
@@ -847,7 +848,7 @@ func (s *Sessions) Attach(address, sessionID string, cols, rows int, out Termina
 		session.Close()
 		return nil, err
 	}
-	if err := session.Start("exec \"$HOME/.local/fennec/bin/fennec-terminal\" attach " + address + " " + sessionID); err != nil {
+	if err := session.Start("exec " + toolpath.RemoteServer + " attach " + address + " " + sessionID); err != nil {
 		session.Close()
 		return nil, err
 	}

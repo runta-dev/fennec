@@ -973,7 +973,7 @@ func parseDockerTime(s string) time.Time {
 	return time.Time{}
 }
 
-// CleanOldTerminalBinaries removes unused fennec-terminal version dirs older than 1 hour.
+// CleanOldTerminalBinaries removes unused fennec-server version dirs older than 1 hour.
 func CleanOldTerminalBinaries(cfg Config, activePaths []string) StepResult {
 	cfg = cfg.withDefaults()
 	res := StepResult{Name: "terminal_binaries"}
@@ -983,8 +983,10 @@ func CleanOldTerminalBinaries(cfg Config, activePaths []string) StepResult {
 		return res
 	}
 	keep := map[string]bool{}
-	if target, err := os.Readlink(filepath.Join(cfg.Home, ".local", "fennec", "bin", "fennec-terminal")); err == nil {
-		keep[filepath.Clean(filepath.Dir(target))] = true
+	for _, name := range []string{"fennec-server", "fennec-terminal"} {
+		if target, err := os.Readlink(filepath.Join(cfg.Home, ".local", "fennec", "bin", name)); err == nil {
+			keep[filepath.Clean(filepath.Dir(target))] = true
+		}
 	}
 	now := cfg.Now()
 	for _, e := range entries {

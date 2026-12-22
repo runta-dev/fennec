@@ -24,6 +24,8 @@ type LocalPlan struct {
 }
 
 var installHelpers = []string{
+	"fennec-server-linux-amd64",
+	"fennec-server-linux-arm64",
 	"fennec-terminal-linux-amd64",
 	"fennec-terminal-linux-arm64",
 }

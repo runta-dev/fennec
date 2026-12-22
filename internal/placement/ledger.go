@@ -178,7 +178,7 @@ func WriteStats(w io.Writer, records []Record, asJSON bool) error {
 	return nil
 }
 
-// StatsCommand is `fennec-terminal placement-stats [--since 24h] [--json]`:
+// StatsCommand is `fennec-server placement-stats [--since 24h] [--json]`:
 // each computer's share of build-exec commands, with
 // the average load it had when picked.
 func StatsCommand(home string, args []string, w io.Writer) error {

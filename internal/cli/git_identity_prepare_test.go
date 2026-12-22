@@ -22,7 +22,7 @@ func TestWithGitIdentityLeavesInputsAloneWithoutAnIdentity(t *testing.T) {
 // computer picks it up; an unchanged one keeps its checkpoint.
 func TestGitIdentityChangesInstallationFingerprint(t *testing.T) {
 	home, artifacts := t.TempDir(), t.TempDir()
-	for _, name := range []string{"fennec-terminal-linux-amd64", "fennec-terminal-linux-arm64"} {
+	for _, name := range []string{"fennec-server-linux-amd64", "fennec-server-linux-arm64"} {
 		if err := os.WriteFile(filepath.Join(artifacts, name), []byte("artifact"), 0600); err != nil {
 			t.Fatal(err)
 		}

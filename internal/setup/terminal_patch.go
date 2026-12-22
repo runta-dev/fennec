@@ -20,7 +20,7 @@ import (
 
 // The window must reach from any byte of the new binary back to the same
 // place in the old one, which the frame puts in front of it: about the old
-// binary's size. At 16 MB, a 21 MB fennec-terminal found nothing of the old
+// binary's size. At 16 MB, a 21 MB fennec-server found nothing of the old
 // one, and every upgrade sent ~8.4 MB (36 s from the user's Mac, while the
 // cloud computer stayed unready; FEN-364). Binaries over 32 MB are refused.
 // A cloud binary built with the 16 MB limit refuses such a patch once; the
@@ -76,6 +76,15 @@ func ApplyTerminalPatch(oldPath string, r io.Reader, w io.Writer) error {
 	return err
 }
 
+// The previous Mac installation may have cached the patch dictionary under its old name.
+func readTerminalCache(dir, arch string) ([]byte, error) {
+	data, err := os.ReadFile(filepath.Join(dir, "fennec-server-linux-"+arch))
+	if os.IsNotExist(err) {
+		return os.ReadFile(filepath.Join(dir, "fennec-terminal-linux-"+arch))
+	}
+	return data, err
+}
+
 // cachedTerminalBinary returns the cached binary for arch when its digest is
 // version.
 func cachedTerminalBinary(arch, version string) []byte {
@@ -83,7 +92,7 @@ func cachedTerminalBinary(arch, version string) []byte {
 	if dir == "" || !terminalVersionPattern.MatchString(version) {
 		return nil
 	}
-	data, err := os.ReadFile(filepath.Join(dir, "fennec-terminal-linux-"+arch))
+	data, err := readTerminalCache(dir, arch)
 	if err != nil {
 		return nil
 	}
@@ -101,7 +110,7 @@ func rememberTerminalBinary(arch string, data []byte) {
 	if dir == "" || os.MkdirAll(dir, 0o700) != nil {
 		return
 	}
-	path := filepath.Join(dir, "fennec-terminal-linux-"+arch)
+	path := filepath.Join(dir, "fennec-server-linux-"+arch)
 	tmp := path + ".tmp"
 	if os.WriteFile(tmp, data, 0o600) != nil {
 		os.Remove(tmp)

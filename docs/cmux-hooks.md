@@ -77,7 +77,7 @@ lifecycle/display integration is observer. Neither category bypasses approval.
 
 Matched handler timeouts include the approval budget. Other arguments and hooks
 remain unchanged. Desktop and guest negotiate `hook_bridge_v1` before launch;
-the helper is `fennec-terminal hook <session> <reference>`.
+the helper is `fennec-server hook <session> <reference>`.
 
 ## Verification
 

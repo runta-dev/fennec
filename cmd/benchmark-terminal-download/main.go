@@ -204,7 +204,7 @@ func run() (result error) {
 		for _, mode := range []string{"upload", "download"} {
 			if err := setup.Exec(ctx, connection, `"$HOME/.local/bin/herdr-core" server stop >/dev/null 2>&1 || true
 rm -rf "$HOME/.local/fennec/terminal" "$HOME/.local/share/herdr-core" "$HOME/.local/state/herdr-core"
-rm -f "$HOME/.local/bin/herdr-core" "$HOME/.local/bin/hc" "$HOME/.local/fennec/bin/fennec-terminal"`); err != nil {
+rm -f "$HOME/.local/bin/herdr-core" "$HOME/.local/bin/hc" "$HOME/.local/fennec/bin/fennec-server"`); err != nil {
 				return err
 			}
 			updater.BuildVersion = "dev"
@@ -243,7 +243,7 @@ rm -f "$HOME/.local/bin/herdr-core" "$HOME/.local/bin/hc" "$HOME/.local/fennec/b
 		}
 	}
 	if *installedClient != "" {
-		if err := setup.Exec(ctx, connection, `rm -rf "$HOME/.local/fennec/terminal"; rm -f "$HOME/.local/fennec/bin/fennec-terminal"`); err != nil {
+		if err := setup.Exec(ctx, connection, `rm -rf "$HOME/.local/fennec/terminal"; rm -f "$HOME/.local/fennec/bin/fennec-server"`); err != nil {
 			return err
 		}
 		testHome, err := os.MkdirTemp("", "fen792-client-")

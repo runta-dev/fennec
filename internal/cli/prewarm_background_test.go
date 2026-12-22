@@ -18,9 +18,9 @@ func prewarmCandidate(t *testing.T) string {
 		t.Fatal(err)
 	}
 	files := map[string]string{
-		"fennec-terminal-linux-amd64": "\x7fELF-amd64",
-		"fennec-terminal-linux-arm64": "\x7fELF-arm64",
-		"unrelated.txt":               "keep out",
+		"fennec-server-linux-amd64": "\x7fELF-amd64",
+		"fennec-server-linux-arm64": "\x7fELF-arm64",
+		"unrelated.txt":             "keep out",
 	}
 	for name, data := range files {
 		if err := os.WriteFile(filepath.Join(resources, name), []byte(data), 0o755); err != nil {
@@ -123,7 +123,7 @@ func TestPrewarmUsesPrivateCopyAndLeavesCandidateUntouched(t *testing.T) {
 	if mode != 0o700 {
 		t.Fatalf("private directory mode = %o", mode)
 	}
-	if len(seenFiles) != 2 || !bytes.Equal(seenFiles["fennec-terminal-linux-amd64"], []byte("\x7fELF-amd64")) || !bytes.Equal(seenFiles["fennec-terminal-linux-arm64"], []byte("\x7fELF-arm64")) {
+	if len(seenFiles) != 2 || !bytes.Equal(seenFiles["fennec-server-linux-amd64"], []byte("\x7fELF-amd64")) || !bytes.Equal(seenFiles["fennec-server-linux-arm64"], []byte("\x7fELF-arm64")) {
 		t.Fatalf("copied files = %v", seenFiles)
 	}
 	after := snapshotTree(t, artifacts)

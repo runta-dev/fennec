@@ -367,7 +367,7 @@ func (runtime *LocalRuntime) Launch(ctx context.Context, request LocalLaunch) (_
 			if request.Agent == "opencode" && len(command) > 0 && command[0] == "env" {
 				command = command[2:]
 			}
-			command = append([]string{filepath.Join(runtime.Home, ".local/fennec/bin/fennec-terminal"), "native-agent", request.Agent}, command[1:]...)
+			command = append([]string{filepath.Join(runtime.Home, ".local/fennec/bin/fennec-server"), "native-agent", request.Agent}, command[1:]...)
 			if request.Agent == "claude" {
 				command = append([]string{"env", "IS_SANDBOX=1"}, command...)
 			}
@@ -398,7 +398,7 @@ func (runtime *LocalRuntime) Launch(ctx context.Context, request LocalLaunch) (_
 			if err := setup.PrepareNativeLogin(ctx, runtime.Home, setup.NativeLogin{ID: request.ID, Agent: request.Agent}); err != nil {
 				return LocalTerminal{}, err
 			}
-			command = []string{filepath.Join(runtime.Home, ".local/fennec/bin/fennec-terminal"), "native-login", request.Agent, request.ID}
+			command = []string{filepath.Join(runtime.Home, ".local/fennec/bin/fennec-server"), "native-login", request.Agent, request.ID}
 		}
 		// Outermost, so the native-account rewrites above never see it.
 		if env := agents.NoUpdateEnvironment(request.Agent); len(env) > 0 {
@@ -408,7 +408,7 @@ func (runtime *LocalRuntime) Launch(ctx context.Context, request LocalLaunch) (_
 	mark("session_prepare")
 	clipboardReady := request.Agent == "kimi" && !request.NativeLogin
 	if clipboardReady {
-		if err := clipboardbridge.Prepare(runtime.Home, request.ID, filepath.Join(runtime.Home, ".local/fennec/bin/fennec-terminal")); err != nil {
+		if err := clipboardbridge.Prepare(runtime.Home, request.ID, filepath.Join(runtime.Home, ".local/fennec/bin/fennec-server")); err != nil {
 			return LocalTerminal{}, err
 		}
 		bin, _ := clipboardbridge.Bin(runtime.Home, request.ID)

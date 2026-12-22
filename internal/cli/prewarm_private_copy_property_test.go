@@ -22,7 +22,7 @@ func TestPropertySessionPrewarmUsesPrivateCopyInBackground(t *testing.T) {
 		artifacts := t.TempDir()
 		want := map[string]string{}
 		for i := range 1 + r.Intn(4) {
-			name := "fennec-terminal-linux-" + proptest.Word(r, 6) + string(rune('a'+i))
+			name := "fennec-server-linux-" + proptest.Word(r, 6) + string(rune('a'+i))
 			data := proptest.Text(r, 64)
 			want[name] = data
 			if err := os.WriteFile(filepath.Join(artifacts, name), []byte(data), 0o600); err != nil {
@@ -35,7 +35,7 @@ func TestPropertySessionPrewarmUsesPrivateCopyInBackground(t *testing.T) {
 			}
 		}
 		if r.Intn(2) == 0 {
-			if err := os.Mkdir(filepath.Join(artifacts, "fennec-terminal-linux-dir"), 0o700); err != nil {
+			if err := os.Mkdir(filepath.Join(artifacts, "fennec-server-linux-dir"), 0o700); err != nil {
 				t.Fatal(err)
 			}
 		}

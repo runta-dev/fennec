@@ -2,7 +2,7 @@
 
 A copy of `golang.org/x/crypto` v0.31.0 with Fennec's patches, used through
 the `replace` in the repository's `go.mod`. Every Fennec binary (iPhone core,
-Mac daemon and CLI, cloud `fennec-terminal`) builds with it.
+Mac daemon and CLI, cloud `fennec-server`) builds with it.
 
 ## Patches
 

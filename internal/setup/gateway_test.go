@@ -32,7 +32,7 @@ func TestGatewayRouteWritesNameTheModelField(t *testing.T) {
 	home := t.TempDir()
 	bin := filepath.Join(home, ".local/bin")
 	os.MkdirAll(bin, 0700)
-	terminal := filepath.Join(home, ".local/fennec/bin/fennec-terminal")
+	terminal := filepath.Join(home, ".local/fennec/bin/fennec-server")
 	os.MkdirAll(filepath.Dir(terminal), 0700)
 	os.WriteFile(terminal, []byte("#!/bin/sh\nexit 0\n"), 0700)
 	cli := "#!/bin/sh\nif [ \"$2\" = model ] && [ $# -eq 2 ]; then printf '%s model other/model\\n' \"$1\"; else printf '%s|' \"$@\" >> \"$HOME/writes\"; printf '\\n' >> \"$HOME/writes\"; fi\n"
@@ -75,7 +75,7 @@ func TestGatewayReconcileSkipsMatchingModels(t *testing.T) {
 			home := t.TempDir()
 			bin := filepath.Join(home, ".local/bin")
 			os.MkdirAll(bin, 0700)
-			terminal := filepath.Join(home, ".local/fennec/bin/fennec-terminal")
+			terminal := filepath.Join(home, ".local/fennec/bin/fennec-server")
 			os.MkdirAll(filepath.Dir(terminal), 0700)
 			os.WriteFile(terminal, []byte("#!/bin/sh\ntest \"$1\" = verify-gateway-model\n"), 0700)
 			current := "other/model"

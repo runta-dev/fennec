@@ -8,6 +8,7 @@ import (
 
 	"fennec/internal/cloudops"
 	"fennec/internal/tailnet"
+	"fennec/internal/toolpath"
 )
 
 func TestWorkerComputersKeepsAddedComputersInOrder(t *testing.T) {
@@ -61,7 +62,7 @@ func TestWorkerComputersWithoutTailscaleIsEmpty(t *testing.T) {
 func TestTailnetStatusScriptWaitsOnlyWhenProbing(t *testing.T) {
 	for _, probe := range []bool{false, true} {
 		script := cloudops.TailnetStatusScript(probe)
-		_, encoded, ok := strings.Cut(strings.TrimSpace(script), "fennec-terminal\" operation ")
+		_, encoded, ok := strings.Cut(strings.TrimSpace(script), toolpath.RemoteServer+" operation ")
 		if !ok {
 			t.Fatalf("script = %q", script)
 		}

@@ -27,7 +27,7 @@ func TestCheckedServiceStartsOnlyAfterSuccessfulHealthCheck(t *testing.T) {
 func TestPreparationFingerprintInvalidation(t *testing.T) {
 	home := t.TempDir()
 	artifacts := t.TempDir()
-	for _, name := range []string{"fennec-terminal-linux-amd64", "fennec-terminal-linux-arm64"} {
+	for _, name := range []string{"fennec-server-linux-amd64", "fennec-server-linux-arm64"} {
 		os.WriteFile(filepath.Join(artifacts, name), []byte("binary"), 0600)
 	}
 	fingerprint := func(token, runtime, model string) string {
@@ -78,12 +78,12 @@ func TestPreparationHealthRequiresRemoteMarkerAndBinaries(t *testing.T) {
 	os.MkdirAll(bin, 0700)
 	os.MkdirAll(filepath.Join(home, ".local/fennec/bin"), 0700)
 	os.MkdirAll(filepath.Join(home, ".local/fennec/gateway"), 0700)
-	os.WriteFile(filepath.Join(home, ".local/fennec/gateway/fennec-terminal"), []byte("#!/bin/sh\n"), 0700)
+	os.WriteFile(filepath.Join(home, ".local/fennec/gateway/fennec-server"), []byte("#!/bin/sh\n"), 0700)
 	os.MkdirAll(filepath.Join(home, ".config/fennec"), 0700)
 	for _, name := range []string{"node", "magpie", "herdr-core", "curl", "codex"} {
 		os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\nexit 0\n"), 0700)
 	}
-	os.WriteFile(filepath.Join(home, ".local/fennec/bin/fennec-terminal"), []byte("#!/bin/sh\n"), 0700)
+	os.WriteFile(filepath.Join(home, ".local/fennec/bin/fennec-server"), []byte("#!/bin/sh\n"), 0700)
 	digest := strings.Repeat("a", 64)
 	run := func() error {
 		cmd := exec.Command("/bin/sh", "-c", checkpointHealthScript(digest, []string{"codex"}))
@@ -97,7 +97,7 @@ func TestPreparationHealthRequiresRemoteMarkerAndBinaries(t *testing.T) {
 	if err := run(); err != nil {
 		t.Fatal(err)
 	}
-	os.Remove(filepath.Join(home, ".local/fennec/bin/fennec-terminal"))
+	os.Remove(filepath.Join(home, ".local/fennec/bin/fennec-server"))
 	if run() == nil {
 		t.Fatal("missing binary accepted")
 	}

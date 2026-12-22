@@ -24,7 +24,7 @@ func TestSessionUpdatePrewarmUsesResidentScopeWithoutRestart(t *testing.T) {
 	artifacts := t.TempDir()
 	data := []byte("\x7fELFprewarm-fixture")
 	for _, arch := range []string{"amd64", "arm64"} {
-		if err := os.WriteFile(filepath.Join(artifacts, "fennec-terminal-linux-"+arch), data, 0600); err != nil {
+		if err := os.WriteFile(filepath.Join(artifacts, "fennec-server-linux-"+arch), data, 0600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -59,11 +59,11 @@ func TestSessionUpdatePrewarmUsesResidentScopeWithoutRestart(t *testing.T) {
 		if err := prepareSessionUpdate(ctx, home, artifacts); err != nil {
 			t.Fatal(err)
 		}
-		installed, err := os.ReadFile(filepath.Join(home, ".local/fennec/terminal", fmt.Sprintf("%x", sha256.Sum256(data)), "fennec-terminal"))
+		installed, err := os.ReadFile(filepath.Join(home, ".local/fennec/terminal", fmt.Sprintf("%x", sha256.Sum256(data)), "fennec-server"))
 		if err != nil || string(installed) != string(data) {
 			t.Fatalf("binary not staged: %v", err)
 		}
-		if _, err := os.Lstat(filepath.Join(home, ".local/fennec/bin/fennec-terminal")); !os.IsNotExist(err) {
+		if _, err := os.Lstat(filepath.Join(home, ".local/fennec/bin/fennec-server")); !os.IsNotExist(err) {
 			t.Fatal("prewarming switched the running service")
 		}
 	}

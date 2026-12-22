@@ -16,7 +16,7 @@ import (
 
 func TestPreparationHealthReusesResidentProtocolAndReportsLiveFailure(t *testing.T) {
 	home := t.TempDir()
-	for _, name := range []string{".local/bin/node", ".local/bin/herdr-core", ".local/bin/codex", ".local/fennec/bin/fennec-terminal"} {
+	for _, name := range []string{".local/bin/node", ".local/bin/herdr-core", ".local/bin/codex", ".local/fennec/bin/fennec-server"} {
 		path := filepath.Join(home, name)
 		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 			t.Fatal(err)

@@ -27,7 +27,7 @@ func TestSSHConfigurationDoesNotProbeInference(t *testing.T) {
 	var probes atomic.Int32
 	srv := &server.Server{Handler: func(session server.Session) {
 		command := session.RawCommand()
-		prefix := `"$HOME/.local/fennec/bin/fennec-terminal" reconcile-routes `
+		prefix := `"$HOME/.local/fennec/bin/fennec-server" reconcile-routes `
 		if !strings.HasPrefix(command, prefix) {
 			probes.Add(1)
 			session.Exit(127)

@@ -115,7 +115,7 @@ func TestKimiLaunchCommand(t *testing.T) {
 	}
 	for _, name := range []string{"wl-paste", "xclip"} {
 		target, err := os.Readlink(filepath.Join(bin, name))
-		if err != nil || target != filepath.Join(home, ".local/fennec/bin/fennec-terminal") {
+		if err != nil || target != filepath.Join(home, ".local/fennec/bin/fennec-server") {
 			t.Fatal("missing clipboard adapter", name, err)
 		}
 	}
@@ -358,7 +358,7 @@ func TestAgyLaunchStaysNativeWithMagpieOn(t *testing.T) {
 			t.Fatalf("session folder not trusted: %s", data)
 		}
 		joined := strings.Join(command, " ")
-		if !strings.Contains(joined, "fennec-terminal native-agent agy --dangerously-skip-permissions") || strings.Contains(joined, "magpie") || strings.Contains(joined, gateway.DependencyEnv) {
+		if !strings.Contains(joined, "fennec-server native-agent agy --dangerously-skip-permissions") || strings.Contains(joined, "magpie") || strings.Contains(joined, gateway.DependencyEnv) {
 			t.Fatalf("native=%v agy command %q", native, joined)
 		}
 	}

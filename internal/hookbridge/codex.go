@@ -140,7 +140,7 @@ func rewriteCodexValue(value, session string, resolve Resolver) (string, []Bindi
 					if err = binding.Validate(); err != nil {
 						return value, nil, err
 					}
-					raw, _ := json.Marshal(`"$HOME/.local/fennec/bin/fennec-terminal" hook ` + session + " " + binding.ID)
+					raw, _ := json.Marshal(`"$HOME/.local/fennec/bin/fennec-server" hook ` + session + " " + binding.ID)
 					replacement := string(raw)
 					budget := fmt.Sprint(binding.Wait().Milliseconds() + 1000)
 					if timeout == nil {

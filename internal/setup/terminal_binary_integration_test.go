@@ -62,7 +62,7 @@ func TestLiveTerminalBinaryInstall(t *testing.T) {
 	}
 	defer session.Close()
 	session.Stdin = strings.NewReader("")
-	output, err := session.Output(`"$HOME/.local/fennec/bin/fennec-terminal" serve`)
+	output, err := session.Output(`"$HOME/.local/fennec/bin/fennec-server" serve`)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -36,7 +36,7 @@ func Bin(home, id string) (string, error) {
 }
 
 // Prepare installs a private adapter, without changing the user's global PATH
-// or clipboard. binary is the stable fennec-terminal executable.
+// or clipboard. binary is the stable fennec-server executable.
 func Prepare(home, id, binary string) error {
 	dir, err := directory(home, id)
 	if err != nil {

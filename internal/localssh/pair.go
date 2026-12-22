@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"time"
 
+	"fennec/internal/toolpath"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -145,7 +146,7 @@ func InstallAlias(ctx context.Context, client *ssh.Client, alias, address, devic
 	defer session.Close()
 	session.Stdin = strings.NewReader(string(payload))
 	done := make(chan error, 1)
-	go func() { done <- session.Run(`"$HOME/.local/fennec/bin/fennec-terminal" register-alias`) }()
+	go func() { done <- session.Run(toolpath.RemoteServer + ` register-alias`) }()
 	select {
 	case err := <-done:
 		return err

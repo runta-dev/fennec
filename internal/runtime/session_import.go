@@ -32,7 +32,7 @@ import (
 
 // SessionImportCommand is the diagnostic command that reads an import from
 // stdin. Normal takeover resumes use the resident session-import stream.
-const SessionImportCommand = `"$HOME/.local/fennec/bin/fennec-terminal" import-session`
+const SessionImportCommand = `"$HOME/.local/fennec/bin/fennec-server" import-session`
 
 // SessionImport carries one conversation from the Mac.
 type SessionImport struct {

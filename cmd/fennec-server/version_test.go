@@ -18,7 +18,7 @@ func TestTerminalVersionCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer output.Close()
-	updater.BuildVersion, os.Args, os.Stdout = "0.5.37", []string{"fennec-terminal", "version"}, output
+	updater.BuildVersion, os.Args, os.Stdout = "0.5.37", []string{"fennec-server", "version"}, output
 	if code, err := run(); code != 0 || err != nil {
 		t.Fatal(code, err)
 	}

@@ -23,11 +23,11 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-// An older fennec-terminal doesn't know `transcript`: the phone then reads
+// An older fennec-server doesn't know `transcript`: the phone then reads
 // the log step by step itself, and stops asking the cloud computer.
 func TestTranscriptFallsBackOnOlderTerminal(t *testing.T) {
 	if !strings.Contains("expected launch or attach", oldTerminal) {
-		t.Fatal("marker must match the older fennec-terminal's error")
+		t.Fatal("marker must match the older fennec-server's error")
 	}
 	if _, err := (&Sessions{}).Transcript("not a terminal", "x", -1); err == nil {
 		t.Fatal("invalid terminal must be refused before any command")
@@ -35,7 +35,7 @@ func TestTranscriptFallsBackOnOlderTerminal(t *testing.T) {
 }
 
 func TestTranscriptCompressedPipelinePropagatesFailure(t *testing.T) {
-	// Non-zero exit status and stderr from fennec-terminal must not be masked by gzip -c.
+	// Non-zero exit status and stderr from fennec-server must not be masked by gzip -c.
 	script := transcriptCompressedCommand(`sh -c "echo expected launch or attach >&2; exit 1"`)
 	cmd := exec.Command("sh", "-c", script)
 	var stderr bytes.Buffer

@@ -87,7 +87,7 @@ authorization backends also require review if the cloud identity remains accepte
 
 ## Independent validation
 
-`scripts/check-tailnet-isolation.sh` is run through `fennec-terminal build-exec`.
+`scripts/check-tailnet-isolation.sh` is run through `fennec-server build-exec`.
 The manually dispatched **Tailnet isolation QA** workflow uses the existing Linux
 self-hosted runner and does not add a per-push compilation gate or paid runner.
 It runs race regressions for tailnet, relay and preview code, then a real-client

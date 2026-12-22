@@ -5,7 +5,10 @@ export TZ=Asia/Singapore
 
 host=${FENNEC_RELAY_HOST:-Shiqis-MacBook-Pro.local}
 device=${FENNEC_RELAY_DEVICE:-5d4282fd9e41e0dc1f42f5ee126e6eb7}
-reporter=${FENNEC_RELAY_REPORTER:-$HOME/.local/fennec/bin/fennec-terminal}
+reporter=${FENNEC_RELAY_REPORTER:-$HOME/.local/fennec/bin/fennec-server}
+if [[ -z "${FENNEC_RELAY_REPORTER:-}" && ! -x "$reporter" ]]; then
+  reporter="$HOME/.local/fennec/bin/fennec-terminal"
+fi
 cloud=${FENNEC_RELAY_CLOUD_LOG:-$HOME/.local/fennec/relay-$device/log}
 end=${FENNEC_RELAY_END:-$(date -Iseconds)}
 root=${FENNEC_RELAY_EVIDENCE:-$HOME/.local/state/fennec/mac-relay-reports}
