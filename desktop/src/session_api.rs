@@ -25,7 +25,7 @@ pub fn local_folder(agent: &str, name: &str) -> Option<String> {
 pub fn ready_agents() -> Result<Vec<String>> {
     let value = crate::control::call("sessions.agents", json!({}))?;
     let ids = [
-        "claude", "agy", "codex", "pi", "kimi", "zcode", "cursor", "grok", "opencode",
+        "codex", "claude", "agy", "pi", "kimi", "zcode", "cursor", "grok", "opencode",
     ];
     Ok(ids
         .into_iter()
