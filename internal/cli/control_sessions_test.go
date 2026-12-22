@@ -26,7 +26,7 @@ func TestSubagentsOnCurrentAndOlderCloudServices(t *testing.T) {
 			var operate terminalstream.Operator
 			if current {
 				operate = func(_ context.Context, op cloudops.Operation) (json.RawMessage, error) {
-					if op.Kind != "subagents" || op.SessionID != "quiet-river" || op.Address != "t3" {
+					if op.Kind != "subagents" || op.SessionID != "quiet-river" || op.Address != "t3" || op.SubagentID != "child" {
 						t.Errorf("unexpected request: %+v", op)
 					}
 					return json.RawMessage(`{"supported":true,"agents":[{"id":"a","name":"Review"}]}`), nil
@@ -48,7 +48,7 @@ func TestSubagentsOnCurrentAndOlderCloudServices(t *testing.T) {
 				config:      brokerConfiguration{RuntimeID: "owned"},
 				channel:     &terminalChannel{ctx: ctx, transport: transport},
 			}
-			got, err := s.session(ctx, account.Principal{}, "owned", "subagents", controlplane.SessionParams{SessionID: "quiet-river", Address: "t3"})
+			got, err := s.session(ctx, account.Principal{}, "owned", "subagents", controlplane.SessionParams{SessionID: "quiet-river", Address: "t3", SubagentID: "child"})
 			if err != nil {
 				t.Fatal(err)
 			}

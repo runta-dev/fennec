@@ -57,6 +57,8 @@ type codexAppServerThread struct {
 	Source         string               `json:"source"`
 	Originator     string               `json:"originator"`
 	ParentThreadID string               `json:"parentThreadId"`
+	AgentPath      string               `json:"agentPath,omitempty"`
+	AgentNickname  string               `json:"agentNickname,omitempty"`
 	Status         codexThreadStatus    `json:"status"`
 	Turns          []codexAppServerTurn `json:"turns"`
 }

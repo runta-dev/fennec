@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fennec/internal/chatlog"
 	"fennec/internal/control"
 	cloudruntime "fennec/internal/runtime"
 	"fennec/internal/sessionid"
@@ -19,6 +20,7 @@ type SessionParams struct {
 	Backend           string   `json:"backend,omitempty"`
 	ExpectedRuntimeID string   `json:"expected_runtime_id,omitempty"`
 	SessionID         string   `json:"session_id,omitempty"`
+	SubagentID        string   `json:"subagent_id,omitempty"`
 	Agent             string   `json:"agent,omitempty"`
 	Directory         string   `json:"directory,omitempty"`
 	Address           string   `json:"address,omitempty"`
@@ -47,6 +49,9 @@ func (c *Controller) sessionHandler(operation string) control.Handler {
 		}
 		if params.Address != "" && !regexp.MustCompile(`^t[0-9a-z]+$`).MatchString(params.Address) {
 			return nil, &control.Fault{Code: "invalid_params", Message: "Invalid terminal address"}
+		}
+		if params.SubagentID != "" && (operation != "subagents" || !chatlog.ValidSubagentID(params.SubagentID)) {
+			return nil, &control.Fault{Code: "invalid_params", Message: "Invalid sub-agent"}
 		}
 		if operation == "subagents" && (params.ExpectedRuntimeID == "" || params.Address == "") {
 			return nil, &control.Fault{Code: "invalid_params", Message: "Session and computer required"}

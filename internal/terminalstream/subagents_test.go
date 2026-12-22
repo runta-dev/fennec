@@ -28,7 +28,7 @@ func TestSubagentsResidentOperationChecksLiveIdentity(t *testing.T) {
 	}()
 	transport := StartPipes(client, client)
 	defer func() { transport.Close(); <-done }()
-	if err := transport.Ready(ctx); err != nil || !transport.Supports(CapabilitySubagents) {
+	if err := transport.Ready(ctx); err != nil || !transport.Supports(CapabilitySubagents) || !transport.Supports(CapabilitySubagentRead) {
 		t.Fatalf("missing subagents capability: %v", err)
 	}
 	op := cloudops.Operation{Kind: "subagents", Address: "t3", SessionID: "wrong-session"}
@@ -36,6 +36,11 @@ func TestSubagentsResidentOperationChecksLiveIdentity(t *testing.T) {
 		t.Fatal("accepted stale session")
 	}
 	op.SessionID = "quiet-river"
+	op.SubagentID = "../outside"
+	if _, err := transport.Operate(ctx, op); err == nil {
+		t.Fatal("accepted invalid child id")
+	}
+	op.SubagentID = "child"
 	raw, err := transport.Operate(ctx, op)
 	if err != nil || string(raw) != `{"supported":false}` {
 		t.Fatalf("unsupported agent: %s, %v", raw, err)

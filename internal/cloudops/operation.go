@@ -3,6 +3,7 @@
 package cloudops
 
 import (
+	"fennec/internal/chatlog"
 	"fennec/internal/localssh"
 	"fennec/internal/runtime"
 	"fennec/internal/setup"
@@ -50,8 +51,10 @@ type Operation struct {
 	ShowProviders []string `json:"show_providers,omitempty"`
 	// ProviderRemoval carries cloud_provider_remove (FEN-1264): the
 	// providers the owner removed in Providers, whose credentials the cloud
-	// deletes. Last on the wire.
+	// deletes.
 	ProviderRemoval *setup.CloudProviderRemoval `json:"provider_removal,omitempty"`
+	// SubagentID requests a conversation along with the parent's listing.
+	SubagentID string `json:"subagent_id,omitempty"`
 }
 
 // MaxListWait caps how long a list_wait may hold its answer.
@@ -62,6 +65,9 @@ var (
 )
 
 func (o Operation) Validate() error {
+	if o.SubagentID != "" && (o.Kind != "subagents" || !chatlog.ValidSubagentID(o.SubagentID)) {
+		return fmt.Errorf("invalid sub-agent")
+	}
 	if o.Kind == "usage_reset" {
 		if o.UsageReset == nil || !o.UsageReset.Confirmed || o.UsageReset.Provider != "codex" || o.UsageReset.Account == "" || o.UsageReset.Credit == "" {
 			return subscriptions.ErrInvalid

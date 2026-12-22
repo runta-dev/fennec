@@ -336,3 +336,27 @@ func TestRailWidthSavedAgainstOldDefaultIsDropped(t *testing.T) {
 		t.Fatal(loaded)
 	}
 }
+
+func TestSubagentsWidthPersistsIndependently(t *testing.T) {
+	home := t.TempDir()
+	s := windowSettings(home)
+	for _, raw := range []string{`{"rail_width":300}`, `{"subagents_width":385}`} {
+		if _, err := s.set(t.Context(), json.RawMessage(raw)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if p := windowSettings(home).get(); p.RailWidth != 300 || p.SubagentsWidth != 385 {
+		t.Fatal(p)
+	}
+	for _, raw := range []string{`{"subagents_width":239}`, `{"subagents_width":401}`} {
+		if _, err := s.set(t.Context(), json.RawMessage(raw)); err == nil {
+			t.Fatalf("accepted %s", raw)
+		}
+	}
+	if _, err := s.set(t.Context(), json.RawMessage(`{"subagents_width":0}`)); err != nil {
+		t.Fatal(err)
+	}
+	if p := windowSettings(home).get(); p.RailWidth != 300 || p.SubagentsWidth != 0 {
+		t.Fatal(p)
+	}
+}

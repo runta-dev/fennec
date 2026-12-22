@@ -553,7 +553,7 @@ impl FennecWindow {
         self.apply_activity();
         if previously_shown
             .as_ref()
-            .is_some_and(|key| !self.layout.members.contains_key(key))
+            .is_some_and(|key| !self.layout.members.contains_key(key) && self.subagents.tab(key).is_none())
         {
             self.focus.focus(window, cx);
         }
@@ -695,8 +695,13 @@ impl FennecWindow {
         Some(view)
     }
 
-    /// The key of the tab shown in a session (its agent's address, or `local:<shell>`).
     fn shown_tab(&self, session: &str) -> String {
+        let terminal = self.terminal_tab(session);
+        self.subagents.active(&terminal).map_or(terminal, |tab| tab.key.clone())
+    }
+
+    /// Only terminals participate in the daemon's saved layout.
+    fn terminal_tab(&self, session: &str) -> String {
         self.tab
             .get(session)
             .cloned()
@@ -987,7 +992,7 @@ impl FennecWindow {
         let Some(Route::Session(id)) = &self.route else {
             return Vec::new();
         };
-        self.group_tabs(id)
+        self.subagents.with_children(self.group_tabs(id))
     }
     fn pick_tab(&mut self, index: usize, cx: &mut Context<Self>) {
         let Some(Route::Session(id)) = &self.route else {
@@ -1049,6 +1054,10 @@ impl FennecWindow {
     ) {
         if matches!(&self.route,Some(Route::Session(root)) if self.shown_tab(root)==key) {
             self.focus.focus(window, cx);
+        }
+        if key.starts_with("subagent:") {
+            self.close_subagent(&key, cx);
+            return;
         }
         if let Some(address) = key.strip_prefix("local:") {
             self.close_shell(address.to_owned(), window, cx);
@@ -1307,6 +1316,49 @@ impl FennecWindow {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let shown = self.shown_tab(address);
+        let pane = if self.subagents.tab(&shown).is_some() {
+            if self.pending_focus.as_deref() == Some(&shown) {
+                self.focus.focus(window, cx);
+                self.pending_focus = None;
+            }
+            self.subagent_conversation(&shown)
+        } else {
+            self.terminal_pane(shown, window, cx)
+        };
+        v_flex()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .bg(c("background"))
+            .child(
+                h_flex()
+                    .id("tabs")
+                    .h(px(TAB_ROW_HEIGHT))
+                    .flex_none()
+                    .px(px(10.0))
+                    .gap(px(8.0))
+                    .bg(c("f_bg"))
+                    .sep_b()
+                    .on_mouse_down(MouseButton::Left, ui::drag_titlebar)
+                    .child(self.tab_strip(address, cx))
+                    .child(div().flex_1())
+                    .when(self.subagents.available(), |bar| bar.child(self.subagent_toggle(cx))),
+            )
+            .child(
+                h_flex()
+                    .flex_1()
+                    .min_h_0()
+                    .child(pane)
+                    .when(self.subagents.visible(), |row| row.child(self.subagent_panel(window, cx))),
+            )
+    }
+
+    fn terminal_pane(
+        &mut self,
+        shown: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let view = self.terminal(&shown, window, cx);
         // The terminal schedules output paints only while marked in this frame.
         if let Some(view) = &view {
@@ -1320,7 +1372,7 @@ impl FennecWindow {
                 self.pending_focus = None;
             }
         }
-        let terminal = div()
+        div()
             .flex_1()
             .min_w_0()
             .h_full()
@@ -1345,33 +1397,8 @@ impl FennecWindow {
                     .justify_center()
                     .child(self.cloud_failure("retry-cloud-attach", shown.clone(), cx))
             })
-            .when_some(view, |d, v| d.child(v));
-        v_flex()
-            .flex_1()
-            .min_w_0()
-            .h_full()
-            .bg(c("background"))
-            .child(
-                h_flex()
-                    .id("tabs")
-                    .h(px(TAB_ROW_HEIGHT))
-                    .flex_none()
-                    .px(px(10.0))
-                    .gap(px(8.0))
-                    .bg(c("f_bg"))
-                    .sep_b()
-                    .on_mouse_down(MouseButton::Left, ui::drag_titlebar)
-                    .child(self.tab_strip(address, cx))
-                    .child(div().flex_1())
-                    .when(self.subagents.available(), |bar| bar.child(self.subagent_toggle(cx))),
-            )
-            .child(
-                h_flex()
-                    .flex_1()
-                    .min_h_0()
-                    .child(terminal)
-                    .when(self.subagents.visible(), |row| row.child(self.subagent_panel())),
-            )
+            .when_some(view, |d, v| d.child(v))
+            .into_any_element()
     }
 }
 

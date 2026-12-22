@@ -435,7 +435,8 @@ func TestCodexAppServerSubagentsOnlyBelowSelectedThread(t *testing.T) {
 	threads := []codexAppServerThread{
 		{ID: root, Name: "Root", Source: "vscode"},
 		{ID: "orphan", Name: "private", ParentThreadID: "unrelated"},
-		{ID: "second", Name: "Write tests", ParentThreadID: "first"},
+		{ID: "second", Name: "Write tests", AgentPath: "/root/first/check", AgentNickname: "Kepler", ParentThreadID: "first",
+			Turns: []codexAppServerTurn{{Items: []codexAppServerItem{{Type: "reasoning", Text: "private"}, {Type: "agentMessage", Text: "Verified"}}}}},
 		{ID: "first", Name: "Review", Preview: "private", ParentThreadID: root},
 		{ID: "third", Name: "Archive", ParentThreadID: root},
 	}
@@ -454,16 +455,27 @@ func TestCodexAppServerSubagentsOnlyBelowSelectedThread(t *testing.T) {
 	}, "third")
 	defer stop()
 	r := NewLocalRuntime(home)
-	list, err := r.Subagents(t.Context(), codexAppServerAddress(socket, id), id)
+	list, err := r.Subagents(t.Context(), codexAppServerAddress(socket, id), id, "")
 	if err != nil || !list.Supported || len(list.Agents) != 3 || list.Agents[0].Name != "Review" || list.Agents[0].State != "blocked" || list.Agents[1].Depth != 1 || list.Agents[1].ID != "second" || list.Agents[2].State != "closed" {
 		t.Fatalf("agents: %+v %v", list, err)
+	}
+	if list.Agents[1].Name != "check" || list.Conversation != nil {
+		t.Fatalf("wrong task name or unrequested conversation: %+v", list)
+	}
+	list, err = r.Subagents(t.Context(), codexAppServerAddress(socket, id), id, "second")
+	if err != nil || list.Conversation == nil || len(list.Conversation.Messages) != 1 || list.Conversation.Messages[0].Text != "Verified" {
+		t.Fatalf("child conversation: %+v %v", list.Conversation, err)
+	}
+	list, err = r.Subagents(t.Context(), codexAppServerAddress(socket, id), id, "orphan")
+	if err != nil || list.Conversation != nil {
+		t.Fatalf("outside selection: %+v %v", list, err)
 	}
 	for _, method := range methods() {
 		if method != "initialize" && method != "thread/read" && method != "thread/list" {
 			t.Errorf("unexpected %q", method)
 		}
 	}
-	if _, err := r.Subagents(t.Context(), codexAppServerAddress(socket, id), strings.Repeat("b", 32)); err == nil {
+	if _, err := r.Subagents(t.Context(), codexAppServerAddress(socket, id), strings.Repeat("b", 32), ""); err == nil {
 		t.Error("accepted another thread's session id")
 	}
 }

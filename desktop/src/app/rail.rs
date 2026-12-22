@@ -2,7 +2,7 @@ use super::*;
 use crate::ui::Hairline as _;
 pub(crate) const RAIL_WIDTH: f32 = crate::app_preferences::RAIL_DEFAULT as f32;
 pub(crate) const TITLEBAR_HEIGHT: f32 = 46.0;
-const ROW_INSET: f32 = 12.0;
+pub(super) const ROW_INSET: f32 = 12.0;
 const OTHER_ROW_HEIGHT: f32 = 30.0;
 pub(super) const OTHER_ICON: f32 = 16.0;
 pub(super) const ROW_GLYPH: f32 = 12.0;
@@ -43,6 +43,50 @@ fn rail_compact_row(icon: impl IntoElement, name: SharedString, bright: bool) ->
                 .text_color(if bright { c("f_text") } else { c("f_muted") })
                 .child(name),
         )
+}
+
+/// Sessions and sub-agents share the same hit area, selection and activity marks.
+pub(super) fn session_row(
+    id: String,
+    icon: AnyElement,
+    title: SharedString,
+    state: State,
+    selected: bool,
+    highlighted: bool,
+) -> Stateful<Div> {
+    let status = match state {
+        State::Working => Some(ui::activity_spinner(SharedString::from(format!(
+            "{id}-spinner"
+        )))),
+        State::NeedsYou => {
+            Some(ui::icon("status-you", ui::SPINNER_SIZE, c("orange")).into_any_element())
+        }
+        State::Done => Some(
+            div()
+                .debug_selector(|| "rail-unread".into())
+                .size(px(7.0))
+                .rounded_full()
+                .bg(c("done"))
+                .into_any_element(),
+        ),
+        _ => None,
+    };
+    rail_compact_row(icon, title, selected)
+        .child(
+            div()
+                .size(px(ui::SPINNER_SIZE))
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .children(status),
+        )
+        .id(SharedString::from(id))
+        .w_full()
+        .flex_none()
+        .cursor_pointer()
+        .when(selected || highlighted, |d| d.bg(c("f_field")))
+        .hover(|d| d.bg(c("f_line")))
 }
 
 impl FennecWindow {
@@ -272,43 +316,14 @@ impl FennecWindow {
                         self.program_icon(key, &s.agent, ROW_GLYPH / fill)
                     }
                 };
-                let status = match s.state {
-                    sessions::State::Working => Some(ui::activity_spinner(SharedString::from(
-                        format!("rail-other-spinner-{}", s.name),
-                    ))),
-                    sessions::State::NeedsYou => Some(
-                        ui::icon("status-you", ui::SPINNER_SIZE, c("orange")).into_any_element(),
-                    ),
-                    sessions::State::Done => Some(
-                        div()
-                            .debug_selector(|| "rail-unread".into())
-                            .size(px(7.0))
-                            .rounded_full()
-                            .bg(c("done"))
-                            .into_any_element(),
-                    ),
-                    _ => None,
-                };
-                let id = SharedString::from(format!("rail-session-{}", s.address));
-                let row = rail_compact_row(icon, title.into(), selected)
-                    .child(
-                        div()
-                            .size(px(ui::SPINNER_SIZE))
-                            .flex_none()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .children(status),
-                    )
-                    .id(id)
-                    .w_full()
-                    .flex_none()
-                    .cursor_pointer()
-                    .when(
-                        selected || (focused && !query.is_empty() && i == picked),
-                        |d| d.bg(c("f_field")),
-                    )
-                    .hover(|d| d.bg(c("f_line")));
+                let row = session_row(
+                    format!("rail-session-{}", s.address),
+                    icon,
+                    title.into(),
+                    s.state,
+                    selected,
+                    focused && !query.is_empty() && i == picked,
+                );
                 self.context_row(row, context_menu::Target::OtherSession(address.clone()), cx)
                     .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                         if !event.is_right_click() && !event.modifiers().control {
@@ -353,7 +368,7 @@ impl FennecWindow {
             )
             .child(self.rail_footer(cx))
             // FEN-304: drag the right edge to resize, double-click for the default.
-            .child(self.rail_resize_handle(cx))
+            .child(self.rail_resize_handle(rail_resize::Side::Sessions, cx))
     }
     pub(super) fn other_row_face(&self, s: &sessions::Session) -> (String, RowIcon) {
         let key = s.address.strip_prefix("local:").unwrap_or(&s.address);

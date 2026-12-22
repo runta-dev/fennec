@@ -88,8 +88,9 @@ const (
 	CapabilityPreview        = "preview_http_v1"
 	// CapabilityListWait: the list_wait operation holds the session listing
 	// until it changes (FEN-468).
-	CapabilityListWait  = "list_wait_v1"
-	CapabilitySubagents = "subagents_v1"
+	CapabilityListWait     = "list_wait_v1"
+	CapabilitySubagents    = "subagents_v1"
+	CapabilitySubagentRead = "subagent_read_v1"
 	// CapabilityViewHold: "view" frames ({hidden}) are accepted; a hidden
 	// viewer's output is merged into one frame per hiddenMergeInterval
 	// (FEN-468).

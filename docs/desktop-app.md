@@ -15,10 +15,17 @@ Desktop Settings controls the chime.
 
 In a cloud coding session, select **Show sub-agents** at the right end of
 the tab bar. The sidebar follows the selected tab, including tabs grouped
-in one session. It lists the agent's children and indents nested work.
-Names, roles and status depend on what the agent records. Select the same
-button to collapse the sidebar. Refreshes pause while the sidebar or
-window is hidden.
+in one session. It lists the agent's children with the same icons and
+status marks as Sessions and indents nested work. Codex shows the task
+name assigned by the parent when available. Hover over a row for its role
+and status. Drag the sidebar's left edge to adjust its width or double-click
+the edge to reset it. The two sidebars remember their widths independently.
+
+Select a child to open its recent messages in a read-only tab. Selecting
+it again returns to the same tab. Closing the tab leaves the agent running.
+The selected conversation keeps updating when you collapse the sidebar.
+Refreshes pause when the window is hidden or when neither the sidebar nor
+a child conversation is visible.
 
 Fennec reads parent and child records from Codex, Claude Code, Cursor,
 Kimi Code, Antigravity CLI, OpenCode, Grok and ZCode. It leaves the list

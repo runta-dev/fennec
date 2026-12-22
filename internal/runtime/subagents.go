@@ -10,11 +10,11 @@ import (
 
 // Subagents uses the same terminal identity as Read. Get the PID from the
 // core itself and keep it off the public session listing.
-func (r *LocalRuntime) Subagents(ctx context.Context, address, id string) (chatlog.SubagentList, error) {
+func (r *LocalRuntime) Subagents(ctx context.Context, address, id, selected string) (chatlog.SubagentList, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	if IsCodexAppServerAddress(address) {
-		return r.codexSubagents(ctx, address, id)
+		return r.codexSubagents(ctx, address, id, selected)
 	}
 	if r.Query == nil || !ValidSessionID(id) {
 		return chatlog.SubagentList{}, errors.New("session unavailable")
@@ -31,14 +31,14 @@ func (r *LocalRuntime) Subagents(ctx context.Context, address, id string) (chatl
 	if len(raw) > 2<<20 || json.Unmarshal(raw, &terminal) != nil || terminal.Address != address || terminal.State != "live" || terminal.Labels["fennec.session"] != id {
 		return chatlog.SubagentList{}, errors.New("session changed")
 	}
-	list, err := chatlog.LocalSubagents(ctx, r.Home, terminal.Labels["fennec.agent"], terminal.Cwd, terminal.PID)
+	list, err := chatlog.LocalSubagents(ctx, r.Home, terminal.Labels["fennec.agent"], terminal.Cwd, terminal.PID, selected)
 	if err != nil {
 		return chatlog.SubagentList{}, errors.New("sub-agents unavailable")
 	}
 	return list, nil
 }
 
-func (r *LocalRuntime) codexSubagents(ctx context.Context, address, id string) (chatlog.SubagentList, error) {
+func (r *LocalRuntime) codexSubagents(ctx context.Context, address, id, selected string) (chatlog.SubagentList, error) {
 	ep, _, root, err := r.resolveCodexAppServer(ctx, address, id, false)
 	if err != nil {
 		return chatlog.SubagentList{}, err
@@ -59,7 +59,36 @@ func (r *LocalRuntime) codexSubagents(ctx context.Context, address, id string) (
 		}
 		all = append(all, threads...)
 	}
-	return chatlog.SubagentTree(root, all), nil
+	list := chatlog.SubagentTree(root, all)
+	if child := list.Find(selected); child != nil {
+		var response struct {
+			Thread struct {
+				ID, ParentThreadID string
+				Turns              []codexAppServerTurn
+			}
+		}
+		params := map[string]any{"threadId": selected, "includeTurns": true}
+		if client.call(ctx, "thread/read", params, &response) == nil &&
+			response.Thread.ID == selected && response.Thread.ParentThreadID == child.Parent {
+			view := &chatlog.SubagentConversation{ID: selected}
+			for _, turn := range response.Thread.Turns {
+				for _, item := range turn.Items {
+					switch item.Type {
+					case "agentMessage":
+						view.Add("agent", "", item.Text)
+					case "userMessage":
+						for _, part := range item.Content {
+							if part.Type == "text" {
+								view.Add("user", "", part.Text)
+							}
+						}
+					}
+				}
+			}
+			list.Conversation = view
+		}
+	}
+	return list, nil
 }
 
 func (client *codexRPCClient) listSubagents(ctx context.Context, root string, archived bool) ([]chatlog.Subagent, error) {
@@ -81,10 +110,7 @@ func (client *codexRPCClient) listSubagents(ctx context.Context, root string, ar
 			return nil, err
 		}
 		for _, th := range page.Data {
-			name := th.AgentNickname
-			if name == "" {
-				name = th.AgentPath
-			}
+			name := chatlog.CodexAgentName(th.AgentPath, th.AgentNickname)
 			if name == "" {
 				name = th.Name
 			}

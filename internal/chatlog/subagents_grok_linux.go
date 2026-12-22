@@ -63,10 +63,11 @@ func grokSubagents(ctx context.Context, home, cwd, requested string) (SubagentLi
 				continue
 			}
 			seen[meta.Child] = true
-			all = append(all, Subagent{ID: meta.Child, Parent: parent.id, Name: meta.Description, Role: meta.Role, State: lifecycleState(meta.Status)})
 			if !filepath.IsAbs(meta.Cwd) {
 				meta.Cwd = parent.cwd
 			}
+			source := filepath.Join(bucket(meta.Cwd), meta.Child, "chat_history.jsonl")
+			all = append(all, Subagent{ID: meta.Child, Parent: parent.id, Name: meta.Description, Role: meta.Role, State: lifecycleState(meta.Status), source: source})
 			queue = append(queue, session{meta.Child, meta.Cwd})
 		}
 	}

@@ -194,6 +194,7 @@ impl FennecWindow {
                 tab.group = group.clone();
             }
         }
+        self.subagents.retain_parents(&members, runtime);
         self.layout.members = members;
         json!(descriptors.into_iter().map(|(d, _)| d).collect::<Vec<_>>())
     }
@@ -202,7 +203,7 @@ impl FennecWindow {
             return;
         }
         let selected = match &self.route {
-            Some(Route::Session(root)) => Some(self.shown_tab(root)),
+            Some(Route::Session(root)) => Some(self.terminal_tab(root)),
             _ => None,
         };
         let mut sessions = Vec::new();
@@ -286,9 +287,9 @@ impl FennecWindow {
             }
         }
         if let Some(Route::Session(root)) = &self.route {
-            let next = self.shown_tab(root);
+            let next = self.terminal_tab(root);
             if selected.as_ref().is_some_and(|old| old != &next) {
-                self.pending_focus = Some(next.clone());
+                self.pending_focus = Some(self.shown_tab(root));
                 self.layout.selection = Some(next);
             }
         }
@@ -477,7 +478,7 @@ impl FennecWindow {
             .layout_group(root)
             .map(|g| g.id.clone())
             .unwrap_or_default();
-        let keys = self.group_tabs(root);
+        let keys = self.subagents.with_children(self.group_tabs(root));
         let hover = self
             .layout
             .drag_slots
@@ -521,61 +522,70 @@ impl FennecWindow {
                 let show = root.to_owned();
                 let open = key.clone();
                 let close = key.clone();
-                let title = self.terminal_title(key, "Terminal");
+                let child = self.subagents.tab(key);
+                let title = child
+                    .map_or_else(|| self.terminal_title(key, "Terminal"), |tab| tab.title());
                 let offset = self.layout.motion.offset(
                     key,
                     self.layout.frame.unwrap_or_else(std::time::Instant::now),
                 );
-                self.context_row(
-                    h_flex()
-                        .id(SharedString::from(format!("tab-{key}")))
-                        .debug_selector(|| format!("tab-{key}"))
-                        .relative()
-                        .left(px(offset))
-                        .w(px(196.0))
-                        .min_w(px(96.0))
-                        .h(px(28.0))
-                        .px(px(9.0))
-                        .gap(px(6.0))
-                        .flex_initial()
-                        .rounded(px(7.0))
-                        .bg(if &active == key {
-                            c("f_card")
-                        } else {
-                            c("f_bg")
-                        })
-                        .border_1()
-                        .border_color(if &active == key {
-                            c("f_field")
-                        } else {
-                            transparent_black()
-                        })
-                        .text_size(px(12.5))
-                        .text_color(c("f_text"))
-                        .when(&active != key, |d| {
-                            d.hover(|s| s.bg(c("f_line"))).active(|s| s.bg(ui::press_bg()))
-                        })
-                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()),
-                    context_menu::Target::Terminal {
-                        session: root.to_owned(),
-                        tab: key.clone(),
-                    },
-                    cx,
-                )
-                .on_drag(self.drag_tab(key), |drag, _, _, cx| {
-                    cx.new(|_| drag.clone())
+                let tab = h_flex()
+                    .id(SharedString::from(format!("tab-{key}")))
+                    .debug_selector(|| format!("tab-{key}"))
+                    .relative()
+                    .left(px(offset))
+                    .w(px(196.0))
+                    .min_w(px(96.0))
+                    .h(px(28.0))
+                    .px(px(9.0))
+                    .gap(px(6.0))
+                    .flex_initial()
+                    .rounded(px(7.0))
+                    .bg(if &active == key {
+                        c("f_card")
+                    } else {
+                        c("f_bg")
+                    })
+                    .border_1()
+                    .border_color(if &active == key {
+                        c("f_field")
+                    } else {
+                        transparent_black()
+                    })
+                    .text_size(px(12.5))
+                    .text_color(c("f_text"))
+                    .when(&active != key, |d| {
+                        d.hover(|s| s.bg(c("f_line"))).active(|s| s.bg(ui::press_bg()))
+                    })
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
+                tab.when(child.is_none(), |tab| {
+                    self.context_row(
+                        tab,
+                        context_menu::Target::Terminal {
+                            session: root.to_owned(),
+                            tab: key.clone(),
+                        },
+                        cx,
+                    )
+                    .on_drag(self.drag_tab(key), |drag, _, _, cx| cx.new(|_| drag.clone()))
+                    .drag_over::<TabDrag>(|style, _, _, _| style.border_color(c("orange")))
                 })
-                .drag_over::<TabDrag>(|style, _, _, _| style.border_color(c("orange")))
                 .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
                     if !event.is_right_click() && !event.modifiers().control {
                         this.set_shown_tab(show.clone(), open.clone(), cx);
                     }
                 }))
-                .child(self.program_icon(key.strip_prefix("local:").unwrap_or(key), "shell", 14.0))
+                .child(child.map_or_else(
+                    || self.program_icon(key.strip_prefix("local:").unwrap_or(key), "shell", 14.0),
+                    |tab| tab.icon(),
+                ))
                 .child(div().flex_1().min_w_0().truncate().child(title))
-                .child(self.activity_mark(key.strip_prefix("local:").unwrap_or(key)))
+                .when(child.is_none(), |tab| {
+                    tab.child(self.activity_mark(key.strip_prefix("local:").unwrap_or(key)))
+                })
                 .child(
                     ui::round_button(SharedString::from(format!("tab-close-{index}")), 15.0)
+                        .debug_selector(|| format!("tab-close-{index}"))
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .on_click(cx.listener(move |this, _, window, cx| {
                             cx.stop_propagation();
@@ -668,7 +678,9 @@ impl FennecWindow {
             .enumerate()
             .map(|(i, k)| (k.clone(), i as f32 * (width + 6.0)))
             .collect();
-        if self.layout.motion.update(&positions, "", now) {
+        // A new tab can shrink every slot. Reflow immediately so its close
+        // button stays in the strip; only animate moves between equal slots.
+        if self.layout.motion.update(&positions, &width.to_string(), now) {
             window.request_animation_frame();
         }
     }

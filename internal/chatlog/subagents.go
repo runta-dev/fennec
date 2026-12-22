@@ -2,6 +2,7 @@ package chatlog
 
 import (
 	"context"
+	"path"
 	"regexp"
 	"sort"
 	"strings"
@@ -16,14 +17,37 @@ type Subagent struct {
 	Role   string `json:"role,omitempty"`
 	State  string `json:"state,omitempty"`
 	Depth  int    `json:"depth,omitempty"`
+	// Resolved by the cloud from the verified parent. Never a wire field.
+	source string
 }
 
 type SubagentList struct {
-	Supported bool       `json:"supported"`
-	Agents    []Subagent `json:"agents,omitempty"`
+	Supported    bool                  `json:"supported"`
+	Agents       []Subagent            `json:"agents,omitempty"`
+	Conversation *SubagentConversation `json:"conversation,omitempty"`
 }
 
 var agentID = regexp.MustCompile(`^[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,127}$`)
+
+func ValidSubagentID(id string) bool { return agentID.MatchString(id) }
+
+// Codex generates a nickname independently of the task name the parent
+// assigned. The final component is the name, even for nested workers.
+func CodexAgentName(agentPath, nickname string) string {
+	if name := path.Base(strings.TrimSpace(agentPath)); name != "." && name != "/" && name != ".." {
+		return name
+	}
+	return nickname
+}
+
+func (list SubagentList) Find(id string) *Subagent {
+	for i := range list.Agents {
+		if list.Agents[i].ID == id {
+			return &list.Agents[i]
+		}
+	}
+	return nil
+}
 
 func label(s string) string {
 	s = strings.Join(strings.Fields(s), " ")
@@ -70,11 +94,11 @@ func SubagentTree(root string, all []Subagent) SubagentList {
 }
 
 // LocalSubagents inspects only the process tree of a verified live terminal.
-func LocalSubagents(ctx context.Context, home, agent, cwd string, pid int) (SubagentList, error) {
+func LocalSubagents(ctx context.Context, home, agent, cwd string, pid int, selected string) (SubagentList, error) {
 	if localSubagentsFunc == nil || pid <= 1 {
 		return SubagentList{}, nil
 	}
-	return localSubagentsFunc(ctx, home, agent, cwd, pid)
+	return localSubagentsFunc(ctx, home, agent, cwd, pid, selected)
 }
 
-var localSubagentsFunc func(context.Context, string, string, string, int) (SubagentList, error)
+var localSubagentsFunc func(context.Context, string, string, string, int, string) (SubagentList, error)

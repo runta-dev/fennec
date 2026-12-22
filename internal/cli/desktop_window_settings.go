@@ -34,7 +34,8 @@ type desktopWindowPreferences struct {
 	ListWidth int `json:"list_width"`
 	// RailWidth is the sidebar dragged wider or narrower (FEN-304); 0 means
 	// the default width.
-	RailWidth int `json:"rail_width"`
+	RailWidth      int `json:"rail_width"`
+	SubagentsWidth int `json:"subagents_width"`
 	// RailDefault is the default sidebar width RailWidth was dragged from.
 	// When the default changes (FEN-378: 232 → Grok Bot's 280 → 320), a width
 	// saved against an older one is dropped once, so the new default shows.
@@ -80,7 +81,10 @@ func newDesktopWindowSettings(home string, shared *desktopSettings) *desktopWind
 	return s
 }
 func validDesktopWindowPreferences(p desktopWindowPreferences) bool {
-	return validDesktopSound(p.NotificationSoundFile, p.NotificationSoundName) && p.FontSize >= 8 && p.FontSize <= 32 && p.PaddingX >= 0 && p.PaddingX <= 32 && p.PaddingY >= 0 && p.PaddingY <= 32 && p.SidebarWidth >= 180 && p.SidebarWidth <= 480 && (p.ListWidth == 0 || p.ListWidth >= 240 && p.ListWidth <= 720) && (p.RailWidth == 0 || p.RailWidth >= desktopRailMin && p.RailWidth <= desktopRailMax)
+	validRail := func(width int) bool {
+		return width == 0 || width >= desktopRailMin && width <= desktopRailMax
+	}
+	return validDesktopSound(p.NotificationSoundFile, p.NotificationSoundName) && p.FontSize >= 8 && p.FontSize <= 32 && p.PaddingX >= 0 && p.PaddingX <= 32 && p.PaddingY >= 0 && p.PaddingY <= 32 && p.SidebarWidth >= 180 && p.SidebarWidth <= 480 && (p.ListWidth == 0 || p.ListWidth >= 240 && p.ListWidth <= 720) && validRail(p.RailWidth) && validRail(p.SubagentsWidth)
 }
 func (s *desktopWindowSettings) get() desktopWindowPreferences {
 	s.mu.Lock()
@@ -149,6 +153,7 @@ func (s *desktopWindowSettings) set(ctx context.Context, raw json.RawMessage) (a
 		SidebarWidth            *int    `json:"sidebar_width"`
 		ListWidth               *int    `json:"list_width"`
 		RailWidth               *int    `json:"rail_width"`
+		SubagentsWidth          *int    `json:"subagents_width"`
 	}
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
@@ -199,6 +204,9 @@ func (s *desktopWindowSettings) set(ctx context.Context, raw json.RawMessage) (a
 	}
 	if p.RailWidth != nil {
 		next.RailWidth = *p.RailWidth
+	}
+	if p.SubagentsWidth != nil {
+		next.SubagentsWidth = *p.SubagentsWidth
 	}
 	if !validDesktopWindowPreferences(next) {
 		return nil, &control.Fault{Code: "invalid_params", Message: "Check the settings"}

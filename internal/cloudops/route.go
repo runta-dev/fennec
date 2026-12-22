@@ -150,7 +150,7 @@ func Operate(ctx context.Context, r *runtime.LocalRuntime, o Operation) (json.Ra
 	case "read", "peek":
 		return r.Read(ctx, o.Address, o.SessionID, o.Kind == "peek")
 	case "subagents":
-		return marshal(r.Subagents(ctx, o.Address, o.SessionID))
+		return marshal(r.Subagents(ctx, o.Address, o.SessionID, o.SubagentID))
 	case "send":
 		return r.Send(ctx, o.Address, o.SessionID, o.Text)
 	}

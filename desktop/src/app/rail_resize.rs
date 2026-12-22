@@ -1,26 +1,51 @@
-//! FEN-304: dragging the sidebar's right edge makes it wider or narrower,
-//! and the
-//! width persists through the daemon's `desktop.settings` as `rail_width`;
-//! 0 is the default width, and double-clicking the edge goes back to it.
-use super::*;
+//! Both sidebars resize from their inner edge. A saved width of zero uses
+//! the default. Resizing the window never overwrites a preferred width.
 use super::rail::RAIL_WIDTH;
+use super::*;
 use gpui_base::{HandleEdge, resize_handle};
-use serde_json::json;
+use serde_json::{Value, json};
 
-/// The sidebar's narrowest and widest, Grok Bot's 240–400 (FEN-378). At the
-/// narrowest a row still shows its icon and part of the name.
 pub(crate) const RAIL_MIN: f32 = 240.0;
 pub(crate) const RAIL_MAX: f32 = 400.0;
-/// Minimum width kept for the terminal.
 const CONTENT_MIN: f32 = 600.0;
+const SUBAGENTS_WIDTH: f32 = 264.0;
+
+#[derive(Clone, Copy)]
+pub(super) enum Side {
+    Sessions,
+    Subagents,
+}
+
+impl Side {
+    fn setting(self, app: &mut FennecWindow) -> &mut u16 {
+        let prefs = &mut app.app_preferences.value;
+        match self {
+            Self::Sessions => &mut prefs.rail_width,
+            Self::Subagents => &mut prefs.subagents_width,
+        }
+    }
+
+    fn max_width(self, app: &FennecWindow, window: &Window) -> f32 {
+        let width = f32::from(window.viewport_size().width);
+        match self {
+            Self::Sessions => (width - CONTENT_MIN).clamp(RAIL_MIN, RAIL_MAX),
+            Self::Subagents => ((width - app.rail_width(window)) * 0.42).clamp(0.0, RAIL_MAX),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Drag {
+    side: Side,
+    x: f32,
+    displayed: f32,
+    original: u16,
+}
 
 #[derive(Default)]
 pub(crate) struct State {
-    /// The pointer's x and the width when the drag started.
-    drag: Option<(f32, u16)>,
-    /// The drag started from the default width (`rail_width` 0).
-    from_default: bool,
-    pending: Option<u16>,
+    drag: Option<Drag>,
+    pending: Value,
     saving: bool,
     focus: Option<FocusHandle>,
 }
@@ -34,34 +59,38 @@ impl Render for RailResizeDrag {
 }
 
 impl FennecWindow {
-    fn rail_max(&self, window: &Window) -> f32 {
-        (f32::from(window.viewport_size().width) - CONTENT_MIN).clamp(RAIL_MIN, RAIL_MAX)
-    }
-
-    /// The sidebar's width now: the dragged one, else the default, kept
-    /// narrow enough for the content beside it in a small window.
     pub(crate) fn rail_width(&self, window: &Window) -> f32 {
         match self.app_preferences.value.rail_width {
             0 => RAIL_WIDTH,
             w => w as f32,
         }
-        .clamp(RAIL_MIN, self.rail_max(window))
+        .clamp(RAIL_MIN, Side::Sessions.max_width(self, window))
     }
 
-    /// True while the sidebar is dragged or its width is being saved, so a
-    /// settings reply doesn't overwrite the width on screen.
+    pub(super) fn subagents_width(&self, window: &Window) -> f32 {
+        match self.app_preferences.value.subagents_width {
+            0 => SUBAGENTS_WIDTH,
+            w => w as f32,
+        }
+        .min(Side::Subagents.max_width(self, window))
+    }
+
     pub(crate) fn rail_resize_busy(&self) -> bool {
         let s = &self.rail_resize;
-        s.drag.is_some() || s.saving || s.pending.is_some()
+        s.drag.is_some() || s.saving || !s.pending.is_null()
     }
 
-    /// The band along the sidebar's right edge. The sidebar's hairline
-    /// (FEN-308) is the only line there, so the handle draws nothing of its own.
-    pub(super) fn rail_resize_handle(&self, cx: &Context<Self>) -> impl IntoElement {
-        resize_handle("rail-resize", Axis::Horizontal)
-            .inside(HandleEdge::Trailing)
-            .with_appearance(std::rc::Rc::new(|_, _, _| Some(div().size_full().into_any_element())))
-            .debug_selector(|| "rail-resize".into())
+    pub(super) fn rail_resize_handle(&self, side: Side, cx: &Context<Self>) -> impl IntoElement {
+        let (id, edge) = match side {
+            Side::Sessions => ("rail-resize", HandleEdge::Trailing),
+            Side::Subagents => ("subagents-resize", HandleEdge::Leading),
+        };
+        resize_handle(id, Axis::Horizontal)
+            .inside(edge)
+            .with_appearance(std::rc::Rc::new(|_, _, _| {
+                Some(div().size_full().into_any_element())
+            }))
+            .debug_selector(|| id.into())
             .on_drag(RailResizeDrag, |drag, _, _, cx| cx.new(|_| drag.clone()))
             .on_mouse_down(
                 MouseButton::Left,
@@ -71,13 +100,20 @@ impl FennecWindow {
                     this.focus.focus(window, cx);
                     if event.click_count == 2 {
                         this.rail_resize.drag = None;
-                        this.app_preferences.value.rail_width = 0;
-                        this.save_rail_width(window, cx);
+                        *side.setting(this) = 0;
+                        this.save_rail_width(side, window, cx);
                         this.restore_rail_focus(window, cx);
                     } else {
-                        let width = this.rail_width(window).round() as u16;
-                        this.rail_resize.from_default = this.app_preferences.value.rail_width == 0;
-                        this.rail_resize.drag = Some((f32::from(event.position.x), width));
+                        let displayed = match side {
+                            Side::Sessions => this.rail_width(window),
+                            Side::Subagents => this.subagents_width(window),
+                        };
+                        this.rail_resize.drag = Some(Drag {
+                            side,
+                            x: f32::from(event.position.x),
+                            displayed,
+                            original: *side.setting(this),
+                        });
                     }
                     cx.notify();
                 }),
@@ -90,37 +126,41 @@ impl FennecWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some((start, width)) = self.rail_resize.drag else {
+        let Some(drag) = self.rail_resize.drag else {
             return;
         };
-        let width = (width as f32 + f32::from(event.event.position.x) - start)
-            .clamp(RAIL_MIN, self.rail_max(window))
-            .round() as u16;
-        if width != self.app_preferences.value.rail_width {
-            self.app_preferences.value.rail_width = width;
+        let delta = f32::from(event.event.position.x) - drag.x;
+        let max = drag.side.max_width(self, window);
+        if max < RAIL_MIN {
+            return;
+        }
+        let width = match drag.side {
+            Side::Sessions => drag.displayed + delta,
+            Side::Subagents => drag.displayed - delta,
+        }
+        .clamp(RAIL_MIN, max)
+        .round() as u16;
+        let setting = drag.side.setting(self);
+        if width != *setting {
+            *setting = width;
             cx.notify();
         }
     }
 
     pub(super) fn finish_rail_resize(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some((_, before)) = self.rail_resize.drag.take() {
-            // A drag from the default width counts as a change once it moved.
-            let before = if self.rail_resize.from_default { 0 } else { before };
-            if before != self.app_preferences.value.rail_width {
-                self.save_rail_width(window, cx);
+        if let Some(drag) = self.rail_resize.drag.take() {
+            if drag.original != *drag.side.setting(self) {
+                self.save_rail_width(drag.side, window, cx);
             }
             self.restore_rail_focus(window, cx);
         }
-        self.rail_resize.from_default = false;
     }
 
-    /// Escape during a drag: put the width back and don't save.
     pub(super) fn cancel_rail_resize(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some((_, width)) = self.rail_resize.drag.take() {
-            self.app_preferences.value.rail_width = if self.rail_resize.from_default { 0 } else { width };
+        if let Some(drag) = self.rail_resize.drag.take() {
+            *drag.side.setting(self) = drag.original;
             self.restore_rail_focus(window, cx);
         }
-        self.rail_resize.from_default = false;
     }
 
     fn restore_rail_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -129,25 +169,32 @@ impl FennecWindow {
         }
     }
 
-    fn save_rail_width(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.rail_resize.pending = Some(self.app_preferences.value.rail_width);
-        // The isolated renderer never writes the user's preferences.
+    fn save_rail_width(&mut self, side: Side, window: &mut Window, cx: &mut Context<Self>) {
+        let key = match side {
+            Side::Sessions => "rail_width",
+            Side::Subagents => "subagents_width",
+        };
+        let width = *side.setting(self);
+        self.rail_resize.pending[key] = json!(width);
         if crate::preview::active() || cfg!(test) || self.rail_resize.saving {
             return;
         }
         self.rail_resize.saving = true;
         self._tasks.push(cx.spawn_in(window, async move |this, cx| {
             loop {
-                let Ok(width) = this.update(cx, |this, _| this.rail_resize.pending.take()) else {
+                let Ok(change) = this.update(cx, |this, _| {
+                    let change = this.rail_resize.pending.take();
+                    this.rail_resize.saving = !change.is_null();
+                    change
+                }) else {
                     return;
                 };
-                let Some(width) = width else {
-                    let _ = this.update(cx, |this, _| this.rail_resize.saving = false);
+                if change.is_null() {
                     return;
-                };
+                }
                 let saved = cx
                     .background_spawn(async move {
-                        crate::control::call("desktop.settings.set", json!({ "rail_width": width }))
+                        crate::control::call("desktop.settings.set", change)
                     })
                     .await;
                 if this

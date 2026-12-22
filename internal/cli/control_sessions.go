@@ -103,7 +103,11 @@ func (s *daemonServices) session(ctx context.Context, _ account.Principal, runti
 	if operation == "subagents" && !transport.Supports(terminalstream.CapabilitySubagents) {
 		return map[string]any{"supported": false}, nil
 	}
-	result, err := measuredSessionOperation(ctx, transport, cloudops.Operation{Kind: operation, Address: address, SessionID: params.SessionID, Text: params.Text})
+	// Older servers can still populate the sidebar, but cannot read a child.
+	if params.SubagentID != "" && !transport.Supports(terminalstream.CapabilitySubagentRead) {
+		params.SubagentID = ""
+	}
+	result, err := measuredSessionOperation(ctx, transport, cloudops.Operation{Kind: operation, Address: address, SessionID: params.SessionID, Text: params.Text, SubagentID: params.SubagentID})
 	if err != nil {
 		return nil, err
 	}

@@ -46,13 +46,13 @@ impl FennecWindow {
             return;
         };
         let shown = self.shown_tab(root);
-        // Retain the group's agent/root and the selected tab. An empty target
-        // set is a no-op, not a confirmation that can obscure a lone terminal.
+        let terminal = self.terminal_tab(root);
+        // Keep the root, the selected tab and its underlying terminal.
         let targets: Vec<String> = self
             .tab_keys()
             .into_iter()
             .skip(1)
-            .filter(|key| key != &shown)
+            .filter(|key| key != &shown && key != &terminal)
             .collect();
         if targets.is_empty() {
             self.prefix = false;
@@ -77,12 +77,14 @@ impl FennecWindow {
                     // Do not act on replacement tabs or a different group if
                     // a session disappeared while the native prompt was open.
                     let current: Vec<_> = this.tab_keys().into_iter().skip(1).collect();
-                    let selected = match &this.route {
-                        Some(Route::Session(root)) => Some(this.shown_tab(root)),
-                        _ => None,
+                    let protected = match &this.route {
+                        Some(Route::Session(root)) => {
+                            vec![this.shown_tab(root), this.terminal_tab(root)]
+                        }
+                        _ => Vec::new(),
                     };
                     for key in targets {
-                        if current.contains(&key) && selected.as_ref() != Some(&key) {
+                        if current.contains(&key) && !protected.contains(&key) {
                             this.close_tab_key(key, window, cx);
                         }
                     }

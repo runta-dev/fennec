@@ -154,12 +154,13 @@ func TestSubagentsRequireCurrentRuntimeAndTab(t *testing.T) {
 		`{"session_id":"quiet-river","address":"t3","expected_runtime_id":"old"}`,
 		`{"address":"t3","expected_runtime_id":"current"}`,
 		`{"address":"t3","session_id":"quiet-river","expected_runtime_id":"current","pid":10}`,
+		`{"address":"t3","session_id":"quiet-river","expected_runtime_id":"current","subagent_id":"../outside"}`,
 	} {
 		if _, err := handler(ctx, json.RawMessage(raw)); err == nil {
 			t.Errorf("accepted %s", raw)
 		}
 	}
-	if _, err := handler(ctx, json.RawMessage(`{"address":"t3","session_id":"quiet-river","expected_runtime_id":"current"}`)); err != nil || calls != 1 {
+	if _, err := handler(ctx, json.RawMessage(`{"address":"t3","session_id":"quiet-river","expected_runtime_id":"current","subagent_id":"child"}`)); err != nil || calls != 1 {
 		t.Fatalf("valid request: %v (%d calls)", err, calls)
 	}
 }

@@ -8,9 +8,10 @@ impl FennecWindow {
         self.prefix = false;
         self.layout.intent += 1;
         // FEN-1122: the tab left keeps its view (`kept_views`).
-        self.tab.insert(session, tab.clone());
+        let terminal = self.subagents.select(&tab);
+        self.tab.insert(session, terminal.clone());
         if !self.layout.groups.is_empty() {
-            self.layout.selection = Some(tab.clone());
+            self.layout.selection = Some(terminal);
         }
         self.pending_focus = Some(tab);
         cx.notify();

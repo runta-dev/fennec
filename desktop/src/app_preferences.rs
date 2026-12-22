@@ -31,6 +31,7 @@ pub struct Preferences {
     pub list_width: u16,
     /// The sidebar, dragged wider or narrower (FEN-304); 0 is the default width.
     pub rail_width: u16,
+    pub subagents_width: u16,
     /// The default width `rail_width` was dragged from. FEN-378: a width
     /// saved against an older default is dropped once (the daemon does the
     /// same), so the current default shows.
@@ -51,6 +52,7 @@ impl Default for Preferences {
             sidebar_width: 252,
             list_width: 0,
             rail_width: 0,
+            subagents_width: 0,
             rail_default: RAIL_DEFAULT,
         }
     }
@@ -148,6 +150,7 @@ impl State {
                     && (180..=480).contains(&p.sidebar_width)
                     && (p.list_width == 0 || (240..=720).contains(&p.list_width))
                     && (p.rail_width == 0 || (240..=400).contains(&p.rail_width))
+                    && (p.subagents_width == 0 || (240..=400).contains(&p.subagents_width))
             })
             .unwrap_or_default();
         if let Some(shared) = read("settings.json") {
@@ -232,6 +235,7 @@ impl FennecWindow {
                     Ok(mut value) => {
                         if this.rail_resize_busy() {
                             value.rail_width = this.app_preferences.value.rail_width;
+                            value.subagents_width = this.app_preferences.value.subagents_width;
                         }
                         this.app_preferences.value = value;
                         this.apply_desktop_preferences(window, cx);
@@ -269,6 +273,7 @@ impl FennecWindow {
                     if value.revision != this.app_preferences.value.revision {
                         if this.rail_resize_busy() {
                             value.rail_width = this.app_preferences.value.rail_width;
+                            value.subagents_width = this.app_preferences.value.subagents_width;
                         }
                         this.app_preferences.value = value;
                         this.apply_desktop_preferences(window, cx);
@@ -547,6 +552,7 @@ impl FennecWindow {
                     Ok(mut value) => {
                         if this.rail_resize_busy() {
                             value.rail_width = this.app_preferences.value.rail_width;
+                            value.subagents_width = this.app_preferences.value.subagents_width;
                         }
                         this.app_preferences.value = value;
                         this.apply_desktop_preferences(window, cx);

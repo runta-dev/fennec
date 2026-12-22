@@ -20,7 +20,22 @@ import (
 
 func init() { localSubagentsFunc = localSubagents }
 
-func localSubagents(ctx context.Context, home, agent, cwd string, pid int) (SubagentList, error) {
+func localSubagents(ctx context.Context, home, agent, cwd string, pid int, selected string) (SubagentList, error) {
+	list, err := listLocalSubagents(ctx, home, agent, cwd, pid)
+	if err != nil {
+		return SubagentList{}, err
+	}
+	// Resolve only after the tree has rejected cycles and unrelated threads.
+	if child := list.Find(selected); child != nil {
+		list.Conversation = readSubagent(ctx, home, agent, *child)
+	}
+	for i := range list.Agents {
+		list.Agents[i].source = ""
+	}
+	return list, ctx.Err()
+}
+
+func listLocalSubagents(ctx context.Context, home, agent, cwd string, pid int) (SubagentList, error) {
 	switch agent {
 	case "agy":
 		requested := sessionArgument(procDescendants(localProcRoot, pid), agent, "--conversation")
@@ -202,14 +217,14 @@ func fileSubagents(ctx context.Context, dir string, claude bool) (SubagentList, 
 			return nil
 		}
 		seen[id] = true
-		a := Subagent{ID: id}
+		a := Subagent{ID: id, source: filepath.Join(filepath.Dir(path), stem+".jsonl")}
 		if claude {
 			base := filepath.Join(filepath.Dir(path), stem)
 			var meta struct{ AgentType, Description, ParentAgentID string }
 			if readMetadata(base+".meta.json", &meta) == nil {
 				a.Name, a.Role, a.Parent = meta.Description, meta.AgentType, meta.ParentAgentID
 			}
-			a.State = lastAgentState(base + ".jsonl")
+			a.State = lastAgentState(a.source)
 		}
 		all = append(all, a)
 		return nil
@@ -253,7 +268,7 @@ func kimiSubagents(dir string) (SubagentList, error) {
 		if id == "main" {
 			continue
 		}
-		a := Subagent{ID: id, Parent: entry.ParentAgentID, Name: entry.Name, Role: entry.Type, State: lifecycleState(entry.LastTurnReason)}
+		a := Subagent{ID: id, source: filepath.Join(dir, "agents", id, "wire.jsonl"), Parent: entry.ParentAgentID, Name: entry.Name, Role: entry.Type, State: lifecycleState(entry.LastTurnReason)}
 		all = append(all, a)
 	}
 	return SubagentTree("main", all), nil

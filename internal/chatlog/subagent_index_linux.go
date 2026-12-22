@@ -50,7 +50,7 @@ WITH RECURSIVE tree(id) AS (
 )`
 
 const codexChildren = codexTree + `
-SELECT e.child_thread_id, e.parent_thread_id, coalesce(t.agent_nickname, t.agent_path),
+SELECT e.child_thread_id, e.parent_thread_id, coalesce(nullif(trim(t.agent_path), ''), t.agent_nickname),
        t.agent_role, e.status, t.rollout_path
 FROM thread_spawn_edges e LEFT JOIN threads t ON t.id = e.child_thread_id
 WHERE e.parent_thread_id IN tree`
@@ -102,10 +102,16 @@ FROM thread_spawn_edges WHERE parent_thread_id IN tree`, root)
 			return SubagentList{}, err
 		}
 		a.Name, a.Role = name.String, role.String
+		if query == codexChildren {
+			a.Name = CodexAgentName(name.String, "")
+			if strings.HasSuffix(log.String, "-"+a.ID+".jsonl") {
+				a.source = log.String
+			}
+		}
 		if status.String == "closed" {
 			a.State = "closed"
-		} else if strings.HasSuffix(log.String, "-"+a.ID+".jsonl") {
-			a.State = lastAgentState(log.String)
+		} else if a.source != "" {
+			a.State = lastAgentState(a.source)
 		}
 		all = append(all, a)
 	}
@@ -114,6 +120,22 @@ FROM thread_spawn_edges WHERE parent_thread_id IN tree`, root)
 	}
 	// A newly opened rollout can precede its DB insert. Prefer indexed
 	// metadata on duplicate IDs, but check reachability after merging.
+	if query == codexChildren && len(live) != 0 {
+		open := make(map[string]Subagent, len(live))
+		for _, a := range live {
+			open[a.ID] = a
+		}
+		for i, a := range all {
+			if current, ok := open[a.ID]; ok && current.Parent == a.Parent {
+				if a.source == "" {
+					all[i].source = current.source
+				}
+				if a.Name == "" {
+					all[i].Name = current.Name
+				}
+			}
+		}
+	}
 	return SubagentTree(root, append(all, live...)), nil
 }
 
@@ -198,14 +220,12 @@ func codexAgentMeta(path string) (Subagent, bool) {
 		return Subagent{}, false
 	}
 	p := record.Payload
-	a := Subagent{ID: p.ID, Name: p.Nickname, Role: p.Role}
-	if a.Name == "" {
-		a.Name = p.Path
-	}
+	a := Subagent{ID: p.ID, Role: p.Role, source: path}
 	var source struct {
 		Subagent *struct {
 			Spawn struct {
 				Parent   string `json:"parent_thread_id"`
+				Path     string `json:"agent_path"`
 				Nickname string `json:"agent_nickname"`
 				Role     string `json:"agent_role"`
 			} `json:"thread_spawn"`
@@ -217,8 +237,11 @@ func codexAgentMeta(path string) (Subagent, bool) {
 			return Subagent{}, false
 		}
 		a.Parent = spawn.Parent
-		if a.Name == "" {
-			a.Name = spawn.Nickname
+		if p.Path == "" {
+			p.Path = spawn.Path
+		}
+		if p.Nickname == "" {
+			p.Nickname = spawn.Nickname
 		}
 		if a.Role == "" {
 			a.Role = spawn.Role
@@ -226,6 +249,7 @@ func codexAgentMeta(path string) (Subagent, bool) {
 	} else if len(p.Source) > 0 && p.Source[0] == '{' {
 		return Subagent{}, false
 	}
+	a.Name = CodexAgentName(p.Path, p.Nickname)
 	return a, true
 }
 
@@ -263,5 +287,9 @@ WHERE directory=? AND parent_id IS NULL AND (?='' OR id=?)`, cwd, requested, req
 	if root == "" {
 		return SubagentList{Supported: requested == ""}, nil
 	}
-	return readChildren(ctx, db, root, query, nil)
+	list, err := readChildren(ctx, db, root, query, nil)
+	for i := range list.Agents {
+		list.Agents[i].source = path
+	}
+	return list, err
 }

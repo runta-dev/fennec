@@ -50,7 +50,7 @@ func agentDB(t *testing.T, path, schema string) *sql.DB {
 
 func readAgents(t *testing.T, home, agent string) []Subagent {
 	t.Helper()
-	list, err := LocalSubagents(t.Context(), home, agent, "/work/a", 100)
+	list, err := LocalSubagents(t.Context(), home, agent, "/work/a", 100, "")
 	if err != nil || !list.Supported {
 		t.Fatalf("%s: %+v, %v", agent, list, err)
 	}
@@ -85,7 +85,7 @@ INSERT INTO threads VALUES ('a','Auditor','explorer',null,null),('b',null,'worke
 	agentFile(t, child, `{"type":"session_meta","payload":{"id":"a","source":{"subagent":{"thread_spawn":{"parent_thread_id":"root"}}}}}
 {"type":"event_msg","payload":{"type":"task_complete","last_agent_message":"private"}}
 {"partial":`)
-	want := []Subagent{{ID: "a", Parent: "root", Name: "Auditor", Role: "explorer", State: "done"}, {ID: "b", Parent: "a", Name: "/root/a/check", Role: "worker", State: "closed", Depth: 1}, {ID: "c", Parent: "root", Name: "c"}}
+	want := []Subagent{{ID: "a", Parent: "root", Name: "Auditor", Role: "explorer", State: "done"}, {ID: "b", Parent: "a", Name: "check", Role: "worker", State: "closed", Depth: 1}, {ID: "c", Parent: "root", Name: "c"}}
 	if rows := readAgents(t, home, "codex"); !reflect.DeepEqual(rows, want) {
 		t.Fatalf("got %+v want %+v", rows, want)
 	}
@@ -139,7 +139,7 @@ INSERT INTO session VALUES ('root',NULL,'private','/work/a'),('child','root','Re
 	if _, err := oc.Exec("INSERT INTO session VALUES ('second',NULL,'private','/work/a')"); err != nil {
 		t.Fatal(err)
 	}
-	if list, err := LocalSubagents(t.Context(), home, "opencode", "/work/a", 100); err != nil || list.Supported {
+	if list, err := LocalSubagents(t.Context(), home, "opencode", "/work/a", 100, ""); err != nil || list.Supported {
 		t.Fatalf("ambiguous OpenCode parent: %+v %v", list, err)
 	}
 	agentFile(t, filepath.Join(localProcRoot, "100/cmdline"), "opencode\x00--session\x00root\x00")
@@ -176,7 +176,7 @@ func TestSubagentsGrokFollowsChildWorktreesOnly(t *testing.T) {
 		t.Fatalf("grok: %+v", rows)
 	}
 	agentFile(t, filepath.Join(bucket, "fork/summary.json"), `{"info":{"id":"fork","cwd":"/work/a"},"session_kind":"fork","parent_session_id":"main"}`)
-	if list, err := LocalSubagents(t.Context(), home, "grok", "/work/a", 100); err != nil || list.Supported {
+	if list, err := LocalSubagents(t.Context(), home, "grok", "/work/a", 100, ""); err != nil || list.Supported {
 		t.Fatalf("ambiguous Grok root: %+v %v", list, err)
 	}
 	agentFile(t, filepath.Join(localProcRoot, "100/cmdline"), "grok\x00--resume=main\x00")
@@ -218,7 +218,7 @@ func TestSubagentsDoNotChooseNewestConversationOrAnotherAgent(t *testing.T) {
 CREATE TABLE conversation_summaries (conversation_id TEXT, title TEXT, workspace_uris TEXT, last_modified_time TEXT, parent_conversation_id TEXT);
 INSERT INTO conversation_summaries VALUES ('main-1111','private','["file:///work/a"]','',''),('main-2222','private','["file:///work/a"]','',''),('leaf-1111','Review','[]','','main-1111');`)
 	for _, agent := range []string{"cursor", "kimi", "agy", "unknown"} {
-		if list, err := LocalSubagents(t.Context(), home, agent, "/work/a", 100); err != nil || list.Supported || len(list.Agents) > 0 {
+		if list, err := LocalSubagents(t.Context(), home, agent, "/work/a", 100, ""); err != nil || list.Supported || len(list.Agents) > 0 {
 			t.Errorf("ambiguous %s parent: %+v %v", agent, list, err)
 		}
 	}
@@ -245,5 +245,95 @@ CREATE TABLE thread_spawn_edges (parent_thread_id TEXT, child_thread_id TEXT, st
 INSERT INTO thread_spawn_edges VALUES ('main','child','closed'),('child','main','open');`)
 	if rows := readAgents(t, home, "codex"); len(rows) != 1 || rows[0].ID != "child" || rows[0].State != "closed" {
 		t.Fatalf("legacy index: %+v", rows)
+	}
+}
+
+func TestSubagentsCodexTaskNameAndSelectedChildMessages(t *testing.T) {
+	home := subagentHome(t)
+	dir := filepath.Join(home, ".codex")
+	root := agentFile(t, filepath.Join(dir, "rollout-test-root.jsonl"), `{"type":"session_meta","payload":{"id":"root","source":"cli"}}`)
+	child := agentFile(t, filepath.Join(dir, "rollout-test-a.jsonl"), `{"type":"session_meta","payload":{"id":"a","agent_nickname":"Kepler","source":{"subagent":{"thread_spawn":{"parent_thread_id":"root","agent_path":"/root/xiaoli"}}}}}
+{"type":"session_meta","payload":{"id":"root","source":"cli"}}
+{"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"private inherited turn"}]}}
+{"type":"event_msg","payload":{"type":"thread_settings_applied","thread_id":"a"}}
+{"type":"response_item","payload":{"type":"message","role":"developer","content":[{"type":"input_text","text":"private setup"}]}}
+{"type":"response_item","payload":{"type":"agent_message","author":"/root/xiaoning","content":[{"type":"input_text","text":"Hello!"},{"type":"encrypted_content","text":"private"}]}}
+{"type":"response_item","payload":{"type":"function_call","name":"exec_command","arguments":"private"}}
+{"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Hi!"}]}}
+{"type":"event_msg","payload":{"type":"task_complete"}}
+`)
+	writeFakeProc(t, localProcRoot, 100, 1, "codex", nil, "/work/a", map[string]string{"1": root, "2": child})
+	if rows := readAgents(t, home, "codex"); len(rows) != 1 || rows[0].Name != "xiaoli" {
+		t.Fatalf("live task name: %+v", rows)
+	}
+	db := agentDB(t, filepath.Join(dir, "state_5.sqlite"), `
+CREATE TABLE threads(id TEXT PRIMARY KEY, agent_nickname TEXT, agent_role TEXT, agent_path TEXT, rollout_path TEXT);
+CREATE TABLE thread_spawn_edges(parent_thread_id TEXT, child_thread_id TEXT, status TEXT);
+INSERT INTO thread_spawn_edges VALUES ('root','a','closed'),('other','outside','open');
+INSERT INTO threads VALUES ('a','Kepler',null,'/root/xiaoli',null),('outside','private',null,null,null);`)
+	if _, err := db.Exec("UPDATE threads SET rollout_path = ? WHERE id='a'", child); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"", "outside", "root", "../a", "a"} {
+		list, err := LocalSubagents(t.Context(), home, "codex", "/work/a", 100, id)
+		raw, _ := json.Marshal(list)
+		if err != nil || len(list.Agents) != 1 || list.Agents[0].Name != "xiaoli" || strings.Contains(string(raw), "private") || strings.Contains(string(raw), home) {
+			t.Fatalf("%q: %s %v", id, raw, err)
+		}
+		if id != "a" {
+			if list.Conversation != nil {
+				t.Fatalf("unexpected child read: %s", raw)
+			}
+			continue
+		}
+		want := []SubagentMessage{{Kind: "user", Author: "xiaoning", Text: "Hello!"}, {Kind: "agent", Text: "Hi!"}}
+		if list.Conversation == nil || list.Conversation.ID != "a" || !reflect.DeepEqual(list.Conversation.Messages, want) {
+			t.Fatalf("selected conversation: %s", raw)
+		}
+	}
+	agentFile(t, child, `{"type":"session_meta","payload":{"id":"a","source":{"subagent":{"thread_spawn":{"parent_thread_id":"root"}}}}}
+{"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Initial answer"}]}}
+{"type":"event_msg","payload":{"type":"thread_settings_applied","thread_id":"a"}}`)
+	if list, err := LocalSubagents(t.Context(), home, "codex", "/work/a", 100, "a"); err != nil || list.Conversation == nil || len(list.Conversation.Messages) != 1 || list.Conversation.Messages[0].Text != "Initial answer" {
+		t.Fatalf("lost non-forked history: %+v %v", list.Conversation, err)
+	}
+	agentFile(t, child, `{"type":"session_meta","payload":{"id":"a","source":{"subagent":{"thread_spawn":{"parent_thread_id":"different"}}}}}`)
+	if list, err := LocalSubagents(t.Context(), home, "codex", "/work/a", 100, "a"); err != nil || list.Conversation != nil {
+		t.Fatalf("accepted replaced log: %+v %v", list, err)
+	}
+}
+
+func TestSubagentsOnlyReadSelectedMessages(t *testing.T) {
+	home := subagentHome(t)
+	for _, tc := range []struct{ agent, body string }{
+		{"claude", `{"type":"assistant","isSidechain":true,"message":{"content":[{"type":"thinking","text":"private"},{"type":"text","text":"visible"}]}}`},
+		{"cursor", `{"role":"assistant","message":{"content":"visible"}}`},
+		{"grok", `{"role":"assistant","content":"visible"}`},
+		{"kimi", `{"type":"context.append_loop_event","agentId":"main","event":{"type":"content.part","part":{"type":"text","text":"private"}}}
+{"type":"context.append_loop_event","agentId":"one","event":{"type":"content.part","part":{"type":"text","text":"visible"}}}`},
+		{"agy", `{"type":"PLANNER_RESPONSE","content":"visible","thinking":"private"}`},
+	} {
+		path := filepath.Join(home, tc.agent+".jsonl")
+		if tc.agent == "agy" {
+			path = filepath.Join(agylog.Dir(home), "brain/one/.system_generated/logs/transcript_full.jsonl")
+		}
+		agentFile(t, path, tc.body)
+		view := readSubagent(t.Context(), home, tc.agent, Subagent{ID: "one", source: path})
+		if view == nil || len(view.Messages) != 1 || view.Messages[0].Text != "visible" {
+			t.Errorf("%s: %+v", tc.agent, view)
+		}
+	}
+	path := filepath.Join(home, "opencode.db")
+	agentDB(t, path, `
+CREATE TABLE message (id TEXT, session_id TEXT, data TEXT);
+CREATE TABLE part (id TEXT, session_id TEXT, message_id TEXT, time_created INTEGER, data TEXT);
+INSERT INTO message VALUES ('m','one','{"role":"assistant"}'),('p','other','{"role":"user"}');
+INSERT INTO part VALUES ('1','one','m',10,'{"type":"text","text":"visible"}'),
+('2','one','p',11,'{"type":"text","text":"private"}'),('3','one','m',12,'{"type":"reasoning","text":"private"}');`)
+	for _, agent := range []string{"opencode", "zcode"} {
+		view := readSubagent(t.Context(), home, agent, Subagent{ID: "one", source: path})
+		if view == nil || len(view.Messages) != 1 || view.Messages[0].Text != "visible" {
+			t.Errorf("%s: %+v", agent, view)
+		}
 	}
 }
