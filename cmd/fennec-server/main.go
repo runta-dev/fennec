@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/base64"
@@ -12,7 +11,6 @@ import (
 	"fennec/internal/chatlog"
 	"fennec/internal/clipboardbridge"
 	"fennec/internal/clocksync"
-	"fennec/internal/cloudarchive"
 	"fennec/internal/cloudops"
 	"fennec/internal/commandstream"
 	"fennec/internal/computer"
@@ -208,15 +206,6 @@ func run() (int, error) {
 		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
 		defer stop()
 		return sessiondownload.Command(ctx, home, os.Args[2:], os.Stdout, os.Stderr), nil
-	}
-	if len(os.Args) >= 2 && os.Args[1] == "archive" {
-		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
-		defer stop()
-		output := bufio.NewWriterSize(os.Stdout, 1<<20)
-		if err := cloudarchive.Command(ctx, home, os.Args[2:], os.Stdin, output, os.Stderr); err != nil {
-			return 1, err
-		}
-		return 0, output.Flush()
 	}
 	// Tailscale on the cloud computer (FEN-104): "up" is the detached sign-in
 	// worker tailnet.StartLogin starts; "status" prints the tailnet for agents.

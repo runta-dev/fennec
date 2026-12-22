@@ -76,7 +76,7 @@ impl FennecWindow {
     pub(super) fn escape_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         // FEN-677: a button focused with Tab doesn't count as typing.
         let typing = self.key_taken("escape", window, cx);
-        // A dialog over the page (backup, close tabs) keeps Esc to itself.
+        // The close-tabs dialog handles Esc while open.
         if typing || self.close_others.is_some() {
             return false;
         }

@@ -284,9 +284,6 @@ func registerControlApplication(ctx context.Context, services *daemonServices, e
 	for name, handler := range services.hookHandlers() {
 		controller.Additional[name] = handler
 	}
-	for name, handler := range newArchiveControl(services).handlers() {
-		controller.Additional[name] = handler
-	}
 	installBrowserTerminal(ctx, services, controller)
 	installMagpiePanel(ctx, services, controller, settings)
 	installCloudCredentials(services, controller)

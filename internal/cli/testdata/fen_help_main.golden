@@ -12,7 +12,7 @@ Usage: fen [attach [session-id]]
   fen status | logout | agents | account | billing
   fen runtime status|ensure|retry|start
   fen session download [--force] [-o <file>] <session-id> <remote-path>
-  fen cloud status | create | delete <runtime-id> [--confirm-runtime <runtime-id>] | export [--output <file>] | import <file> | inspect <file>
+  fen cloud status | create | delete <runtime-id> [--confirm-runtime <runtime-id>]
   fen cloud byoc status | key | pair <host>[:<port>] --fingerprint <SHA256:...> | deploy <[user@]server> | unpair [<machine-id>]  (a self-hosted cloud computer; run fen cloud byoc deploy for its flags)
   fen takeover [agent on [--dry-run] | agent off | routing]
   fen chatgpt [status|on|off|open]  (run ChatGPT.app's codex app-server in the cloud)

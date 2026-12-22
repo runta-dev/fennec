@@ -93,11 +93,8 @@ const (
 	// viewer's output is merged into one frame per hiddenMergeInterval
 	// (FEN-468).
 	CapabilityViewHold = "view_hold_v1"
-	// CapabilityCloudArchive: `fennec-server archive` exports and imports
-	// queues and sessions over the command stream (THI-165).
-	CapabilityCloudArchive = "cloud_archive_v1"
-	SocketCommand          = "command"
-	CapabilityCommand      = "command_stream_v1"
+	SocketCommand      = "command"
+	CapabilityCommand  = "command_stream_v1"
 	// CapabilityCodexAppServerEarlyInput: the service holds client bytes that
 	// follow the WebSocket upgrade request until the app-server has answered
 	// it (codex app-server drops a connection whose request arrives together

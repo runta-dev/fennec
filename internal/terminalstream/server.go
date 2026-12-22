@@ -172,7 +172,7 @@ func serveWithIdleTimeout(ctx context.Context, input io.Reader, output io.Writer
 	}
 	if dial != nil {
 		capabilities = append(capabilities, CapabilityComputer)
-		capabilities = append(capabilities, CapabilityCodexAppServer, CapabilityCodexAppServerEarlyInput, CapabilitySessionImport, CapabilityDeviceRelay, CapabilityCommand, CapabilityMagpieWeb, CapabilityPreview, CapabilityCloudArchive, CapabilitySocketEarlyInput)
+		capabilities = append(capabilities, CapabilityCodexAppServer, CapabilityCodexAppServerEarlyInput, CapabilitySessionImport, CapabilityDeviceRelay, CapabilityCommand, CapabilityMagpieWeb, CapabilityPreview, CapabilitySocketEarlyInput)
 	}
 	build := ExecutableBuild()
 	if err := emit(Frame{Type: "ready", Version: ProtocolVersion, Build: &build, Capabilities: capabilities}); err != nil {

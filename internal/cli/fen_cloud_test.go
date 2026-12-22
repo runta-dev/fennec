@@ -38,6 +38,17 @@ func (f *cloudCLIFixture) Call(_ context.Context, method string, params, out any
 	}
 	return json.Unmarshal(raw, out)
 }
+
+func TestCloudCLIRejectsBackupCommands(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	for _, args := range [][]string{{"cloud", "export"}, {"cloud", "import", "file"}, {"cloud", "inspect", "file"}} {
+		var out bytes.Buffer
+		if err := fenCommand(args, &out); err != errCloudUsage || out.Len() != 0 {
+			t.Errorf("fen %v: got %v, output %q", args, err, out.String())
+		}
+	}
+}
+
 func TestCloudCLIRequiresExactConfirmation(t *testing.T) {
 	for _, args := range [][]string{{"delete", "original"}, {"delete", "original", "--confirm-runtime", "other"}} {
 		f := &cloudCLIFixture{}

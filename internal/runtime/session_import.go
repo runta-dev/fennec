@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fennec/internal/agentcmd"
 	"fennec/internal/localssh"
-	"fennec/internal/setup"
 	"fmt"
 	"golang.org/x/sys/unix"
 	"io"
@@ -17,7 +16,6 @@ import (
 	"regexp"
 	"sort"
 	"strings"
-	"time"
 
 	"github.com/klauspost/compress/zstd"
 )
@@ -42,9 +40,6 @@ type SessionImport struct {
 	Conversation string        `json:"conversation"`
 	Marker       string        `json:"marker"`
 	Files        []SessionFile `json:"files"`
-	// Modified is the transcript's modification time, kept by a cloud archive
-	// so "continue the latest" picks the same conversation after an import.
-	Modified time.Time `json:"-"`
 }
 
 // SessionFile is one file of a conversation. Claude paths are relative to the
@@ -618,53 +613,6 @@ func ApplySessionImport(home string, bundle SessionImport) (int, error) {
 		return applyVendorSession(home, workspace, bundle)
 	}
 	return written, nil
-}
-
-// cloudAgentHome is where the cloud agent keeps conversations: the isolated
-// native configuration, or the default directory under the gateway.
-func cloudAgentHome(home, agent string) string {
-	native := setup.NativeAgent(home, agent)
-	if native {
-		switch agent {
-		case "claude", "codex", "pi", "kimi", "opencode", "cursor", "grok":
-		default:
-			return ""
-		}
-		root, _, err := setup.NativeAccountRoot(home, agent)
-		if err != nil {
-			return ""
-		}
-		return nativeAgentHome(root, agent)
-	}
-	return gatewayAgentHome(home, agent)
-}
-
-// nativeAgentHome is the agent's conversations under a native account root.
-func nativeAgentHome(root, agent string) string {
-	root = filepath.Join(root, agent)
-	if agent == "opencode" {
-		return filepath.Join(root, "data")
-	}
-	return root
-}
-
-// gatewayAgentHome is the agent's default directory under the gateway.
-func gatewayAgentHome(home, agent string) string {
-	switch agent {
-	case "claude":
-		return filepath.Join(home, ".claude")
-	case "codex":
-		return filepath.Join(home, ".codex")
-	case "pi":
-		return filepath.Join(home, ".pi/agent")
-	case "kimi":
-		return filepath.Join(home, ".kimi-code")
-	case "grok":
-		return filepath.Join(home, ".grok")
-	case "opencode":
-		return filepath.Join(home, ".local/share")
-	}
-	return ""
 }
 
 // Markers are bounded native record IDs, timestamps or source fingerprints.
