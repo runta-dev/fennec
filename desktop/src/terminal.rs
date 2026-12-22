@@ -2586,6 +2586,10 @@ impl Render for TerminalView {
             language,
         );
         let address = self.address.clone();
+        // The round scroll-to-bottom button shows while history is scrolled up;
+        // it sits above the ended note when that shows in the same corner.
+        let scrolled_up = self.scroll_metrics().is_some_and(|m| m.from_bottom > 0);
+        let jump_bottom = if ended.is_some() { 44.0 } else { 12.0 };
 
         div()
             .id(SharedString::from(format!("term-{}", self.address)))
@@ -2893,6 +2897,43 @@ impl Render for TerminalView {
                         .text_color(hsla(vt::theme().fg))
                         .text_xs()
                         .child(crate::i18n::text_in(label, language)),
+                )
+            })
+            .when(scrolled_up, |d| {
+                d.child(
+                    div()
+                        .id("terminal-jump-bottom")
+                        .debug_selector(|| "terminal-jump-bottom".to_owned())
+                        .group("terminal-jump")
+                        .absolute()
+                        .right(px(20.0))
+                        .bottom(px(jump_bottom))
+                        .size(px(32.0))
+                        .rounded_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .bg(crate::ui::c("f_card"))
+                        .border_1()
+                        .border_color(crate::ui::c("f_line"))
+                        .shadow(vec![BoxShadow {
+                            color: gpui::black().opacity(0.18),
+                            offset: point(px(0.0), px(2.0)),
+                            blur_radius: px(8.0),
+                            spread_radius: px(0.0),
+                            inset: false,
+                        }])
+                        .cursor_pointer()
+                        .hover(|s| s.bg(crate::ui::c("f_expanded")))
+                        .active(|s| s.bg(crate::ui::c("f_field")))
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.scroll_history(ScrollTarget::Bottom, cx);
+                        }))
+                        .child(
+                            crate::ui::icon("arrow-down", 15.0, crate::ui::c("f_muted"))
+                                .group_hover("terminal-jump", |s| s.text_color(crate::ui::c("f_text"))),
+                        ),
                 )
             })
     }
