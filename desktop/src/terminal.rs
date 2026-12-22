@@ -166,6 +166,7 @@ pub struct TerminalView {
     /// The terminal's folder, for links to relative paths.
     pub cwd: Option<PathBuf>,
     pub link_handlers: Rc<RefCell<links::Handlers>>,
+    pub(crate) sandbox_links: Option<Rc<RefCell<crate::sandbox_links::Pane>>>,
     /// The link under the pointer while the link modifier is held.
     link: Option<LinkTarget>,
     /// Right-clicks go to the program when it takes the mouse (Shift: the menu).
@@ -346,6 +347,7 @@ impl TerminalView {
             selection_scroll: None,
             cwd: None,
             link_handlers: Rc::default(),
+            sandbox_links: None,
             link: None,
             right_click_to_program: false,
             sending: Vec::new(),
@@ -2230,20 +2232,23 @@ fn find_input_style() -> InputEditorStyle {
     }
 }
 
-fn paint_grid(bounds: Bounds<Pixels>, grid: &Rc<RefCell<Grid>>, focused: bool, timed: bool, window: &mut Window, cx: &mut App) {
+fn grid_origin(bounds: Bounds<Pixels>, g: &Grid, scale: f32) -> Point<Pixels> {
+    let (pad_x, pad_y) = pad();
+    // Rows rarely fill the height exactly: split what's left above and below.
+    let spare = (f32::from(bounds.size.height) - 2.0 * pad_y - f32::from(g.cell.height) * g.vt.rows as f32).max(0.0);
+    let snap = |v: Pixels| px((f32::from(v) * scale).round() / scale);
+    let origin = bounds.origin + point(px(pad_x), px(pad_y + (spare / 2.0).floor()));
+    point(snap(origin.x), snap(origin.y))
+}
+
+fn paint_grid(bounds: Bounds<Pixels>, grid: &Rc<RefCell<Grid>>, frame: vt::Frame, focused: bool, timed: bool, window: &mut Window, cx: &mut App) {
     crate::bench::count(&crate::bench::GRID);
     let mut g = grid.borrow_mut();
     let cell = g.cell;
     let metrics = cell_metrics(window);
-    let (pad_x, pad_y) = pad();
-    // Rows rarely fill the height exactly: split what's left above and below.
-    let spare = (f32::from(bounds.size.height) - 2.0 * pad_y - f32::from(cell.height) * g.vt.rows as f32).max(0.0);
     let scale = window.scale_factor();
     let snap = |v: Pixels| px((f32::from(v) * scale).round() / scale);
-    let origin = bounds.origin + point(px(pad_x), px(pad_y + (spare / 2.0).floor()));
-    let origin = point(snap(origin.x), snap(origin.y));
-    g.origin = origin;
-    let frame = g.vt.frame();
+    let origin = g.origin;
     let placements = g.vt.placements();
     let mut images: Vec<(bool, Bounds<Pixels>, Arc<RenderImage>)> = Vec::new();
     let mut keep = std::collections::HashSet::new();
@@ -2599,6 +2604,8 @@ impl Render for TerminalView {
         self.grid.borrow_mut().link_spans = spans.unwrap_or_default();
         let grid = self.grid.clone();
         let grid_paint = self.grid.clone();
+        let sandbox_links = self.sandbox_links.clone();
+        let sandbox_view = cx.entity().downgrade();
         // FEN-1395: a followed New session reports when its text is painted.
         let timed = crate::app::startup_cache::session_timed(&self.address);
         let selection_view = cx.entity().downgrade();
@@ -2745,7 +2752,7 @@ impl Render for TerminalView {
             }))
             .child(
                 canvas(
-                    move |bounds, window, _cx| {
+                    move |bounds, window, cx| {
                         // A view that is hidden or not laid out yet has no
                         // size: fitting it would shrink the program (FEN-37).
                         let (cols, rows) = if bounds.size.width < cell.width * 2.0 || bounds.size.height < cell.height {
@@ -2754,11 +2761,21 @@ impl Render for TerminalView {
                         } else {
                             grid_size(bounds.size, cell)
                         };
-                        grid.borrow_mut().fit(cols, rows, cell, window.scale_factor());
+                        let mut g = grid.borrow_mut();
+                        g.fit(cols, rows, cell, window.scale_factor());
+                        g.origin = grid_origin(bounds, &g, window.scale_factor());
+                        let mut frame = g.vt.frame();
+                        let files = sandbox_links.map(|links| {
+                            links.borrow_mut().prepaint(&g.vt, &mut frame, g.origin, cell, sandbox_view, window, cx)
+                        }).unwrap_or_default();
+                        (frame, files)
                     },
-                    move |bounds, _, window, cx| {
+                    move |bounds, (frame, files), window, cx| {
                         // The terminal keeps CoreGraphics font smoothing; the rest of the window is drawn without it (FEN-362).
-                        window.with_font_smoothing(true, |window| paint_grid(bounds, &grid_paint, focused, timed, window, cx));
+                        window.with_font_smoothing(true, |window| paint_grid(bounds, &grid_paint, frame, focused, timed, window, cx));
+                        for mut file in files {
+                            file.paint(window, cx);
+                        }
                         let view = selection_view.clone();
                         window.on_mouse_event(move |ev: &MouseMoveEvent, phase, _, cx| {
                             if phase == DispatchPhase::Capture {

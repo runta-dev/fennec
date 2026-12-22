@@ -114,6 +114,10 @@ func TestPreviewRegisteredByAgentLoadsOverResidentHTTP(t *testing.T) {
 		t.Fatal("preview broke resident operations", err)
 	}
 	cache := &preview.Cache{Root: t.TempDir(), Client: func(context.Context) (*http.Client, func(), error) { return client, func() {}, nil }}
+	artifact, err := cache.ResolveSandbox(ctx, "amber-cedar", filepath.Join(workspace, "report.txt"), true)
+	if err != nil || artifact.Name != "report.txt" || artifact.SHA256 != metadata.SHA256 || artifact.Text != "preview from a real command" {
+		t.Fatal("resolve sandbox file over resident socket", artifact, err)
+	}
 	started := time.Now()
 	var first preview.CachedPreview
 	for time.Since(started) < 5*time.Second {

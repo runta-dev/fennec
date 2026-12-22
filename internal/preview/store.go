@@ -149,6 +149,10 @@ func (s Store) Register(session, source, title string) (Metadata, error) {
 			return Metadata{}, err
 		}
 	}
+	return s.registerIn(workspace, session, source, title)
+}
+
+func (s Store) registerIn(workspace *os.Root, session, source, title string) (Metadata, error) {
 	if !filepath.IsLocal(source) {
 		return Metadata{}, ErrInvalid
 	}

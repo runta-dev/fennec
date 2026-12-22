@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fennec/internal/commandstream"
 	"fennec/internal/control"
+	"fennec/internal/controlplane"
+	"fennec/internal/preview"
 	"fennec/internal/terminalstream"
 	"io"
 	"net"
@@ -33,7 +35,12 @@ func managedTransferFixture(t *testing.T, limits ...time.Duration) (*daemonServi
 	server := make(chan error, 1)
 	go func() {
 		defer output.Close()
-		server <- terminalstream.ServeWithSockets(ctx, input, output, nil, nil, nil, nil, func(ctx context.Context, _ string) (net.Conn, error) { return commandstream.Dial(ctx), nil })
+		server <- terminalstream.ServeWithSockets(ctx, input, output, nil, nil, nil, nil, func(ctx context.Context, target string) (net.Conn, error) {
+			if target == terminalstream.SocketPreview {
+				return (preview.Store{Home: home}).Dial(ctx)
+			}
+			return commandstream.Dial(ctx), nil
+		})
 	}()
 	transport := terminalstream.StartPipes(send, receive)
 	if err := transport.Ready(ctx); err != nil {
@@ -53,6 +60,58 @@ func managedTransferFixture(t *testing.T, limits ...time.Duration) (*daemonServi
 	}
 	t.Cleanup(func() { cancel(); transport.Close(); <-server; <-controlDone })
 	return s, ctx, cancel
+}
+
+func TestPreviewSandboxUsesScopedResident(t *testing.T) {
+	s, ctx, _ := managedTransferFixture(t)
+	path := filepath.Join(s.home, ".fen", "amber-cedar", "sample.txt")
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("Desktop preview"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	controller := &controlplane.Controller{Additional: make(map[string]control.Handler)}
+	installPreviewCache(ctx, s, controller)
+	resolve := controller.Additional["preview.sandbox"]
+	load := controller.Additional["preview.cache"]
+	request, _ := json.Marshal(map[string]any{"session": "amber-cedar", "runtime_id": "owned", "path": path, "thumbnail": true})
+	result, err := resolve(ctx, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := result.(preview.SandboxFile)
+	if file.Name != "sample.txt" || file.Text != "Desktop preview" {
+		t.Fatal(file)
+	}
+	open, _ := json.Marshal(map[string]any{"session": "amber-cedar", "runtime_id": "owned", "ref": file.Ref, "foreground": true})
+	for {
+		result, err = load(ctx, open)
+		if err != nil || ctx.Err() != nil {
+			t.Fatal(err, ctx.Err())
+		}
+		state := result.(preview.CachedPreview)
+		if state.Failed {
+			t.Fatal(state)
+		}
+		if state.Ready {
+			data, err := os.ReadFile(state.Path)
+			if err != nil || state.Path == path || string(data) != "Desktop preview" {
+				t.Fatal(state, err)
+			}
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	s.mu.Lock()
+	s.config.RuntimeID = "replacement"
+	s.mu.Unlock()
+	if _, err := resolve(ctx, request); err == nil {
+		t.Fatal("resolved a file on another cloud computer")
+	}
+	if _, err := load(ctx, open); err == nil {
+		t.Fatal("opened another cloud computer's cache")
+	}
 }
 
 func TestManagedTransferUsesScopedResidentAndPreservesExitCode(t *testing.T) {

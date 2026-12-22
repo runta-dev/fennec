@@ -18,7 +18,31 @@ import (
 // Handler has no browser/public listener. Only the authenticated resident
 // SocketPreview route may call Dial. Do not expose this handler via ingress.
 func (s Store) Handler() http.Handler {
+	return s.handler("/mnt")
+}
+
+func (s Store) handler(mount string) http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("POST /v1/sessions/{session}/sandbox", func(w http.ResponseWriter, r *http.Request) {
+		var request struct {
+			Path      string `json:"path"`
+			Thumbnail bool   `json:"thumbnail"`
+		}
+		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&request) != nil {
+			writeError(w, ErrInvalid)
+			return
+		}
+		metadata, err := s.sandbox(mount, r.PathValue("session"), request.Path)
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		if request.Thumbnail {
+			writeJSON(w, s.thumbnail(r.PathValue("session"), metadata))
+		} else {
+			writeJSON(w, SandboxFile{Metadata: metadata})
+		}
+	})
 	mux.HandleFunc("PUT /v1/sessions/{session}/uploads/{upload}", func(w http.ResponseWriter, r *http.Request) {
 		r.Body = http.MaxBytesReader(w, r.Body, MaxBytes)
 		defer r.Body.Close()

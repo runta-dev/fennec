@@ -666,6 +666,12 @@ impl FennecWindow {
             if cloud {
                 view.relay_colors();
             }
+            if (cloud || (crate::core_bin::cloud() && !key.starts_with("local:")))
+                && let Some(session) = self.layout.members.get(key)
+                    .or_else(|| self.sessions.iter().find(|s| s.address == key))
+            {
+                view.sandbox_links = Some(crate::sandbox_links::Pane::new(session));
+            }
             view
         });
         let sub = cx.subscribe_in(

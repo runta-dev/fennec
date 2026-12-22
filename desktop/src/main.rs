@@ -82,6 +82,7 @@ mod core_bin;
 mod keys;
 mod mirror;
 mod mods;
+mod sandbox_links;
 mod settings;
 
 // Fennec.
