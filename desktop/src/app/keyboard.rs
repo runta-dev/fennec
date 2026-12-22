@@ -126,7 +126,7 @@ impl FennecWindow {
         cx.notify();
         true
     }
-    pub(super) fn close_top(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    pub(super) fn close_top(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.context_menu.take().is_some() {
             cx.notify();
         } else {

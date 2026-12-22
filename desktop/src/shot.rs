@@ -1,3 +1,4 @@
+use std::io::Write;
 use std::path::{Path, PathBuf};
 pub fn path() -> Option<PathBuf> {
     std::env::var_os("FENNEC_DESKTOP_SHOT").map(PathBuf::from)

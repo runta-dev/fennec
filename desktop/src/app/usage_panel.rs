@@ -346,7 +346,7 @@ impl FennecWindow {
         self.usage = None;
         self.usage_open = false;
         self.usage_reset = Default::default();
-        self.load_failed.clear();
+        self.load_failed.remove(FAILED);
         self.usage_task = Some(cx.spawn(async move |this, cx| {
             let mut tries = 0;
             loop {

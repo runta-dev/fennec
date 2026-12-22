@@ -324,7 +324,7 @@ fn main() {
 fn show_after_first_frame(handle: WindowHandle<app::root::Root>, cx: &mut App) {
     use objc2::{msg_send, runtime::AnyObject};
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
     const IMAGE_WAIT: Duration = Duration::from_millis(40);
     let view = handle
         .update(cx, |_, window, _| {

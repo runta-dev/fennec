@@ -22,7 +22,7 @@ mod tab_close;
 mod tabs;
 mod usage_panel;
 use crate::hc::{Core, EventLines, Stream};
-use crate::i18n::{t, tf};
+use crate::i18n::t;
 use crate::session_api;
 use crate::sessions::{self, Session, State};
 use crate::terminal::{TerminalEvent, TerminalView};
@@ -598,7 +598,7 @@ impl FennecWindow {
         }
     }
 
-    pub(crate) fn go(&mut self, mut route: Route, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn go(&mut self, mut route: Route, _window: &mut Window, cx: &mut Context<Self>) {
         self.usage_open = false;
         self.close_others = None;
         self.prefix = false;
