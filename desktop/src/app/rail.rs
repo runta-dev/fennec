@@ -110,7 +110,7 @@ impl FennecWindow {
         }
     }
 
-    fn rail_top(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn rail_top(&self, count: usize, cx: &mut Context<Self>) -> impl IntoElement {
         let plus = ui::key_stop(
             ui::icon_button("rail-new-session", "plus"),
             ui::tab_tier::RAIL_TOP,
@@ -131,11 +131,20 @@ impl FennecWindow {
             .w_full()
             .h(px(TITLEBAR_HEIGHT))
             .flex_none()
-            .pl(px(80.0))
+            .pl(px(88.0))
             .pr(px(10.0))
             .gap(px(4.0))
             .on_mouse_down(MouseButton::Left, ui::drag_titlebar)
-            .child(div().flex_1())
+            .child(
+                h_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .gap(px(6.0))
+                    .text_size(px(12.0))
+                    .text_color(c("f_muted"))
+                    .child(div().min_w_0().truncate().child(t("rail_sessions")))
+                    .child(div().flex_none().child(count.to_string())),
+            )
             .child(
                 ui::key_stop(
                     ui::icon_button("rail-search", "search"),
@@ -304,7 +313,7 @@ impl FennecWindow {
             // FEN-308: one hairline between the sidebar and the content.
             .sep_r()
             .items_center()
-            .child(self.rail_top(cx))
+            .child(self.rail_top(rows.len(), cx))
             .when(search_shown, |d| {
                 d.child(
                     div()
