@@ -249,8 +249,7 @@ pub(crate) fn percent(left: f64) -> String {
     format!("{p:.0}%")
 }
 
-/// When a window renews, in local time: the clock today, the weekday and
-/// clock within the week, else the date.
+/// Time until renewal, in the current UI language.
 pub(crate) fn reset_label(at: &str) -> String {
     reset_label_in(at, chrono::Utc::now(), crate::i18n::language())
 }
@@ -320,6 +319,21 @@ pub(super) fn retry_after(tries: usize) -> std::time::Duration {
 }
 
 pub(super) const HEIGHT: f32 = 24.0;
+const STATUS_FONT: f32 = 11.0;
+const STATUS_PAD: f32 = 10.0;
+const ACCOUNT_GAP: f32 = 12.0;
+const ITEM_GAP: f32 = 6.0;
+const METER_WIDTH: f32 = 48.0;
+
+// Keep the full wording in the tooltip and popover. Only tighten the units
+// in the single-line status bar.
+fn compact_reset(label: &str, language: &str) -> String {
+    match language {
+        "en-US" => label.replace("d ", "d").replace("h ", "h"),
+        "zh-CN" => label.replace(' ', ""),
+        _ => label.to_owned(),
+    }
+}
 
 // A compact account shows what is left of its 7 days, or its limiting window
 // when it has no week (Cursor's pools). The complete breakdown and reset
@@ -365,10 +379,9 @@ impl FennecWindow {
                     match result {
                         Ok(u) if u.error.is_empty() || !u.providers.is_empty() => {
                             w.load_failed.remove(FAILED);
-                            if w.usage.as_ref() != Some(&u) || w.usage_open {
-                                w.usage = Some(u);
-                                cx.notify();
-                            }
+                            // The relative countdown changes even when the quota doesn't.
+                            w.usage = Some(u);
+                            cx.notify();
                             true
                         }
                         _ => {
@@ -408,16 +421,26 @@ impl FennecWindow {
     pub(super) fn usage_status(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let rows = self.usage.as_ref().map(accounts).unwrap_or_default();
         // The bar sits under the content only; the sidebar runs to the bottom.
-        let width = f32::from(window.viewport_size().width) - self.rail_width(window);
-        let capacity = ((width - 116.0) / 114.0)
-            .floor()
-            .max(1.0) as usize;
-        let hidden = rows.len().saturating_sub(capacity);
+        let mut available =
+            f32::from(window.viewport_size().width) - self.rail_width(window) - 2.0 * STATUS_PAD;
+        let mut style = window.text_style();
+        style.font_family = crate::settings::get().ui_font_family.clone().into();
+        let text_width = |text: &str| {
+            let line = window.text_system().layout_line(
+                text,
+                px(STATUS_FONT),
+                &[style.to_run(text.len())],
+                None,
+            );
+            f32::from(line.width).ceil()
+        };
+        let mut hidden = rows.len();
         let mut button = ui::key_stop(h_flex().id("usage-status"), ui::tab_tier::RAIL_FOOT, false)
             .debug_selector(|| "usage-status".into())
             .h_full()
-            .px(px(10.0))
-            .gap(px(12.0))
+            .px(px(STATUS_PAD))
+            .gap(px(ACCOUNT_GAP))
+            .whitespace_nowrap()
             .cursor_pointer()
             .when(self.usage_open, |d| d.bg(c("f_field")))
             .hover(|d| d.bg(c("f_line")))
@@ -440,40 +463,57 @@ impl FennecWindow {
                 "—".to_owned()
             });
         }
-        for (i, a) in rows.iter().take(capacity).enumerate() {
+        for (i, a) in rows.iter().enumerate() {
+            let mut width = ICON + ITEM_GAP;
             let mut group = h_flex()
                 .id(("allowance", i))
-                .gap(px(6.0))
+                .gap(px(ITEM_GAP))
                 .flex_none()
                 .child(logo(&a.provider));
             let mut tip = format!("{} {}", a.name, a.plan);
             if let Some(w) = status_window(a) {
                 let color = if w.left < LOW { c("bug") } else { c("orange") };
+                let share = percent(w.left);
+                width += METER_WIDTH + ITEM_GAP + text_width(&share);
                 group = group
                     .child(
                         div()
-                            .w(px(48.0))
+                            .w(px(METER_WIDTH))
                             .child(ui::meter((w.left / 100.0) as f32, color)),
                     )
                     .child(
                         div()
-                            .w(px(33.0))
                             .when(w.left < LOW, |d| d.text_color(color))
-                            .child(percent(w.left)),
+                            .child(share.clone()),
                     );
                 tip.push_str(&format!(
                     " · {} · {}",
                     window_label(&w.name),
-                    t("usage_left").replace("{percent}", &percent(w.left))
+                    t("usage_left").replace("{percent}", &share)
                 ));
                 let reset = reset_label(&w.resets_at);
                 if !reset.is_empty() {
+                    let countdown = compact_reset(&reset, crate::i18n::language());
+                    width += ITEM_GAP + text_width(&countdown);
+                    group = group.child(countdown);
                     tip.push_str(&format!(" · {reset}"));
                 }
             } else {
+                width += text_width("—");
                 group = group.child("—");
                 tip.push_str(&format!(" · {}", t("usage_unreadable")));
             }
+            // Keep each percentage and its countdown together, with room for +N.
+            let overflow = if hidden > 1 {
+                ACCOUNT_GAP + text_width(&format!("+{}", hidden - 1))
+            } else {
+                0.0
+            };
+            if i > 0 && width + overflow > available {
+                break;
+            }
+            available -= width + ACCOUNT_GAP;
+            hidden -= 1;
             button = button
                 .child(group.tooltip(move |_, cx| cx.new(|_| TextTip(tip.clone().into())).into()));
         }
@@ -488,7 +528,7 @@ impl FennecWindow {
             .flex_none()
             .sep_t()
             .bg(c("f_bg"))
-            .text_size(px(11.0))
+            .text_size(px(STATUS_FONT))
             .text_color(c("f_muted"))
             .overflow_hidden()
             .child(button)
@@ -1155,16 +1195,45 @@ mod tests {
             providers: vec![
                 ProviderUsage {
                     provider: "codex".into(),
-                    windows: vec![aside, window("5 hours", 3.0, ""), window("7 days", 7.5, "")],
+                    windows: vec![
+                        aside,
+                        window("5 hours", 3.0, "2026-12-01T17:00:00Z"),
+                        window("7 days", 7.5, "2026-12-04T18:00:00Z"),
+                    ],
                     ..Default::default()
                 },
-                ProviderUsage { provider: "claude".into(), error: "offline".into(), ..Default::default() },
+                ProviderUsage {
+                    provider: "claude".into(),
+                    error: "offline".into(),
+                    ..Default::default()
+                },
             ],
             ..Default::default()
         };
         let rows = accounts(&usage);
-        assert_eq!(super::status_window(&rows[0]), Some(&win("7 days", 7.5, "")));
+        assert_eq!(
+            super::status_window(&rows[0]),
+            Some(&win("7 days", 7.5, "2026-12-04T18:00:00Z"))
+        );
         assert_eq!(super::status_window(&rows[1]), None);
+    }
+
+    #[test]
+    fn status_countdown_keeps_the_label_and_compacts_the_units() {
+        let now = chrono::Utc.with_ymd_and_hms(2026, 12, 1, 16, 0, 0).unwrap();
+        let label = |at: &str, language: &str| {
+            super::compact_reset(&reset_label_in(at, now, language), language)
+        };
+        assert_eq!(label("2026-12-04T18:00:00Z", "en-US"), "Resets in 3d2h");
+        assert_eq!(label("2026-12-01T19:04:00Z", "en-US"), "Resets in 3h4m");
+        assert_eq!(label("2026-12-01T16:05:00Z", "en-US"), "Resets in 5m");
+        assert_eq!(label("2026-12-01T16:00:10Z", "en-US"), "Resets soon");
+        assert_eq!(label("", "en-US"), "");
+        assert_eq!(label("invalid", "en-US"), "");
+        assert_eq!(
+            label("2026-12-04T18:00:00Z", "zh-CN"),
+            "3\u{5929}2\u{5c0f}\u{65f6}\u{540e}\u{91cd}\u{7f6e}"
+        );
     }
 
     #[test]
