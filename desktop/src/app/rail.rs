@@ -89,6 +89,29 @@ pub(super) fn session_row(
         .hover(|d| d.bg(c("f_line")))
 }
 
+fn new_session_button() -> Stateful<Div> {
+    let text = c("f_text");
+    let shade = |amount| c("f_card").blend(text.opacity(amount));
+    let button = h_flex()
+        .id("start-session")
+        .h(px(32.0))
+        .px(px(12.0))
+        .gap(px(7.0))
+        .rounded(px(ui::CONTROL_RADIUS))
+        .bg(shade(0.055))
+        .border_1()
+        .border_color(shade(0.13))
+        .text_color(text.opacity(0.8))
+        .text_size(px(14.0))
+        .font_weight(FontWeight::MEDIUM)
+        .cursor_pointer()
+        .hover(|s| s.bg(shade(0.10)).text_color(text))
+        .active(|s| s.bg(shade(0.032)))
+        .child(ui::icon("plus", 15.0, c("f_muted")))
+        .child(t("new_session"));
+    ui::key_stop(button, ui::tab_tier::PANE, false)
+}
+
 impl FennecWindow {
     pub(super) fn home_route(&self) -> Option<Route> {
         self.search_hits("")
@@ -112,7 +135,7 @@ impl FennecWindow {
             .items_center()
             .justify_center()
             .child(
-                primary_button("start-session", t("new_session")).on_click(cx.listener(
+                new_session_button().on_click(cx.listener(
                     |this, _, window, cx| {
                         let size = window.viewport_size();
                         this.open_new_session_menu(

@@ -1402,24 +1402,6 @@ impl FennecWindow {
     }
 }
 
-pub(crate) fn primary_button(id: &'static str, label: String) -> Stateful<Div> {
-    div()
-        .id(id)
-        .h(px(25.0))
-        .px(px(10.0))
-        .rounded(px(7.0))
-        .bg(c("f_text"))
-        .text_color(c("f_card"))
-        .text_size(px(12.0))
-        .font_weight(FontWeight::MEDIUM)
-        .flex()
-        .items_center()
-        // FEN-370: the filled button lightens on hover and more on press.
-        .hover(|s| s.bg(c("f_text").opacity(0.9)))
-        .active(|s| s.bg(c("f_text").opacity(0.8)))
-        .child(label)
-}
-
 pub(crate) fn secondary_button(
     id: impl Into<ElementId>,
     label: impl Into<SharedString>,
