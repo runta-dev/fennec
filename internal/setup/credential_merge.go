@@ -295,11 +295,33 @@ func ReceiveCredentials(home string, input io.Reader) (CredentialMigrationReport
 				data, _ = json.Marshal(doc)
 			}
 		}
+		var switches map[string]any
+		if doc, ok := parsed.(map[string]any); ok && name == "providers.json" {
+			switches, _ = doc[providerSwitchesField].(map[string]any)
+			if _, ok := doc[providerSwitchesField]; ok {
+				delete(doc, providerSwitchesField)
+				data, _ = json.Marshal(doc)
+			}
+		}
 		path := filepath.Join(root, name)
 		previous, err := readCredentialFile(path)
 		exists := err == nil
 		if err != nil && !os.IsNotExist(err) {
 			return report, err
+		}
+		// original is what is on disk; previous may carry the Mac's switches
+		// for withheld providers, which are written even when nothing else of
+		// the store changed.
+		original := previous
+		if name == "providers.json" && exists {
+			if next, changed := applyProviderSwitches(parsed, previous, switches, baseline); changed {
+				previous = next
+			}
+		}
+		keepSwitches := func() {
+			if !bytes.Equal(original, previous) {
+				writes = append(writes, credentialWrite{path: path, data: previous, previous: original, existed: true})
+			}
 		}
 		switch name {
 		case "logins.json":
@@ -621,9 +643,11 @@ func ReceiveCredentials(home string, input io.Reader) (CredentialMigrationReport
 				current := credentialHash(previous)
 				if current == digest {
 					setLegacy(name, digest)
+					keepSwitches()
 					continue
 				}
 				if digest == getLegacy(name) {
+					keepSwitches()
 					continue
 				}
 				// providers.json always merges entry by entry (FEN-1264): a
@@ -643,6 +667,7 @@ func ReceiveCredentials(home string, input io.Reader) (CredentialMigrationReport
 					// stayed off on the cloud while the whole file was kept);
 					// any other store keeps the cloud's and the sync goes on.
 					report.Preserved++
+					keepSwitches()
 					continue
 				}
 			}
@@ -651,8 +676,8 @@ func ReceiveCredentials(home string, input io.Reader) (CredentialMigrationReport
 			}
 			setLegacy(name, digest)
 		}
-		if !exists || !bytes.Equal(previous, data) {
-			writes = append(writes, credentialWrite{path: path, data: data, previous: previous, existed: exists})
+		if !exists || !bytes.Equal(original, data) {
+			writes = append(writes, credentialWrite{path: path, data: data, previous: original, existed: exists})
 		}
 	}
 	// All parsing and conflict checks finish before any credential is published.
@@ -803,7 +828,122 @@ func recordProviderStore(mac any, baseline map[string]json.RawMessage) {
 const (
 	withheldProvidersField = "fennecWithheld"
 	withheldPluginKey      = "fennec:withheld"
+	// providerSwitchesField carries, per withheld provider, the Mac's off and
+	// hidden switches: {"devin": {"off": true, "hidden": false}}.
+	providerSwitchesField = "fennecSwitches"
 )
+
+// providerSwitchNames are the providers.json fields that are choices rather
+// than credentials.
+var providerSwitchNames = []string{"off", "hidden"}
+
+// applyProviderSwitches sets on the cloud's providers.json the off and hidden
+// switches of providers whose entries the Mac withheld. The Mac is where the
+// person switches a provider off, and without this a provider no cloud route
+// uses stayed on in the cloud's Magpie. Only a switch the Mac changed since
+// it last sent it is applied, so one flipped on the cloud stays; a provider
+// whose withheld entry is gone from the Mac is switched back on when the Mac
+// had switched it off. changed is false when nothing on disk differs.
+func applyProviderSwitches(mac any, previous []byte, switches map[string]any, baseline map[string]json.RawMessage) ([]byte, bool) {
+	value, err := parseCredentialJSON(previous)
+	if err != nil {
+		return nil, false
+	}
+	doc, ok := value.(map[string]any)
+	if !ok {
+		return nil, false
+	}
+	list, ok := doc["providers"].([]any)
+	if !ok {
+		return nil, false
+	}
+	sentInFull := map[string]bool{}
+	if macDoc, ok := mac.(map[string]any); ok {
+		macList, _ := macDoc["providers"].([]any)
+		for _, item := range macList {
+			if entry, ok := item.(map[string]any); ok {
+				sentInFull[credentialText(entry["id"])] = true
+			}
+		}
+	}
+	wanted := map[string]map[string]bool{}
+	for id, raw := range switches {
+		state, ok := raw.(map[string]any)
+		if id == "" || !ok {
+			continue
+		}
+		wanted[id] = map[string]bool{}
+		for _, name := range providerSwitchNames {
+			wanted[id][name] = credentialTruth(state[name])
+		}
+	}
+	const prefix = "providers:switch:"
+	for key := range baseline {
+		id, ok := strings.CutPrefix(key, prefix)
+		if !ok || wanted[id] != nil {
+			continue
+		}
+		if !sentInFull[id] {
+			wanted[id] = map[string]bool{} // gone from the Mac: all switches clear
+		} else {
+			delete(baseline, key) // sent whole again: the entry merge carries it
+		}
+	}
+	changed := false
+	for id, state := range wanted {
+		mark := ""
+		for _, name := range providerSwitchNames {
+			if state[name] {
+				mark += name + ";"
+			}
+		}
+		var sent *string
+		if raw, ok := baseline[prefix+id]; ok {
+			var text string
+			if json.Unmarshal(raw, &text) == nil {
+				sent = &text
+			}
+		}
+		if _, withheldNow := switches[id]; withheldNow {
+			baseline[prefix+id], _ = json.Marshal(mark)
+		} else {
+			delete(baseline, prefix+id)
+		}
+		// First sight with nothing switched: the cloud's own choice stays.
+		if (sent == nil && mark == "") || (sent != nil && *sent == mark) {
+			continue
+		}
+		var entry map[string]any
+		for _, item := range list {
+			if candidate, ok := item.(map[string]any); ok && credentialText(candidate["id"]) == id {
+				entry = candidate
+			}
+		}
+		if entry == nil {
+			if mark == "" {
+				continue
+			}
+			entry = map[string]any{"id": id}
+			list = append(list, entry)
+			changed = true
+		}
+		for _, name := range providerSwitchNames {
+			if state[name] && !credentialTruth(entry[name]) {
+				entry[name] = true
+				changed = true
+			} else if !state[name] && entry[name] != nil {
+				delete(entry, name)
+				changed = true
+			}
+		}
+	}
+	if !changed {
+		return nil, false
+	}
+	doc["providers"] = list
+	data, err := json.MarshalIndent(doc, "", "  ")
+	return data, err == nil
+}
 
 func mergeProviderStore(mac any, previous []byte, baseline map[string]json.RawMessage, withheld map[string]bool) ([]byte, bool) {
 	macDoc, ok := mac.(map[string]any)

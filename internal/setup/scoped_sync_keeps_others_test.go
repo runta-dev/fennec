@@ -131,3 +131,75 @@ func TestReceivedSignInMovesProvidersStamp(t *testing.T) {
 		t.Fatalf("an unchanged sync moved providers.json: %v", info.ModTime())
 	}
 }
+
+// A provider no cloud route uses is withheld, yet switching it off on the Mac
+// must switch it off on the cloud, and back on again.
+func TestWithheldProviderSwitchesFollowTheMac(t *testing.T) {
+	home := t.TempDir()
+	enc := func(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) }
+	consent := CloudCredentialConsent{Version: 1, Reviewed: true, Grants: map[string]CloudCredentialGrant{"google": {At: "t"}, "devin": {At: "t"}}}
+	gateway := []string{"google"} // no cloud route uses devin
+	send := func(providers string) {
+		t.Helper()
+		files, _ := ScopeMagpieStores(map[string]string{"providers.json": enc(providers)}, gateway, consent)
+		data, _ := json.Marshal(files)
+		if _, err := ReceiveCredentials(home, bytes.NewReader(data)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	path := filepath.Join(home, ".config/magpie/providers.json")
+	devin := func() (map[string]any, bool) {
+		t.Helper()
+		data, _ := os.ReadFile(path)
+		if strings.Contains(string(data), providerSwitchesField) || strings.Contains(string(data), withheldProvidersField) {
+			t.Fatalf("sync marker written to the cloud: %s", data)
+		}
+		var doc struct{ Providers []map[string]any }
+		if err := json.Unmarshal(data, &doc); err != nil {
+			t.Fatal(err)
+		}
+		for _, entry := range doc.Providers {
+			if entry["id"] == "devin" {
+				return entry, true
+			}
+		}
+		return nil, false
+	}
+	// The cloud signed in to Devin itself and has no entry for it.
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(`{"providers":[{"id":"google","key":"g"},{"id":"jarvis","key":"j"}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	send(`{"providers":[{"id":"google","key":"g"},{"id":"devin"}]}`)
+	if _, found := devin(); found {
+		t.Fatal("a provider that is on gained a cloud entry")
+	}
+	send(`{"providers":[{"id":"google","key":"g"},{"id":"devin","off":true}]}`)
+	if entry, _ := devin(); entry["off"] != true {
+		t.Fatalf("switched off on the Mac, cloud entry = %v", entry)
+	}
+	// Unchanged on the Mac: a switch flipped on the cloud stays.
+	data, _ := os.ReadFile(path)
+	if err := os.WriteFile(path, []byte(strings.Replace(string(data), `"off": true`, `"off": false`, 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	send(`{"providers":[{"id":"google","key":"g"},{"id":"devin","off":true}]}`)
+	if entry, _ := devin(); entry["off"] != false {
+		t.Fatalf("the cloud's own switch was overwritten: %v", entry)
+	}
+	send(`{"providers":[{"id":"google","key":"g"},{"id":"devin","off":true,"hidden":true}]}`)
+	if entry, _ := devin(); entry["off"] != true || entry["hidden"] != true {
+		t.Fatalf("a changed switch did not reach the cloud: %v", entry)
+	}
+	// Switched back on: Magpie drops the entry on the Mac.
+	send(`{"providers":[{"id":"google","key":"g"}]}`)
+	if entry, found := devin(); found && (entry["off"] != nil || entry["hidden"] != nil) {
+		t.Fatalf("switched on again on the Mac, cloud entry = %v", entry)
+	}
+	data, _ = os.ReadFile(path)
+	if !strings.Contains(string(data), `"jarvis"`) || !strings.Contains(string(data), `"google"`) {
+		t.Fatalf("other providers were lost: %s", data)
+	}
+}

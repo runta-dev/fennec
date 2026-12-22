@@ -522,18 +522,27 @@ func ScopeMagpieStores(files map[string]string, gateway []string, consent CloudC
 			}
 			kept := []any{}
 			withheld := []string{}
+			switches := map[string]any{}
 			for _, value := range list {
 				entry, ok := value.(map[string]any)
 				if ok && keep[CanonicalCredentialProvider(stringValue(entry["id"]))] {
 					kept = append(kept, entry)
 				} else if ok && stringValue(entry["id"]) != "" {
 					withheld = append(withheld, stringValue(entry["id"]))
+					// Off and hidden are choices, not credentials: they follow
+					// the Mac even for a provider whose entry stays here.
+					state := map[string]any{}
+					for _, name := range providerSwitchNames {
+						state[name] = credentialTruth(entry[name])
+					}
+					switches[stringValue(entry["id"])] = state
 				}
 			}
 			doc["providers"] = kept
 			// Withheld is not removed: the cloud keeps its copy (FEN-1264).
 			if len(withheld) > 0 {
 				doc[withheldProvidersField] = withheld
+				doc[providerSwitchesField] = switches
 			}
 			scopeRoutingGroups(doc, keep)
 			data, _ = json.Marshal(doc)
