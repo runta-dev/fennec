@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"math/rand"
-	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -137,9 +136,7 @@ func TestPropertyChatGPTThreadsRunInNamedSessionDirectories(t *testing.T) {
 			if filepath.Dir(cloud) != filepath.Join(home, ".fen") || !sessionid.Memorable(filepath.Base(cloud)) {
 				t.Fatalf("step %d: %s runs in %q, not ~/.fen/<word>-<word>", step, mac, cloud)
 			}
-			if _, err := os.Stat(filepath.Join(cloud, "AGENTS.md")); !os.IsNotExist(err) {
-				t.Fatalf("unexpected generated instructions: %v", err)
-			}
+			checkDeviceNote(t, cloud, fmt.Sprintf("- Mac starting directory %q\n", mac))
 			for _, kept := range []string{cloud + "/sub", "relative/" + proptest.Word(r, 4)} {
 				if got := cwdOf(sender.toCloud([]byte(fmt.Sprintf(`{"id":1,"params":{"cwd":%q}}`, kept)))); got != kept {
 					t.Fatalf("step %d: cwd %q rewritten to %q", step, kept, got)

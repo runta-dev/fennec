@@ -16,7 +16,7 @@ const literalPrompt = "  hello  world\n\n\"--system-prompt\" <instructions> & $(
 // Check the actual argv handed to the native agent. A new prompt flag,
 // positional preamble, or extra instructions in a -c/--settings value must
 // fail here even if the user's own arguments still appear at the end.
-func TestNewSessionHasNoFennecInstructions(t *testing.T) {
+func TestNewSessionOnlyAddsDeviceNote(t *testing.T) {
 	for agent, flags := range map[string][]string{
 		"codex":    {"-c", "check_for_update_on_startup=false", "--no-daemon", "-c", `sandbox_mode="danger-full-access"`, "-c", `approval_policy="never"`, "--no-alt-screen", "-c", "tui.animations=false"},
 		"claude":   {"--permission-mode", "bypassPermissions"},
@@ -70,9 +70,7 @@ func TestNewSessionHasNoFennecInstructions(t *testing.T) {
 						if !slices.Contains(args, "FENNEC_SESSION_DIR="+cwd) {
 							t.Fatal("missing session directory")
 						}
-						if files, err := os.ReadDir(cwd); err != nil || len(files) != 0 {
-							t.Fatalf("new session got files: %v (%v)", files, err)
-						}
+						checkDeviceNote(t, cwd, "- Mac starting directory \"/Users/me/Project\"\n")
 						spawned = true
 						return json.Marshal(LocalTerminal{Address: "t1", State: "live"})
 					}

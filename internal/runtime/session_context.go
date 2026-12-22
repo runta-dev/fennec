@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -11,18 +12,19 @@ import (
 	"fennec/internal/tailnet"
 )
 
+type sessionContext struct {
+	Session        string   `json:"session,omitempty"`
+	CloudDirectory string   `json:"cloud_directory"`
+	MacDirectory   string   `json:"mac_directory,omitempty"`
+	MacAlias       string   `json:"mac_ssh_alias,omitempty"`
+	MacAsWorker    bool     `json:"mac_as_worker"`
+	Workers        []string `json:"workers"`
+	PrimaryWorker  string   `json:"primary_worker,omitempty"`
+}
+
 // WriteSessionContext reports configured locations on demand. Never forward
 // launch arguments, hook settings, SSH configuration or worker credentials.
 func WriteSessionContext(home string, out io.Writer) error {
-	var result struct {
-		Session        string   `json:"session,omitempty"`
-		CloudDirectory string   `json:"cloud_directory"`
-		MacDirectory   string   `json:"mac_directory,omitempty"`
-		MacAlias       string   `json:"mac_ssh_alias,omitempty"`
-		MacAsWorker    bool     `json:"mac_as_worker"`
-		Workers        []string `json:"workers"`
-		PrimaryWorker  string   `json:"primary_worker,omitempty"`
-	}
 	dir := os.Getenv("FENNEC_SESSION_DIR")
 	if dir == "" {
 		// A shared ChatGPT app-server has a separate cwd for each thread.
@@ -32,7 +34,7 @@ func WriteSessionContext(home string, out io.Writer) error {
 			return err
 		}
 	}
-	result.CloudDirectory = dir
+	result := sessionContext{CloudDirectory: dir}
 	device := os.Getenv("FENNEC_MAC_DEVICE")
 	root := filepath.Join(home, ".fen")
 	rel, err := filepath.Rel(root, dir)
@@ -50,6 +52,11 @@ func WriteSessionContext(home string, out io.Writer) error {
 			result.MacDirectory = loadChatGPTPaths(home)[result.CloudDirectory]
 		}
 	}
+	result.loadDevices(home, device)
+	return json.NewEncoder(out).Encode(result)
+}
+
+func (result *sessionContext) loadDevices(home, device string) {
 	if tailnet.ThisMacAlias(home, device) != "" {
 		result.MacAlias = localssh.RegisteredAlias(home, device)
 	}
@@ -63,5 +70,39 @@ func WriteSessionContext(home string, out io.Writer) error {
 			}
 		}
 	}
-	return json.NewEncoder(out).Encode(result)
+}
+
+// The session file is a launch-time snapshot. Resolve devices from this
+// request, never from the environment of a shared terminal server.
+func sessionDeviceNote(home, cwd string, request LocalLaunch) string {
+	info := sessionContext{CloudDirectory: cwd, MacDirectory: request.LocalDirectory}
+	info.loadDevices(home, request.Device)
+	var note strings.Builder
+	fmt.Fprintf(&note, "# Fennec devices\n\n- Cloud directory %q\n", info.CloudDirectory)
+	if info.MacAlias != "" {
+		fmt.Fprintf(&note, "- Local Mac SSH alias %q", info.MacAlias)
+		if info.MacAsWorker {
+			note.WriteString(" (also a worker)")
+		}
+		note.WriteByte('\n')
+	}
+	// Launches without a Mac project may use "/" as a placeholder.
+	if info.MacDirectory != "" && info.MacDirectory != "/" {
+		fmt.Fprintf(&note, "- Mac starting directory %q\n", info.MacDirectory)
+	}
+	if len(info.Workers) > 0 {
+		note.WriteString("- Worker SSH aliases ")
+		for i, alias := range info.Workers {
+			if i > 0 {
+				note.WriteString(", ")
+			}
+			fmt.Fprintf(&note, "%q", alias)
+			if alias == info.PrimaryWorker {
+				note.WriteString(" (primary)")
+			}
+		}
+		note.WriteByte('\n')
+	}
+	note.WriteString("- Current configuration via `fennec-terminal context`\n")
+	return note.String()
 }

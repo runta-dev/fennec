@@ -52,9 +52,7 @@ func TestNativeLaunchPreservesIdentityAndContext(t *testing.T) {
 	if cloudCWD != filepath.Join(backend.Home, ".fen", request.ID) {
 		t.Fatal("wrong agent cwd", cloudCWD)
 	}
-	if _, err := os.Stat(filepath.Join(cloudCWD, "AGENTS.md")); !os.IsNotExist(err) {
-		t.Fatalf("unexpected generated instructions: %v", err)
-	}
+	checkDeviceNote(t, cloudCWD, "- Mac starting directory \"/local/project with spaces\"\n")
 	if _, err := os.Stat(filepath.Join(cloudCWD, ".fennec-local-context.json")); !os.IsNotExist(err) {
 		t.Fatal("unexpected separate agent context file", err)
 	}
@@ -300,6 +298,7 @@ func TestLaunchWithoutPairedMac(t *testing.T) {
 	if _, err := backend.Launch(context.Background(), request); err != nil {
 		t.Fatal(err)
 	}
+	checkDeviceNote(t, filepath.Join(home, ".fen", request.ID), "")
 	for _, device := range []string{"not-hex", "1234abcd\n"} {
 		request.Device = device
 		if err := request.Validate(); err == nil {

@@ -238,48 +238,42 @@ func (filter *chatgptPathFilter) toMac(message []byte) []byte {
 // which each hold their own copy of the path map.
 var chatgptDirectoryMu sync.Mutex
 
-// sessionDirectoryID returns the cloud session name for a Mac directory: a word pair
-// like every other Fennec session (~/.fen/desert-true), allocated once and
-// remembered, so reopening a thread reuses its directory.
-func (filter *chatgptPathFilter) sessionDirectoryID(mac string) (string, error) {
+// Allocate a private directory once per Mac project, so reopening a thread
+// reuses the directory without rewriting its contents.
+func (filter *chatgptPathFilter) directoryForProject(mac string) (string, error) {
 	chatgptDirectoryMu.Lock()
 	defer chatgptDirectoryMu.Unlock()
+	request := LocalLaunch{Agent: "codex", LocalDirectory: mac, Device: filter.device}
 	paths := loadChatGPTPaths(filter.home)
 	for cloud, known := range paths {
 		if known == mac && filepath.Dir(cloud) == filepath.Join(filter.home, ".fen") && sessionid.Memorable(filepath.Base(cloud)) {
-			return filepath.Base(cloud), nil
+			request.ID = filepath.Base(cloud)
+			return prepareSessionDirectory(filter.home, request)
 		}
-	}
-	root := filepath.Join(filter.home, ".fen")
-	if err := os.MkdirAll(root, 0700); err != nil {
-		return "", err
 	}
 	for attempt := 0; attempt < 64; attempt++ {
 		id, err := sessionid.Random()
 		if err != nil {
 			return "", err
 		}
-		// Exclusive creation never adopts another session's directory.
-		if err := os.Mkdir(filepath.Join(root, id), 0700); os.IsExist(err) {
-			continue
-		} else if err != nil {
+		request.ID = id
+		cloud, created, err := ensureSessionDirectory(filter.home, request)
+		if err != nil {
 			return "", err
 		}
-		paths[filepath.Join(root, id)] = mac
+		if !created {
+			continue
+		}
+		paths[cloud] = mac
 		saveChatGPTPaths(filter.home, paths)
-		return id, nil
+		return cloud, nil
 	}
 	return "", fmt.Errorf("cloud session name allocation exhausted")
 }
 
 // sessionDirectory prepares the cloud session directory for a Mac directory.
 func (filter *chatgptPathFilter) sessionDirectory(mac string) (string, error) {
-	id, err := filter.sessionDirectoryID(mac)
-	if err != nil {
-		return "", err
-	}
-	request := LocalLaunch{ID: id, Agent: "codex", LocalDirectory: mac, Device: filter.device}
-	cloud, err := prepareSessionDirectory(filter.home, request)
+	cloud, err := filter.directoryForProject(mac)
 	if err != nil {
 		return "", err
 	}

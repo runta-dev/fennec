@@ -225,6 +225,11 @@ Then remove the `# >>> Fennec CLI integration >>>` block from your shell startup
 
 ### Cloud session context
 
+Each new cloud agent directory starts with a short `AGENTS.md` listing its
+cloud path, the local Mac's SSH alias and starting directory when available,
+and configured worker SSH aliases. The primary worker is marked. Reopening
+the directory leaves existing files and any edits or deletions alone.
+
 Run `fennec-terminal context` on the cloud computer to print the session directory,
 the Mac starting directory and SSH alias when available, and the configured
 worker aliases and primary worker as JSON. This reads local configuration without

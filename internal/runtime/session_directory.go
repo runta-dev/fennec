@@ -7,26 +7,57 @@ import (
 	"path/filepath"
 )
 
-// prepareSessionDirectory never generates instructions or rewrites user files.
 func prepareSessionDirectory(home string, request LocalLaunch) (string, error) {
+	dir, _, err := ensureSessionDirectory(home, request)
+	return dir, err
+}
+
+// Only a newly allocated directory gets the device note. Returning whether
+// we created it lets ChatGPT retry name collisions without adopting a session.
+func ensureSessionDirectory(home string, request LocalLaunch) (string, bool, error) {
 	if err := request.Validate(); err != nil {
-		return "", err
+		return "", false, err
 	}
 	root := filepath.Join(home, ".fen")
 	if err := os.MkdirAll(root, 0700); err != nil {
-		return "", err
+		return "", false, err
 	}
 	if info, err := os.Lstat(root); err != nil || !info.IsDir() {
-		return "", fmt.Errorf("session root must be a directory")
+		return "", false, fmt.Errorf("session root must be a directory")
 	}
 	cwd := filepath.Join(root, request.ID)
-	if err := os.Mkdir(cwd, 0700); err != nil && !os.IsExist(err) {
-		return "", err
+	err := os.Mkdir(cwd, 0700)
+	if err != nil && !os.IsExist(err) {
+		return "", false, err
 	}
 	if info, err := os.Lstat(cwd); err != nil || !info.IsDir() {
-		return "", fmt.Errorf("session directory must not be a symlink")
+		return "", false, fmt.Errorf("session directory must not be a symlink")
 	}
-	return cwd, nil
+	if os.IsExist(err) {
+		return cwd, false, nil
+	}
+	if !request.NativeLogin && request.ResumeFrom == "" {
+		if err := writeSessionDeviceNote(home, cwd, request); err != nil {
+			return "", false, err
+		}
+	}
+	return cwd, true, nil
+}
+
+func writeSessionDeviceNote(home, cwd string, request LocalLaunch) error {
+	file, err := os.OpenFile(filepath.Join(cwd, "AGENTS.md"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if os.IsExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	_, err = file.WriteString(sessionDeviceNote(home, cwd, request))
+	closeErr := file.Close()
+	if err != nil {
+		return err
+	}
+	return closeErr
 }
 
 // prepareClaudeProfile readies the Claude Code configuration the launch will
