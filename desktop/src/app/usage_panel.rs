@@ -319,7 +319,7 @@ pub(super) fn retry_after(tries: usize) -> std::time::Duration {
     std::time::Duration::from_secs((1u64 << tries.min(4)).min(15))
 }
 
-const HEIGHT: f32 = 24.0;
+pub(super) const HEIGHT: f32 = 24.0;
 
 // A compact account shows what is left of its 7 days, or its limiting window
 // when it has no week (Cursor's pools). The complete breakdown and reset
@@ -407,7 +407,9 @@ impl FennecWindow {
 
     pub(super) fn usage_status(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let rows = self.usage.as_ref().map(accounts).unwrap_or_default();
-        let capacity = ((f32::from(window.viewport_size().width) - 116.0) / 114.0)
+        // The bar sits under the content only; the sidebar runs to the bottom.
+        let width = f32::from(window.viewport_size().width) - self.rail_width(window);
+        let capacity = ((width - 116.0) / 114.0)
             .floor()
             .max(1.0) as usize;
         let hidden = rows.len().saturating_sub(capacity);
@@ -501,12 +503,13 @@ impl FennecWindow {
             return None;
         }
         let size = window.viewport_size();
+        let rail = self.rail_width(window);
         let panel = v_flex()
             .id("usage-details")
             .absolute()
-            .left(px(8.0))
+            .left(px(rail + 8.0))
             .bottom(px(HEIGHT + 6.0))
-            .w(px(320.0_f32.min(f32::from(size.width) - 16.0)))
+            .w(px(320.0_f32.min(f32::from(size.width) - rail - 16.0)))
             .max_h(px((f32::from(size.height) - HEIGHT - 20.0).max(40.0)))
             .rounded(px(9.0))
             .border_1()

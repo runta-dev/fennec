@@ -1662,11 +1662,12 @@ impl Render for FennecWindow {
                                 )
                             })
                             .child(div().flex_1().min_h_0().flex().child(main))
+                            .child(status)
                             .when_some(self.notice.clone(), |d, text| {
                                 d.child(
                                     div()
                                         .absolute()
-                                        .bottom(px(2.0))
+                                        .bottom(px(usage_panel::HEIGHT + 2.0))
                                         .left(px(18.0))
                                         .text_size(px(11.0))
                                         .text_color(c("f_muted"))
@@ -1675,7 +1676,6 @@ impl Render for FennecWindow {
                             }),
                     ),
             )
-            .child(status)
             .when(!motion_layer::at_root(), |d| d.child(motion_layer))
             .children(usage_popover)
             .when_some(context_menu, |d, m| d.child(m))
