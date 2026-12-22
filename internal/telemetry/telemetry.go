@@ -255,7 +255,7 @@ func (s *sender) recordLocked(client, event string, fields Fields) {
 		}
 	}
 	if event == "preparation_usable" || event == "preparation_step" {
-		for _, key := range []string{"install_id", "session_id", "user_id", "project_id", "message_id", "run_id"} {
+		for _, key := range []string{"install_id", "session_id", "user_id", "run_id"} {
 			delete(e, key)
 		}
 	}
@@ -468,7 +468,7 @@ var numericReleaseVersion = regexp.MustCompile(`^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1
 var schemaWord = regexp.MustCompile(`^[a-z0-9_]{1,32}$`)
 
 func safeTraceValue(key string, value any) bool {
-	if key != "project_id" && key != "message_id" && key != "run_id" {
+	if key != "run_id" {
 		return false
 	}
 	id, ok := value.(string)

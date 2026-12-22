@@ -1,11 +1,11 @@
-// Package sessiondownload moves one file out of a cloud session's workspace
+// Package sessiondownload moves one file out of a cloud session directory
 // (~/.fen/<session>) to the caller, so artifacts such as a git format-patch
 // mbox or a git bundle never travel as reply text and cannot be truncated.
 //
 // The cloud side (Serve, run as `fennec-terminal session-download`) confines
-// the path to the workspace and streams the file on stdout:
+// the path to the session directory and streams the file on stdout:
 //
-//	{"fennec_download":1,"path":"<workspace-relative>","bytes":N}\n   header
+//	{"fennec_download":1,"path":"<session-relative>","bytes":N}\n   header
 //	<exactly N raw bytes>
 //	{"sha256":"<hex of the bytes sent>","bytes":N}\n                  trailer
 //
@@ -100,7 +100,7 @@ func ValidateMaxBytes(n int64) *Error {
 func ValidatePath(p string) *Error {
 	switch {
 	case p == "":
-		return invalid("Supply a path inside the session workspace")
+		return invalid("Supply a path inside the session directory")
 	case len(p) > MaxPathBytes:
 		return invalid("Path is longer than %d bytes", MaxPathBytes)
 	case !utf8.ValidString(p) || strings.IndexFunc(p, func(r rune) bool { return r < 0x20 || r == 0x7f }) >= 0:
@@ -115,11 +115,11 @@ func ValidatePath(p string) *Error {
 }
 
 // Open the session directory without following symlinks at any step.
-func workspace(home, session string) (*os.Root, string, error) {
+func openSessionDir(home, session string) (*os.Root, string, error) {
 	if !sessionid.Valid(session) {
 		return nil, "", invalid("Invalid session id")
 	}
-	missing := notFound("Session workspace not found")
+	missing := notFound("Session directory not found")
 	hr, err := os.OpenRoot(home)
 	if err != nil {
 		return nil, "", failed("failed", "Cannot open the home directory")
@@ -168,8 +168,8 @@ func local(base, target string) (string, bool) {
 	return rel, true
 }
 
-// resolve maps the requested path to a workspace-relative path of the real
-// file: '..' is rejected, an absolute path must lie inside the workspace, and
+// resolve maps the requested path to a session-relative path of the real
+// file: '..' is rejected, an absolute path must lie inside the session directory, and
 // every symlink is resolved and the result re-checked for containment.
 func resolve(home, session, physical, requested string) (requestedRel, realRel string, err error) {
 	if e := ValidatePath(requested); e != nil {
@@ -178,15 +178,15 @@ func resolve(home, session, physical, requested string) (requestedRel, realRel s
 	if strings.HasPrefix(requested, "~/") {
 		requested = filepath.Join(home, requested[2:])
 	}
-	outside := invalid("Path is outside the session workspace")
+	outside := invalid("Path is outside the session directory")
 	if filepath.IsAbs(requested) {
 		clean := filepath.Clean(requested)
 		var ok bool
 		if requestedRel, ok = local(filepath.Join(home, ".fen", session), clean); !ok {
 			if requestedRel, ok = local(physical, clean); !ok {
-				// Only an alias of the workspace (a symlinked parent) may still
+				// Only an alias of the session directory (a symlinked parent) may still
 				// resolve inside it. A path that does not exist is "outside":
-				// the answer never reveals what exists beyond the workspace.
+				// the answer never reveals what exists beyond the session directory.
 				resolved, e := filepath.EvalSymlinks(clean)
 				if e != nil {
 					return "", "", outside
@@ -203,12 +203,12 @@ func resolve(home, session, physical, requested string) (requestedRel, realRel s
 		}
 	}
 	if requestedRel == "." {
-		return "", "", invalid("Only regular files can be downloaded; this is the workspace directory")
+		return "", "", invalid("Select a regular file inside the session directory")
 	}
 	target, e := filepath.EvalSymlinks(filepath.Join(physical, requestedRel))
 	switch {
 	case errors.Is(e, fs.ErrNotExist):
-		return "", "", notFound("File not found in the session workspace")
+		return "", "", notFound("File not found in the session directory")
 	case e != nil && (errors.Is(e, syscall.ELOOP) || strings.Contains(e.Error(), "too many links")):
 		return "", "", invalid("Too many symbolic links")
 	case e != nil:
@@ -216,22 +216,22 @@ func resolve(home, session, physical, requested string) (requestedRel, realRel s
 	}
 	realRel, ok := local(physical, target)
 	if !ok {
-		return "", "", invalid("Path resolves outside the session workspace through a symbolic link")
+		return "", "", invalid("Path resolves outside the session directory through a symbolic link")
 	}
 	if realRel == "." {
-		return "", "", invalid("Only regular files can be downloaded; this is the workspace directory")
+		return "", "", invalid("Select a regular file inside the session directory")
 	}
 	return requestedRel, realRel, nil
 }
 
-// Serve streams one regular file of the session workspace to out. It returns
+// Serve streams one regular file of the session directory to out. It returns
 // an *Error for every refusal; nothing but the header may be written before
 // the last check that can fail for a reason other than the file changing.
 func Serve(ctx context.Context, home, session, requested string, maxBytes int64, out io.Writer) error {
 	if e := ValidateMaxBytes(maxBytes); e != nil {
 		return e
 	}
-	root, physical, err := workspace(home, session)
+	root, physical, err := openSessionDir(home, session)
 	if err != nil {
 		return err
 	}
@@ -243,26 +243,8 @@ func Serve(ctx context.Context, home, session, requested string, maxBytes int64,
 	return serveRoot(ctx, root, requestedRel, realRel, maxBytes, out)
 }
 
-func ServeWorkspace(ctx context.Context, directory, requested string, maxBytes int64, out io.Writer) error {
-	if err := ValidateMaxBytes(maxBytes); err != nil {
-		return err
-	}
-	if err := ValidatePath(requested); err != nil {
-		return err
-	}
-	if filepath.IsAbs(requested) {
-		return invalid("Workspace-relative path required")
-	}
-	root, err := os.OpenRoot(directory)
-	if err != nil {
-		return err
-	}
-	defer root.Close()
-	return serveRoot(ctx, root, requested, requested, maxBytes, out)
-}
-
 func serveRoot(ctx context.Context, root *os.Root, requestedRel, realRel string, maxBytes int64, out io.Writer) error {
-	// The os.Root open below also refuses to leave the workspace, so a link
+	// The os.Root open below also refuses to leave the session directory, so a link
 	// swapped in after the checks above still cannot escape.
 	info, err := root.Stat(realRel)
 	if err != nil {
@@ -321,13 +303,13 @@ func serveRoot(ctx context.Context, root *os.Root, requestedRel, realRel string,
 func openError(err error) *Error {
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		return notFound("File not found in the session workspace")
+		return notFound("File not found in the session directory")
 	case errors.Is(err, fs.ErrPermission):
 		return failed("permission_denied", "No permission to read the file")
 	}
 	// os.Root reports an escape (a link swapped in after the check) this way.
 	if strings.Contains(err.Error(), "escapes") {
-		return invalid("Path resolves outside the session workspace through a symbolic link")
+		return invalid("Path resolves outside the session directory through a symbolic link")
 	}
 	return failed("failed", "Cannot open the file")
 }

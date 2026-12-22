@@ -46,7 +46,7 @@ struct ChatView: View {
     var body: some View {
         if let session = store.session(sessionID) {
             content(session)
-                .environment(\.workspaceSessionID, sessionID)
+                .environment(\.previewSessionID, sessionID)
                 .fileImporter(isPresented: $showFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
                     switch result {
                     case .success(let urls): importFiles(urls)
@@ -687,7 +687,7 @@ struct MessageView: View {
             VStack(alignment: .trailing, spacing: 6) {
                 if !message.images.isEmpty || !message.imageRefs.isEmpty { PastedImages(images: message.images, refs: message.imageRefs) }
                 ForEach(Array(PreviewPart.parse(text).enumerated()), id: \.offset) { _, part in
-                if let ref = part.ref { WorkspaceFileCard(ref: ref, sourceSession: part.session) }
+                if let ref = part.ref { SessionFileCard(ref: ref, sourceSession: part.session) }
                 else if let text = part.text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     HStack {
                         Spacer(minLength: 48)
@@ -1246,8 +1246,7 @@ struct ZoomableImage: View {
     }
 }
 
-/// New message rise motion matching Grok Bot 1.4.0 and Fennec Desktop
-/// (`desktop/src/app/main_channel/enter.rs`): 12 pt vertical rise over 240 ms
+/// New messages rise 12 pt over 240 ms
 /// with `cubic-bezier(0.23, 1, 0.32, 1)`, no opacity fade, no scale.
 /// The bubble is drawn at full opacity on its first frame so submission never
 /// waits for a fade-in before becoming readable.

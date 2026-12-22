@@ -16,8 +16,9 @@ func TestCloudTelemetryConsentIdentityAndQueuedOptOut(t *testing.T) {
 	t.Setenv("DO_NOT_TRACK", "")
 	Configure(Options{Home: home, Client: "cloud", Version: "0.5.40", URL: server.URL, Cloud: true})
 	t.Cleanup(func() { Configure(Options{}) })
-	trace := NewTrace("").StartRun()
-	trace.Record("owner_wake", time.Now(), nil)
+	fields := SessionFields("sample-session")
+	send := func() { Operation("message_send", time.Now(), nil, fields) }
+	send()
 	Flush(context.Background())
 	if len(receiver.take()) != 0 {
 		t.Fatal("cloud reported before receiving preferences")
@@ -26,13 +27,13 @@ func TestCloudTelemetryConsentIdentityAndQueuedOptOut(t *testing.T) {
 	if err := SaveCloudPreferences(home, CloudPreferences{Enabled: true, UserID: user}); err != nil {
 		t.Fatal(err)
 	}
-	trace.Record("owner_run_started", time.Now(), nil)
+	send()
 	Flush(context.Background())
 	events := receiver.take()
-	if len(events) != 1 || events[0]["user_id"] != user || events[0]["message_id"] != trace.MessageID || events[0]["occurred_at_ms"] == nil {
+	if len(events) != 1 || events[0]["user_id"] != user || events[0]["run_id"] != fields["run_id"] || events[0]["occurred_at_ms"] == nil {
 		t.Fatalf("missing identity/correlation: %#v", events)
 	}
-	trace.Record("owner_run_finished", time.Now(), nil)
+	send()
 	if err := SaveCloudPreferences(home, CloudPreferences{Enabled: false}); err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +44,7 @@ func TestCloudTelemetryConsentIdentityAndQueuedOptOut(t *testing.T) {
 	if err := SaveCloudPreferences(home, CloudPreferences{Enabled: true, UserID: "person@example.test"}); err != nil {
 		t.Fatal(err)
 	}
-	trace.Record("owner_wake", time.Now(), nil)
+	send()
 	Flush(context.Background())
 	events = receiver.take()
 	if len(events) != 1 || events[0]["user_id"] != nil {
@@ -114,20 +115,5 @@ func TestTelemetryPreferenceSourceIsStableDuringConcurrentFirstSend(t *testing.T
 		if source := <-sources; source != first {
 			t.Fatal("concurrent first sends created multiple opt-out sources")
 		}
-	}
-}
-
-func TestCloudStatusDistinguishesMissingSenderAndOffConsumer(t *testing.T) {
-	home := t.TempDir()
-	status := CloudStatus(home)
-	if status["preferences_received"] != false || status["queue_service"] != nil {
-		t.Fatalf("missing sender reported alive: %#v", status)
-	}
-	Configure(Options{Home: home, Client: "cloud", Cloud: true})
-	t.Cleanup(func() { Configure(Options{}) })
-	Lifecycle("owner_consumer", time.Now(), nil, Fields{"step": "ready", "in_flight": 1})
-	status = CloudStatus(home)
-	if status["enabled"] != false || status["owner_consumer"].(Health).InFlight != 1 {
-		t.Fatalf("off consumer health missing: %#v", status)
 	}
 }

@@ -94,22 +94,22 @@ test('drops unknown events and events without an install ID or client', async ()
 
 test('accepts a single event object', async () => {
   const { points, env } = recorder();
-  const res = await handleTelemetry(post({ ...base, event: 'operation_finished', op: 'project_create', outcome: 'ok', first: true, duration_ms: 812.4 }), env);
+  const res = await handleTelemetry(post({ ...base, event: 'operation_finished', op: 'login', outcome: 'ok', first: true, duration_ms: 812.4 }), env);
   assert.equal(res.status, 202);
-  assert.deepEqual(points[0].blobs.slice(8, 10), ['project_create', 'ok']);
+  assert.deepEqual(points[0].blobs.slice(8, 10), ['login', 'ok']);
   assert.deepEqual(points[0].doubles, [1, 812, -1, -1, -1, 1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1]);
 });
 
-test('owner correlation and occurrence time are validated without raw diagnostics', () => {
+test('session correlation and occurrence time are validated without raw diagnostics', () => {
   const now = Date.now();
-  const event = sanitizeEvent({ ...base, event: 'owner_run_finished', project_id: INSTALL,
+  const event = sanitizeEvent({ ...base, event: 'operation_finished', op: 'message_send', project_id: INSTALL,
     message_id: SESSION, run_id: INSTALL, occurred_at_ms: now, outcome: 'canceled', error: 'canceled',
     calls_started: 1, calls_completed: 0, body: 'private prompt', service_log: 'private error' });
   const point = dataPoint(event);
-  assert.deepEqual(point.blobs.slice(16, 19), [INSTALL, SESSION, INSTALL]);
-  assert.deepEqual(point.doubles.slice(7, 10), [now, 1, 0]);
+  assert.deepEqual(point.blobs.slice(16, 19), ['', '', INSTALL]);
+  assert.deepEqual(point.doubles.slice(7, 10), [now, -1, -1]);
   assert.ok(!JSON.stringify(point).includes('private'));
-  const invalid = sanitizeEvent({ ...base, event: 'owner_wake', project_id: 'secret-project',
+  const invalid = sanitizeEvent({ ...base, event: 'operation_finished', op: 'message_send', project_id: 'secret-project',
     message_id: 'person@example.test', run_id: '../path', occurred_at_ms: now + 172800000 });
   assert.equal(invalid.project_id, undefined);
   assert.equal(invalid.message_id, undefined);
@@ -239,42 +239,12 @@ test('accepts preparation_step with existing step enum and strips unknown fields
   assert.equal(p.doubles[schema.columns.doubles.indexOf('attempts')], 2);
 });
 
-test('accepts desktop fresh-data channel_open_fresh and project_switch_fresh with cache_hit/cache_miss', () => {
-  for (const [op, step, outcome, error] of [
-    ['channel_open_fresh', 'cache_hit', 'ok', undefined],
-    ['project_switch_fresh', 'cache_miss', 'timeout', 'timeout'],
-  ]) {
-    const raw = {
-      ...base,
-      client: 'desktop',
-      event: 'operation_finished',
-      op,
-      step,
-      outcome,
-      duration_ms: 345,
-      ...(error ? { error } : {}),
-      project_name: 'secret-project',
-    };
-    const e = sanitizeEvent(raw);
-    assert.equal(e.op, op);
-    assert.equal(e.step, step);
-    assert.equal(e.outcome, outcome);
-    assert.equal(e.error, error);
-    assert.equal(e.duration_ms, 345);
-    assert.equal(e.project_name, undefined);
-    const p = dataPoint(e);
-    assert.equal(p.blobs[schema.columns.blobs.indexOf('op')], op);
-    assert.equal(p.blobs[schema.columns.blobs.indexOf('step')], step);
-    assert.equal(p.doubles[schema.columns.doubles.indexOf('duration_ms')], 345);
-  }
-});
-
 test('happy-path funnel events keep only their kind and counts (FEN-1115)', () => {
   const location = sanitizeEvent({ ...base, event: 'operation_finished', op: 'agent_location', step: 'cloud', outcome: 'ok', duration_ms: 12, agent: 'claude' });
   assert.equal(location.op, 'agent_location');
   assert.equal(location.step, 'cloud');
   assert.equal(location.agent, undefined);
-  for (const step of ['interactive', 'background', 'thread']) {
+  for (const step of ['interactive', 'background']) {
     const started = sanitizeEvent({ ...base, client: 'cloud', os: 'linux', event: 'cloud_session_started', step, cwd: '/home/alice', title: 'secret' });
     assert.equal(started.step, step);
     assert.equal(started.cwd, undefined);
@@ -472,7 +442,7 @@ test('update check retains bounded metadata diagnostics without changing other o
   assert.equal(point.blobs[11], 'checksum');
   assert.equal(point.blobs[14], 'missing_digest');
   const correlated = dataPoint(sanitizeEvent({ ...raw, project_id: INSTALL, message_id: SESSION, run_id: INSTALL }));
-  assert.deepEqual(correlated.blobs.slice(16, 19), [INSTALL, SESSION, INSTALL]);
+  assert.deepEqual(correlated.blobs.slice(16, 19), ['', '', INSTALL]);
   const oldCheck = dataPoint(sanitizeEvent({ ...base, event: 'operation_finished', op: 'update_check', step: 'checking' }));
   assert.equal(oldCheck.blobs[11], 'checking');
   for (const field of ['url', 'path', 'error_text']) assert.equal(event[field], undefined);
@@ -484,5 +454,5 @@ test('update check retains bounded metadata diagnostics without changing other o
   }
   const other = sanitizeEvent({ ...raw, op: 'message_send', project_id: INSTALL, message_id: SESSION, run_id: INSTALL, message_kind: 'session' });
   for (const field of ['target_version', 'update_source', 'update_stage', 'update_reason']) assert.equal(other[field], undefined);
-  assert.deepEqual(dataPoint(other).blobs.slice(16, 20), [INSTALL, SESSION, INSTALL, 'session']);
+  assert.deepEqual(dataPoint(other).blobs.slice(16, 20), ['', '', INSTALL, 'session']);
 });

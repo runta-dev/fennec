@@ -2,8 +2,7 @@ import SwiftUI
 import UIKit
 
 /// A multiline composer with a Send key and Shift-Return for hardware
-/// keyboards. IME composition never submits. With `sendsOnReturn` off,
-/// Return inserts a line break and only the Send button sends.
+/// keyboards. IME composition never submits.
 ///
 /// Clear it after a send by setting `text` to "" and bumping
 /// `resetRevision`: a plain binding change is ignored while the editor has
@@ -17,8 +16,6 @@ struct ComposerTextView: UIViewRepresentable {
     var onSend: () -> Void
     var onPasteImage: ((Data) -> Void)? = nil
     var resetRevision = 0
-    var sendsOnReturn = true
-    var identifier = "chat-composer"
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -30,10 +27,10 @@ struct ComposerTextView: UIViewRepresentable {
         view.textContainer.lineFragmentPadding = 0
         view.font = UIFont.preferredFont(forTextStyle: .body)
         view.adjustsFontForContentSizeCategory = true
-        view.returnKeyType = sendsOnReturn ? .send : .default
-        view.enablesReturnKeyAutomatically = sendsOnReturn
+        view.returnKeyType = .send
+        view.enablesReturnKeyAutomatically = true
         view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        view.accessibilityIdentifier = identifier
+        view.accessibilityIdentifier = "chat-composer"
         context.coordinator.textView = view
         view.insertLineBreak = { [weak coordinator = context.coordinator] in coordinator?.insertNewline() }
         view.pasteImage = { [weak coordinator = context.coordinator] data in coordinator?.parent.onPasteImage?(data) }
@@ -107,7 +104,7 @@ struct ComposerTextView: UIViewRepresentable {
             textView.invalidateIntrinsicContentSize()
         }
         func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
-            if parent.sendsOnReturn, text == "\n", !insertingLineBreak, textView.markedTextRange == nil {
+            if text == "\n", !insertingLineBreak, textView.markedTextRange == nil {
                 parent.text = textView.text
                 if parent.canSend { parent.onSend() }
                 return false

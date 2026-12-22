@@ -1,6 +1,6 @@
 ---
 name: verify-fennec
-description: Drive the Fennec `fen` CLI and its local daemon like a user on Linux, each run in a throwaway HOME, and keep transcripts and on-disk state as evidence. Use to prove, reproduce or demo a `fen` or daemon behavior end to end (settings, permission modes, local projects, sign-in and session answers, the picker TUI).
+description: Drive the Fennec `fen` CLI and its local daemon like a user on Linux, each run in a throwaway HOME, and keep transcripts and on-disk state as evidence. Use to prove, reproduce or demo a `fen` or daemon behavior end to end (settings, permission modes, sign-in and session answers, the picker TUI).
 ---
 
 # Verify Fennec through `fen`
@@ -10,7 +10,7 @@ Run every command from the repository root with `S=.cursor/skills/verify-fennec/
 ## What this drives
 
 - Driven: the `fen` binary built from `./cmd/fen`, its daemon (`fen daemon run`), and the picker TUI (bare `fen`) in tmux.
-- Signed-out answers only: `fen login`, `fen sessions`, `fen launch`, `fen session ...`, and thread creation. A signed-in run needs a dedicated integration test account with its own cloud computer, never the user's production account or `shared-v1` computer.
+- Signed-out answers only: `fen login`, `fen sessions`, `fen launch`, `fen session ...`. A signed-in run needs a dedicated integration test account with its own cloud computer, never the user's production account or `shared-v1` computer.
 - Not driven: the macOS menu bar (`native/macos/`), the Desktop window (`desktop/`), iOS (`ios/`), the `make dev` preview, and the website. The first three need macOS. On cloud VMs the start script runs the preview and the website in tmux sessions `fennec_preview` and `fennec_website`. Leave them alone.
 
 ## Launch
@@ -19,7 +19,7 @@ Run every command from the repository root with `S=.cursor/skills/verify-fennec/
 2. Run `$S launch <run>`. A run name is 1 to 32 lowercase letters, digits or dashes. Launch creates the empty HOME `$FENBOX_ROOT/runs/<run>/home`, runs `fen daemon start` and `fen status`, and prints `READY run=<run> pid=<pid> build=<sha> home=<dir> evidence=<dir>`.
 3. Drive only after `READY`. It means the daemon answers from the current build in this HOME and `fen status` returned the account state. Rerun `launch` to restart a daemon that died. It prints `READY` again for a live one.
 
-`FENBOX_ROOT` defaults to `/tmp/verify-fennec`. Each run gets its own control socket, board, settings and random loopback port, so runs can go side by side. Drive a run from one session only. Never point `fen` at your real HOME.
+`FENBOX_ROOT` defaults to `/tmp/verify-fennec`. Each run gets its own control socket, settings and random loopback port, so runs can go side by side. Drive a run from one session only. Never point `fen` at your real HOME.
 
 Every fen process of a run gets this environment, and the daemon inherits it: `HOME=<run home>`, `FENNEC_TEST_MODE=1`, `FENNEC_TELEMETRY=off`, `DO_NOT_TRACK=1`, `FENNEC_RUNTA_ENV=integration`.
 
@@ -40,8 +40,6 @@ Run one recorded `fen` call per user action, tagged with the step ID from the fe
 
 ```sh
 $S fen perm --step PM2 -- sandbox ask
-printf '%s' '{"method":"POST","path":"/v1/projects","body":{"name":"Fox den"}}' \
-	| $S fen board --step PT2 -- control board.local.call
 ```
 
 `$S fen` passes stdin through and exits with fen's exit code. `fen session` uses 0 ok, 1 failed, 2 invalid input, 3 sign-in required, 4 not found, 5 unavailable, and 6 conflict.
@@ -68,7 +66,7 @@ Evidence goes to `$FENBOX_EVIDENCE/<run>/`, default `$FENBOX_ROOT/evidence/<run>
 Proof standards:
 
 - Act through `fen` commands, or through `fen control <method>` with the parameters a shipped client sends. Never edit files, call Go helpers or use test-only endpoints as the action.
-- Record the action and the resulting state. Read the state back with a second command, such as `fen settings`, `fen sandbox` or `fen projects --local`.
+- Record the action and the resulting state. Read the state back with a second command, such as `fen settings` or `fen sandbox`.
 - Check side effects on disk with `snapshot`. For a persistence claim, run `fen daemon stop`, then `fen daemon start`, then read the state again.
 - Trust no exit code alone. `fen settings magpie on`, `fen settings env production` and `fen telemetry on` exit 0 in a run and change nothing.
 - Report a journey as SKIPPED when it lacks a precondition, such as a test account or macOS, and give the reason. Report a wrong result as FAILED.

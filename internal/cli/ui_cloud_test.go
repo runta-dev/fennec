@@ -42,7 +42,7 @@ func TestComputersPageOmitsMultiCloudManagement(t *testing.T) {
 		"index.html":          `id="computers"`,
 		"panel.js":            "runtime-metrics-card",
 		"tailnet.js":          "tailnet-card",
-		"desktop preferences": "archive-export-row",
+		"desktop preferences": "export-logs",
 	} {
 		if !strings.Contains(sources[name], required) {
 			t.Errorf("%s must retain %s", name, required)

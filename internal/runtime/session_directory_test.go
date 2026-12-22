@@ -36,6 +36,7 @@ func TestSessionDirectoryBelongsToUser(t *testing.T) {
 		})
 	}
 }
+
 func TestSessionDirectoryRejectsSymlink(t *testing.T) {
 	home := t.TempDir()
 	os.Mkdir(filepath.Join(home, ".fen"), 0700)
@@ -43,7 +44,7 @@ func TestSessionDirectoryRejectsSymlink(t *testing.T) {
 	os.Symlink(outside, filepath.Join(home, ".fen/sunny-spicy"))
 	_, err := prepareSessionDirectory(home, LocalLaunch{ID: "sunny-spicy", Agent: "codex", Device: "1234abcd", LocalDirectory: "/local"})
 	if err == nil {
-		t.Fatal("workspace symlink accepted")
+		t.Fatal("session directory symlink accepted")
 	}
 	if _, err := os.Stat(filepath.Join(outside, "AGENTS.md")); !os.IsNotExist(err) {
 		t.Fatal("wrote outside session directory")

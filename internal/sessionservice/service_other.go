@@ -20,10 +20,6 @@ func EnsureService(context.Context, string) error {
 	return fmt.Errorf("cloud session service requires Linux")
 }
 
-func EnsureServiceFor(context.Context, string, string) error {
-	return fmt.Errorf("cloud session service requires Linux")
-}
-
 func serviceDirectory(home string) string {
 	return filepath.Join(home, ".local/fennec/session-service")
 }

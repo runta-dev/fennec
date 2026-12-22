@@ -31,23 +31,17 @@ func Systemd() bool {
 // EnsureService owns only the session service. Agent sessions remain owned by
 // herdr-core and survive a runner restart or a lost Mac transport.
 func EnsureService(ctx context.Context, home string) error {
-	return EnsureServiceFor(ctx, home, "terminal_connect")
-}
-
-// EnsureServiceFor is EnsureService for a named caller (terminal_connect or
-// install_command), recorded with any restart it causes (FEN-1254).
-func EnsureServiceFor(ctx context.Context, home, caller string) error {
 	binary, err := filepath.EvalSymlinks(filepath.Join(home, ".local/fennec/bin/fennec-terminal"))
 	if err != nil {
 		return err
 	}
 	if !Systemd() {
-		return ensureProcess(home, binary, caller)
+		return ensureProcess(home, binary)
 	}
-	return ensureUnit(ctx, home, binary, caller)
+	return ensureUnit(ctx, home, binary)
 }
 
-func ensureUnit(ctx context.Context, home, binary, caller string) error {
+func ensureUnit(ctx context.Context, home, binary string) error {
 	name := "fennec-sessions.service"
 	dir := "/etc/systemd/system"
 	args := []string{}
@@ -147,7 +141,7 @@ func LockService(home string) (release func(), err error) {
 // ensureProcess starts "session-service run" in its own session when no
 // runner holds the run lock. It is cheap enough to call on every terminal
 // connection, which also restarts a runner that exited.
-func ensureProcess(home, binary, caller string) error {
+func ensureProcess(home, binary string) error {
 	release, err := lockService(home)
 	if errors.Is(err, unix.EWOULDBLOCK) {
 		return nil

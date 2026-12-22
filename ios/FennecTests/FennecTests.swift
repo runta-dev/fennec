@@ -182,7 +182,7 @@ final class FennecTests: XCTestCase {
 
     func testDemoSendTitlesSessionAndStopEndsReply() {
         let store = SessionStore.demo()
-        let id = store.create(agent: .codex, model: "", workspace: "", location: .cloud, prompt: "").id
+        let id = store.create(agent: .codex, model: "", directoryName: "", location: .cloud, prompt: "").id
         store.send("Fix duplicate webhook deliveries\nThen run the tests", to: id)
         XCTAssertEqual(store.session(id)?.title, "Fix duplicate webhook deliveries")
         XCTAssertEqual(store.session(id)?.state, .working)
@@ -194,7 +194,7 @@ final class FennecTests: XCTestCase {
 
     func testDemoReplyPlaysRecordedStepsAndFinishes() async throws {
         let store = SessionStore.demo()
-        let id = store.create(agent: .pi, model: "", workspace: "", location: .cloud, prompt: "").id
+        let id = store.create(agent: .pi, model: "", directoryName: "", location: .cloud, prompt: "").id
         store.send("Add retry tests", to: id)
         let deadline = Date.now.addingTimeInterval(20)
         while store.session(id)?.state == .working, Date.now < deadline { try await Task.sleep(for: .milliseconds(200)) }

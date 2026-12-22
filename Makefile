@@ -75,7 +75,6 @@ check-ui:
 	node --check native/macos/UI/terminal.js
 	node --check native/macos/UI/terminal-links.js
 	@set -e; for test in scripts/tests/*.cjs; do node "$$test"; done
-	node desktop/src/app/computer_chrome.test.cjs
 	node --test internal/computer/web/client.test.cjs
 
 test-connector: build

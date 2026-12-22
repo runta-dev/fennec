@@ -29,8 +29,7 @@ Telemetry is **on by default**, and you can turn it off at any time (see
 
 - Your email address, name or user name. (Signed-in events carry only your
   account ID, see `user_id` below.)
-- Code, file names or paths, terminal output, prompts, messages, project or
-  thread names and contents.
+- Code, file names or paths, terminal output, prompts, messages and session names.
 - Error messages or logs. Only the *kind* of error is sent, from a fixed list
   (for example `network` or `timeout`).
 - URLs or request bodies. Only the kind of request is sent, from a fixed list.
@@ -63,9 +62,9 @@ Every event carries these:
 | `install_id` | A random ID made on this device only for telemetry. Turning telemetry off deletes it; turning it back on makes a new one. | random UUID |
 | `session_id` | A random ID made each time the app starts, so the events of one run can be put in order | random UUID |
 | `user_id` | Your Fennec account ID, only while you are signed in (schema 2 and later). Never your email or name. | lower-case UUID |
-| `project_id`, `message_id`, `run_id` | Optional owner correlation IDs; session sends use `run_id` for a terminal identity digest; `relay_*` events use `run_id` for a random `outage_id` linking one outage's drop, reconnect rounds, and recovery | UUID format |
+| `run_id` | Terminal identity digest, launch attempt or relay outage identifier | UUID format |
 | `occurred_at_ms` | Time the sender recorded the event, distinct from the collector's `timestamp` | Unix milliseconds |
-| `instrumentation` | Owner-lifecycle capability, absent on older schema-2 senders | `1` |
+| `instrumentation` | Sender instrumentation version | `1` |
 | `env` *(routing only)* | Runta backend environment derived from the active Runta API domain; chooses the dataset (`fennec_telemetry` vs `fennec_telemetry_integration`) and is not stored as a column | `prod`, `integration` |
 
 ## Events
@@ -102,25 +101,14 @@ other fields.
 ### `operation_finished`
 
 A user-facing operation finished: how long it took and whether it worked.
-For `message_send`, `message_kind` distinguishes `channel`, `request`,
-`followup`, and `session`. Successful channel and new-request sends carry
-the accepted message's random project and message IDs. A transport failure
-has no accepted-message ID.
-
-Session sends type into a terminal and do not wake the owner. Their `run_id`
+A terminal send reports `op=message_send` and `message_kind=session`. Its `run_id`
 is the first 16 bytes of SHA-256 of `fennec-terminal:` plus the session ID
 (iOS/Menu bar) or terminal address (Desktop), formatted with UUID v4 version
-and variant bits. It is a correlation digest, not an owner execution ID;
-filter by `message_kind` before joining owner runs. Raw session names,
+and variant bits. Raw session names,
 addresses and input are never sent. `session_id` still identifies the app
 process. Desktop records Enter input handed to its terminal transport
 with zero duration; `ok` does not confirm remote delivery or an agent reply.
 iOS/Menu bar record their send operation's actual duration and outcome.
-
-The complete owner lifecycle, health signals, column mapping, support queries,
-privacy propagation, and installed-guest verification are documented in
-[Owner telemetry](owner-telemetry.md). All of these events use the same Worker,
-Analytics Engine dataset, and analysis-sharing switch described here.
 
 | Field | Meaning | Values |
 | --- | --- | --- |
@@ -130,11 +118,10 @@ Analytics Engine dataset, and analysis-sharing switch described here.
 | `error` | Kind of error, when it did not work | `timeout`, `network`, `canceled`, `auth`, `billing`, `rate_limited`, `http_4xx`, `http_5xx`, `remote_command`, `disk`, `not_found`, `conflict`, `quota`, `provider`, `no_model`, `decode` (an answer that could not be read), `unavailable` (the cloud computer could not be reached, not a timeout or network error), `invalid` (the request was refused before it was sent), `model` (the sign-in is there, but no model could be chosen or the cloud computer does not list one yet), `unknown` |
 | `rpc_code` | Which failure it was, when the error carried a code | see [Failure codes](#failure-codes-rpc_code-and-credential_state) |
 | `status` | HTTP status code, when the operation is a single request | number |
-| `route` | Kind of request, for `op` = `request` or `background_request` | `sign_in`, `account`, `runtime`, `projects`, `threads`, `messages`, `send`, `computer` |
-| `first` | For `project_create`: whether this was the first project created on this install; for `owner_reply_persisted`: whether this was the run's first saved reply | `true`, `false` |
+| `route` | Request category | `sign_in`, `account`, `runtime`, `send`, `computer` |
 | `attempts` | For `preparation`: how many passes it took. For a failed browser `login`: how many token polls Runta answered after the code was shown (absent when it ended before the code came back, so the browser was never opened; FEN-1219) | number |
 | `method` | For `login`: how you signed in (`qr`: the iPhone scanned the Mac's code, FEN-1282) | `apple`, `google`, `github`, `email`, `browser`, `qr` |
-| `step` | Sub-classification for some operations: `login` timeout cause (`code_expired` when browser authorization was not completed before expiry, `poll_network` when token polling failed on network errors until expiry, `other` for server retryable errors or other timeouts; FEN-1113); a canceled `login`: who ended it, `app` for Cancel in the app (or `fen`, iPhone), `denied` for Deny on the Runta page in the browser, `uninstall` when an uninstall stopped it; FEN-1219); `update_download` last stage; `channel_open_fresh` and `project_switch_fresh` cache status (`cache_hit` or `cache_miss`) | see `enums.step` |
+| `step` | Sub-classification for some operations: `login` timeout cause (`code_expired` when browser authorization was not completed before expiry, `poll_network` when token polling failed on network errors until expiry, `other` for server retryable errors or other timeouts; FEN-1113); a canceled `login`: who ended it, `app` for Cancel in the app (or `fen`, iPhone), `denied` for Deny on the Runta page in the browser, `uninstall` when an uninstall stopped it; FEN-1219); `update_download` last stage | see `enums.step` |
 
 Operations (`op`):
 
@@ -143,34 +130,18 @@ Operations (`op`):
 | `login` | starting sign-in to signed in (or the failure). A successful sign-in is sent once the account ID is known, so it carries `user_id` (FEN-1115; sent without it if the ID does not come within two minutes on a Mac) |
 | `agent_location` | switching an agent's run location in the menu bar app or with `fen takeover`; `step` is `cloud` (to the cloud computer) or `local` (back to this Mac). The agent's name is not sent |
 | `preparation` | starting to prepare the cloud computer to ready (or giving up) |
-| `project_create` | asking for a new project to it existing |
-| `project_switch` | choosing another project to its content showing (cache or first load) |
-| `project_switch_fresh` | choosing another project on Desktop to fresh server data showing (or failing/timing out); `step` is `cache_hit` or `cache_miss` |
-| `channel_open` | opening a channel to its messages showing (cache or first load) |
-| `channel_open_fresh` | opening a channel on Desktop to fresh server data showing (or failing/timing out); `step` is `cache_hit` or `cache_miss` |
-| `message_send` | sending a message to the cloud computer accepting it |
-| `projects_load`, `threads_load`, `messages_load` | asking for the list to receiving it |
+| `message_send` | Handing input to a session |
 | `reconnect` | this device going offline while it prepares the cloud computer to the cloud computer being ready again (not the Mac's Relay link: see `relay_disconnected`) |
 | `request` | one request to Fennec's cloud service, of the kind in `route` |
 | `background_request` | the same, for a request Fennec makes by itself with nobody waiting for it (the Mac's refresh of the cloud computer's resource limits, `route` = `runtime`). On a slow network it can time out without anyone noticing, so count it apart from `request` (FEN-1358) |
 
-Who measures what today:
-
-Mac/Desktop and CLI board reads share the daemon's operation recorder.
-`threads_load` includes each request-index page and incremental changes read,
-as well as the legacy list; counts are requests, not list openings. Board faults
-retain timeout, cancellation, network and decoding causes; an unavailable
-channel without a more specific cause is `unavailable`. Unknown errors still
-use `unknown`. Payload JSON validation happens in the daemon; client-specific
-model decoding after a successful reply is outside this measurement.
-
 | Client | Operations and events |
 | --- | --- |
-| Menu bar app (and its Fennec service) | `app_started`, `login`, `agent_location`, `preparation`, `preparation_failed`, `preparation_slow`, `preparation_step`, `credential_import`, `reconnect`, `request`, `project_create`, `projects_load`, `threads_load`, `messages_load`, `message_send`, `ui_hang`, `relay_disconnected`, `relay_reconnect_step`, `relay_reconnected` |
-| Fennec Desktop | `project_switch`, `project_switch_fresh`, `channel_open`, `channel_open_fresh`, and the service's operations above for the requests it makes (in-flight timings are discarded when the app goes to background or the window is minimized/hidden) |
+| Menu bar app (and its Fennec service) | `app_started`, `login`, `agent_location`, `preparation`, `preparation_failed`, `preparation_slow`, `preparation_step`, `credential_import`, `reconnect`, `request`, `message_send`, `ui_hang`, `relay_disconnected`, `relay_reconnect_step`, `relay_reconnected` |
+| Fennec Desktop | Terminal sends and onboarding actions |
 | `fen` command line | the same service operations, as `client` = `cli` |
-| iOS | `app_started`, `login`, `channel_open`, `project_switch`, `message_send`, `projects_load`, `threads_load`, `messages_load`, `client_reply_received`, `client_reply_displayed` |
-| Cloud computer (`client` = `cloud`) | owner events ([Owner telemetry](owner-telemetry.md)), `cloud_session_started`, `cloud_sessions_active`, `cloud_session_exited`, `thread_service_started`, `thread_service_stopped` |
+| iOS | App launch, login and terminal sends |
+| Cloud computer | Session launches, creation, exits and periodic counts |
 
 ### `cloud_session_started` and `cloud_sessions_active`
 
@@ -178,15 +149,13 @@ Sent by the cloud computer itself (`client` = `cloud`, with the signed-in
 account's `user_id` and the same sharing switch as the device that set it up),
 so agent sessions are counted however they were started: an agent command on
 a Mac whose run location is the cloud computer, Fennec Desktop, iOS, Codex
-Desktop or a thread (FEN-1115).
+Desktop.
 
 - `cloud_session_started`: an agent session was launched there. `step` is
   `interactive` (a person's agent session), `background` (an agent a program
-  started without a terminal, such as Codex Desktop's) or `thread` (a board
-  thread's run). Login shells are not counted. A launch that then fails to
-  start is still counted once.
+  started without an attached terminal). Login shells are excluded.
 - `cloud_sessions_active`: once an hour while any run, `in_flight` is how many
-  agent sessions of kind `step` (`interactive` or `thread`) are running.
+  interactive agent sessions are running.
 
 Never the agent, folder, prompt, title or session ID.
 
@@ -203,7 +172,7 @@ free columns, so the fields reuse existing ones:
 
 | Field | Meaning | Values |
 | --- | --- | --- |
-| `step` | Kind of session | `interactive` (a person's session), `thread` (a board thread's run) |
+| `step` | Kind of session | `interactive` |
 | `method` | The agent | `claude`, `codex`, `agy`, `grok`, `kimi`, `cursor`, `opencode`, `pi`, `zcode`, `other` |
 | `op` | Herdr's reason | `exited` (the program ended by itself), `killed` (a stop request), `signaled`, `holder_lost`, `stopped_by_restart`, `host_shutdown`, `server_stop`, `other` |
 | `exit_code` | Exit code, when it exited | number |
@@ -213,29 +182,6 @@ free columns, so the fields reuse existing ones:
 Never the title, folder, command line, output or session ID. Herdr keeps a
 finished terminal for a day and the cloud computer looks every 30 seconds,
 so a session removed within 30 seconds of ending can be missed.
-
-### `thread_service_started` and `thread_service_stopped`
-
-Why the cloud computer's thread service (the board runner, also reported as
-`queue_service`) started or stopped (FEN-1254). Fennec's own install and
-repair code leaves a note naming itself and the reason just before it
-restarts or starts the service; the service keeps a record of its own run, so
-the next start can tell whether the previous one stopped in order.
-
-| Field | Meaning | Values |
-| --- | --- | --- |
-| `step` | What started or stopped it | Fennec itself: `unit_installed`, `binary_changed` (the service binary moved, such as an upgrade), `unit_changed`, `inactive_start` (it was not running), `process_start` (no systemd); otherwise `external` on start (boot, systemd's own restart, the user manager starting), and on stop `systemd_stop` (systemd stopped the unit: someone else's systemctl, or the user manager exiting), `system_shutdown`, `signal` (a signal from outside systemd), `unknown`, `none` |
-| `method` | Which Fennec code, when Fennec did it | `board_connect` (a device connecting to the board), `install_command` (`fennec-terminal thread-service install`) |
-| `op` | Started: how the previous run ended. Stopped: what ended this one | started: `stopped`, `unclean` (killed or crashed without stopping), `reboot`, `none` (no earlier record); stopped: `sigterm`, `sigint`, `returned` |
-| `surface` | How the service is supervised | `system` (systemd system unit), `user` (systemd user unit), `process` |
-| `run_id` | The service binary's SHA-256 as a UUID: its first 32 hex digits with the UUID v4 version and variant bits set | UUID |
-| `duration_ms` | Started: time since the previous start on the same boot. Stopped: this run's uptime | number |
-| `attempts` | OOM kills the kernel counted (`/proc/vmstat` `oom_kill`) since the previous start, or during this run | number |
-| `in_flight` | OOM kills in the computer's own cgroup (`memory.events`), the same way; absent where there is none | number |
-
-The version is the common `version` field. An `unclean` previous run with
-`attempts` above zero points at the out-of-memory killer; `unclean` with
-none points at another SIGKILL or a crash.
 
 ### The sign-in → cloud agent funnel
 
@@ -248,10 +194,7 @@ location to the cloud computer → agent sessions that run on the cloud computer
 | Run location to cloud | `operation_finished`, `op` = `agent_location`, `step` = `cloud` | Menu bar app / `fen` (Mac); Desktop and iOS have no such setting |
 | Cloud agent session | `cloud_session_started` (`step` `interactive` or `background`), `cloud_sessions_active` | The cloud computer |
 
-The steps come from different devices, so join them by `user_id` (blob16),
-not `install_id`. Opening a project, the channel's messages and replies
-(`project_switch`, `channel_open`, channel `message_send`, `client_reply_*`)
-belong to the alpha setup and are not part of this funnel.
+Join these events across devices by `user_id` (blob16).
 
 ```sql
 SELECT
@@ -321,7 +264,7 @@ Recommended dashboard definition (the dashboard is not changed here):
 3. Count accounts with `cloud_session_started` that day, intersected with the
    same cohort. Optionally include `cloud_sessions_active` to measure use of
    sessions started on earlier days; label that as cloud activity rather
-   than new sessions. Keep interactive/background/thread breakdowns explicit.
+   than new sessions. Keep interactive/background breakdowns explicit.
 
 Join across Mac and cloud by account, never installation. Use event time
 (`occurred_at_ms`, with collector time only for older senders) in UTC+8, and
@@ -431,10 +374,8 @@ continues to mean the complete preparation returned successfully.
 
 ### `credential_import`
 
-Each preparation gives the cloud computer's agents, and the Magpie there that
-the project's agent answers through, the agent sign-ins found on this device
-(including when this Mac has no Magpie). Only these fields are sent, never an
-account name, an email or a credential:
+During preparation, the cloud computer receives the sign-ins for enabled agents.
+The following fields exclude account names, email addresses and credentials.
 
 | Field | Meaning | Values |
 | --- | --- | --- |
@@ -445,14 +386,12 @@ account name, an email or a credential:
 | `credential_state` | Failures only: whether this device had any agent sign-in or Magpie store to give | `signed_in`, `not_signed_in`, `unknown` (none found, and some agent's credentials could not be read) |
 | `outcome`, `error`, `duration_ms` | as above | |
 
-`no_credentials` with `accounts` = 0 means no agent can answer on the cloud
-computer; the project channel then asks you to sign in to an agent in the
-menu bar (owner event `owner_notice`, see [Owner telemetry](owner-telemetry.md)).
+`no_credentials` with `accounts` = 0 means no agent account is signed in.
 
 ### `ui_hang`
 
 The app's interface did not respond for at least 1 second, with `surface`
-(`panel`, `channel`, `thread`, `terminal`, `settings`, `onboarding`, `other`)
+(`panel`, `terminal`, `settings`, `onboarding`, `other`)
 and `duration_ms`.
 
 ### `relay_disconnected`, `relay_reconnect_step` and `relay_reconnected`
@@ -801,19 +740,15 @@ These keep the data comparable over time and keep this page true.
 ## Usage inventory and onboarding (FEN-1259)
 
 The receiver's `website/deploy/telemetry-schema.json` is the complete event and
-field inventory. This audit retains the operation, owner/reply, updater,
-preparation, relay, credential-import and service lifecycle families: they still
-answer reliability or latency questions. No free text is added.
+field inventory.
 
 | Family | Existing coverage | Gap / decision |
 | --- | --- | --- |
 | Login / daily snapshots | `operation_finished` (`op=login`, `outcome=ok`), `signed_in_snapshot`, account-bearing activity | Include restored and older signed-in accounts; missing UUIDs cannot be recovered. |
 | Preparation | successful `operation_finished` (`op=preparation`); anonymous `preparation_usable` / `preparation_step` | Anonymous timings must remain anonymous; never join them to a person. |
 | Cloud selection | successful `agent_location`, `agent_location_snapshot` | Existing cloud configuration is evidence of enablement; a consent click alone is not. |
-| Session launches | `cloud_session_started` (`step=interactive/background/thread`) | Launch journal intent, no harness, can include failed starts; retain as historical requests, never sum with creation events. |
+| Session launches | `cloud_session_started` (`step=interactive/background`) | Launch journal intent, no harness, can include failed starts; retain as historical requests, never sum with creation events. |
 | Session activity / exits | `cloud_sessions_active`, `cloud_session_exited` | Heartbeats and exits are not daily creations. Retain for activity/reliability. |
-| Old project/message/reply funnel | operation and owner/reply events | Retire as the primary onboarding funnel; keep events for latency and historical readiness evidence. |
-| `queue_service` heartbeat | legacy thread-service health | Candidate for removal after consumers migrate to `thread_service_started/stopped`; not removed while older clients/queries use it. |
 
 ### New event contract
 
@@ -821,7 +756,7 @@ answer reliability or latency questions. No free text is added.
 | --- | --- | --- |
 | `onboarding_step` (FEN-1258 sender) | `step=signed_in/cloud_ready/agent_enabled/first_cloud_session`; `agent` on the last two | step → blob12, agent → blob15 |
 | `agent_cloud_toggle` (FEN-1258 sender) | `agent`, `action=enable/disable`, `result=confirm/cancel` | agent → blob15, action → blob9, result → blob10 |
-| `agent_session_created` | `agent`, `location=local/cloud`, `step=interactive/background/thread` | agent → blob15, location → blob14, step → blob12 |
+| `agent_session_created` | `agent`, `location=local/cloud`, `step=interactive/background` | agent → blob15, location → blob14, step → blob12 |
 
 `agent` is allowlisted: claude, codex, agy, pi, kimi, cursor, opencode, grok,
 zcode, other. Schema 2 and all 20 blob / 20 double positions remain unchanged.
@@ -1052,7 +987,7 @@ A shorter caller deadline and cancellation always win.
 
 HTTP status is retained in `status` when the final error carries it. These
 optional aliases apply only to `update_check` and reuse its route/message_kind/step/method slots.
-Common project/message/run identity columns are never overridden. Other operations
+The column for run identifiers stays in place. Other operations
 keep their existing column meanings; old update checks without the new fields
 retain their original values. Initial and
 intermediate requests are not separate operation completions. A successful

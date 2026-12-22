@@ -133,7 +133,7 @@ final class TelemetryTests: XCTestCase {
         telemetry.identify(nil)
         telemetry.finish(sending)
         telemetry.identify("private@example.com")
-        telemetry.finish(telemetry.begin(.messagesLoad), error: NSError(domain: NSURLErrorDomain, code: NSURLErrorTimedOut, userInfo: [NSLocalizedDescriptionKey: "private@example.com secret prompt"]))
+        telemetry.finish(telemetry.begin(.messageSend), error: NSError(domain: NSURLErrorDomain, code: NSURLErrorTimedOut, userInfo: [NSLocalizedDescriptionKey: "private@example.com secret prompt"]))
         telemetry.flush()
         let events = try await capturedEvents()
         XCTAssertEqual(events.count, 4)
@@ -198,7 +198,7 @@ final class TelemetryTests: XCTestCase {
         client.start()
         client.identify("79800000-0000-4000-8000-000000000001")
         for operation in Telemetry.Operation.allCases { client.finish(client.begin(operation)) }
-        client.finish(client.begin(.messagesLoad), error: URLError(.timedOut))
+        client.finish(client.begin(.messageSend), error: URLError(.timedOut))
         client.flush()
         try await Task.sleep(for: .seconds(5))
         client.setEnabled(false)

@@ -151,8 +151,8 @@ func run() (int, error) {
 		return 0, serveSFTP(ctx, home, input, output)
 	}
 	// The phone finds an Antigravity CLI session's log through this (mobile/transcript.go).
-	if (len(os.Args) == 3 || len(os.Args) == 5) && os.Args[1] == "agy-transcript" {
-		path, err := agylog.Transcript(home, os.Args[2], os.Args[3:]...)
+	if len(os.Args) == 3 && os.Args[1] == "agy-transcript" {
+		path, err := agylog.Transcript(home, os.Args[2])
 		if err != nil {
 			return 1, err
 		}
@@ -199,7 +199,7 @@ func run() (int, error) {
 		defer stop()
 		return 0, computer.Command(ctx, home, os.Args[2:], os.Stdout)
 	}
-	// A file out of a session workspace for `fen session download`: the Mac's
+	// A file out of a session directory for `fen session download`: the Mac's
 	// daemon runs this over the resident command socket and verifies the stream.
 	if len(os.Args) >= 2 && os.Args[1] == sessiondownload.Subcommand {
 		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
@@ -234,7 +234,7 @@ func run() (int, error) {
 		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 		defer stop()
 		if os.Args[2] == "install" {
-			return 0, sessionservice.EnsureServiceFor(ctx, home, "install_command")
+			return 0, sessionservice.EnsureService(ctx, home)
 		}
 		if os.Args[2] != "run" {
 			return 1, fmt.Errorf("invalid session service command")
@@ -254,7 +254,6 @@ func run() (int, error) {
 			defer cancel()
 			telemetry.Flush(flush)
 		}()
-		defer telemetry.Service(ctx)()
 		// FEN-1115: agent sessions that run on this cloud computer.
 		go cloudruntime.WatchSessionTelemetry(ctx, home)
 		if err := setup.PruneTerminalBinaries(home); err != nil {

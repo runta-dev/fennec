@@ -18,14 +18,14 @@ func TestNoInlinePythonHook(t *testing.T) {
 		t.Fatalf(".claude/settings.json does not run the hook: %v", err)
 	}
 	for command, blocked := range map[string]bool{
-		"cd /home/a/code/fennec/internal/board && python3 - <<'E'\ns=open('store.go').read()\nE": true,
-		`python3 -c "import json;json.load(open('native/macos/UI/translations.json'))"`:          true,
-		"python3 --version >/dev/null 2>&1; cat > /tmp/edit.go":                                  true,
-		"/usr/bin/python3 /tmp/edit.py":                                                          true,
-		"FENNEC_TEST_BINARY=bin/fennec python3 scripts/tests/sftp.py":                            false,
-		"python3 scripts/ci-guard.py --label check -- go vet ./...":                              false,
-		"go run ./cmd/check-english && gofmt -l internal/board":                                  false,
-		"rg -n 'python3 b.py' internal/board/trigger_test.go":                                    true,
+		"cd /home/a/code/fennec/internal/cli && python3 - <<'E'\ns=open('store.go').read()\nE": true,
+		`python3 -c "import json;json.load(open('native/macos/UI/translations.json'))"`:        true,
+		"python3 --version >/dev/null 2>&1; cat > /tmp/edit.go":                                true,
+		"/usr/bin/python3 /tmp/edit.py":                                                        true,
+		"FENNEC_TEST_BINARY=bin/fennec python3 scripts/tests/sftp.py":                          false,
+		"python3 scripts/ci-guard.py --label check -- go vet ./...":                            false,
+		"go run ./cmd/check-english && gofmt -l internal/cli":                                  false,
+		"rg -n 'python3 b.py' internal/cli/trigger_test.go":                                    true,
 	} {
 		input, _ := json.Marshal(map[string]any{"tool_name": "Bash", "tool_input": map[string]string{"command": command}})
 		hook := exec.Command("sh", "../../scripts/agent-hooks/no-inline-python.sh")

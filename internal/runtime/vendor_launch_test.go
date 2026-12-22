@@ -80,6 +80,10 @@ func TestVendorLaunchRespectsMagpieSupport(t *testing.T) {
 			if _, err := backend.Launch(context.Background(), request); err != nil {
 				t.Fatal(err)
 			}
+			if len(command) < 5 || command[0] != "env" || command[1] != "FENNEC_MAC_DEVICE="+request.Device {
+				t.Fatalf("missing device for build dispatch: %v", command)
+			}
+			command = command[2:]
 			if id == "cursor" && (command[0] != filepath.Join(home, ".local/fennec/bin/fennec-terminal") || command[1] != "native-agent" || command[2] != id) {
 				t.Fatal(command)
 			}
@@ -90,7 +94,7 @@ func TestVendorLaunchRespectsMagpieSupport(t *testing.T) {
 				t.Fatal("lost user model", command)
 			}
 			if id == "grok" && !slices.Contains(command, "--trust") {
-				t.Fatal("Grok must trust the generated session workspace", command)
+				t.Fatal("Grok must trust the session directory", command)
 			}
 			if _, err := CloudLaunchScript(request.ID, id, request.LocalDirectory, request.Device, request.Arguments); err != nil {
 				t.Fatal(err)

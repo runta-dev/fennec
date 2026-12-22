@@ -222,7 +222,7 @@ const (
 	criticalCargoBuildGuard = 5 * time.Minute
 )
 
-func threadBuildCaches(ctx context.Context, home string) (goCaches, cargoTargets []string, err error) {
+func customBuildCaches(ctx context.Context, home string) (goCaches, cargoTargets []string, err error) {
 	roots, err := filepath.Glob(filepath.Join(home, ".cache", "fen*"))
 	if err != nil {
 		return nil, nil, err
@@ -274,7 +274,7 @@ func sharedGoCaches(cfg Config, own string) []string {
 }
 
 // TrimGoCache enforces a size cap on ~/.cache/go-build, shared caches such as
-// the CI runner's, and idle per-thread caches by removing oldest entries first.
+// the CI runner's, and idle custom build caches by removing oldest entries first.
 func TrimGoCache(ctx context.Context, cfg Config, activePaths []string, pressure bool) StepResult {
 	cfg = cfg.withDefaults()
 	res := StepResult{Name: "go_cache"}
@@ -283,7 +283,7 @@ func TrimGoCache(ctx context.Context, cfg Config, activePaths []string, pressure
 		res.Skipped = "Go build running"
 		return res
 	}
-	customCaches, _, err := threadBuildCaches(ctx, cfg.Home)
+	customCaches, _, err := customBuildCaches(ctx, cfg.Home)
 	if err != nil {
 		res.Skipped = err.Error()
 		return res
@@ -404,7 +404,7 @@ func TrimCargoTargets(ctx context.Context, cfg Config, activePaths []string, pre
 		filepath.Join(cfg.Home, "repos", "runta-dev", "fennec", "desktop", "target"),
 		filepath.Join(cfg.Home, "repos", "runta-dev", "runta", "target"),
 	}
-	_, customTargets, err := threadBuildCaches(ctx, cfg.Home)
+	_, customTargets, err := customBuildCaches(ctx, cfg.Home)
 	if err != nil {
 		res.Skipped = err.Error()
 		return res
@@ -655,7 +655,6 @@ var transientTmpPrefixes = []string{
 	"go-build",
 	"go-link-",
 	"perf-guard.",
-	"ios-perf-guard.",
 	"puppeteer_dev_chrome_profile-",
 	"com.google.Chrome.",
 }

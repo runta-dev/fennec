@@ -286,7 +286,7 @@ struct Session: Identifiable, Hashable {
     var title: String
     var agent: AgentKind
     var model: String
-    var workspace: String
+    var directoryName: String
     var location: Location
     var state: SessionState
     var updatedAt: Date

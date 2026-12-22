@@ -10,7 +10,7 @@ final class ReviewDemoUITests: XCTestCase {
         app.signInToReviewDemo(address: "AppReview@runta.com ", code: "1")
         attach(app, "01-home")
 
-        // Request 121's live card opens its session, which answers with a
+        // The session answers with a
         // recorded reply. Its second message plays the third recording.
         app.openLiveSession()
         let input = app.textViews["chat-composer"]
@@ -29,8 +29,7 @@ final class ReviewDemoUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Sign in with email"].waitForExistence(timeout: 10))
     }
 
-    /// The terminal opens from the session menu of the session behind a
-    /// thread's live card and replays its recorded terminal, read only.
+    /// Open the read-only terminal recording from the session menu.
     func testDemoTerminal() {
         let app = signedInDemo()
         app.openLiveSession()

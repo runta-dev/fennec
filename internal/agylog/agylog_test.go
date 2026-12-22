@@ -97,39 +97,10 @@ func TestNewestPrefersTopLevelOverSubagentConversation(t *testing.T) {
 	if err != nil || got != want {
 		t.Fatalf("got %q %v, want %q", got, err, want)
 	}
-}
-
-func TestOwnsTranscriptHandlesLinesOverEightMegabytes(t *testing.T) {
-	home := t.TempDir()
-	id := "33333333-aaaa-4bbb-8ccc-000000000001"
-	logDir := filepath.Join(Dir(home), "brain", id, ".system_generated", "logs")
-	if err := os.MkdirAll(logDir, 0700); err != nil {
+	if _, err := db.Exec(`DELETE FROM conversation_summaries WHERE conversation_id = ?`, parentID); err != nil {
 		t.Fatal(err)
 	}
-	f, err := os.Create(filepath.Join(logDir, "transcript_full.jsonl"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Write a >8 MiB SYSTEM_MESSAGE line before USER_INPUT.
-	if _, err := f.WriteString(`{"type":"SYSTEM_MESSAGE","content":"`); err != nil {
-		t.Fatal(err)
-	}
-	chunk := make([]byte, 1<<20)
-	for i := range chunk {
-		chunk[i] = 'a'
-	}
-	for range 9 {
-		if _, err := f.Write(chunk); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if _, err := f.WriteString("\"}\n{\"type\":\"USER_INPUT\",\"content\":\"session-token-123\"}\n"); err != nil {
-		t.Fatal(err)
-	}
-	if err := f.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if !ownsTranscript(home, id, []string{"session-token-123", "t1"}) {
-		t.Fatal("ownsTranscript failed when a line exceeded 8 MiB")
+	if id, _, err := Newest(home, "/work/a"); id != "" || err != nil {
+		t.Fatalf("child conversation selected for resume: %q %v", id, err)
 	}
 }

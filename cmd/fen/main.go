@@ -28,7 +28,7 @@ func main() {
 // public commands go to the fen client, and the private entrypoints the
 // daemon starts on itself (transport-worker under launchd, hc, workers) run
 // directly. Without this, the standalone binary answered its own
-// transport-worker with usage and `fen projects` waited forever (FEN-540).
+// transport-worker with usage and the client waited forever (FEN-540).
 func arguments(args []string) []string {
 	if cli.PublicInvocation(args) {
 		return append([]string{"fen"}, args...)

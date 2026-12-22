@@ -13,7 +13,7 @@ struct DraftAttachment: Identifiable, Hashable {
     var uploaded: UploadedAttachment?
 }
 
-struct WorkspaceFile: Decodable, Hashable, Identifiable {
+struct SessionFile: Decodable, Hashable, Identifiable {
     var ref: String
     var name: String
     var title: String
@@ -28,7 +28,7 @@ struct WorkspaceFile: Decodable, Hashable, Identifiable {
 
 struct UploadedAttachment: Decodable, Hashable {
     var path: String
-    var preview: WorkspaceFile
+    var preview: SessionFile
 }
 
 struct PreviewPart: Decodable {
@@ -143,7 +143,7 @@ extension SessionStore {
         try? FileManager.default.removeItem(at: attachment.url.deletingLastPathComponent())
     }
 
-    func preview(_ file: WorkspaceFile, sessionID: String, foreground: Bool = true, progress: @escaping (Double) -> Void = { _ in }) async throws -> URL {
+    func preview(_ file: SessionFile, sessionID: String, foreground: Bool = true, progress: @escaping (Double) -> Void = { _ in }) async throws -> URL {
         guard let core else { return try DemoPreviews.file(file.ref) }
         while !Task.isCancelled {
             let state = try await cachedPreview(core, session: sessionID, ref: file.ref, foreground: foreground)
@@ -156,7 +156,7 @@ extension SessionStore {
         throw CancellationError()
     }
 
-    func previewMetadata(_ ref: String, sessionID: String, foreground: Bool = false) async throws -> WorkspaceFile {
+    func previewMetadata(_ ref: String, sessionID: String, foreground: Bool = false) async throws -> SessionFile {
         guard let core else { return try DemoPreviews.metadata(ref) }
         while !Task.isCancelled {
             let state = try await cachedPreview(core, session: sessionID, ref: ref, foreground: foreground)
@@ -252,7 +252,7 @@ extension SessionStore {
 }
 
 private struct CachedPreviewState: Decodable {
-    var metadata: WorkspaceFile
+    var metadata: SessionFile
     var path: String?
     var received: Int64
     var ready: Bool
@@ -274,10 +274,10 @@ final class PreviewNetwork {
     }
 }
 
-private struct WorkspaceSessionKey: EnvironmentKey { static let defaultValue = "" }
+private struct PreviewSessionKey: EnvironmentKey { static let defaultValue = "" }
 extension EnvironmentValues {
-    var workspaceSessionID: String {
-        get { self[WorkspaceSessionKey.self] }
-        set { self[WorkspaceSessionKey.self] = newValue }
+    var previewSessionID: String {
+        get { self[PreviewSessionKey.self] }
+        set { self[PreviewSessionKey.self] = newValue }
     }
 }

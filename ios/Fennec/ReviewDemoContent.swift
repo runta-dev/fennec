@@ -19,7 +19,7 @@ enum DemoTerminal {
         func plain(_ text: String) -> String { lines(text.replacingOccurrences(of: "**", with: "").replacingOccurrences(of: "`", with: "")) }
 
         var chunks: [String] = []
-        let place = session.workspace.isEmpty ? "~" : "~/repos/\(session.workspace)"
+        let place = session.directoryName.isEmpty ? "~" : "~/repos/\(session.directoryName)"
         let model = session.model.isEmpty ? "" : " · \(session.model)"
         chunks.append("\u{1B}[2J\u{1B}[H\(orange)✻\(reset) \(bold)\(session.agent.displayName)\(reset)\(model)\r\n\(dim)  \(place)\(reset)\r\n\r\n")
         // A long history replays its end, as a terminal scrolled to the bottom shows.
@@ -117,18 +117,18 @@ private struct DemoTerminalView: UIViewRepresentable {
 
 // MARK: File and web page previews
 
-/// The demo's workspace files: a web page report and a chart image, the
+/// The demo's session files: a web page report and a chart image, the
 /// kinds of file an agent shares as a preview card.
 enum DemoPreviews {
     static let pageRef = "pv_" + String(repeating: "a", count: 31) + "1"
     static let chartRef = "pv_" + String(repeating: "a", count: 31) + "2"
     static let documentRef = "pv_" + String(repeating: "a", count: 31) + "3"
 
-    static func metadata(_ ref: String) throws -> WorkspaceFile {
+    static func metadata(_ ref: String) throws -> SessionFile {
         switch ref {
-        case pageRef: WorkspaceFile(ref: ref, name: "ssh-latency.html", title: "SSH latency by office", kind: "web", mime: "text/html")
-        case chartRef: WorkspaceFile(ref: ref, name: "p95-latency.png", title: "p95 latency by office", kind: "image", mime: "image/png")
-        case documentRef: WorkspaceFile(ref: ref, name: "latency.csv", title: "Latency data", kind: "document", mime: "text/plain")
+        case pageRef: SessionFile(ref: ref, name: "ssh-latency.html", title: "SSH latency by office", kind: "web", mime: "text/html")
+        case chartRef: SessionFile(ref: ref, name: "p95-latency.png", title: "p95 latency by office", kind: "image", mime: "image/png")
+        case documentRef: SessionFile(ref: ref, name: "latency.csv", title: "Latency data", kind: "document", mime: "text/plain")
         default: throw AttachmentError.unavailable
         }
     }
@@ -214,7 +214,7 @@ enum DemoPreviews {
 
     /// A finished session whose reply shares both files as cards.
     static func session(updatedAt: Date) -> Session {
-        Session(id: "s10", title: "SSH latency report", agent: .claudeCode, model: "Opus 5.5", workspace: "ops",
+        Session(id: "s10", title: "SSH latency report", agent: .claudeCode, model: "Opus 5.5", directoryName: "ops",
                 location: .cloud, state: .idle, updatedAt: updatedAt,
                 messages: [
                     .init(kind: .user("Turn this week's SSH latency numbers into a one-page report with a chart.")),

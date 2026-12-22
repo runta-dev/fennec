@@ -47,7 +47,7 @@ func TestSourceLanguagePolicy(t *testing.T) {
 	if err := sourceLanguage("native/macos/UI/translations.json", []byte(`{"zh-CN":"中文"}`)); err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{"internal/cli/fen_sessions_test.go", "internal/board/title_test.go"} {
+	for _, path := range []string{"internal/cli/fen_sessions_test.go", "internal/runtime/title_test.go"} {
 		if err := sourceLanguage(path, []byte("package fixture\nvar title = \"中文标题\"\n")); err != nil {
 			t.Fatal(err)
 		}
@@ -60,17 +60,17 @@ func TestSourceLanguagePolicy(t *testing.T) {
 // Four of nine agent runs fixing FEN-888 wrote a Chinese regression fixture
 // into a new test file and failed check-english for not registering it.
 func TestGoTestStringLiteralsNeedNoRegistration(t *testing.T) {
-	const path = "internal/board/new_fixture_test.go"
+	const path = "internal/runtime/new_fixture_test.go"
 	if fixtures[path] != "" {
 		t.Fatal("fixture unexpectedly registered")
 	}
-	if err := sourceLanguage(path, []byte("package board\nvar failure = strings.Repeat(\"巡检\", 150)\n")); err != nil {
+	if err := sourceLanguage(path, []byte("package runtime\nvar failure = strings.Repeat(\"巡检\", 150)\n")); err != nil {
 		t.Fatal(err)
 	}
-	if err := sourceLanguage(path, []byte("package board\n// 巡检\n")); err == nil || !strings.Contains(err.Error(), "write it in English") {
+	if err := sourceLanguage(path, []byte("package runtime\n// 巡检\n")); err == nil || !strings.Contains(err.Error(), "write it in English") {
 		t.Fatalf("Chinese comment in a test accepted: %v", err)
 	}
-	if err := sourceLanguage("internal/board/fix.go", []byte("package board\nvar failure = \"巡检\"\n")); err == nil || !strings.Contains(err.Error(), "translations.json") {
+	if err := sourceLanguage("internal/runtime/fix.go", []byte("package runtime\nvar failure = \"巡检\"\n")); err == nil || !strings.Contains(err.Error(), "translations.json") {
 		t.Fatalf("Chinese literal outside a test accepted: %v", err)
 	}
 }

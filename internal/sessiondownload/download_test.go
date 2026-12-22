@@ -36,10 +36,10 @@ func TestMain(m *testing.M) {
 }
 
 type fixture struct {
-	t         *testing.T
-	home      string
-	workspace string
-	out       string // local download directory
+	t          *testing.T
+	home       string
+	sessionDir string
+	out        string // local download directory
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -48,8 +48,8 @@ func newFixture(t *testing.T) *fixture {
 	if resolved, err := filepath.EvalSymlinks(home); err == nil {
 		home = resolved
 	}
-	f := &fixture{t: t, home: home, workspace: filepath.Join(home, ".fen", session), out: t.TempDir()}
-	if err := os.MkdirAll(f.workspace, 0o700); err != nil {
+	f := &fixture{t: t, home: home, sessionDir: filepath.Join(home, ".fen", session), out: t.TempDir()}
+	if err := os.MkdirAll(f.sessionDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	return f
@@ -57,7 +57,7 @@ func newFixture(t *testing.T) *fixture {
 
 func (f *fixture) write(rel string, data []byte) string {
 	f.t.Helper()
-	path := filepath.Join(f.workspace, rel)
+	path := filepath.Join(f.sessionDir, rel)
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		f.t.Fatal(err)
 	}
@@ -166,18 +166,18 @@ func TestDownloadsEmptyFile(t *testing.T) {
 	}
 }
 
-func TestAcceptsWorkspacePathForms(t *testing.T) {
+func TestAcceptsSessionPathForms(t *testing.T) {
 	f := newFixture(t)
 	f.write("dir/file.txt", []byte("hello"))
-	if err := os.Symlink("dir/file.txt", filepath.Join(f.workspace, "alias")); err != nil {
+	if err := os.Symlink("dir/file.txt", filepath.Join(f.sessionDir, "alias")); err != nil {
 		t.Fatal(err)
 	}
 	for _, path := range []string{
 		"dir/file.txt",
 		"./dir//file.txt",
-		filepath.Join(f.workspace, "dir/file.txt"),
+		filepath.Join(f.sessionDir, "dir/file.txt"),
 		"~/.fen/" + session + "/dir/file.txt",
-		"alias", // a symlink that stays inside the workspace
+		"alias", // a symlink that stays inside the session directory
 	} {
 		os.Remove(filepath.Join(f.out, "result.bin"))
 		got, err := f.fetch(path, nil)
@@ -205,7 +205,7 @@ func TestRejectsTraversalAndOutsidePaths(t *testing.T) {
 		"/nonexistent/anywhere",
 		filepath.Join(other, "x"),
 		"~/secret.txt",
-		f.workspace + "/../secret.txt",
+		f.sessionDir + "/../secret.txt",
 		"",
 		"bad\x00name",
 		"bad\nname",
@@ -215,7 +215,7 @@ func TestRejectsTraversalAndOutsidePaths(t *testing.T) {
 		wantError(t, err, "invalid_input", 2)
 		f.noLocalFiles()
 	}
-	// The error never says whether a path outside the workspace exists.
+	// The error never says whether a path outside the session directory exists.
 	_, a := f.fetch(secret, nil)
 	_, b := f.fetch(filepath.Join(f.home, "missing.txt"), nil)
 	if a.Error() != b.Error() {
@@ -227,36 +227,36 @@ func TestRejectsSymlinkEscapes(t *testing.T) {
 	f := newFixture(t)
 	outside := t.TempDir()
 	os.WriteFile(filepath.Join(outside, "secret.txt"), []byte("secret"), 0o600)
-	os.Symlink(filepath.Join(outside, "secret.txt"), filepath.Join(f.workspace, "abs-link"))
-	os.Symlink(filepath.Join("..", "..", "..", "..", "..", "..", outside, "secret.txt"), filepath.Join(f.workspace, "rel-link"))
-	os.Symlink(outside, filepath.Join(f.workspace, "dir-link"))
-	os.MkdirAll(filepath.Join(f.workspace, "sub"), 0o700)
-	os.Symlink(outside, filepath.Join(f.workspace, "sub", "nested-link"))
-	os.Symlink("loop-b", filepath.Join(f.workspace, "loop-a"))
-	os.Symlink("loop-a", filepath.Join(f.workspace, "loop-b"))
-	for _, path := range []string{"abs-link", "rel-link", "dir-link/secret.txt", "sub/nested-link/secret.txt", filepath.Join(f.workspace, "abs-link"), "loop-a"} {
+	os.Symlink(filepath.Join(outside, "secret.txt"), filepath.Join(f.sessionDir, "abs-link"))
+	os.Symlink(filepath.Join("..", "..", "..", "..", "..", "..", outside, "secret.txt"), filepath.Join(f.sessionDir, "rel-link"))
+	os.Symlink(outside, filepath.Join(f.sessionDir, "dir-link"))
+	os.MkdirAll(filepath.Join(f.sessionDir, "sub"), 0o700)
+	os.Symlink(outside, filepath.Join(f.sessionDir, "sub", "nested-link"))
+	os.Symlink("loop-b", filepath.Join(f.sessionDir, "loop-a"))
+	os.Symlink("loop-a", filepath.Join(f.sessionDir, "loop-b"))
+	for _, path := range []string{"abs-link", "rel-link", "dir-link/secret.txt", "sub/nested-link/secret.txt", filepath.Join(f.sessionDir, "abs-link"), "loop-a"} {
 		_, err := f.fetch(path, nil)
 		wantError(t, err, "invalid_input", 2)
 		f.noLocalFiles()
 	}
-	// A dangling link inside the workspace is just not found.
-	os.Symlink("nothing-here", filepath.Join(f.workspace, "dangling"))
+	// A dangling link inside the session directory is just not found.
+	os.Symlink("nothing-here", filepath.Join(f.sessionDir, "dangling"))
 	_, err := f.fetch("dangling", nil)
 	wantError(t, err, "not_found", 4)
-	// A workspace that is itself a symlink is refused.
-	os.RemoveAll(f.workspace)
-	os.Symlink(outside, f.workspace)
+	// A session directory that is itself a symlink is refused.
+	os.RemoveAll(f.sessionDir)
+	os.Symlink(outside, f.sessionDir)
 	_, err = f.fetch("secret.txt", nil)
 	wantError(t, err, "not_found", 4)
 }
 
 func TestOnlyRegularFiles(t *testing.T) {
 	f := newFixture(t)
-	os.MkdirAll(filepath.Join(f.workspace, "folder"), 0o700)
-	if err := syscall.Mkfifo(filepath.Join(f.workspace, "pipe"), 0o600); err != nil {
+	os.MkdirAll(filepath.Join(f.sessionDir, "folder"), 0o700)
+	if err := syscall.Mkfifo(filepath.Join(f.sessionDir, "pipe"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{"folder", ".", "pipe", f.workspace} {
+	for _, path := range []string{"folder", ".", "pipe", f.sessionDir} {
 		_, err := f.fetch(path, nil)
 		wantError(t, err, "invalid_input", 2)
 		f.noLocalFiles()
@@ -508,7 +508,7 @@ func TestResolveDest(t *testing.T) {
 func TestRemoteErrorsKeepTheirCode(t *testing.T) {
 	f := newFixture(t)
 	run := func(_ context.Context, _ string, _ io.Writer, stderr io.Writer) error {
-		stderr.Write([]byte("noise\n{\"error\":{\"code\":\"not_found\",\"message\":\"File not found in the session workspace\",\"exit_code\":4}}\n"))
+		stderr.Write([]byte("noise\n{\"error\":{\"code\":\"not_found\",\"message\":\"File not found in the session directory\",\"exit_code\":4}}\n"))
 		return &commandstream.ExitError{Code: 4}
 	}
 	_, err := Fetch(context.Background(), run, Options{Session: session, Path: "x", Dest: filepath.Join(f.out, "r")})

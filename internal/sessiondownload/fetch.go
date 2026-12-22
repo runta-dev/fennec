@@ -28,7 +28,7 @@ type Runner func(ctx context.Context, command string, stdout, stderr io.Writer) 
 // Options select what is downloaded and where it lands.
 type Options struct {
 	Session  string
-	Path     string // requested path in the session workspace
+	Path     string // requested path in the session directory
 	MaxBytes int64  // already validated; 0 means DefaultMaxBytes
 	Dest     string // final local file path (see ResolveDest)
 	Force    bool   // replace an existing Dest
@@ -36,7 +36,7 @@ type Options struct {
 
 // Result is reported as the command's JSON output.
 type Result struct {
-	Path         string `json:"path"` // workspace-relative path the cloud served
+	Path         string `json:"path"` // session-relative path the cloud served
 	Bytes        int64  `json:"bytes"`
 	SHA256       string `json:"sha256"`        // computed by the client on the received bytes
 	RemoteSHA256 string `json:"remote_sha256"` // computed by the session while sending

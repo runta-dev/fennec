@@ -71,7 +71,6 @@ final class ScreenTourUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments += ["-PreviewSignedIn", "YES", "-RuntaEnvironment", "production", "-appLanguage", "en-US"]
         app.launch()
-        // "Fennec iOS mockups", working on request 121.
         app.openLiveSession()
         let live = app.descendants(matching: .any)["session-s3"].firstMatch
         let input = app.textViews["chat-composer"]
@@ -101,7 +100,6 @@ final class ScreenTourUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments += ["-PreviewSignedIn", "YES", "-RuntaEnvironment", "production", "-appLanguage", "en-US"]
         app.launch()
-        // The session behind request 121's live card ("Fennec iOS mockups").
         app.openLiveSession()
         let live = app.descendants(matching: .any)["session-s3"].firstMatch
         let input = app.textViews["chat-composer"]

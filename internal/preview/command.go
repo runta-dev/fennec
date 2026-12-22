@@ -11,18 +11,18 @@ import (
 	"strings"
 )
 
-// Command registers a workspace file and prints a typed attachment reference.
+// Command registers a session file and prints a typed attachment reference.
 // --session is explicit when the agent works in a repo checkout.
 func Command(home string, args []string, out io.Writer) error {
 	flags := flag.NewFlagSet("preview", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
-	session := flags.String("session", "", "session workspace")
+	session := flags.String("session", "", "session ID")
 	title := flags.String("title", "", "preview title")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
 	if flags.NArg() != 1 {
-		return fmt.Errorf("usage: fen preview [--session word-word] [--title title] workspace-file")
+		return fmt.Errorf("usage: fen preview [--session word-word] [--title title] session-file")
 	}
 	source := flags.Arg(0)
 	cwd, err := os.Getwd()
@@ -38,7 +38,7 @@ func Command(home string, args []string, out io.Writer) error {
 		}
 		relative, err := filepath.Rel(root, cwd)
 		if err != nil || !filepath.IsLocal(relative) {
-			return fmt.Errorf("specify --session for the file's workspace")
+			return fmt.Errorf("specify --session for this file")
 		}
 		*session = strings.Split(relative, string(filepath.Separator))[0]
 	}

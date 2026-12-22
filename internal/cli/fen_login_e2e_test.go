@@ -72,9 +72,8 @@ func TestStandaloneFenAutoStartsAndStopsDaemon(t *testing.T) {
 	if !strings.Contains(statusOut, `"account"`) {
 		t.Fatalf("unexpected fen status output: %s", statusOut)
 	}
-	projectsOut := run("projects", "--local")
-	if strings.TrimSpace(projectsOut) != "[]" {
-		t.Fatalf("expected empty local projects list, got: %s", projectsOut)
+	if settings := run("settings"); !strings.Contains(settings, `"language"`) {
+		t.Fatalf("unexpected settings from the running daemon: %s", settings)
 	}
 	run("daemon", "stop")
 }

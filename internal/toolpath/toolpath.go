@@ -21,8 +21,7 @@ import (
 const ShellExport = `export PATH="$HOME/.local/fennec/node/bin:$HOME/.local/fennec/agents/bin:$HOME/.local/fennec/bin:$HOME/.local/bin:${PATH:+$PATH:}/usr/local/go/bin:$HOME/go/bin:$HOME/.cargo/bin"`
 
 // FennecDirs lists Fennec's own binary directories in lookup order.
-// .local/fennec/bin holds fennec-terminal, so thread runs (and every cloud
-// session) can call it by name, as run prompts and AGENTS.md do (FEN-862).
+// The bin directory makes fennec-terminal available by name in cloud sessions.
 func FennecDirs(home string) []string {
 	return []string{
 		filepath.Join(home, ".local/fennec/node/bin"),

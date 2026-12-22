@@ -25,7 +25,7 @@ enum BackgroundRefresh {
         try? BGTaskScheduler.shared.submit(request)
     }
 
-    /// One woken refresh: the open workspace's list, within the time iOS
+    /// Refresh the session list within the time iOS
     /// gives (about 30 s; a slow link stops waiting at 25).
     static func run() async {
         schedule()

@@ -11,7 +11,7 @@ Each file here is the recipe for one user-facing `fen` feature. Read this index,
 
 ## Driving conventions
 
-- Start each recipe from a fresh run. Name the run after the recipe, for example `perm` or `board`.
+- Start each recipe from a fresh run. Name the run after the recipe, for example `perm` or `sessions`.
 - Run each user action as `$S fen <run> --step <ID> -- <fen arguments>`, with the step ID from the recipe.
 - Pipe JSON to `fen control` with `printf '%s' '<json>' |`. Keep commands literal.
 - Drive a TUI in tmux session `vf-<run>-<purpose>` started with `$S prefix <run>`. Send named keys only.
@@ -39,6 +39,5 @@ Keep implementation details out. When a precondition is missing, the step report
 
 - [Permission modes](permission-modes.md): `fen sandbox` presets, approvals and audit.
 - [Settings](settings.md): appearance, language, updates, Fennec Desktop and telemetry.
-- [Projects and threads](projects-and-threads.md): the local board, cloud projects and `fen session`.
 - [Sign-in](sign-in.md): `fen login`, `fen status` and `fen logout`.
 - [Cloud sessions](cloud-sessions.md): the picker, `fen launch`, `fen attach` and session I/O.

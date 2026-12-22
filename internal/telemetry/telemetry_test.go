@@ -131,17 +131,14 @@ func TestEventsMatchSchema(t *testing.T) {
 	Record("app_started", nil)
 	Operation("login", time.Now().Add(-time.Second), nil, nil)
 	Operation("request", time.Now(), &statusError{503}, Fields{"route": "runtime", "status": 503})
-	Operation("project_create", time.Now(), nil, Fields{"first": true})
+	Operation("agent_location", time.Now(), nil, Fields{"step": "cloud"})
 	Operation("preparation", time.Now(), context.DeadlineExceeded, Fields{"attempts": 2})
-	RecordFrom("desktop", "operation_finished", Fields{"op": "channel_open", "outcome": "ok", "duration_ms": 120})
+	RecordFrom("desktop", "operation_finished", Fields{"op": "message_send", "message_kind": "session", "outcome": "ok", "duration_ms": 120})
 	Record("preparation_failed", Fields{"step": "install_agents", "error": "remote_command", "exit_code": 1, "retrying": true, "attempts": 1, "reason": "exit 1 at /Users/alice/repo"})
-	// FEN-902: credential import result and the owner's no-model notice.
 	Lifecycle("credential_import", time.Now(), nil, Fields{"step": "no_credentials", "accounts": 0, "magpie": false})
-	Lifecycle("owner_notice", time.Now(), nil, Fields{"step": "no_model"})
-	Lifecycle("owner_wake_failed", time.Now(), noModel{}, nil)
 	Flush(context.Background())
 	events := r.take()
-	if len(events) != 10 {
+	if len(events) != 8 {
 		t.Fatalf("got %d events", len(events))
 	}
 	id, _ := os.ReadFile(filepath.Join(home, ".config/fennec/telemetry-id"))
@@ -157,8 +154,8 @@ func TestEventsMatchSchema(t *testing.T) {
 	if _, leaked := events[6]["reason"]; leaked {
 		t.Fatalf("free text sent: %v", events[6])
 	}
-	if events[7]["step"] != "no_credentials" || events[7]["accounts"] != float64(0) || events[8]["step"] != "no_model" || events[9]["error"] != "no_model" {
-		t.Fatalf("FEN-902 events: %v %v %v", events[7], events[8], events[9])
+	if events[7]["step"] != "no_credentials" || events[7]["accounts"] != float64(0) {
+		t.Fatalf("credential import: %v", events[7])
 	}
 	if events[2]["error"] != "http_5xx" || events[4]["outcome"] != "timeout" || events[5]["client"] != "desktop" {
 		t.Fatalf("kinds: %v %v %v", events[2], events[4], events[5])
@@ -414,11 +411,6 @@ func TestEnvRouting(t *testing.T) {
 		t.Fatalf("cloud events: %v", cloudEvents)
 	}
 }
-
-type noModel struct{}
-
-func (noModel) Error() string         { return "no model" }
-func (noModel) TelemetryKind() string { return "no_model" }
 
 // fen telemetry off and the app's switch write settings.json and reload: the
 // switch applies at once, not after the enabled cache expires.

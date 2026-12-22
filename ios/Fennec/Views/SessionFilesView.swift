@@ -10,7 +10,7 @@ struct PreviewMessageText: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             ForEach(Array(PreviewPart.parse(text).enumerated()), id: \.offset) { _, part in
-                if let ref = part.ref { WorkspaceFileCard(ref: ref, sourceSession: part.session) }
+                if let ref = part.ref { SessionFileCard(ref: ref, sourceSession: part.session) }
                 else if let text = part.text {
                     MarkdownText(text: text, lineLimit: lineLimit).font(.system(size: 15.5)).textSelection(.enabled)
                 }
@@ -19,13 +19,13 @@ struct PreviewMessageText: View {
     }
 }
 
-struct WorkspaceFileCard: View {
+struct SessionFileCard: View {
     @Environment(SessionStore.self) private var store
-    @Environment(\.workspaceSessionID) private var sessionID
+    @Environment(\.previewSessionID) private var sessionID
     var ref: String
     var sourceSession: String? = nil
     var initialTitle: String? = nil
-    @State private var file: WorkspaceFile?
+    @State private var file: SessionFile?
     @State private var localURL: URL?
     @State private var previewURL: URL?
     @State private var webURL: URL?
@@ -44,10 +44,10 @@ struct WorkspaceFileCard: View {
     /// What an earlier one loaded is read here, in its first layout, so it
     /// comes back at its full height at once instead of growing a frame
     /// later (`.task` runs after the first layout) and moving the page.
-    private var cached: WorkspacePreviewCache.Entry? {
-        file == nil || thumbnail == nil ? WorkspacePreviewCache.shared[cacheKey] : nil
+    private var cached: SessionPreviewCache.Entry? {
+        file == nil || thumbnail == nil ? SessionPreviewCache.shared[cacheKey] : nil
     }
-    private var shownFile: WorkspaceFile? { file ?? cached?.file }
+    private var shownFile: SessionFile? { file ?? cached?.file }
     private var shownThumbnail: UIImage? { thumbnail ?? cached?.thumbnail }
 
     var body: some View {
@@ -113,10 +113,10 @@ struct WorkspaceFileCard: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(L10n.text("ios.preview_file", values: ["name": caption]))
-        .accessibilityIdentifier("workspace-file-preview")
+        .accessibilityIdentifier("session-file-preview")
         .task(id: ref + String(PreviewNetwork.shared.allowsPrefetch)) {
             // Take what an earlier card loaded instead of loading it again.
-            if file == nil, let cached = WorkspacePreviewCache.shared[cacheKey] {
+            if file == nil, let cached = SessionPreviewCache.shared[cacheKey] {
                 file = cached.file
                 localURL = cached.localURL
                 thumbnail = cached.thumbnail
@@ -140,8 +140,8 @@ struct WorkspaceFileCard: View {
 
     private func remember() {
         guard let file else { return }
-        let earlier = WorkspacePreviewCache.shared[cacheKey]
-        WorkspacePreviewCache.shared[cacheKey] = .init(file: file, localURL: localURL ?? earlier?.localURL,
+        let earlier = SessionPreviewCache.shared[cacheKey]
+        SessionPreviewCache.shared[cacheKey] = .init(file: file, localURL: localURL ?? earlier?.localURL,
                                                        thumbnail: thumbnail ?? earlier?.thumbnail)
     }
 
@@ -183,17 +183,17 @@ struct WorkspaceFileCard: View {
     }
 }
 
-/// What workspace file cards have loaded, for the app's lifetime: the
+/// What session file cards have loaded, for the app's lifetime: the
 /// file's details, its downloaded copy and its thumbnail.
 @MainActor
-final class WorkspacePreviewCache {
+final class SessionPreviewCache {
     struct Entry {
-        var file: WorkspaceFile
+        var file: SessionFile
         var localURL: URL?
         var thumbnail: UIImage?
     }
 
-    static let shared = WorkspacePreviewCache()
+    static let shared = SessionPreviewCache()
     private var entries: [String: Entry] = [:]
 
     subscript(key: String) -> Entry? {

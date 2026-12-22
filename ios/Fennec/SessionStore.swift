@@ -289,7 +289,7 @@ final class SessionStore {
     /// Creates an empty session. The first message is sent from the chat page.
     func launch(agent: AgentKind) async throws -> String {
         guard let core else {
-            return create(agent: agent, model: "", workspace: "", location: .cloud, prompt: "").id
+            return create(agent: agent, model: "", directoryName: "", location: .cloud, prompt: "").id
         }
         let json = try await Task.detached { try goCall { core.launch(agent.launcherID, error: $0) } }.value
         struct Launched: Decodable { var address: String; var labels: [String: String]?; var id: String? }
@@ -297,7 +297,7 @@ final class SessionStore {
               let id = launched.labels?["fennec.session"] ?? launched.id else {
             throw NSError(domain: "Fennec", code: 1, userInfo: [NSLocalizedDescriptionKey: "Couldn't start the session."])
         }
-        var session = Session(id: id, title: "Untitled session", agent: agent, model: "", workspace: "",
+        var session = Session(id: id, title: "Untitled session", agent: agent, model: "", directoryName: "",
                               location: .cloud, state: .idle, updatedAt: .now, createdAt: .now, messages: [])
         session.address = launched.address
         // A newly launched session has no history to wait for. Live reads still
@@ -310,10 +310,10 @@ final class SessionStore {
     }
 
     @discardableResult
-    func create(agent: AgentKind, model: String, workspace: String, location: Location, prompt: String) -> Session {
+    func create(agent: AgentKind, model: String, directoryName: String, location: Location, prompt: String) -> Session {
         let session = Session(
             id: UUID().uuidString, title: "Untitled session", agent: agent, model: model,
-            workspace: workspace, location: location, state: prompt.isEmpty ? .idle : .working, updatedAt: .now, createdAt: .now,
+            directoryName: directoryName, location: location, state: prompt.isEmpty ? .idle : .working, updatedAt: .now, createdAt: .now,
             messages: prompt.isEmpty ? [] : [.init(kind: .user(prompt))])
         sessions.append(session)
         return session
@@ -325,7 +325,7 @@ extension SessionStore {
         let now = Date.now
         func ago(_ minutes: Double) -> Date { now.addingTimeInterval(-minutes * 60) }
         let store = SessionStore(sessions: [
-            Session(id: "s1", title: "Fix flaky reconnect test", agent: .codex, model: "GPT-5", workspace: "fennec",
+            Session(id: "s1", title: "Fix flaky reconnect test", agent: .codex, model: "GPT-5", directoryName: "fennec",
                     location: .cloud, state: .needsInput, updatedAt: ago(2),
                     messages: [
                         .init(kind: .user("Find the flaky reconnect test and fix it with the smallest change.")),
@@ -334,7 +334,7 @@ extension SessionStore {
                     ],
                     approval: ApprovalRequest(command: "go test ./internal/terminalstream -run Reconnect -count=20",
                                               directory: "~/repos/runta-dev/fennec", location: .cloud)),
-            Session(id: "s2", title: "Live Activity research", agent: .grokBuild, model: "Grok 4", workspace: "fennec",
+            Session(id: "s2", title: "Live Activity research", agent: .grokBuild, model: "Grok 4", directoryName: "fennec",
                     location: .cloud, state: .needsInput, updatedAt: ago(15),
                     messages: [
                         .init(kind: .user("Research how to push agent state to a Lock Screen Live Activity.")),
@@ -345,7 +345,7 @@ extension SessionStore {
                         .init(id: 2, title: "In-app updates only", detail: "No server work, stops in background"),
                         .init(id: 3, title: "Broadcast channel", detail: "iOS 18+, one push to many"),
                     ])),
-            Session(id: "s3", title: "Fennec iOS mockups", agent: .claudeCode, model: "Opus 5.5", workspace: "fennec",
+            Session(id: "s3", title: "Fennec iOS mockups", agent: .claudeCode, model: "Opus 5.5", directoryName: "fennec",
                     location: .cloud, state: .working, updatedAt: ago(1),
                     messages: [
                         .init(kind: .user("Draft mockups for every screen of the iOS app.")),
@@ -354,10 +354,10 @@ extension SessionStore {
                         .init(kind: .step("Ran 4 commands")),
                         .init(kind: .agent("Next I'll draw sign-in, list, session, new session, and settings.")),
                     ]),
-            Session(id: "s4", title: "Chart today's sar metrics", agent: .codex, model: "GPT-5", workspace: "ops",
+            Session(id: "s4", title: "Chart today's sar metrics", agent: .codex, model: "GPT-5", directoryName: "ops",
                     location: .cloud, state: .working, updatedAt: ago(4),
                     messages: [.init(kind: .agent("Aggregating CPU and I/O samples for 08:00–19:00…"))]),
-            Session(id: "s5", title: "Fix Magpie panel startup", agent: .claudeCode, model: "Opus 5.5", workspace: "fennec",
+            Session(id: "s5", title: "Fix Magpie panel startup", agent: .claudeCode, model: "Opus 5.5", directoryName: "fennec",
                     location: .cloud, state: .idle, updatedAt: ago(45),
                     messages: [
                         .init(kind: .user("The Magpie panel sometimes fails to open. Look into it.")),
@@ -369,10 +369,10 @@ extension SessionStore {
                             FileChange(path: "internal/gateway/health_test.go", added: 3, removed: 0),
                         ])),
                     ]),
-            Session(id: "s6", title: "Onboarding Chinese copy", agent: .kimiCode, model: "K2", workspace: "fennec",
+            Session(id: "s6", title: "Onboarding Chinese copy", agent: .kimiCode, model: "K2", directoryName: "fennec",
                     location: .cloud, state: .idle, updatedAt: ago(60 * 30),
                     messages: [.init(kind: .agent("Translations updated in translations.json"))]),
-            Session(id: "s7", title: "errand release notes", agent: .pi, model: "Opus 5.5", workspace: "errand",
+            Session(id: "s7", title: "errand release notes", agent: .pi, model: "Opus 5.5", directoryName: "errand",
                     location: .mac, state: .idle, updatedAt: ago(60 * 50),
                     messages: [.init(kind: .agent("Drafted notes for v0.9.2"))]),
         ])
@@ -388,7 +388,7 @@ extension SessionStore {
     /// A long history (120 turns of Markdown replies) drawn through the live
     /// conversation view, for opening speed and scrolling back to the start.
     static func longSession(updatedAt: Date) -> Session {
-        var session = Session(id: "s9", title: "Long conversation", agent: .claudeCode, model: "Opus 5.5", workspace: "fennec",
+        var session = Session(id: "s9", title: "Long conversation", agent: .claudeCode, model: "Opus 5.5", directoryName: "fennec",
                               location: .cloud, state: .idle, updatedAt: updatedAt, messages: [])
         session.address = "tdemo9"
         session.transcriptLoaded = true
@@ -416,7 +416,7 @@ extension SessionStore {
     }
 
     static func wideSession(updatedAt: Date) -> Session {
-        var session = Session(id: "s8", title: "Compare SSH latency by region", agent: .codex, model: "GPT-5", workspace: "ops",
+        var session = Session(id: "s8", title: "Compare SSH latency by region", agent: .codex, model: "GPT-5", directoryName: "ops",
                               location: .cloud, state: .idle, updatedAt: updatedAt, messages: [])
         session.address = "tdemo8"
         session.transcriptLoaded = true
@@ -651,7 +651,7 @@ extension SessionStore {
             default: .idle
             }
             var session = previous[row.session_id] ?? Session(
-                id: row.session_id, title: row.title, agent: agent, model: "", workspace: "",
+                id: row.session_id, title: row.title, agent: agent, model: "", directoryName: "",
                 location: .cloud, state: state, updatedAt: .now, messages: [])
             session.title = row.title
             if session.state != state { session.updatedAt = .now }
@@ -746,7 +746,7 @@ extension SessionStore {
     nonisolated static func restoreCached(_ id: String) async -> (cache: TranscriptCache, built: Session)? {
         await Task.detached {
             guard let cache = TranscriptCache.load(id) else { return nil }
-            var built = Session(id: id, title: "", agent: .codex, model: "", workspace: "", location: .cloud,
+            var built = Session(id: id, title: "", agent: .codex, model: "", directoryName: "", location: .cloud,
                                 state: .idle, updatedAt: .now, messages: [])
             for item in cache.items { append(item, to: &built) }
             return (cache, built)

@@ -16,7 +16,7 @@ final class Telemetry {
     }
 
     enum Operation: String, CaseIterable {
-        case login, messageSend = "message_send", messagesLoad = "messages_load"
+        case login, messageSend = "message_send"
     }
 
     struct Span {

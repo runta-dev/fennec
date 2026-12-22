@@ -64,7 +64,7 @@ func TestChecksAcceptConformingSources(t *testing.T) {
 		"native/macos/UI/index.html":    `<select id="permission-mode" hidden><option value="ask">a</option><option value="auto">b</option><option value="full">c</option></select>`,
 		"native/macos/Bridge.swift":     "let opened = NSWorkspace.shared.open(url)\ndone?(opened)\n",
 		".agent/skills/x/x.ts":          "import { join } from \"node:path\";\nimport { dlopen } from \"bun:ffi\";\nimport { h } from \"./helper.ts\";\n",
-		"internal/board/trigger.go":     "const hint = \"python3 check.py\"\n",
+		"internal/cli/trigger.go":       "const hint = \"python3 check.py\"\n",
 		"native/macos/UI/settings.js":   "const label = '[[i18n:ui.sign_out]]';\n",
 		"internal/guardian/guardian.go": "package guardian\nimport \"net/http\"\n",
 	}
@@ -88,20 +88,20 @@ func TestLegacyListsOnlyShrink(t *testing.T) {
 	if err := errors.Join(uiCopySentencePeriods(memoryTree(map[string]string{catalogPath: catalog}))...); err == nil || !strings.Contains(err.Error(), someID+" has no sentence period any more") {
 		t.Fatalf("stale period exemption accepted: %v", err)
 	}
-	if err := errors.Join(noNewPython(memoryTree(map[string]string{}))...); err == nil || !strings.Contains(err.Error(), "scripts/thread-metrics.py: no longer contains Python") {
+	if err := errors.Join(noNewPython(memoryTree(map[string]string{}))...); err == nil || !strings.Contains(err.Error(), "scripts/ci-guard.py: no longer contains Python") {
 		t.Fatalf("stale Python exemption accepted: %v", err)
 	}
 }
 
-// Five of nine agent runs fixing FEN-888 changed internal/board without a
+// Five of nine agent runs fixing FEN-888 changed internal/cli without a
 // regression check; the original fix carried one.
 func TestFixCommitsCarryTests(t *testing.T) {
 	failures := fixCommitsWithoutTests([]commit{
-		{hash: "1111111111", subject: "fix(board): keep fix titles within the limit", files: []string{"internal/board/fix.go"}},
+		{hash: "1111111111", subject: "fix(cli): keep fix titles within the limit", files: []string{"internal/cli/fix.go"}},
 		{hash: "2222222222", subject: "Fix tailnet status", files: []string{"internal/cli/control_tailnet.go", "internal/cli/control_tailnet_test.go"}},
 		{hash: "3333333333", subject: "fix(ci): repair go vet", body: "No-regression-test: vet itself is the check", files: []string{"cmd/x/main.go"}},
 		{hash: "4444444444", subject: "Fix README wording", files: []string{"README.md"}},
-		{hash: "5555555555", subject: "Add title helper", files: []string{"internal/board/fix.go"}},
+		{hash: "5555555555", subject: "Add title helper", files: []string{"internal/cli/fix.go"}},
 	})
 	if len(failures) != 1 || !strings.Contains(failures[0].Error(), "1111111111") || !strings.Contains(failures[0].Error(), "No-regression-test") {
 		t.Fatalf("failures = %v", failures)

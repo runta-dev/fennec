@@ -1,7 +1,6 @@
 package telemetry
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
@@ -12,62 +11,11 @@ import (
 	"time"
 )
 
-type Trace struct {
-	ProjectID string `json:"project_id,omitempty"`
-	MessageID string `json:"message_id,omitempty"`
-	RunID     string `json:"run_id,omitempty"`
-	SentAt    int64  `json:"sent_at_ms,omitempty"`
-}
-
 func SessionFields(identity string) Fields {
 	digest := sha256.Sum256([]byte("fennec-terminal:" + identity))
 	digest[6] = (digest[6] & 0x0f) | 0x40
 	digest[8] = (digest[8] & 0x3f) | 0x80
 	return Fields{"message_kind": "session", "run_id": fmt.Sprintf("%x-%x-%x-%x-%x", digest[:4], digest[4:6], digest[6:8], digest[8:10], digest[10:16])}
-}
-
-func NewTrace(project string) Trace {
-	if !validID(project) {
-		project = newID()
-	}
-	return Trace{ProjectID: project, MessageID: newID(), SentAt: time.Now().UnixMilli()}
-}
-
-func (trace Trace) StartRun() Trace {
-	trace.RunID = newID()
-	return trace
-}
-
-// RunFor is the trace with a run ID that stands for one agent session on a
-// thread (FEN-1028): every reply of that session shares it, so clients report
-// one received reply per run. The ID is a hash, never the session name.
-func (trace Trace) RunFor(session string) Trace {
-	if session == "" {
-		return trace.StartRun()
-	}
-	digest := sha256.Sum256([]byte("fennec-thread-run:" + session))
-	digest[6] = (digest[6] & 0x0f) | 0x40
-	digest[8] = (digest[8] & 0x3f) | 0x80
-	trace.RunID = fmt.Sprintf("%x-%x-%x-%x-%x", digest[:4], digest[4:6], digest[6:8], digest[8:10], digest[10:16])
-	return trace
-}
-
-func (trace Trace) Fields() Fields {
-	fields := Fields{}
-	for key, value := range map[string]string{"project_id": trace.ProjectID, "message_id": trace.MessageID, "run_id": trace.RunID} {
-		if validID(value) {
-			fields[key] = value
-		}
-	}
-	return fields
-}
-
-func (trace Trace) Record(event string, started time.Time, err error) {
-	if !validID(trace.MessageID) {
-		return
-	}
-	fields := trace.Fields()
-	Lifecycle(event, started, err, fields)
 }
 
 func Lifecycle(event string, started time.Time, err error, fields Fields) {
@@ -82,26 +30,7 @@ func Lifecycle(event string, started time.Time, err error, fields Fields) {
 			fields["outcome"] = kind
 		}
 	}
-	saveHealth(event, fields)
 	Record(event, fields)
-}
-
-func Service(ctx context.Context) func() {
-	started := time.Now()
-	Lifecycle("queue_service", started, nil, Fields{"step": "starting"})
-	go func() {
-		ticker := time.NewTicker(time.Minute)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-				Lifecycle("queue_service", started, nil, Fields{"step": "health"})
-			}
-		}
-	}()
-	return func() { Lifecycle("queue_service", started, ctx.Err(), Fields{"step": "stopped"}) }
 }
 
 type CloudPreferences struct {

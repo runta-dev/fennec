@@ -294,7 +294,6 @@ unsafe extern "C" {
     fn CGColorRelease(color: *mut CGColor);
     fn CGPathCreateMutable() -> *mut CGPath;
     fn CGPathAddArc(path: *mut CGPath, m: *const c_void, x: f64, y: f64, r: f64, start: f64, end: f64, clockwise: bool);
-    fn CGPathAddEllipseInRect(path: *mut CGPath, m: *const c_void, rect: CGRect);
     fn CGPathRelease(path: *mut CGPath);
 }
 

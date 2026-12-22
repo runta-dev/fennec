@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-func TestThreadCachesShareCapsAndProtectLiveData(t *testing.T) {
+func TestCustomBuildCachesShareCapsAndProtectLiveData(t *testing.T) {
 	for _, kind := range []string{"go", "cargo"} {
 		for _, pressure := range []bool{false, true} {
 			t.Run(kind, func(t *testing.T) {

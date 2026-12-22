@@ -4,16 +4,13 @@
 // <home>/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript_full.jsonl
 // and lists its conversations in conversation_summaries.db beside brain/,
 // one row each with workspace_uris (a JSON list of file:// URIs, the folder
-// it was started in) and last_modified_time. Thread sessions share workspaces,
-// so their first input must identify the session or its staged prompt path.
+// it was started in) and last_modified_time.
 // A conversation is listed once its first message is in.
 package agylog
 
 import (
-	"bufio"
 	"database/sql"
 	"encoding/json"
-	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -31,19 +28,8 @@ func Dir(home string) string { return filepath.Join(home, ".gemini", "antigravit
 
 // Transcript returns the log of the newest conversation agy started in cwd,
 // or "" when it has none yet.
-func Transcript(home, cwd string, identity ...string) (string, error) {
-	var best string
-	var err error
-	if len(identity) > 0 {
-		terminal := ""
-		if len(identity) > 1 {
-			terminal = identity[1]
-		}
-		binding, bindErr := Resolve(home, cwd, identity[0], terminal)
-		best, err = binding.Conversation, bindErr
-	} else {
-		best, _, err = newest(home, cwd)
-	}
+func Transcript(home, cwd string) (string, error) {
+	best, _, err := Newest(home, cwd)
 	if err != nil || best == "" {
 		return "", err
 	}
@@ -57,31 +43,15 @@ func Transcript(home, cwd string, identity ...string) (string, error) {
 // Title returns the title agy gave the newest conversation it started in
 // cwd ("General Greeting"), or "" before it has named one. agy never sets
 // a terminal title, so this is the only name its sessions have (FEN-72).
-func Title(home, cwd string, identity ...string) (string, error) {
-	if len(identity) > 0 {
-		terminal := ""
-		if len(identity) > 1 {
-			terminal = identity[1]
-		}
-		binding, err := Resolve(home, cwd, identity[0], terminal)
-		if err != nil {
-			return "", err
-		}
-		db, err := openIndex(home)
-		if err != nil {
-			return "", err
-		}
-		defer db.Close()
-		var title sql.NullString
-		err = db.QueryRow("SELECT title FROM conversation_summaries WHERE conversation_id = ?", binding.Conversation).Scan(&title)
-		return strings.TrimSpace(title.String), err
-	}
-	_, title, err := newest(home, cwd)
+func Title(home, cwd string) (string, error) {
+	_, title, err := Newest(home, cwd)
 	return title, err
 }
 
-// newest finds the newest conversation agy started in cwd: its ID and title.
-func newest(home, cwd string, identity ...string) (string, string, error) {
+// Newest returns the newest top-level conversation ID and title for cwd.
+// Only the original session's directory identifies a conversation. Never
+// infer it from user messages or resume a child agent's conversation.
+func Newest(home, cwd string) (string, string, error) {
 	if !filepath.IsAbs(cwd) {
 		return "", "", nil
 	}
@@ -101,8 +71,6 @@ func newest(home, cwd string, identity ...string) (string, string, error) {
 	}
 	defer rows.Close()
 	best, bestTitle, bestTime := "", "", time.Time{}
-	fallback, fallbackTitle, fallbackTime := "", "", time.Time{}
-	owned := 0
 	for rows.Next() {
 		var id string
 		var title, uris, parent sql.NullString
@@ -125,39 +93,16 @@ func newest(home, cwd string, identity ...string) (string, string, error) {
 				break
 			}
 		}
-		if matches && len(identity) > 0 {
-			if !ownsTranscript(home, id, identity) {
-				continue
-			}
-			owned++
-			if owned > 1 {
-				return "", "", fmt.Errorf("ambiguous agy conversation binding for session %s", identity[0])
-			}
-		}
-		if !matches {
+		if !matches || strings.TrimSpace(parent.String) != "" {
 			continue
 		}
 		when := modified(last)
-		// Subagent conversations share workspace_uris with their parent; prefer
-		// top-level conversations when no explicit session identity is bound.
-		if len(identity) == 0 && strings.TrimSpace(parent.String) != "" {
-			if fallback == "" || when.After(fallbackTime) {
-				fallback, fallbackTitle, fallbackTime = id, title.String, when
-			}
-			continue
-		}
 		if best == "" || when.After(bestTime) {
 			best, bestTitle, bestTime = id, title.String, when
 		}
 	}
 	if err := rows.Err(); err != nil {
 		return "", "", err
-	}
-	if best == "" && fallback != "" {
-		best, bestTitle = fallback, fallbackTitle
-	}
-	if best == "" && len(identity) > 0 {
-		return "", "", fmt.Errorf("%w for session %s", ErrUnavailable, identity[0])
 	}
 	return best, strings.TrimSpace(bestTitle), nil
 }
@@ -178,34 +123,6 @@ func openIndex(home string) (*sql.DB, error) {
 	query.Set("_pragma", "busy_timeout(2000)")
 	index.RawQuery = query.Encode()
 	return sql.Open("sqlite", index.String())
-}
-
-func ownsTranscript(home, id string, identity []string) bool {
-	file, err := os.Open(filepath.Join(Dir(home), "brain", id, ".system_generated", "logs", "transcript_full.jsonl"))
-	if err != nil {
-		return false
-	}
-	defer file.Close()
-	reader := bufio.NewReaderSize(file, 64<<10)
-	for {
-		line, readErr := reader.ReadBytes('\n')
-		if len(line) > 0 {
-			var step struct {
-				Type    string `json:"type"`
-				Content string `json:"content"`
-			}
-			if json.Unmarshal(line, &step) == nil && step.Type == "USER_INPUT" {
-				if identity[0] != "" && strings.Contains(step.Content, identity[0]) {
-					return true
-				}
-				return len(identity) > 1 && identity[1] != "" && strings.Contains(step.Content, "/files/"+identity[1]+"/fennec-prompt-")
-			}
-		}
-		if readErr != nil {
-			break
-		}
-	}
-	return false
 }
 
 // modified reads last_modified_time as the driver gives it: a time, or the

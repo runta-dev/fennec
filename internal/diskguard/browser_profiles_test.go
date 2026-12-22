@@ -194,7 +194,7 @@ func TestRotateLogsTrimsRelayLogKeepingRecentWindow(t *testing.T) {
 		RunCmd:           func(_ context.Context, _ string, _ ...string) (string, error) { return "", nil },
 	}
 	res := RotateLogs(context.Background(), cfg)
-	if res.Removed != 1 || res.FreedBytes <= 0 {
+	if res.Removed != 2 || res.FreedBytes <= 0 {
 		t.Fatalf("unexpected RotateLogs result: %+v", res)
 	}
 	got, err := os.ReadFile(logPath)

@@ -1,7 +1,10 @@
 package runtime
 
 import (
+	"database/sql"
 	"encoding/json"
+	"errors"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -11,20 +14,25 @@ import (
 	"fennec/internal/agylog"
 )
 
-func TestAgySessionResumesBoundConversationAcrossRuns(t *testing.T) {
+func TestAgySessionResumesFromOriginalDirectoryAcrossRuns(t *testing.T) {
 	home := t.TempDir()
 	original := strings.Repeat("a", 32)
 	cwd := filepath.Join(home, ".fen", original)
 	nativeID := "11111111-aaaa-4bbb-8ccc-000000000001"
-	path := filepath.Join(agylog.Dir(home), "brain", nativeID, ".system_generated/logs/transcript_full.jsonl")
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+	if err := os.MkdirAll(agylog.Dir(home), 0700); err != nil {
 		t.Fatal(err)
 	}
-	data, _ := json.Marshal(map[string]string{"type": "USER_INPUT", "content": "initial session " + original})
-	if err := os.WriteFile(path, data, 0600); err != nil {
+	db, err := sql.Open("sqlite", filepath.Join(agylog.Dir(home), "conversation_summaries.db"))
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := agylog.Save(home, original, agylog.Binding{Conversation: nativeID, Directory: cwd, Origin: original}); err != nil {
+	defer db.Close()
+	if _, err := db.Exec(`CREATE TABLE conversation_summaries (conversation_id TEXT, title TEXT, workspace_uris TEXT, last_modified_time TEXT)`); err != nil {
+		t.Fatal(err)
+	}
+	uri := url.URL{Scheme: "file", Path: cwd}
+	uris, _ := json.Marshal([]string{uri.String()})
+	if _, err := db.Exec(`INSERT INTO conversation_summaries VALUES (?, '', ?, '2026-12-03T10:00:00Z'), ('another-conversation', '', '["file:///other"]', '2026-12-04T10:00:00Z')`, nativeID, string(uris)); err != nil {
 		t.Fatal(err)
 	}
 	launchDir := filepath.Join(home, ".local/fennec/launches")
@@ -45,15 +53,17 @@ func TestAgySessionResumesBoundConversationAcrossRuns(t *testing.T) {
 		if err != nil || directory != cwd || !reflect.DeepEqual(args, []string{"--conversation", nativeID, "--model", "fixture"}) {
 			t.Fatalf("resume: %v %s %v", args, directory, err)
 		}
-		binding, err := agylog.Resolve(home, cwd, nextID, "")
-		if err != nil || binding.Conversation != nativeID || binding.Origin != original {
-			t.Fatalf("lost native binding: %+v %v", binding, err)
-		}
 		foreign := request
 		foreign.Agent = "claude"
 		if _, _, err := backend.resumeArguments(&foreign, "agy"); err == nil {
 			t.Fatal("resumed another agent's native conversation")
 		}
 		previous = request
+	}
+	if _, err := db.Exec(`DELETE FROM conversation_summaries WHERE conversation_id = ?`, nativeID); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := backend.resumeArguments(&previous, "agy"); !errors.Is(err, ErrResumeUnavailable) {
+		t.Fatalf("missing original conversation: %v", err)
 	}
 }

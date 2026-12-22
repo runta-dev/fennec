@@ -159,7 +159,7 @@ func TestPropertyCargoTrimSparesLiveBuilds(t *testing.T) {
 
 // Go build caches, the user's own, other accounts' shared ones and per-thread
 // ones, are trimmed as one budget, oldest first: README files and cache roots
-// stay, nothing recent or in a held cache goes, idle thread caches are
+// stay, nothing recent or in a held cache goes, idle custom build caches are
 // emptied, and old files remain only while everything fits the cap.
 func TestPropertyGoCacheTrimKeepsOneBudget(t *testing.T) {
 	proptest.Run(t, 25, func(t *testing.T, r *rand.Rand) {
@@ -262,7 +262,7 @@ func TestPropertyGoCacheTrimKeepsOneBudget(t *testing.T) {
 				t.Fatalf("goRunning=%v held=%v: removed %s only %s old", goRunning, f.root.held, f.path, f.age)
 			case protected:
 			case f.custom && kept:
-				t.Fatalf("kept %s in an idle thread cache (%s old)", f.path, f.age)
+				t.Fatalf("kept %s in an idle custom build cache (%s old)", f.path, f.age)
 			case f.age >= maxAge && kept:
 				t.Fatalf("pressure=%v: kept %s %s old", pressure, f.path, f.age)
 			case kept && over:

@@ -102,11 +102,9 @@ export function sanitizeEvent(raw) {
     instrumentation: raw.instrumentation === 1 ? 1 : undefined,
     occurred_at_ms: Number.isSafeInteger(raw.occurred_at_ms) && raw.occurred_at_ms > 0 && raw.occurred_at_ms <= Date.now() + 86400000 ? raw.occurred_at_ms : undefined,
   };
-  for (const field of ['project_id', 'message_id', 'run_id']) {
-    if (typeof raw[field] === 'string' && RANDOM_ID.test(raw[field])) event[field] = raw[field];
-  }
+  if (typeof raw.run_id === 'string' && RANDOM_ID.test(raw.run_id)) event.run_id = raw.run_id;
   if (spec.anonymous) {
-    for (const field of ['install_id', 'session_id', 'user_id', 'project_id', 'message_id', 'run_id']) delete event[field];
+    for (const field of ['install_id', 'session_id', 'user_id', 'run_id']) delete event[field];
   }
   if (!event.client || (!spec.anonymous && !event.install_id)) return undefined;
   if (event.event === 'signed_in_snapshot' || event.event === 'agent_location_snapshot') {
