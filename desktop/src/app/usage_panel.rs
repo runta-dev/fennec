@@ -321,13 +321,20 @@ pub(super) fn retry_after(tries: usize) -> std::time::Duration {
 
 const HEIGHT: f32 = 24.0;
 
-// A compact account shows its limiting window. The complete breakdown and
-// reset controls are available without taking space away from the terminal.
-fn limiting(account: &Account) -> Option<&Win> {
+// A compact account shows what is left of its 7 days, or its limiting window
+// when it has no week (Cursor's pools). The complete breakdown and reset
+// controls are available without taking space away from the terminal.
+fn status_window(account: &Account) -> Option<&Win> {
     account
         .windows
         .iter()
-        .min_by(|a, b| a.left.total_cmp(&b.left))
+        .find(|w| matches!(w.name.as_str(), "7 days" | "1 week"))
+        .or_else(|| {
+            account
+                .windows
+                .iter()
+                .min_by(|a, b| a.left.total_cmp(&b.left))
+        })
 }
 
 fn fetch_usage() -> anyhow::Result<Usage> {
@@ -400,7 +407,7 @@ impl FennecWindow {
 
     pub(super) fn usage_status(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let rows = self.usage.as_ref().map(accounts).unwrap_or_default();
-        let capacity = ((f32::from(window.viewport_size().width) - 168.0) / 114.0)
+        let capacity = ((f32::from(window.viewport_size().width) - 116.0) / 114.0)
             .floor()
             .max(1.0) as usize;
         let hidden = rows.len().saturating_sub(capacity);
@@ -421,8 +428,7 @@ impl FennecWindow {
                     this.focus.focus(window, cx);
                     cx.notify();
                 }
-            }))
-            .child(t("usages"));
+            }));
         if rows.is_empty() {
             button = button.child(if self.load_failed.shown(FAILED) {
                 t("usage_unreadable")
@@ -439,7 +445,7 @@ impl FennecWindow {
                 .flex_none()
                 .child(logo(&a.provider));
             let mut tip = format!("{} {}", a.name, a.plan);
-            if let Some(w) = limiting(a) {
+            if let Some(w) = status_window(a) {
                 let color = if w.left < LOW { c("bug") } else { c("orange") };
                 group = group
                     .child(
@@ -482,7 +488,6 @@ impl FennecWindow {
             .bg(c("f_bg"))
             .text_size(px(11.0))
             .text_color(c("f_muted"))
-            .justify_end()
             .overflow_hidden()
             .child(button)
     }
@@ -499,7 +504,7 @@ impl FennecWindow {
         let panel = v_flex()
             .id("usage-details")
             .absolute()
-            .right(px(8.0))
+            .left(px(8.0))
             .bottom(px(HEIGHT + 6.0))
             .w(px(320.0_f32.min(f32::from(size.width) - 16.0)))
             .max_h(px((f32::from(size.height) - HEIGHT - 20.0).max(40.0)))
@@ -1140,14 +1145,14 @@ mod tests {
     }
 
     #[test]
-    fn status_bar_uses_the_lowest_relevant_remaining_percentage() {
+    fn status_bar_shows_what_is_left_of_the_7_days() {
         let mut aside = window("Other Models", 0.0, "");
         aside.aside = true;
         let usage = Usage {
             providers: vec![
                 ProviderUsage {
                     provider: "codex".into(),
-                    windows: vec![aside, window("5 hours", 88.0, ""), window("7 days", 7.5, "")],
+                    windows: vec![aside, window("5 hours", 3.0, ""), window("7 days", 7.5, "")],
                     ..Default::default()
                 },
                 ProviderUsage { provider: "claude".into(), error: "offline".into(), ..Default::default() },
@@ -1155,8 +1160,8 @@ mod tests {
             ..Default::default()
         };
         let rows = accounts(&usage);
-        assert_eq!(super::limiting(&rows[0]), Some(&win("7 days", 7.5, "")));
-        assert_eq!(super::limiting(&rows[1]), None);
+        assert_eq!(super::status_window(&rows[0]), Some(&win("7 days", 7.5, "")));
+        assert_eq!(super::status_window(&rows[1]), None);
     }
 
     #[test]
