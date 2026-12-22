@@ -7,7 +7,7 @@ import WebKit
 /// Activated only when `FENNEC_MENUBAR_BENCH` points to an output JSON path.
 /// Never steals focus, never creates a status item, and never touches the
 /// running daemon or user settings.
-final class MenubarBenchDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScriptMessageHandler {
+final class MenubarBenchDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate {
     private let outputPath: String
     private let sampleCount: Int
     private let sourceCommit: String
@@ -23,23 +23,12 @@ final class MenubarBenchDelegate: NSObject, NSApplicationDelegate, WKNavigationD
     private var openSamples: [Double] = []
     private var watchdog: Timer?
     private var acceptanceSteps: [[String: String]] = []
-    private var terminalCompanion: Companion?
 
     init(outputPath: String, sampleCount: Int, sourceCommit: String) {
         self.outputPath = outputPath
         self.sampleCount = max(1, sampleCount)
         self.sourceCommit = sourceCommit
         super.init()
-    }
-
-    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard ProcessInfo.processInfo.environment["FENNEC_TEST_MODE"] == "1",
-              let context = ProcessInfo.processInfo.environment["FENNEC_MENUBAR_NATIVE_CONTEXT"], !context.isEmpty,
-              let text = message.body as? String, let data = text.data(using: .utf8),
-              let value = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-              let type = value["type"] as? String, type.hasPrefix("terminal-") else { return }
-        if terminalCompanion == nil { terminalCompanion = Companion() }
-        terminalCompanion?.benchmarkTerminal(value, web: web, context: context)
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -58,7 +47,6 @@ final class MenubarBenchDelegate: NSObject, NSApplicationDelegate, WKNavigationD
 
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
-        configuration.userContentController.add(self, name: "fennec")
         web = PanelWebView(frame: NSRect(x: 0, y: 0, width: 440, height: 470), configuration: configuration)
         web.navigationDelegate = self
         let controller = NSViewController()
