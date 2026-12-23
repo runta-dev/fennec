@@ -56,6 +56,7 @@ type codexAppServerThread struct {
 	Ephemeral      bool                 `json:"ephemeral"`
 	Source         string               `json:"source"`
 	Originator     string               `json:"originator"`
+	ThreadSource   string               `json:"threadSource"`
 	ParentThreadID string               `json:"parentThreadId"`
 	AgentPath      string               `json:"agentPath,omitempty"`
 	AgentNickname  string               `json:"agentNickname,omitempty"`
@@ -84,6 +85,7 @@ type codexAppServerItem struct {
 }
 
 type codexAppServerCacheEntry struct {
+	base string
 	at   time.Time
 	rows []map[string]any
 }
@@ -362,8 +364,9 @@ func (c *codexRPCClient) call(ctx context.Context, method string, params any, ou
 }
 
 func (r *LocalRuntime) listCodexAppServerRows(ctx context.Context, herdrRows []map[string]any) []map[string]any {
+	base := codexTUIHome(r.Home)
 	codexAppServerCacheMu.Lock()
-	if cached, ok := codexAppServerCache[r.Home]; ok && time.Since(cached.at) < codexAppServerCacheTTL {
+	if cached, ok := codexAppServerCache[r.Home]; ok && cached.base == base && time.Since(cached.at) < codexAppServerCacheTTL {
 		rows := cloneSessionRows(cached.rows)
 		codexAppServerCacheMu.Unlock()
 		return rows
@@ -371,25 +374,34 @@ func (r *LocalRuntime) listCodexAppServerRows(ctx context.Context, herdrRows []m
 	codexAppServerCacheMu.Unlock()
 
 	liveHerdrCodexCwds := map[string]bool{}
+	seen := map[string]bool{}
+	tasks := r.codexTUITasks(ctx, base)
 	for _, row := range herdrRows {
 		if row["state"] != "live" {
 			continue
 		}
 		agent, _ := row["agent"].(string)
-		if labels, ok := row["labels"].(map[string]any); ok {
-			if la, _ := labels["fennec.agent"].(string); la != "" {
-				agent = la
+		labels, _ := row["labels"].(map[string]any)
+		if la, _ := labels["fennec.agent"].(string); la != "" {
+			agent = la
+		}
+		if agent != "codex" {
+			continue
+		}
+		id, _ := labels["fennec.session"].(string)
+		seen[id] = true
+		if len(tasks) > 0 {
+			if sid := r.resumedCodexSession(id); sid != "" {
+				seen[sid] = true
 			}
 		}
-		if agent == "codex" {
-			if cwd, _ := row["cwd"].(string); cwd != "" {
-				liveHerdrCodexCwds[filepath.Clean(cwd)] = true
-			}
+		if cwd, _ := row["cwd"].(string); cwd != "" {
+			liveHerdrCodexCwds[filepath.Clean(cwd)] = true
 		}
 	}
 
+	taskSocket := CodexAppServerSocket(base)
 	endpoints := r.discoverCodexAppServerEndpoints()
-	seen := map[string]bool{}
 	var rows []map[string]any
 	for _, ep := range endpoints {
 		threads, err := queryCodexAppServerThreads(ctx, ep.Socket)
@@ -397,18 +409,35 @@ func (r *LocalRuntime) listCodexAppServerRows(ctx context.Context, herdrRows []m
 			continue
 		}
 		for _, thread := range threads {
-			if thread.Ephemeral || thread.ParentThreadID != "" {
-				continue
-			}
 			sessionID, ok := codexThreadSessionID(thread.ID)
 			if !ok || seen[sessionID] {
 				continue
 			}
-			if thread.Source == "cli" && thread.Cwd != "" && liveHerdrCodexCwds[filepath.Clean(thread.Cwd)] {
+			task, delegated := tasks[sessionID]
+			if delegated && (ep.Socket != taskSocket || thread.Cwd != task.Cwd || thread.ID != task.ID) {
+				continue
+			}
+			if thread.Ephemeral || thread.ParentThreadID != "" || thread.ThreadSource == "tuiSideChat" || thread.ThreadSource == "tui_side_chat" {
+				if delegated {
+					seen[sessionID] = true
+				}
+				continue
+			}
+			// The local daemon reports TUI launches as vscode. A Fennec
+			// terminal already represents the primary thread, but never every
+			// create_thread result in the same directory.
+			live := thread.Cwd != "" && liveHerdrCodexCwds[filepath.Clean(thread.Cwd)]
+			tui := thread.Originator == "codex-tui" || (thread.Originator == "fennec" && ep.Socket == taskSocket)
+			if !delegated && ((thread.Source == "cli" && live) || (tui && (live || r.codexWorkspace(thread.Cwd)))) {
 				continue
 			}
 			seen[sessionID] = true
 			rows = append(rows, codexThreadToRow(ep.Socket, sessionID, thread))
+		}
+	}
+	for id, thread := range tasks {
+		if !seen[id] {
+			rows = append(rows, codexThreadToRow(taskSocket, id, thread))
 		}
 	}
 
@@ -424,7 +453,7 @@ func (r *LocalRuntime) listCodexAppServerRows(ctx context.Context, herdrRows []m
 	})
 
 	codexAppServerCacheMu.Lock()
-	codexAppServerCache[r.Home] = codexAppServerCacheEntry{at: time.Now(), rows: cloneSessionRows(rows)}
+	codexAppServerCache[r.Home] = codexAppServerCacheEntry{base: base, at: time.Now(), rows: cloneSessionRows(rows)}
 	codexAppServerCacheMu.Unlock()
 	return rows
 }
@@ -568,31 +597,38 @@ func (r *LocalRuntime) resolveCodexAppServer(ctx context.Context, address, sessi
 	if !ok {
 		return codexAppServerEndpoint{}, codexAppServerThread{}, "", fmt.Errorf("invalid terminal identity")
 	}
-	for _, ep := range r.discoverCodexAppServerEndpoints() {
-		if codexAppServerAddress(ep.Socket, sessionID) != address {
-			continue
+	var ep codexAppServerEndpoint
+	var client *codexRPCClient
+	for _, candidate := range r.discoverCodexAppServerEndpoints() {
+		if codexAppServerAddress(candidate.Socket, sessionID) == address {
+			ep = candidate
+			client, _ = dialCodexRPC(ctx, ep.Socket, 3*time.Second)
+			break
 		}
-		readCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		client, err := dialCodexRPC(readCtx, ep.Socket, 3*time.Second)
+	}
+	if client == nil {
+		var err error
+		ep, err = r.openCodexTUITask(ctx, address, sessionID, uuid)
 		if err != nil {
-			cancel()
-			continue
+			return codexAppServerEndpoint{}, codexAppServerThread{}, "", fmt.Errorf("could not open the Codex task server: %w", err)
 		}
+		if ep.Socket != "" {
+			client, _ = dialCodexRPC(ctx, ep.Socket, 3*time.Second)
+		}
+	}
+	if client != nil {
+		defer client.Close()
+		readCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
 		var resp struct {
 			Thread codexAppServerThread `json:"thread"`
 		}
-		err = client.call(readCtx, "thread/read", map[string]any{
+		err := client.call(readCtx, "thread/read", map[string]any{
 			"threadId":     uuid,
 			"includeTurns": includeTurns,
 		}, &resp)
-		client.Close()
-		cancel()
 		if err == nil && resp.Thread.ID == uuid {
 			return ep, resp.Thread, uuid, nil
-		}
-		return codexAppServerEndpoint{}, codexAppServerThread{}, "", SessionReferenceError{
-			Code:    "session_unavailable",
-			Message: "This cloud session is no longer available.",
 		}
 	}
 	return codexAppServerEndpoint{}, codexAppServerThread{}, "", SessionReferenceError{

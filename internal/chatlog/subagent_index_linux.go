@@ -4,17 +4,15 @@ package chatlog
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
-
-	_ "modernc.org/sqlite"
 )
 
 // Use the native parent edges. UNION also terminates on a damaged cycle.
@@ -54,18 +52,6 @@ SELECT e.child_thread_id, e.parent_thread_id, coalesce(nullif(trim(t.agent_path)
        t.agent_role, e.status, t.rollout_path
 FROM thread_spawn_edges e LEFT JOIN threads t ON t.id = e.child_thread_id
 WHERE e.parent_thread_id IN tree`
-
-func agentIndex(path string) (*sql.DB, error) {
-	info, err := os.Lstat(path)
-	if err != nil {
-		return nil, err
-	}
-	if !info.Mode().IsRegular() {
-		return nil, errors.New("invalid agent index")
-	}
-	u := url.URL{Scheme: "file", Path: path, RawQuery: "mode=ro&_pragma=busy_timeout(300)"}
-	return sql.Open("sqlite", u.String())
-}
 
 func indexedSubagents(ctx context.Context, path, root, query string, live []Subagent) (SubagentList, error) {
 	db, err := agentIndex(path)
@@ -139,10 +125,55 @@ FROM thread_spawn_edges WHERE parent_thread_id IN tree`, root)
 	return SubagentTree(root, append(all, live...)), nil
 }
 
+// A shared server owns all rollout descriptors. Look up the root in the
+// launching TUI's store only, never by scanning the server process.
+func codexTerminalRoot(ctx context.Context, procRoot, home, cwd string, pids []int) (CodexThread, string, bool) {
+	if !filepath.IsAbs(cwd) {
+		return CodexThread{}, "", false
+	}
+	for _, pid := range pids {
+		args, _ := os.ReadFile(filepath.Join(procRoot, strconv.Itoa(pid), "cmdline"))
+		exe, _, _ := bytes.Cut(args, []byte{0})
+		if filepath.Base(string(exe)) != "codex" {
+			continue
+		}
+		// Only consider the first Codex process. It may itself launch
+		// another TUI in a tool call.
+		if !bytes.Contains(args, []byte("\x00--remote\x00unix://\x00")) {
+			break
+		}
+		base := procEnv(procRoot, pid, "CODEX_HOME")
+		if base == "" {
+			base = filepath.Join(home, ".codex")
+		}
+		store := procEnv(procRoot, pid, "CODEX_SQLITE_HOME")
+		if store == "" {
+			store = base
+		}
+		thread, ok := codexRoot(ctx, store, cwd)
+		if !ok || !strings.HasPrefix(filepath.Clean(thread.Rollout), filepath.Join(base, "sessions")+"/") ||
+			!strings.HasSuffix(thread.Rollout, "-"+thread.ID+".jsonl") {
+			return CodexThread{}, "", true
+		}
+		meta, ok := codexAgentMeta(thread.Rollout)
+		if !ok || meta.ID != thread.ID || meta.Parent != "" {
+			return CodexThread{}, "", true
+		}
+		return thread, filepath.Join(store, "state_5.sqlite"), true
+	}
+	return CodexThread{}, "", false
+}
+
 // Codex keeps multiple rollouts open on one PID. An arbitrary first fd may
 // be a worker or its internal reviewer. Use session_meta to find the root,
 // then the spawn index to include even children that have already closed.
-func codexSubagents(ctx context.Context, home string, pids []int) (SubagentList, error) {
+func codexSubagents(ctx context.Context, home, cwd string, pids []int) (SubagentList, error) {
+	if thread, db, shared := codexTerminalRoot(ctx, localProcRoot, home, cwd, pids); shared {
+		if thread.ID == "" {
+			return SubagentList{}, nil
+		}
+		return indexedSubagents(ctx, db, thread.ID, codexChildren, nil)
+	}
 	for _, pid := range pids {
 		dir := filepath.Join(localProcRoot, strconv.Itoa(pid), "fd")
 		files, _ := os.ReadDir(dir)

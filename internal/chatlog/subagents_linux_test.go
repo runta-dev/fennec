@@ -91,6 +91,46 @@ INSERT INTO threads VALUES ('a','Auditor','explorer',null,null),('b',null,'worke
 	}
 }
 
+func TestSubagentsCodexSharedTUIKeepsPeerTasksSeparate(t *testing.T) {
+	home := subagentHome(t)
+	dir := filepath.Join(home, "custom")
+	store := filepath.Join(home, "sqlite")
+	root := agentFile(t, filepath.Join(dir, "sessions", "rollout-test-root.jsonl"), `{"type":"session_meta","payload":{"id":"root","source":"vscode"}}`)
+	writeFakeProc(t, localProcRoot, 100, 1, "codex", []string{"CODEX_HOME=" + dir, "CODEX_SQLITE_HOME=" + store}, "/work/a", nil)
+	agentFile(t, filepath.Join(localProcRoot, "100/cmdline"), "/bin/codex\x00--remote\x00unix://\x00")
+	db := agentDB(t, filepath.Join(store, "state_5.sqlite"), `
+CREATE TABLE threads(id TEXT PRIMARY KEY, cwd TEXT DEFAULT '/work/a', source TEXT DEFAULT 'vscode', thread_source TEXT DEFAULT 'user',
+  originator TEXT DEFAULT 'codex-tui', archived INTEGER DEFAULT 0, name TEXT, preview TEXT DEFAULT '', rollout_path TEXT DEFAULT '',
+  created_at INTEGER DEFAULT 1, updated_at INTEGER DEFAULT 2, agent_nickname TEXT, agent_role TEXT, agent_path TEXT);
+INSERT INTO threads(id) VALUES('root'),('peer');
+CREATE TABLE thread_spawn_edges(parent_thread_id TEXT, child_thread_id TEXT, status TEXT);
+INSERT INTO thread_spawn_edges VALUES ('root','a','open'),('peer','b','open');`)
+	if _, err := db.Exec("UPDATE threads SET rollout_path=? WHERE id='root'", root); err != nil {
+		t.Fatal(err)
+	}
+	history := agentDB(t, filepath.Join(store, "thread_history_1.sqlite"), `
+CREATE TABLE thread_items(thread_id TEXT, item_type TEXT, item_json TEXT, updated_at_ordinal INTEGER);
+INSERT INTO thread_items VALUES('root','mcpToolCall','{"server":"codex_tui","tool":"create_thread","status":"inProgress"}',1);`)
+	transcript := func() string { return resolveLocalTranscript(localProcRoot, home, "codex", "/work/a", []int{100}) }
+	if path := transcript(); path != "" {
+		t.Fatalf("guessed a root before creation completed: %q", path)
+	}
+	if _, err := history.Exec(`UPDATE thread_items SET updated_at_ordinal=2,
+item_json='{"server":"codex_tui","tool":"create_thread","status":"completed","result":{"content":[{"type":"text","text":"{\"threadId\":\"peer\"}"}]}}'`); err != nil {
+		t.Fatal(err)
+	}
+	if path := transcript(); path != root {
+		t.Fatalf("got transcript %q, want %q", path, root)
+	}
+	if rows := readAgents(t, home, "codex"); len(rows) != 1 || rows[0].ID != "a" {
+		t.Fatalf("unexpected root children: %+v", rows)
+	}
+	agentFile(t, root, `{"type":"session_meta","payload":{"id":"other","source":"vscode"}}`)
+	if path := transcript(); path != "" {
+		t.Fatalf("accepted mismatched rollout %q", path)
+	}
+}
+
 func TestSubagentsClaudeScopedToPIDAndConversation(t *testing.T) {
 	home := subagentHome(t)
 	cfg := filepath.Join(home, "custom-claude")

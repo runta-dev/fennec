@@ -48,7 +48,7 @@ func listLocalSubagents(ctx context.Context, home, agent, cwd string, pid int) (
 		}
 		return indexedSubagents(ctx, filepath.Join(agylog.Dir(home), "conversation_summaries.db"), root, agyChildren, nil)
 	case "codex":
-		return codexSubagents(ctx, home, procDescendants(localProcRoot, pid))
+		return codexSubagents(ctx, home, cwd, procDescendants(localProcRoot, pid))
 	case "claude":
 		path := claudeTranscript(localProcRoot, home, procDescendants(localProcRoot, pid))
 		if path == "" {

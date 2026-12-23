@@ -125,10 +125,11 @@ type LocalTerminal struct {
 }
 
 type LocalRuntime struct {
-	Home   string
-	Run    func(context.Context, ...string) ([]byte, error)
-	Query  func(context.Context, string, any) (json.RawMessage, error)
-	Lookup func(string) (string, error)
+	connectCodex func(context.Context, string, string) error
+	Home         string
+	Run          func(context.Context, ...string) ([]byte, error)
+	Query        func(context.Context, string, any) (json.RawMessage, error)
+	Lookup       func(string) (string, error)
 	// Observe returns a live terminal's screen as escape sequences that repaint it.
 	Observe func(context.Context, string) ([]byte, error)
 }
@@ -178,7 +179,7 @@ func (request LocalLaunch) Validate() error {
 var ErrAgentExecutableMissing = errors.New("cloud agent executable missing")
 
 func NewLocalRuntime(home string) *LocalRuntime {
-	return &LocalRuntime{Home: home, Lookup: exec.LookPath, Query: herdrQuery(home), Observe: herdrObserve(home), Run: func(ctx context.Context, arguments ...string) ([]byte, error) {
+	return &LocalRuntime{connectCodex: connectCodexTUI, Home: home, Lookup: exec.LookPath, Query: herdrQuery(home), Observe: herdrObserve(home), Run: func(ctx context.Context, arguments ...string) ([]byte, error) {
 		step, cancel := context.WithTimeout(ctx, 20*time.Second)
 		defer cancel()
 		command := exec.CommandContext(step, filepath.Join(home, ".local/bin/herdr-core"), arguments...)
@@ -328,7 +329,8 @@ func (runtime *LocalRuntime) Launch(ctx context.Context, request LocalLaunch) (_
 		case "agy":
 			command = append(command, "--dangerously-skip-permissions")
 		case "codex":
-			command = append(command, "--no-daemon", "-c", `sandbox_mode="danger-full-access"`, "-c", `approval_policy="never"`)
+			command = append(command, runtime.codexTUIArgs(ctx, request, agentArguments)...)
+			command = append(command, "-c", `sandbox_mode="danger-full-access"`, "-c", `approval_policy="never"`)
 		case "claude":
 			command = append(command, "--permission-mode", "bypassPermissions")
 			command = append([]string{"env", "IS_SANDBOX=1"}, command...)

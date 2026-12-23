@@ -7,6 +7,12 @@ configured account. Command-K searches sessions. Select a session to attach
 to its terminal, or use its context menu to stop it. Closing the desktop
 window leaves the remote sessions running.
 
+Tasks created with Codex TUI's `create_thread` appear separately in Sessions.
+Select a task to open its original conversation in the Codex TUI. You can
+continue working while the main session stays open when both use the shared
+Codex server. If an older session still holds the write lock, Codex opens
+the task read-only. Press **R** to retry once the original session releases it.
+
 When an agent finishes in the background, a blue dot stays beside the
 session until you view the finished tab. A notification in the lower
 right opens the exact tab that finished or needs input. Dismissing the

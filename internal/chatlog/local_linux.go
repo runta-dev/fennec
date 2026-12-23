@@ -195,6 +195,11 @@ func resolveLocalTranscript(procRoot, home, agent, terminalCwd string, pids []in
 	if path := claudeTranscript(procRoot, home, pids); path != "" {
 		return path
 	}
+	if agent == "codex" {
+		if root, _, shared := codexTerminalRoot(context.Background(), procRoot, home, terminalCwd, pids); shared {
+			return root.Rollout
+		}
+	}
 
 	// Priority 2: Codex rollout log held open in /proc/<pid>/fd.
 	for _, pid := range pids {

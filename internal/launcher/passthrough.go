@@ -8,6 +8,8 @@ import (
 	"strings"
 	"syscall"
 
+	"fennec/internal/agentcmd"
+
 	"golang.org/x/term"
 )
 
@@ -198,13 +200,7 @@ func nonInteractiveSubcommand(agent, sub string) bool {
 	}
 	switch agent {
 	case "codex":
-		switch sub {
-		case "app-server", "exec", "e", "exec-server", "mcp", "mcp-server", "proto",
-			"login", "logout", "completion", "review", "update", "doctor", "sandbox",
-			"debug", "apply", "a", "plugin", "remote-control", "queue", "archive",
-			"unarchive", "delete", "migrate-rollouts", "migrate-nfs-db", "cloud", "features":
-			return true
-		}
+		return agentcmd.CodexNonInteractiveCommand(sub)
 	case "claude":
 		switch sub {
 		case "mcp", "auth", "doctor", "gateway", "import", "install", "logs",
