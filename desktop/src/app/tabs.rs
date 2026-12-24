@@ -15,6 +15,9 @@ pub(super) struct Layout {
     pub revision: u64,
     #[serde(default)]
     pub groups: Vec<Group>,
+    /// The sidebar's rows as dragged into place, by group id (`rail_reorder`).
+    #[serde(default)]
+    pub order: Vec<String>,
     #[serde(skip)]
     pub members: HashMap<String, Session>,
     #[serde(skip)]
@@ -60,7 +63,7 @@ struct DragSlots {
     width: f32,
 }
 
-fn preview_keys(mut keys: Vec<String>, hover: &Option<(String, String)>) -> Vec<String> {
+pub(super) fn preview_keys(mut keys: Vec<String>, hover: &Option<(String, String)>) -> Vec<String> {
     if let Some((drag, before)) = hover {
         if (before.is_empty() || keys.contains(before)) && drag != before {
             keys.retain(|key| key != drag);
@@ -370,6 +373,10 @@ impl FennecWindow {
                                 }
                                 this.layout.revision = layout.revision;
                                 this.layout.groups = layout.groups;
+                                // A drop waiting to be sent already shows its order.
+                                if !this.reorder_pending() {
+                                    this.layout.order = layout.order;
+                                }
                                 this.layout.snapshot = snapshot;
                                 this.layout.error = None;
                                 // Rebuild metadata from the latest event stream, not the saved snapshot.

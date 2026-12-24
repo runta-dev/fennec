@@ -3,7 +3,9 @@ use crate::ui::Hairline as _;
 pub(crate) const RAIL_WIDTH: f32 = crate::app_preferences::RAIL_DEFAULT as f32;
 pub(crate) const TITLEBAR_HEIGHT: f32 = 46.0;
 pub(super) const ROW_INSET: f32 = 12.0;
-const OTHER_ROW_HEIGHT: f32 = 30.0;
+pub(super) const OTHER_ROW_HEIGHT: f32 = 30.0;
+/// The space between two rows of the session list.
+pub(super) const ROW_GAP: f32 = 2.0;
 pub(super) const OTHER_ICON: f32 = 16.0;
 pub(super) const ROW_GLYPH: f32 = 12.0;
 #[derive(Debug, PartialEq)]
@@ -154,7 +156,7 @@ impl FennecWindow {
         cx.notify();
     }
     pub(super) fn search_hits(&self, query: &str) -> Vec<&Session> {
-        sessions::visible_sessions(&self.sessions)
+        self.placed(sessions::visible_sessions(&self.sessions))
             .into_iter()
             .filter(|s| {
                 let key = s.address.strip_prefix("local:").unwrap_or(&s.address);
@@ -318,13 +320,15 @@ impl FennecWindow {
         let query = self.query(cx);
         let focused = self.search.read(cx).focus_handle(cx).is_focused(window);
         self.search_shown.set(focused || !query.is_empty());
-        let hits = self.search_hits(&query);
+        let hits = self.rail_rows(&query);
+        let dragged = self.rail_reorder.dragged();
         let picked = self.search_pick.min(hits.len().saturating_sub(1));
         let rows = hits
             .into_iter()
             .enumerate()
             .map(|(i, s)| {
                 let (title, row_icon) = self.other_row_face(s);
+                let title = SharedString::from(title);
                 let address = s.address.clone();
                 let selected = matches!(&route, Some(Route::Session(a)) if a == &address);
                 let key = s.address.strip_prefix("local:").unwrap_or(&s.address);
@@ -342,13 +346,29 @@ impl FennecWindow {
                 let row = session_row(
                     format!("rail-session-{}", s.address),
                     icon,
-                    title.into(),
+                    title.clone(),
                     s.state,
                     selected,
                     focused && !query.is_empty() && i == picked,
                 );
-                self.context_row(row, context_menu::Target::OtherSession(address.clone()), cx)
-                    .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                let offset = self.rail_reorder.offset(&address);
+                let row = self
+                    .context_row(row, context_menu::Target::OtherSession(address.clone()), cx)
+                    .debug_selector(|| format!("rail-session-{address}"))
+                    .relative()
+                    .top(px(offset))
+                    .when(dragged == Some(&address), |d| d.opacity(0.4))
+                    // A filtered list has no places to drag between.
+                    .when(query.is_empty(), |d| {
+                        d.on_drag(
+                            rail_reorder::SessionDrag {
+                                key: address.clone(),
+                                title: title.clone(),
+                            },
+                            |drag, _, _, cx| cx.new(|_| drag.clone()),
+                        )
+                    });
+                row.on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                         if !event.is_right_click() && !event.modifiers().control {
                             this.go(Route::Session(address.clone()), window, cx);
                         }
@@ -385,8 +405,11 @@ impl FennecWindow {
                     .flex_1()
                     .min_h_0()
                     .px(px(ROW_INSET))
-                    .gap(px(2.0))
+                    .gap(px(ROW_GAP))
                     .overflow_y_scroll()
+                    .track_scroll(&self.rail_reorder.scroll)
+                    .on_drag_move::<rail_reorder::SessionDrag>(cx.listener(Self::drag_session))
+                    .on_drop(cx.listener(Self::drop_session))
                     .children(rows),
             )
             .child(self.rail_footer(cx))

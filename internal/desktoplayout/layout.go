@@ -25,6 +25,10 @@ type Group struct {
 type State struct {
 	Revision uint64  `json:"revision"`
 	Groups   []Group `json:"groups"`
+	// Order is the sidebar's rows as the person dragged them, by group ID.
+	// A group that is not listed has not been placed and shows above the
+	// placed ones.
+	Order []string `json:"order"`
 }
 type Input struct {
 	Tabs      []Tab  `json:"tabs"`
@@ -32,7 +36,9 @@ type Input struct {
 	Tab       string `json:"tab"`
 	Target    string `json:"target"`
 	Before    string `json:"before"`
-	Revision  uint64 `json:"revision"`
+	// Order is the sidebar's rows after a "reorder", top to bottom, by tab key.
+	Order    []string `json:"order"`
+	Revision uint64   `json:"revision"`
 }
 type Store struct {
 	mu    sync.Mutex
@@ -51,7 +57,7 @@ func New(home string) *Store {
 
 // Project retains absent identities on disk, so a reconnect never dissolves groups.
 func project(saved State, tabs []Tab) State {
-	out := State{Revision: saved.Revision, Groups: []Group{}}
+	out := State{Revision: saved.Revision, Groups: []Group{}, Order: append([]string{}, saved.Order...)}
 	byID := map[string]Tab{}
 	claimed := map[string]bool{}
 	defaults := map[string]string{}
@@ -97,6 +103,42 @@ func project(saved State, tabs []Tab) State {
 	}
 	return out
 }
+
+// orderAbsentMax bounds the placed groups kept for sessions that are not
+// shown (offline, or ended): nothing tells the two apart.
+const orderAbsentMax = 512
+
+// reorder returns the saved sidebar order after the rows were dragged into
+// keys (each row's tab, top to bottom). A placed group that is not among the
+// rows keeps its place after the row it followed, so a session that is
+// offline returns where it was. A key that is gone is skipped.
+func reorder(view State, keys []string) []string {
+	rows := []string{}
+	shown := map[string]bool{}
+	for _, key := range keys {
+		at := slices.IndexFunc(view.Groups, func(g Group) bool { return slices.Contains(g.Tabs, key) })
+		if at < 0 || shown[view.Groups[at].ID] {
+			continue
+		}
+		shown[view.Groups[at].ID] = true
+		rows = append(rows, view.Groups[at].ID)
+	}
+	kept := map[string][]string{}
+	after, absent := "", 0
+	for _, id := range view.Order {
+		if shown[id] {
+			after = id
+		} else if absent < orderAbsentMax {
+			kept[after] = append(kept[after], id)
+			absent++
+		}
+	}
+	out := append([]string{}, kept[""]...)
+	for _, id := range rows {
+		out = append(append(out, id), kept[id]...)
+	}
+	return out
+}
 func (s *Store) Apply(in Input) (State, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -120,11 +162,20 @@ func (s *Store) Apply(in Input) (State, error) {
 		return view, errors.New("layout changed; refresh and try again")
 	}
 	from := slices.IndexFunc(view.Groups, func(g Group) bool { return slices.Contains(g.Tabs, in.Tab) })
-	if from < 0 {
+	if from < 0 && in.Operation != "reorder" {
 		return view, errors.New("tab is no longer available")
 	}
 	target := slices.IndexFunc(view.Groups, func(g Group) bool { return g.ID == in.Target })
 	switch in.Operation {
+	case "reorder":
+		if len(in.Order) > 4096 {
+			return view, errors.New("too many sessions")
+		}
+		order := reorder(view, in.Order)
+		if slices.Equal(order, view.Order) {
+			return view, nil
+		}
+		view.Order = order
 	case "activate":
 		view.Groups[from].Active = in.Tab
 	case "move", "detach":
@@ -163,7 +214,7 @@ func (s *Store) Apply(in Input) (State, error) {
 		return view, errors.New("unknown layout operation")
 	}
 	// Keep disconnected members in their existing group. Only the chosen tab moves.
-	next := State{Revision: s.state.Revision + 1, Groups: []Group{}}
+	next := State{Revision: s.state.Revision + 1, Groups: []Group{}, Order: view.Order}
 	for _, g := range view.Groups {
 		stored := Group{ID: g.ID, Active: keys[g.Active], Custom: g.Custom}
 		for _, key := range g.Tabs {

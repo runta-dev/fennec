@@ -12,6 +12,7 @@ mod native_motion;
 mod nav_history;
 mod notices;
 mod rail;
+mod rail_reorder;
 mod rail_resize;
 pub(crate) mod root;
 mod row_motion;
@@ -105,6 +106,8 @@ pub struct FennecWindow {
     history: nav_history::History,
     /// FEN-304: dragging the sidebar's right edge.
     pub(crate) rail_resize: rail_resize::State,
+    /// Dragging a sidebar row to a new place.
+    rail_reorder: rail_reorder::State,
     focus: FocusHandle,
     pending_focus: Option<String>,
     confirmed_session: Option<String>,
@@ -277,6 +280,7 @@ impl FennecWindow {
             notice: None,
             history: Default::default(),
             rail_resize: Default::default(),
+            rail_reorder: Default::default(),
             focus: cx.focus_handle(),
             pending_focus: None,
             confirmed_session: None,
@@ -1488,6 +1492,7 @@ impl Render for FennecWindow {
         window.set_rem_size(px(crate::settings::ui_font_size()));
         self.sync_input_styles(cx);
         self.step_tabs(window, cx);
+        self.step_rail(window, cx);
         self.sync_subagents(window, cx);
         let route = self.route.clone();
         self.note_place();
@@ -1606,6 +1611,7 @@ impl Render for FennecWindow {
                     this.cancel_rail_resize(window, cx);
                     cx.stop_active_drag(window);
                     this.layout.hover = None;
+                    this.rail_reorder.cancel();
                     cx.stop_propagation();
                     cx.notify();
                     return;

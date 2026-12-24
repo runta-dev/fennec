@@ -119,3 +119,47 @@ func TestOfflineGroupKeepsOrderAndActiveTab(t *testing.T) {
 		t.Fatal(out)
 	}
 }
+
+func TestReorderSavesSidebarOrderAndKeepsOfflineRowsInPlace(t *testing.T) {
+	home := t.TempDir()
+	s := New(home)
+	tabs := []Tab{{"a", "t1", "one"}, {"b", "cloud:t2", "two"}, {"c", "cloud:t3", "three"}, {"d", "cloud:t4", "four"}}
+	order := func(tabs []Tab, rev uint64, keys ...string) State {
+		t.Helper()
+		out, e := s.Apply(Input{Tabs: tabs, Revision: rev, Operation: "reorder", Tab: keys[0], Order: keys})
+		if e != nil {
+			t.Fatal(e)
+		}
+		return out
+	}
+	if out, e := s.Apply(Input{Tabs: tabs}); e != nil || out.Order == nil || len(out.Order) != 0 {
+		t.Fatal("an unplaced sidebar has an empty order, not null", out, e)
+	}
+	out := order(tabs, 0, "cloud:t3", "t1", "cloud:t2", "cloud:t4")
+	if !reflect.DeepEqual(out.Order, []string{"three", "one", "two", "four"}) || len(out.Groups) != 4 {
+		t.Fatal(out)
+	}
+	// The cloud computer is offline: only the Mac's row and a new one show.
+	// The offline rows keep their places around the row they followed.
+	local := []Tab{tabs[0], {"e", "t5", "five"}}
+	out = order(local, out.Revision, "t5", "t1", "gone")
+	if !reflect.DeepEqual(out.Order, []string{"three", "five", "one", "two", "four"}) {
+		t.Fatal(out)
+	}
+	restored, e := New(home).Apply(Input{Tabs: tabs})
+	if e != nil || !reflect.DeepEqual(restored.Order, out.Order) {
+		t.Fatal(restored, e)
+	}
+	// The same order again writes nothing, and a tab move keeps the order.
+	same := order(tabs, restored.Revision, "cloud:t3", "t1", "cloud:t2", "cloud:t4")
+	if same.Revision != restored.Revision {
+		t.Fatal("unchanged order was saved again", same)
+	}
+	moved := move(t, s, tabs, same.Revision, "move", "cloud:t4", "two", "")
+	if !reflect.DeepEqual(moved.Order, out.Order) {
+		t.Fatal(moved)
+	}
+	if _, e := s.Apply(Input{Tabs: tabs, Operation: "reorder", Order: []string{"t1"}, Revision: 0}); e == nil {
+		t.Fatal("stale reorder accepted")
+	}
+}
