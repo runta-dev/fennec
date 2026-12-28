@@ -703,6 +703,12 @@ impl FennecWindow {
             &view,
             window,
             move |this, _, ev: &TerminalEvent, window, cx| match ev {
+                TerminalEvent::Clipboard(text) => {
+                    let text = this
+                        .codex_clipboard_link(&addr, text)
+                        .unwrap_or_else(|| text.clone());
+                    cx.write_to_clipboard(ClipboardItem::new_string(text));
+                }
                 TerminalEvent::Link(click) => {
                     if let Some(target @ crate::links::Target::Url(_)) = &click.native {
                         crate::links::open(target);

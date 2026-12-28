@@ -70,6 +70,8 @@ enum LinkTarget {
 pub enum TerminalEvent {
     Peek(String),
     Link(links::Click),
+    /// A program's OSC 52 write, after terminal permission and size checks.
+    Clipboard(String),
     TitleChanged,
     SelectionChanged,
     /// History scroll position changed enough for mods that watch `panes().scroll`.
@@ -622,7 +624,7 @@ impl TerminalView {
                         g.vt.write(&bytes);
                         let [clipboard, primary] = g.vt.take_clipboard();
                         if let Some(text) = clipboard {
-                            cx.write_to_clipboard(ClipboardItem::new_string(text));
+                            cx.emit(TerminalEvent::Clipboard(text));
                         }
                         #[cfg(target_os = "linux")]
                         if let Some(text) = primary {

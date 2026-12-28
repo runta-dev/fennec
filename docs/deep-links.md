@@ -31,6 +31,11 @@ layout (runtime or local scope, session name and creation time). This keeps
 titles, paths and runtime identifiers out of the URL. Reordering or grouping
 tabs does not change the link.
 
+When a Codex terminal sends a standalone `codex://threads/<uuid>` clipboard
+write (OSC 52), Desktop copies the Fennec link for the emitting tab. The
+thread UUID stays out of the Fennec URL. Other programs, text containing a
+link and ordinary text selections keep their original clipboard contents.
+
 Only a signed-in or paired Mac with Desktop enabled handles this route. Match
 the complete URL exactly against the links for live, visible sessions in
 the current window. A link grants no access, cannot start a session or send

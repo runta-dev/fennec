@@ -21,6 +21,29 @@ pub(super) fn session_link(tab_id: &str) -> String {
 }
 
 impl FennecWindow {
+    // Codex's copy-link command writes a bare thread URL through OSC 52.
+    // Use the emitting pane's key, even when another tab has focus.
+    pub(super) fn codex_clipboard_link(&self, key: &str, text: &str) -> Option<String> {
+        let thread = text.strip_prefix("codex://threads/")?;
+        if thread.len() != 36
+            || !thread.bytes().enumerate().all(|(i, b)| match i {
+                8 | 13 | 18 | 23 => b == b'-',
+                _ => b.is_ascii_hexdigit(),
+            })
+        {
+            return None;
+        }
+        let session = self.layout.members.get(key)?;
+        let program = self.program(key.strip_prefix("local:").unwrap_or(key))["name"].as_str();
+        if session.internal
+            || (sessions::agent_icon(&session.agent) != Some("codex")
+                && program.and_then(sessions::agent_icon) != Some("codex"))
+        {
+            return None;
+        }
+        Some(session_link(self.layout.tab_ids.get(key)?))
+    }
+
     #[cfg(any(test, target_os = "macos"))]
     pub(super) fn open_session_link(
         &mut self,

@@ -135,15 +135,52 @@ fn stale_and_hidden_alerts_never_open_a_notice(cx: &mut TestAppContext) {
 // Same desktop.layout result as TestDesktopSessionLinks for the beta fixture.
 const BETA: &str =
     "fennec://session/open?id=3fcad76f2d9e80f2d5943acfbc7cd19ada59366c8cd8df65f37c3dae0a92e9a7";
+const THREAD: &str = "codex://threads/00000000-0000-4000-8000-000000000001";
+
+#[gpui::test]
+fn codex_terminal_copies_a_fennec_link_for_the_emitting_tab(cx: &mut TestAppContext) {
+    use crate::hc::Stream;
+    use base64::Engine;
+
+    let (app, cx) = window(cx);
+    let [shell, codex] = cx.update(|window, cx| {
+        app.update(cx, |app, cx| {
+            app.local = Some(crate::hc::offline());
+            ["cloud:t1", "cloud:t2"].map(|key| {
+                app.cloud_views.insert(key.into(), format!("view-{key}"));
+                app.terminal(key, window, cx).unwrap()
+            })
+        })
+    });
+    let mut copy = |view: &Entity<crate::terminal::TerminalView>, text: &str| {
+        let encoded = base64::engine::general_purpose::STANDARD.encode(text);
+        let bytes = format!("\x1b]52;c;{encoded}\x07").into_bytes();
+        view.update(cx, |view, cx| {
+            view.ingest(bytes.chunks(13).map(|b| Stream::Data(b.to_vec())), cx);
+        });
+        cx.run_until_parked();
+        cx.read_from_clipboard().unwrap().text().unwrap()
+    };
+    assert_eq!(copy(&codex, THREAD), BETA);
+    assert_eq!(copy(&shell, THREAD), THREAD);
+    for text in [
+        "normal text",
+        "codex://threads/invalid",
+        BETA,
+        &format!("see {THREAD}"),
+        &format!("{THREAD}?x=1"),
+    ] {
+        assert_eq!(copy(&codex, text), text);
+    }
+}
 
 #[gpui::test]
 fn clicking_copy_replaces_a_codex_thread_url_with_the_fennec_session_link(cx: &mut TestAppContext) {
     let (app, cx) = window(cx);
-    let thread = "codex://threads/00000000-0000-4000-8000-000000000001";
-    cx.write_to_clipboard(gpui::ClipboardItem::new_string(thread.into()));
+    cx.write_to_clipboard(gpui::ClipboardItem::new_string(THREAD.into()));
     app.update(cx, |app, _| {
         app.layout = serde_json::from_value(json!({
-            "revision": 1, "session_links": {"test:beta:0": thread}
+            "revision": 1, "session_links": {"test:beta:0": THREAD}
         }))
         .unwrap();
         app.layout_snapshot();
@@ -160,7 +197,7 @@ fn clicking_copy_replaces_a_codex_thread_url_with_the_fennec_session_link(cx: &m
     cx.update(|window, cx| {
         app.update(cx, |app, cx| {
             assert!(app.context_menu.is_none());
-            app.open_session_link(thread.into(), window, cx);
+            app.open_session_link(THREAD.into(), window, cx);
             assert!(app.route == Some(Route::Session("cloud:t1".into())));
             app.open_session_link(copied, window, cx);
             assert!(app.route == Some(Route::Session("cloud:t2".into())));
