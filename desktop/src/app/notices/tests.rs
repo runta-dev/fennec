@@ -137,12 +137,41 @@ const BETA: &str =
     "fennec://session/open?id=3fcad76f2d9e80f2d5943acfbc7cd19ada59366c8cd8df65f37c3dae0a92e9a7";
 
 #[gpui::test]
+fn clicking_copy_replaces_a_codex_thread_url_with_the_fennec_session_link(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    let thread = "codex://threads/00000000-0000-4000-8000-000000000001";
+    cx.write_to_clipboard(gpui::ClipboardItem::new_string(thread.into()));
+    app.update(cx, |app, _| {
+        app.layout = serde_json::from_value(json!({
+            "revision": 1, "session_links": {"test:beta:0": thread}
+        }))
+        .unwrap();
+        app.layout_snapshot();
+    });
+    cx.run_until_parked();
+    let row = cx.debug_bounds("rail-session-cloud:t2").unwrap().center();
+    cx.simulate_mouse_down(row, MouseButton::Right, Modifiers::default());
+    cx.simulate_mouse_up(row, MouseButton::Right, Modifiers::default());
+    let copy = cx.debug_bounds("context_copy_deep_link").unwrap().center();
+    cx.simulate_click(copy, Modifiers::default());
+    cx.run_until_parked();
+    let copied = cx.read_from_clipboard().unwrap().text().unwrap();
+    assert_eq!(copied, BETA);
+    cx.update(|window, cx| {
+        app.update(cx, |app, cx| {
+            assert!(app.context_menu.is_none());
+            app.open_session_link(thread.into(), window, cx);
+            assert!(app.route == Some(Route::Session("cloud:t1".into())));
+            app.open_session_link(copied, window, cx);
+            assert!(app.route == Some(Route::Session("cloud:t2".into())));
+        })
+    });
+}
+
+#[gpui::test]
 fn copy_deep_link_targets_the_clicked_row_without_switching(cx: &mut TestAppContext) {
     let (app, cx) = window(cx);
     app.update(cx, |app, _| {
-        app.layout
-            .session_links
-            .insert("test:beta:0".into(), BETA.into());
         app.tab.insert("cloud:t2".into(), "local:t2".into());
     });
     cx.run_until_parked();
@@ -165,10 +194,12 @@ fn copy_deep_link_targets_the_clicked_row_without_switching(cx: &mut TestAppCont
 }
 
 #[gpui::test]
-fn deep_link_waits_for_layout_and_rejects_reused_addresses(cx: &mut TestAppContext) {
+fn deep_link_waits_for_listing_and_rejects_reused_addresses(cx: &mut TestAppContext) {
     let (app, cx) = window(cx);
     cx.update(|window, cx| {
         app.update(cx, |app, cx| {
+            let listing = app.cloud_listing.clone();
+            app.set_cloud_listing(json!({"terminals":[]}), window, cx);
             app.open_session_link(BETA.into(), window, cx);
             assert!(app.pending_session_link.is_some());
             app.layout.groups.push(super::tabs::Group {
@@ -177,10 +208,7 @@ fn deep_link_waits_for_layout_and_rejects_reused_addresses(cx: &mut TestAppConte
                 active: "cloud:t1".into(),
                 custom: true,
             });
-            app.layout
-                .session_links
-                .insert("test:beta:0".into(), BETA.into());
-            app.terminals_changed(window, cx);
+            app.set_cloud_listing(listing, window, cx);
             assert_eq!(app.shown_tab("cloud:t1"), "cloud:t2");
             app.set_shown_tab("cloud:t1".into(), "cloud:t1".into(), cx);
             let mut listing = app.cloud_listing.clone();
@@ -203,12 +231,12 @@ fn deep_link_respects_manual_navigation_while_loading(cx: &mut TestAppContext) {
     let (app, cx) = window(cx);
     cx.update(|window, cx| {
         app.update(cx, |app, cx| {
+            let listing = app.cloud_listing.clone();
+            app.set_cloud_listing(json!({"terminals":[]}), window, cx);
             app.open_session_link(BETA.into(), window, cx);
+            assert!(app.pending_session_link.is_some());
             app.go(Route::AppSettings, window, cx);
-            app.layout
-                .session_links
-                .insert("test:beta:0".into(), BETA.into());
-            app.terminals_changed(window, cx);
+            app.set_cloud_listing(listing, window, cx);
             assert!(app.route == Some(Route::AppSettings));
             assert!(app.pending_session_link.is_none());
             app.open_session_link(format!("{BETA}&id=other"), window, cx);
@@ -223,13 +251,8 @@ fn stale_link_at_launch_does_not_pick_the_first_session(cx: &mut TestAppContext)
     cx.update(|window, cx| {
         app.update(cx, |app, cx| {
             app.route = None;
-            app.open_session_link(BETA.into(), window, cx);
+            app.open_session_link(super::session_link("test:beta:1"), window, cx);
             app.cloud_listing["loaded"] = json!(true);
-            for id in app.layout.tab_ids.values() {
-                app.layout
-                    .session_links
-                    .insert(id.clone(), "different".into());
-            }
             app.terminals_changed(window, cx);
             assert!(app.pending_session_link.is_none());
             assert!(app.route.is_none());

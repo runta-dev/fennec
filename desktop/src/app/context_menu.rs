@@ -118,11 +118,11 @@ impl FennecWindow {
             Target::NewSession(agents) => new_session_items(agents),
             Target::OtherSession(address) => {
                 let mut items = Vec::new();
-                if let Some(link) = self.session_link(&address) {
+                if let Some(id) = self.layout.tab_ids.get(&address) {
                     items.push(Item {
                         label: "context_copy_deep_link",
                         icon: "link",
-                        action: Action::CopyText(link.to_owned()),
+                        action: Action::CopyText(notices::session_link(id)),
                     });
                 }
                 items.push(Item {
@@ -431,6 +431,7 @@ impl FennecWindow {
                     .child(
                         h_flex()
                             .id(SharedString::from(format!("context-item-{index}")))
+                            .debug_selector(|| item.label.into())
                             .h(px(31.0))
                             .px(px(8.0))
                             .gap(px(9.0))

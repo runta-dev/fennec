@@ -1,6 +1,7 @@
 //! Session notices and deep links both target live tabs, even after a regroup.
 use super::*;
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 
 #[cfg(test)]
 mod tests;
@@ -13,12 +14,13 @@ pub(super) struct SessionNotice {
     _expiry: Task<()>,
 }
 
-impl FennecWindow {
-    pub(super) fn session_link(&self, key: &str) -> Option<&str> {
-        let id = self.layout.tab_ids.get(key)?;
-        self.layout.session_links.get(id).map(String::as_str)
-    }
+// Copy and open derive the Fennec URL from the live tab's stable identity.
+// This also works before desktop.layout replies.
+pub(super) fn session_link(tab_id: &str) -> String {
+    format!("fennec://session/open?id={:x}", Sha256::digest(tab_id))
+}
 
+impl FennecWindow {
     #[cfg(any(test, target_os = "macos"))]
     pub(super) fn open_session_link(
         &mut self,
@@ -26,8 +28,8 @@ impl FennecWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // On launch the local and cloud listings arrive independently, followed
-        // by the layout. A newer link or manual navigation cancels this one.
+        // On launch the local and cloud listings arrive independently.
+        // A newer link or manual navigation cancels this one.
         let expiry = cx.spawn(async move |this, cx| {
             cx.background_executor()
                 .timer(Duration::from_secs(10))
@@ -45,26 +47,21 @@ impl FennecWindow {
         let Some((link, _)) = &self.pending_session_link else {
             return;
         };
-        // Compare the entire URL against the daemon's live links. Never pass
+        // Compare the entire URL against the live sessions' links. Never pass
         // a URL parameter to go(), which can fall back to the first session.
-        let key = self
+        if let Some((key, _)) = self
             .layout
             .tab_ids
-            .keys()
-            .find(|key| self.session_link(key) == Some(link));
-        if let Some(key) = key {
+            .iter()
+            .find(|(_, id)| session_link(id) == *link)
+        {
             let address = key.strip_prefix("local:").unwrap_or(key).to_owned();
             self.select_session_tab(&address, window, cx);
+            // A live tab's group may still be loading. Retry on layout updates
+            // until the link resolves, expires or the user navigates away.
+            return;
         }
-        if self.pending_session_link.is_some()
-            && self.events.is_some()
-            && self.cloud_listing["loaded"] == true
-            && self
-                .layout
-                .tab_ids
-                .values()
-                .all(|id| self.layout.session_links.contains_key(id))
-        {
+        if self.events.is_some() && self.cloud_listing["loaded"] == true {
             self.pending_session_link = None;
             self.inform(t("session_unavailable"), cx);
         }

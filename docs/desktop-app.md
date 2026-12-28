@@ -4,7 +4,8 @@ The [native desktop window](../desktop/README.md) opens Sessions immediately.
 Local terminals and cloud agents appear in the sidebar. Use the plus button
 or Command-N to open a local terminal, a cloud shell or an agent with a
 configured account. Command-K searches sessions. Select a session to attach
-to its terminal. Right-click a session to **Copy deep link** or stop it.
+to its terminal. Right-click a session and choose **Copy Fennec deep link**
+to copy a `fennec://session/open?id=<id>` link, including for Codex sessions.
 Opening the link on a Mac with access to the session selects it in Desktop.
 Local terminal links only work on the original Mac. Closing the desktop
 window leaves the remote sessions running.

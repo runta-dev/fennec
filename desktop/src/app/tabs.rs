@@ -23,8 +23,6 @@ pub(super) struct Layout {
     /// The latest live terminal keys and their stable layout identities.
     #[serde(skip)]
     pub tab_ids: HashMap<String, String>,
-    #[serde(default)]
-    pub session_links: HashMap<String, String>,
     #[serde(skip)]
     pub snapshot: Value,
     #[serde(skip)]
@@ -382,7 +380,6 @@ impl FennecWindow {
                                 }
                                 this.layout.revision = layout.revision;
                                 this.layout.groups = layout.groups;
-                                this.layout.session_links = layout.session_links;
                                 // A drop waiting to be sent already shows its order.
                                 if !this.reorder_pending() {
                                     this.layout.order = layout.order;
