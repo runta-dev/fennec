@@ -116,11 +116,22 @@ impl FennecWindow {
                 action: Action::CopyText(text),
             }],
             Target::NewSession(agents) => new_session_items(agents),
-            Target::OtherSession(address) => vec![Item {
-                label: "context_close_session",
-                icon: "close",
-                action: Action::CloseSession(address),
-            }],
+            Target::OtherSession(address) => {
+                let mut items = Vec::new();
+                if let Some(link) = self.session_link(&address) {
+                    items.push(Item {
+                        label: "context_copy_deep_link",
+                        icon: "link",
+                        action: Action::CopyText(link.to_owned()),
+                    });
+                }
+                items.push(Item {
+                    label: "context_close_session",
+                    icon: "close",
+                    action: Action::CloseSession(address),
+                });
+                items
+            }
             Target::Terminal { session, tab } => {
                 let mut items = vec![Item {
                     label: "context_open_terminal",

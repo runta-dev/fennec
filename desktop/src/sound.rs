@@ -1,4 +1,4 @@
-//! Session chimes and the sound preview in Settings.
+//! Session chimes, sound preview, and the private pipe shared with Fennec.app.
 
 use std::path::{Path, PathBuf};
 
@@ -40,19 +40,59 @@ fn muted_in_home(home: &Path) -> bool {
         .is_some_and(|p| p["enabled"] == false)
 }
 
-/// Fennec.app submits the bundled sound through Notification Center so
-/// Focus applies. Only the sound name travels over the private pipe.
+// The menu bar app also sends session links over this pipe. Only one reader
+// may own stdin, including while the audio thread waits for a sound result.
+#[cfg(all(target_os = "macos", not(test)))]
+static SOUND_REPLIES: std::sync::OnceLock<async_channel::Receiver<bool>> = std::sync::OnceLock::new();
+
+#[cfg(all(target_os = "macos", not(test)))]
+pub(crate) fn connect_parent() -> Option<async_channel::Receiver<String>> {
+    let pid = std::env::var("FENNEC_DESKTOP_SOUND_BRIDGE")
+        .ok()?
+        .parse::<libc::pid_t>()
+        .ok()?;
+    if pid != unsafe { libc::getppid() } {
+        return None;
+    }
+    let (sound, replies) = async_channel::unbounded();
+    let (links, incoming) = async_channel::unbounded();
+    SOUND_REPLIES.set(replies).ok()?;
+    std::thread::spawn(move || read_parent(std::io::stdin().lock(), sound, links));
+    Some(incoming)
+}
+
 #[cfg(any(test, target_os = "macos"))]
-fn request_chime(mut input: impl std::io::BufRead, mut output: impl std::io::Write) -> bool {
+fn read_parent(
+    input: impl std::io::BufRead,
+    sound: async_channel::Sender<bool>,
+    links: async_channel::Sender<String>,
+) {
+    for line in input.lines().map_while(Result::ok) {
+        let Ok(message) = serde_json::from_str::<serde_json::Value>(&line) else {
+            continue;
+        };
+        match message["command"].as_str() {
+            Some("notification-sound-result") => {
+                let _ = sound.try_send(message["delivered"] == true);
+            }
+            Some("open-session") => {
+                if let Some(link) = message["link"].as_str() {
+                    let _ = links.try_send(link.to_owned());
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Fennec.app submits the bundled sound through Notification Center so Focus applies.
+#[cfg(any(test, target_os = "macos"))]
+fn request_chime(replies: &async_channel::Receiver<bool>, mut output: impl std::io::Write) -> bool {
     let message = b"{\"event\":\"notification-sound\",\"sound\":\"fennec-task-done.wav\"}\n";
     if output.write_all(message).and_then(|_| output.flush()).is_err() {
         return false;
     }
-    let mut reply = String::new();
-    input.read_line(&mut reply).is_ok()
-        && serde_json::from_str::<serde_json::Value>(&reply).is_ok_and(|reply| {
-            reply["command"] == "notification-sound-result" && reply["delivered"] == true
-        })
+    replies.recv_blocking().unwrap_or(false)
 }
 
 #[cfg(test)]
@@ -100,11 +140,9 @@ mod macos {
     }
 
     fn parent_chime() -> bool {
-        std::env::var("FENNEC_DESKTOP_SOUND_BRIDGE")
-            .ok()
-            .and_then(|s| s.parse::<libc::pid_t>().ok())
-            .is_some_and(|pid| pid == unsafe { libc::getppid() })
-            && request_chime(std::io::stdin().lock(), std::io::stdout())
+        SOUND_REPLIES
+            .get()
+            .is_some_and(|replies| request_chime(replies, std::io::stdout()))
     }
 
     // Only the audio thread waits for the host's reply. Keep at most one
@@ -202,7 +240,12 @@ mod tests {
             ("", false),
         ] {
             let mut sent = Vec::new();
-            assert_eq!(request_chime(reply.as_bytes(), &mut sent), delivered);
+            let (sound, replies) = async_channel::unbounded();
+            let (links, incoming) = async_channel::unbounded();
+            let input = format!("{{\"command\":\"open-session\",\"link\":\"example\"}}\n{reply}");
+            read_parent(input.as_bytes(), sound, links);
+            assert_eq!(request_chime(&replies, &mut sent), delivered);
+            assert_eq!(incoming.try_recv().as_deref(), Ok("example"));
             assert_eq!(sent.last(), Some(&b'\n'));
             assert_eq!(
                 serde_json::from_slice::<serde_json::Value>(&sent).unwrap(),

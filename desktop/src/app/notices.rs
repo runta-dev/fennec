@@ -1,4 +1,4 @@
-//! Short-lived alerts for the same terminals that drive sidebar attention.
+//! Session notices and deep links both target live tabs, even after a regroup.
 use super::*;
 use serde_json::Value;
 
@@ -14,6 +14,62 @@ pub(super) struct SessionNotice {
 }
 
 impl FennecWindow {
+    pub(super) fn session_link(&self, key: &str) -> Option<&str> {
+        let id = self.layout.tab_ids.get(key)?;
+        self.layout.session_links.get(id).map(String::as_str)
+    }
+
+    #[cfg(any(test, target_os = "macos"))]
+    pub(super) fn open_session_link(
+        &mut self,
+        link: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // On launch the local and cloud listings arrive independently, followed
+        // by the layout. A newer link or manual navigation cancels this one.
+        let expiry = cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_secs(10))
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.pending_session_link = None;
+                this.inform(t("session_unavailable"), cx);
+            });
+        });
+        self.pending_session_link = Some((link, expiry));
+        self.resolve_session_link(window, cx);
+    }
+
+    pub(super) fn resolve_session_link(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((link, _)) = &self.pending_session_link else {
+            return;
+        };
+        // Compare the entire URL against the daemon's live links. Never pass
+        // a URL parameter to go(), which can fall back to the first session.
+        let key = self
+            .layout
+            .tab_ids
+            .keys()
+            .find(|key| self.session_link(key) == Some(link));
+        if let Some(key) = key {
+            let address = key.strip_prefix("local:").unwrap_or(key).to_owned();
+            self.select_session_tab(&address, window, cx);
+        }
+        if self.pending_session_link.is_some()
+            && self.events.is_some()
+            && self.cloud_listing["loaded"] == true
+            && self
+                .layout
+                .tab_ids
+                .values()
+                .all(|id| self.layout.session_links.contains_key(id))
+        {
+            self.pending_session_link = None;
+            self.inform(t("session_unavailable"), cx);
+        }
+    }
+
     // Activity uses bare local addresses. A tab can move to another group
     // while its notice is visible, so resolve its current row again on click.
     fn notice_target(&self, address: &str) -> Option<(&Session, String)> {
@@ -99,12 +155,20 @@ impl FennecWindow {
         cx.notify();
     }
 
-    fn open_session_notice(&mut self, address: &str, window: &mut Window, cx: &mut Context<Self>) {
+    fn select_session_tab(&mut self, address: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.dismiss_session_notice(address, cx);
         let Some((root, tab)) = self.notice_target(address) else {
             return;
         };
         let root = root.address.clone();
+        if self.pending_session_link.is_some() {
+            if !self.query(cx).is_empty() {
+                self.search.update(cx, |s, cx| s.set_value("", window, cx));
+            }
+            if let Some(index) = self.rail_rows("").iter().position(|s| s.address == root) {
+                self.rail_reorder.scroll.scroll_to_item(index);
+            }
+        }
         self.go(Route::Session(root.clone()), window, cx);
         if self.shown_tab(&root) != tab {
             self.set_shown_tab(root, tab, cx);
@@ -139,7 +203,7 @@ impl FennecWindow {
                     .cursor_pointer()
                     .on_click(cx.listener(move |this, _, window, cx| {
                         cx.stop_propagation();
-                        this.open_session_notice(&address, window, cx);
+                        this.select_session_tab(&address, window, cx);
                     }))
                     .child(self.program_icon(&dismiss, "", 14.0))
                     .child(div().min_w_0().truncate().child(notice.title.clone()))

@@ -53,6 +53,7 @@ pub struct FennecWindow {
     activity_input: serde_json::Value,
     activity: serde_json::Value,
     session_notices: Vec<notices::SessionNotice>,
+    pending_session_link: Option<(String, Task<()>)>,
     /// The last program each terminal was seen running. An activity result
     /// replaces `activity` whole, and one that briefly lacks a terminal would
     /// flash its icon back to the plain terminal glyph (FEN-161).
@@ -247,6 +248,7 @@ impl FennecWindow {
             activity_input: serde_json::Value::Null,
             activity: serde_json::Value::Null,
             session_notices: Vec::new(),
+            pending_session_link: None,
             programs_seen: HashMap::new(),
             cloud_listing: serde_json::Value::Null,
             _observe_activation: None,
@@ -304,6 +306,22 @@ impl FennecWindow {
             _tasks: Vec::new(),
         };
         if connect && !crate::preview::active() {
+            #[cfg(all(target_os = "macos", not(test)))]
+            if let Some(links) = crate::sound::connect_parent() {
+                this._tasks.push(cx.spawn_in(window, async move |this, cx| {
+                    while let Ok(link) = links.recv().await {
+                        if this
+                            .update_in(cx, |this, window, cx| {
+                                window.activate_window();
+                                this.open_session_link(link, window, cx);
+                            })
+                            .is_err()
+                        {
+                            break;
+                        }
+                    }
+                }));
+            }
             this.apply_desktop_preferences(window, cx);
             this.follow_desktop_preferences(window, cx);
             this.start_activity(window, cx);
@@ -584,7 +602,9 @@ impl FennecWindow {
             self.pending_focus = Some(s.address.clone());
             self.route = Some(Route::Session(s.address.clone()));
         }
-        if self.route.is_none() && self.starting.is_none() {
+        if self.pending_session_link.is_some() {
+            self.resolve_session_link(window, cx);
+        } else if self.route.is_none() && self.starting.is_none() {
             self.route = self.home_route();
             if let Some(Route::Session(id)) = &self.route {
                 self.pending_focus = Some(self.shown_tab(id));
@@ -597,6 +617,7 @@ impl FennecWindow {
     }
 
     pub(crate) fn go(&mut self, mut route: Route, _window: &mut Window, cx: &mut Context<Self>) {
+        self.pending_session_link = None;
         self.usage_open = false;
         self.close_others = None;
         self.prefix = false;

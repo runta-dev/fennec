@@ -20,6 +20,11 @@ pub(super) struct Layout {
     pub order: Vec<String>,
     #[serde(skip)]
     pub members: HashMap<String, Session>,
+    /// The latest live terminal keys and their stable layout identities.
+    #[serde(skip)]
+    pub tab_ids: HashMap<String, String>,
+    #[serde(default)]
+    pub session_links: HashMap<String, String>,
     #[serde(skip)]
     pub snapshot: Value,
     #[serde(skip)]
@@ -199,6 +204,10 @@ impl FennecWindow {
         }
         self.subagents.retain_parents(&members, runtime);
         self.layout.members = members;
+        self.layout.tab_ids = descriptors
+            .iter()
+            .map(|(tab, _)| (tab.key.clone(), tab.id.clone()))
+            .collect();
         json!(descriptors.into_iter().map(|(d, _)| d).collect::<Vec<_>>())
     }
     pub(super) fn apply_layout(&mut self) {
@@ -373,6 +382,7 @@ impl FennecWindow {
                                 }
                                 this.layout.revision = layout.revision;
                                 this.layout.groups = layout.groups;
+                                this.layout.session_links = layout.session_links;
                                 // A drop waiting to be sent already shows its order.
                                 if !this.reorder_pending() {
                                     this.layout.order = layout.order;

@@ -3,15 +3,15 @@ import UserNotifications
 
 // The desktop window (docs/desktop-app.md) is its own native program,
 // Contents/MacOS/fennec-desktop (desktop/: GPUI with herdr-app's terminal core).
-// It reads sessions from the daemon itself; this class only starts
-// it, brings it to the front, and stops it when Fennec quits.
+// It reads sessions from the daemon itself. The menu bar app manages its
+// lifetime and forwards session links over the private notification pipe.
 final class DesktopWindow: NSObject {
     private let control: ControlClient
     private let fen: () -> URL
     var openPanel: () -> Void = {}
     var refreshSessions: () -> Void = {}
     private var process: Process?
-    private var soundBridge: DesktopSoundBridge?
+    private var bridge: DesktopBridge?
 
     init(control: ControlClient, fen: @escaping () -> URL) {
         self.control = control
@@ -49,36 +49,48 @@ final class DesktopWindow: NSObject {
         environment["FENNEC_LOCAL_HC"] = contents.appendingPathComponent("Resources/fennec-hc-local").path
         environment["FENNEC_LANGUAGE"] = Locale.preferredLanguages.first ?? "en-US"
         environment["FENNEC_DESKTOP_SOUND_BRIDGE"] = String(ProcessInfo.processInfo.processIdentifier)
-        let soundBridge = DesktopSoundBridge()
-        process.standardInput = soundBridge.input
-        process.standardOutput = soundBridge.output
+        let bridge = DesktopBridge()
+        process.standardInput = bridge.input
+        process.standardOutput = bridge.output
         process.environment = environment
         process.terminationHandler = { [weak self] ended in
             DispatchQueue.main.async {
-                soundBridge.close()
+                bridge.close()
                 if self?.process === ended {
                     self?.process = nil
-                    self?.soundBridge = nil
+                    self?.bridge = nil
                 }
             }
         }
         do {
             try process.run()
-            soundBridge.started()
+            bridge.started()
             self.process = process
-            self.soundBridge = soundBridge
+            self.bridge = bridge
             refreshSessions()
         } catch {
-            soundBridge.close()
+            bridge.close()
             NSLog("Fennec: cannot open the desktop window: \(error.localizedDescription)")
         }
+    }
+
+    // Filter OS URL events before activating Desktop. The window still has to
+    // match the complete URL against a live session in the current account.
+    static func sessionLink(_ url: URL) -> String? {
+        let link = url.absoluteString
+        guard link.range(of: #"^fennec://session/open\?id=[0-9a-f]{64}\z"#, options: .regularExpression) != nil else { return nil }
+        return link
+    }
+
+    func openSessionLink(_ link: String) {
+        bridge?.send(["command": "open-session", "link": link])
     }
 
     // Stops the window's process (Settings › Fennec Desktop turned off).
     func close() {
         if let process, process.isRunning { process.terminate() }
-        soundBridge?.close()
-        soundBridge = nil
+        bridge?.close()
+        bridge = nil
         process = nil
     }
 
@@ -142,7 +154,7 @@ enum FennecNotificationSound {
     }
 }
 
-private final class DesktopSoundBridge: NSObject, UNUserNotificationCenterDelegate {
+private final class DesktopBridge: NSObject, UNUserNotificationCenterDelegate {
     let input = Pipe()
     let output = Pipe()
     private var buffer = Data()
@@ -187,10 +199,14 @@ private final class DesktopSoundBridge: NSObject, UNUserNotificationCenterDelega
     private var enabled: Bool { FennecNotificationSound.enabled }
 
     private func reply(_ delivered: Bool) {
-        guard !closed else { return }
-        let line = "{\"command\":\"notification-sound-result\",\"delivered\":\(delivered)}\n"
+        send(["command": "notification-sound-result", "delivered": delivered])
+    }
+
+    func send(_ command: [String: Any]) {
+        guard !closed, var data = try? JSONSerialization.data(withJSONObject: command) else { return }
+        data.append(10)
         do {
-            try input.fileHandleForWriting.write(contentsOf: Data(line.utf8))
+            try input.fileHandleForWriting.write(contentsOf: data)
         } catch {
             close()
         }

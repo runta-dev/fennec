@@ -131,6 +131,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     // (FENNEC_BUILD_DESKTOP=1, every release) and Settings › Fennec Desktop is on.
     // It is off by default (FEN-320); off, nothing starts it and no menu offers it.
     private var fennecDesktopLaunchPending = true
+    private var pendingSessionLink: String?
     private var fennecDesktopEnabled = false
     private var fennecDesktopAvailable: Bool {
         FileManager.default.isExecutableFile(atPath: Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/fennec-desktop").path)
@@ -361,6 +362,12 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
 
     func application(_ application: NSApplication, open urls: [URL]) {
         for url in urls {
+            // On cold launch the URL can precede both preferences and sign-in restoration.
+            if let link = DesktopWindow.sessionLink(url) {
+                pendingSessionLink = link
+                openPendingSessionLink()
+                continue
+            }
             guard url.scheme == "fennec", url.host == "billing", url.user == nil,
                   ["/checkout/success", "/checkout/cancel"].contains(url.path),
                   let requestID = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "request_id" })?.value,
@@ -376,6 +383,14 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
                 resumePlanPolling()
             }
         }
+    }
+
+    private func openPendingSessionLink() {
+        guard let link = pendingSessionLink, !fennecDesktopLaunchPending, authorizationRendered else { return }
+        pendingSessionLink = nil
+        guard fennecDesktopOn, authorized else { return }
+        openDesktop()
+        desktop.openSessionLink(link)
     }
 
     @objc private func toggle() {
@@ -1115,6 +1130,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             loadProfile()
             if epochChanged && visibleRefreshTab == "account" { loadBilling() }
         }
+        openPendingSessionLink()
         if !authorized {
             let pending = account["status"] as? String == "authorizing"
             if pending { pendingInteractiveLogin = true }

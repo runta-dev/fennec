@@ -1,5 +1,5 @@
 use super::{EventLines, FennecWindow, Route};
-use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext};
+use gpui::{Entity, Modifiers, MouseButton, TestAppContext, VisualTestContext};
 use serde_json::json;
 use std::time::Duration;
 
@@ -128,6 +128,112 @@ fn stale_and_hidden_alerts_never_open_a_notice(cx: &mut TestAppContext) {
             ]);
             assert!(!app.update_session_notices(&alerts, "cloud:t2", cx));
             assert!(app.session_notices.is_empty());
+        })
+    });
+}
+
+// Same desktop.layout result as TestDesktopSessionLinks for the beta fixture.
+const BETA: &str =
+    "fennec://session/open?id=3fcad76f2d9e80f2d5943acfbc7cd19ada59366c8cd8df65f37c3dae0a92e9a7";
+
+#[gpui::test]
+fn copy_deep_link_targets_the_clicked_row_without_switching(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    app.update(cx, |app, _| {
+        app.layout
+            .session_links
+            .insert("test:beta:0".into(), BETA.into());
+        app.tab.insert("cloud:t2".into(), "local:t2".into());
+    });
+    cx.run_until_parked();
+    let row = cx.debug_bounds("rail-session-cloud:t2").unwrap().center();
+    cx.simulate_mouse_down(row, MouseButton::Right, Modifiers::default());
+    cx.simulate_mouse_up(row, MouseButton::Right, Modifiers::default());
+    cx.simulate_keystrokes("enter");
+    let copied = cx.read_from_clipboard().unwrap().text().unwrap();
+    assert_eq!(copied, BETA);
+    cx.update(|window, cx| {
+        app.update(cx, |app, cx| {
+            assert!(app.context_menu.is_none());
+            assert!(app.route == Some(Route::Session("cloud:t1".into())));
+            app.open_session_link(copied, window, cx);
+            assert!(app.route == Some(Route::Session("cloud:t2".into())));
+            assert_eq!(app.shown_tab("cloud:t2"), "cloud:t2");
+            assert!(app.pending_session_link.is_none());
+        })
+    });
+}
+
+#[gpui::test]
+fn deep_link_waits_for_layout_and_rejects_reused_addresses(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    cx.update(|window, cx| {
+        app.update(cx, |app, cx| {
+            app.open_session_link(BETA.into(), window, cx);
+            assert!(app.pending_session_link.is_some());
+            app.layout.groups.push(super::tabs::Group {
+                id: "merged".into(),
+                tabs: vec!["cloud:t1".into(), "cloud:t2".into()],
+                active: "cloud:t1".into(),
+                custom: true,
+            });
+            app.layout
+                .session_links
+                .insert("test:beta:0".into(), BETA.into());
+            app.terminals_changed(window, cx);
+            assert_eq!(app.shown_tab("cloud:t1"), "cloud:t2");
+            app.set_shown_tab("cloud:t1".into(), "cloud:t1".into(), cx);
+            let mut listing = app.cloud_listing.clone();
+            listing["runtime_id"] = json!("other");
+            app.set_cloud_listing(listing, window, cx);
+            app.open_session_link(BETA.into(), window, cx);
+            assert_eq!(app.shown_tab("cloud:t1"), "cloud:t1");
+        })
+    });
+    cx.executor().advance_clock(Duration::from_secs(11));
+    cx.run_until_parked();
+    app.read_with(cx, |app, _| {
+        assert!(app.pending_session_link.is_none());
+        assert!(app.route == Some(Route::Session("cloud:t1".into())));
+    });
+}
+
+#[gpui::test]
+fn deep_link_respects_manual_navigation_while_loading(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    cx.update(|window, cx| {
+        app.update(cx, |app, cx| {
+            app.open_session_link(BETA.into(), window, cx);
+            app.go(Route::AppSettings, window, cx);
+            app.layout
+                .session_links
+                .insert("test:beta:0".into(), BETA.into());
+            app.terminals_changed(window, cx);
+            assert!(app.route == Some(Route::AppSettings));
+            assert!(app.pending_session_link.is_none());
+            app.open_session_link(format!("{BETA}&id=other"), window, cx);
+            assert!(app.route == Some(Route::AppSettings));
+        })
+    });
+}
+
+#[gpui::test]
+fn stale_link_at_launch_does_not_pick_the_first_session(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    cx.update(|window, cx| {
+        app.update(cx, |app, cx| {
+            app.route = None;
+            app.open_session_link(BETA.into(), window, cx);
+            app.cloud_listing["loaded"] = json!(true);
+            for id in app.layout.tab_ids.values() {
+                app.layout
+                    .session_links
+                    .insert(id.clone(), "different".into());
+            }
+            app.terminals_changed(window, cx);
+            assert!(app.pending_session_link.is_none());
+            assert!(app.route.is_none());
+            assert_eq!(app.notice, Some(super::t("session_unavailable")));
         })
     });
 }

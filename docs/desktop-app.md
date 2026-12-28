@@ -4,7 +4,9 @@ The [native desktop window](../desktop/README.md) opens Sessions immediately.
 Local terminals and cloud agents appear in the sidebar. Use the plus button
 or Command-N to open a local terminal, a cloud shell or an agent with a
 configured account. Command-K searches sessions. Select a session to attach
-to its terminal, or use its context menu to stop it. Closing the desktop
+to its terminal. Right-click a session to **Copy deep link** or stop it.
+Opening the link on a Mac with access to the session selects it in Desktop.
+Local terminal links only work on the original Mac. Closing the desktop
 window leaves the remote sessions running.
 
 Tasks created with Codex TUI's `create_thread` appear separately in Sessions.

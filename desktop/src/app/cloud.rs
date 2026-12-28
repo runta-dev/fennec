@@ -4,6 +4,7 @@ use serde_json::{Value, json};
 
 impl FennecWindow {
     pub(super) fn set_shown_tab(&mut self, session: String, tab: String, cx: &mut Context<Self>) {
+        self.pending_session_link = None;
         self.close_others = None;
         self.prefix = false;
         self.layout.intent += 1;

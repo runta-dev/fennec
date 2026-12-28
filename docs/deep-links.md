@@ -16,11 +16,25 @@ Do not create provider-specific callback routes.
 | `fennec://pair#code=<device-code>&api=<encoded-api-origin>` | Existing QR pairing handoff | Implemented; preserve compatibility |
 | `fennec://auth/callback` | Native PKCE authorization-code callback, shared by Google and GitHub | Implemented |
 | `fennec://auth/complete?state=<attempt-nonce>` | Resume the existing hosted device authorization attempt | Reserved; not handled today |
+| `fennec://session/open?id=<id>` | Select an existing session in Fennec Desktop | macOS only |
 
-Do not add general session, settings, or command routes until their behavior and
+Do not add other session, settings, or command routes until their behavior and
 access checks are specified here. Unknown routes must not fall through to pairing.
 The iOS entry point and system authentication window use the shared Go route
 parser. Pairing cannot interrupt an active login or replace a signed-in account.
+
+## Desktop sessions
+
+The sidebar copies a link to the session that owns the row. Its ID is the
+lowercase hexadecimal SHA-256 of the stable tab identity used by the desktop
+layout (runtime or local scope, session name and creation time). This keeps
+titles, paths and runtime identifiers out of the URL. Reordering or grouping
+tabs does not change the link.
+
+Only a signed-in or paired Mac with Desktop enabled handles this route. Match
+the complete URL exactly against the links for live, visible sessions in
+the current window. A link grants no access, cannot start a session or send
+input, and never falls back to another session when the target is gone.
 
 ## OAuth callback
 
