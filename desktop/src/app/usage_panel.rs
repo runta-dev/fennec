@@ -119,8 +119,24 @@ pub(crate) fn accounts(u: &Usage) -> Vec<Account> {
         }
         out.push(a);
     }
-    out.sort_by_key(|a| !a.readable);
+    out.sort_by_key(|account| {
+        let rank = match account.provider.as_str() {
+            "codex" => 0,
+            "claude" => 1,
+            "gemini" => 2,
+            "google" => 3,
+            _ => 4,
+        };
+        (!account.readable, rank)
+    });
     out
+}
+
+fn status_accounts(usage: &Usage) -> Vec<Account> {
+    let mut rows = accounts(usage);
+    let mut seen = std::collections::HashSet::new();
+    rows.retain(|account| seen.insert(account.provider.clone()));
+    rows
 }
 
 /// At most two windows, as the TV card: the timed ones shortest first
@@ -362,6 +378,13 @@ impl FennecWindow {
         self.usage_open = false;
         self.usage_reset = Default::default();
         self.load_failed.remove(FAILED);
+        self.poll_usage(cx);
+    }
+
+    fn poll_usage(&mut self, cx: &mut Context<Self>) {
+        if crate::preview::active() || cfg!(test) {
+            return;
+        }
         self.usage_task = Some(cx.spawn(async move |this, cx| {
             let mut tries = 0;
             loop {
@@ -416,7 +439,7 @@ impl FennecWindow {
     }
 
     pub(super) fn usage_status(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let rows = self.usage.as_ref().map(accounts).unwrap_or_default();
+        let rows = self.usage.as_ref().map(status_accounts).unwrap_or_default();
         // The bar sits under the content only; the sidebar runs to the bottom.
         let mut available =
             f32::from(window.viewport_size().width) - self.rail_width(window) - 2.0 * STATUS_PAD;
@@ -446,6 +469,7 @@ impl FennecWindow {
                     this.close_usage(cx);
                 } else {
                     this.usage_open = true;
+                    this.poll_usage(cx);
                     this.pending_focus = None;
                     this.focus.focus(window, cx);
                     cx.notify();
@@ -510,8 +534,9 @@ impl FennecWindow {
             }
             available -= width + ACCOUNT_GAP;
             hidden -= 1;
-            button = button
-                .child(group.tooltip(move |_, cx| cx.new(|_| ui::TextTip(tip.clone().into())).into()));
+            button = button.child(
+                group.tooltip(move |_, cx| cx.new(|_| ui::TextTip(tip.clone().into())).into()),
+            );
         }
         if hidden > 0 {
             button = button.child(format!("+{hidden}"));
@@ -872,6 +897,8 @@ pub(super) fn logo(provider: &str) -> AnyElement {
 /// The mark of a provider that isn't an agent, by Magpie's provider id.
 fn plan_mark(provider: &str) -> Option<&'static str> {
     match provider {
+        "copilot" | "github-copilot" => Some("programs/copilot.svg"),
+        "gemini" | "google" => Some("programs/gemini.svg"),
         "zai" => Some("agents/zai.svg"),
         "devin" => Some("agents/devin.svg"),
         _ => None,
@@ -1184,6 +1211,46 @@ mod tests {
     }
 
     #[test]
+    fn status_tracks_the_first_readable_account_in_provider_order() {
+        let reading = |provider: &str, account: &str| ProviderUsage {
+            provider: provider.into(),
+            account: account.into(),
+            windows: vec![window("7 days", 80.0, "")],
+            ..Default::default()
+        };
+        let mut usage = Usage {
+            providers: vec![
+                reading("copilot", "github"),
+                reading("claude", "team"),
+                reading("codex", "active"),
+                reading("codex", "second"),
+                reading("gemini", "personal"),
+                reading("cursor", "work"),
+                ProviderUsage {
+                    provider: "google".into(),
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        };
+        let visible = |usage: &Usage| {
+            super::status_accounts(usage)
+                .into_iter()
+                .map(|row| row.account)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            visible(&usage),
+            ["active", "team", "personal", "github", "work"]
+        );
+        assert_eq!(accounts(&usage).len(), 6);
+        usage.providers[2].error = "offline".into();
+        assert_eq!(visible(&usage)[0], "second");
+        usage.providers.retain(|row| row.provider != "codex");
+        assert_eq!(visible(&usage), ["team", "personal", "github", "work"]);
+    }
+
+    #[test]
     fn status_bar_shows_what_is_left_of_the_7_days() {
         let mut aside = window("Other Models", 0.0, "");
         aside.aside = true;
@@ -1315,8 +1382,8 @@ mod tests {
                     "",
                     vec![win("Cursor Models", 92.0, "c"), win("Total", 78.0, "c")]
                 ),
-                account("grok", "Grok", "", vec![]),
                 account("codex", "Codex", "Business", vec![]),
+                account("grok", "Grok", "", vec![]),
             ]
         );
         assert!(accounts(&Usage::default()).is_empty());
@@ -1452,6 +1519,10 @@ mod tests {
     #[test]
     fn every_provider_has_a_logo() {
         for provider in [
+            "copilot",
+            "github-copilot",
+            "gemini",
+            "google",
             "claude",
             "codex",
             "cursor",
@@ -1589,12 +1660,12 @@ mod tests {
             ..Default::default()
         });
         assert_eq!(
-            rows[0]
+            rows[1]
                 .resets
                 .as_ref()
                 .map(|r| (r.count, r.credit.is_empty())),
             Some((4, true))
         );
-        assert_eq!(rows[1].resets, None);
+        assert_eq!(rows[0].resets, None);
     }
 }
