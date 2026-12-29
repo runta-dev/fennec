@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 @testable import Fennec
 
@@ -53,13 +54,41 @@ final class UsageTests: XCTestCase {
         XCTAssertEqual(accounts[1].provider, "cursor")
         XCTAssertEqual(accounts[1].windows.map(\.name), ["Cursor Models", "Total"])
 
-        XCTAssertEqual(accounts[2].provider, "grok")
+        XCTAssertEqual(accounts[2].provider, "codex")
+        XCTAssertEqual(accounts[2].plan, "Business")
         XCTAssertFalse(accounts[2].readable)
         XCTAssertTrue(accounts[2].windows.isEmpty)
 
-        XCTAssertEqual(accounts[3].provider, "codex")
-        XCTAssertEqual(accounts[3].plan, "Business")
+        XCTAssertEqual(accounts[3].provider, "grok")
         XCTAssertFalse(accounts[3].readable)
+    }
+
+    func testProviderOrderPreservesSeparateChatGPTPlans() {
+        func reading(_ provider: String, _ plan: String, _ left: Double) -> ProviderUsage {
+            ProviderUsage(provider: provider, name: provider, plan: plan,
+                          windows: [UsageWindow(name: "7 days", left: left)])
+        }
+        let usage = SubscriptionUsage(providers: [
+            reading("claude", "team", 0),
+            reading("copilot", "pro", 99),
+            reading("codex", "pro", 65),
+            reading("gemini", "pro", 80),
+            reading("codex", "team", 100),
+            reading("cursor", "pro", 75),
+        ])
+        let rows = usage.displayAccounts()
+        XCTAssertEqual(rows.map(\.provider), ["codex", "codex", "claude", "gemini", "copilot", "cursor"])
+        XCTAssertEqual(rows.prefix(2).map(\.plan), ["Pro", "Team"])
+        XCTAssertEqual(rows.prefix(2).compactMap { $0.windows.first?.left }, [65, 100])
+    }
+
+    @MainActor
+    func testCopilotProviderIconsAreBundled() throws {
+        for provider in ["copilot", "github-copilot"] {
+            let asset = try XCTUnwrap(ProviderIcon.asset(provider))
+            XCTAssertEqual(asset, "provider-copilot")
+            XCTAssertNotNil(UIImage(named: asset))
+        }
     }
 
     func testPlanLabelFormatting() {

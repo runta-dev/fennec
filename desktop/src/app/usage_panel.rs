@@ -132,13 +132,6 @@ pub(crate) fn accounts(u: &Usage) -> Vec<Account> {
     out
 }
 
-fn status_accounts(usage: &Usage) -> Vec<Account> {
-    let mut rows = accounts(usage);
-    let mut seen = std::collections::HashSet::new();
-    rows.retain(|account| seen.insert(account.provider.clone()));
-    rows
-}
-
 /// At most two windows, as the TV card: the timed ones shortest first
 /// (5 hours, then 7 days; a per-model week like "7 days · Fable" comes
 /// after the week itself), else the first two (Cursor: its Cursor Models
@@ -439,7 +432,7 @@ impl FennecWindow {
     }
 
     pub(super) fn usage_status(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let rows = self.usage.as_ref().map(status_accounts).unwrap_or_default();
+        let rows = self.usage.as_ref().map(accounts).unwrap_or_default();
         // The bar sits under the content only; the sidebar runs to the bottom.
         let mut available =
             f32::from(window.viewport_size().width) - self.rail_width(window) - 2.0 * STATUS_PAD;
@@ -1211,7 +1204,7 @@ mod tests {
     }
 
     #[test]
-    fn status_tracks_the_first_readable_account_in_provider_order() {
+    fn status_preserves_distinct_subscriptions_in_provider_order() {
         let reading = |provider: &str, account: &str| ProviderUsage {
             provider: provider.into(),
             account: account.into(),
@@ -1221,9 +1214,9 @@ mod tests {
         let mut usage = Usage {
             providers: vec![
                 reading("copilot", "github"),
-                reading("claude", "team"),
-                reading("codex", "active"),
-                reading("codex", "second"),
+                reading("claude", "claude"),
+                reading("codex", "pro"),
+                reading("codex", "team"),
                 reading("gemini", "personal"),
                 reading("cursor", "work"),
                 ProviderUsage {
@@ -1234,20 +1227,19 @@ mod tests {
             ..Default::default()
         };
         let visible = |usage: &Usage| {
-            super::status_accounts(usage)
+            accounts(usage)
                 .into_iter()
                 .map(|row| row.account)
                 .collect::<Vec<_>>()
         };
         assert_eq!(
             visible(&usage),
-            ["active", "team", "personal", "github", "work"]
+            ["pro", "team", "claude", "personal", "github", "work"]
         );
-        assert_eq!(accounts(&usage).len(), 6);
         usage.providers[2].error = "offline".into();
-        assert_eq!(visible(&usage)[0], "second");
+        assert_eq!(visible(&usage)[0], "team");
         usage.providers.retain(|row| row.provider != "codex");
-        assert_eq!(visible(&usage), ["team", "personal", "github", "work"]);
+        assert_eq!(visible(&usage), ["claude", "personal", "github", "work"]);
     }
 
     #[test]
