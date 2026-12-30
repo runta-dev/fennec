@@ -39,12 +39,12 @@ func (s Store) ResetSubscriptionUsage(ctx context.Context, in UsageResetRequest)
 		return UsageResetResult{}, ErrInvalid
 	}
 	if !usageResetMu.TryLock() {
-		return UsageResetResult{Code: "busy", Usage: usage.read(ctx)}, nil
+		return UsageResetResult{Code: "busy", Usage: s.SubscriptionUsage(ctx)}, nil
 	}
 	defer usageResetMu.Unlock()
 	work, cancel := context.WithTimeout(context.WithoutCancel(ctx), 55*time.Second)
 	defer cancel()
-	current := usage.fresh(work)
+	current := usage.fresh(work, s.Accounts)
 	valid := false
 	for _, account := range current.Providers {
 		if account.Provider == in.Provider && account.Account == in.Account && account.Error == "" && account.Resets != nil && account.Resets.Count > 0 && account.Resets.Credit == in.Credit {
@@ -59,24 +59,24 @@ func (s Store) ResetSubscriptionUsage(ctx context.Context, in UsageResetRequest)
 		code = "unknown"
 	}
 	usage.askMagpieAgain("codex", in.Account)
-	updated := usage.fresh(work)
+	updated := usage.fresh(work, s.Accounts)
 	return UsageResetResult{Code: code, Usage: updated}, nil
 }
 
-func (u *usageReader) fresh(ctx context.Context) Usage {
+func (u *usageReader) fresh(ctx context.Context, snapshot *SubscriptionAccountSnapshot) Usage {
 	for {
 		u.mu.Lock()
 		flight := u.flight
 		if flight == nil {
 			u.at = time.Time{}
 			u.mu.Unlock()
-			return u.read(ctx)
+			return u.readAccounts(ctx, snapshot)
 		}
 		u.mu.Unlock()
 		select {
 		case <-flight:
 		case <-ctx.Done():
-			return u.read(ctx)
+			return u.readAccounts(ctx, snapshot)
 		}
 	}
 }

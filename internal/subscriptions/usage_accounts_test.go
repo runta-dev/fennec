@@ -201,3 +201,100 @@ func TestAccountStampFollowsSignOutMarks(t *testing.T) {
 		t.Fatalf("to refresh: %v", got)
 	}
 }
+
+func TestUsageFiltersDisabledAndRemovedSubscriptionAccounts(t *testing.T) {
+	var reads atomic.Int32
+	report := `{"data":[
+		{"provider":"codex","kind":"subscription","plan":"Pro","user":"a@example.com · Pro","windows":[{"name":"7 days","used":10}]},
+		{"provider":"codex","kind":"subscription","plan":"Team","user":"b@example.com · Team","windows":[{"name":"7 days","used":20}]},
+		{"provider":"key-plan","kind":"plan","plan":"Team","user":"key account","windows":[{"name":"7 days","used":30}]}
+	]}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/magpie/quotas/refresh":
+		case "/v1/magpie/quotas":
+			reads.Add(1)
+			_, _ = w.Write([]byte(report))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	u := newUsageReader(srv.URL + "/v1/magpie/quotas")
+	read := func(snapshot *SubscriptionAccountSnapshot) Usage {
+		return u.readAccounts(context.Background(), snapshot)
+	}
+	snapshot := func(logins map[string]bool) *SubscriptionAccountSnapshot {
+		return &SubscriptionAccountSnapshot{Started: time.Now(), Providers: map[string]map[string]bool{"codex": logins}}
+	}
+	assertAccounts := func(got Usage, want ...string) {
+		t.Helper()
+		var accounts []string
+		for _, provider := range got.Providers {
+			accounts = append(accounts, provider.Account)
+		}
+		if strings.Join(accounts, ",") != strings.Join(want, ",") {
+			t.Fatalf("accounts %q, want %q", accounts, want)
+		}
+	}
+
+	first := snapshot(map[string]bool{"a@example.com": true, "b@example.com": true})
+	assertAccounts(read(first), "a@example.com · Pro", "b@example.com · Team", "key account")
+	if reads.Load() != 1 {
+		t.Fatalf("initial quota reads %d, want 1", reads.Load())
+	}
+
+	assertAccounts(read(snapshot(map[string]bool{"a@example.com": true, "b@example.com": false})), "a@example.com · Pro", "key account")
+	assertAccounts(read(nil), "a@example.com · Pro", "key account")
+	assertAccounts(read(first), "a@example.com · Pro", "key account")
+	if reads.Load() != 2 {
+		t.Fatalf("disabled account left stale quota cache: quota reads %d, want 2", reads.Load())
+	}
+
+	assertAccounts(read(snapshot(map[string]bool{"b@example.com": true})), "b@example.com · Team", "key account")
+	if reads.Load() != 3 {
+		t.Fatalf("removed account left stale quota cache: quota reads %d, want 3", reads.Load())
+	}
+}
+
+func TestUsageSnapshotPreservesOrganizationNames(t *testing.T) {
+	rows := []ProviderUsage{
+		{Provider: "claude", Account: "a@example.com · Runta"},
+		{Provider: "claude", Account: "a@example.com · Other"},
+		{Provider: "removed", Account: "old"},
+		{Provider: "off", Account: "old"},
+	}
+	got := filterSubscriptionAccounts(rows, &SubscriptionAccountSnapshot{Providers: map[string]map[string]bool{
+		"claude": {"a@example.com": true, "a@example.com · Runta": true, "a@example.com · Other": false},
+		"off":    {},
+	}})
+	if len(got) != 1 || got[0].Account != rows[0].Account {
+		t.Fatalf("unexpected visible accounts: %+v", got)
+	}
+}
+
+func TestDisabledAccountStaysHiddenDuringFailedRefresh(t *testing.T) {
+	started := make(chan struct{})
+	release := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(started)
+		<-release
+		http.Error(w, "offline", http.StatusServiceUnavailable)
+	}))
+	defer server.Close()
+	reader := newUsageReader(server.URL)
+	reader.last = Usage{Providers: []ProviderUsage{{Provider: "codex", Account: "team"}}}
+	done := make(chan Usage, 1)
+	go func() { done <- reader.read(context.Background()) }()
+	<-started
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	snapshot := &SubscriptionAccountSnapshot{Providers: map[string]map[string]bool{"codex": {"team": false}}}
+	during := reader.readAccounts(ctx, snapshot)
+	close(release)
+	after := <-done
+	if len(during.Providers) != 0 || len(after.Providers) != 0 || after.Error == "" {
+		t.Fatalf("stale usage escaped filtering: during=%+v after=%+v", during, after)
+	}
+}

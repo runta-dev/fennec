@@ -74,6 +74,16 @@ function providerUsageKey(provider) {
   return provider.id;
 }
 
+function providerLoginEnabled(logins, account) {
+  if (!Array.isArray(logins) || !account.account) return true;
+  const user = account.account.trim();
+  const exact = logins.filter(login => login.user?.trim() === user);
+  if (exact.length) return exact.some(login => login.on !== false);
+  const [base, suffix] = user.split(' · ');
+  return !!suffix && suffix.toLowerCase() === account.plan?.toLowerCase()
+    && logins.some(login => login.user?.trim() === base && login.on !== false);
+}
+
 // FEN-1167: fixed Providers order, by the subscription's agent id. Gemini
 // covers both the Gemini CLI subscription and the Google Gemini API key
 // ("google"), with the subscription first.
@@ -776,7 +786,7 @@ function drawProviderAdd(sheet, searching = false) {
     const text = words.map(word => String(word || '').toLowerCase()).join(' ');
     return terms.every(term => text.includes(term));
   };
-  const providers = providerManagement?.providers || [];
+  const providers = (providerManagement?.providers || []).filter(window.isMagpieManagedProvider);
   const plugins = providerManagement?.plugins || [];
   let any = false;
   const localAgents = (localProviderImports?.agents || []).filter(item => matches(item.name, item.agent, item.account, ...(item.providers || [])));
@@ -954,7 +964,7 @@ function appendProviderAdd(list) {
 }
 
 function providerCount() {
-  return (providerManagement?.providers || []).length;
+  return (providerManagement?.providers || []).filter(window.isMagpieManagedProvider).length;
 }
 
 // Local provider imports: signed-in native agents on this Mac and (only when

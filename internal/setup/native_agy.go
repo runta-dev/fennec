@@ -2,6 +2,7 @@ package setup
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"os"
@@ -133,6 +134,29 @@ func agyAccounts(read func(string) []byte) []NativeAccountIdentity {
 		}
 	}
 	return []NativeAccountIdentity{identity}
+}
+
+func AgyUsageIdentity(home string) ([32]byte, bool) {
+	root, _, err := NativeAccountRoot(home, "agy")
+	if err != nil {
+		return [32]byte{}, false
+	}
+	read := func(path string) string {
+		raw, err := readNativeFile(path)
+		if err != nil {
+			return ""
+		}
+		token, ok := agyToken(raw)
+		if !ok {
+			return ""
+		}
+		return agyEntry(jsonObject(token)).refresh
+	}
+	synced := read(filepath.Join(root, agyAuthFile))
+	if synced == "" || synced != read(agyTokenPath(home)) {
+		return [32]byte{}, false
+	}
+	return sha256.Sum256([]byte(synced)), true
 }
 
 // installAgyToken puts the copy synced from the Mac where agy reads it. A

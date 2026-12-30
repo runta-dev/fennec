@@ -78,6 +78,12 @@ func TestUsageResetConfirmedPinnedAndRefreshesSchedulerCache(t *testing.T) {
 		t.Fatal("unconfirmed spent")
 	}
 	in.Confirmed = true
+	store.Accounts = &SubscriptionAccountSnapshot{Providers: map[string]map[string]bool{"codex": {"business": false}}}
+	blocked, err := store.ResetSubscriptionUsage(ctx, in)
+	if err != nil || blocked.Code != "unavailable" || len(blocked.Usage.Providers) != 0 || calls.Load() != 0 {
+		t.Fatal("disabled account accepted for reset")
+	}
+	store.Accounts = &SubscriptionAccountSnapshot{Providers: map[string]map[string]bool{"codex": {"business": true}}}
 	for _, invalid := range []UsageResetRequest{
 		{Provider: "claude", Account: "business", Credit: "first", Confirmed: true},
 		{Provider: "codex", Account: "personal", Credit: "first", Confirmed: true},

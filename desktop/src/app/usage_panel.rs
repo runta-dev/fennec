@@ -86,10 +86,7 @@ pub(crate) struct Win {
 pub(crate) fn accounts(u: &Usage) -> Vec<Account> {
     let mut out: Vec<Account> = Vec::new();
     for p in &u.providers {
-        let readable = p.error.is_empty() && !p.windows.is_empty();
-        if !readable && p.error.is_empty() {
-            continue;
-        }
+        let readable = p.error.is_empty();
         let a = Account {
             provider: p.provider.clone(),
             name: p.name.clone(),
@@ -107,7 +104,7 @@ pub(crate) fn accounts(u: &Usage) -> Vec<Account> {
                 None
             },
         };
-        if readable && a.windows.is_empty() {
+        if readable && a.windows.is_empty() && p.provider != "agy" {
             continue;
         }
         if !readable
@@ -125,7 +122,8 @@ pub(crate) fn accounts(u: &Usage) -> Vec<Account> {
             "claude" => 1,
             "gemini" => 2,
             "google" => 3,
-            _ => 4,
+            "agy" => 4,
+            _ => 5,
         };
         (!account.readable, rank)
     });
@@ -357,6 +355,14 @@ fn status_window(account: &Account) -> Option<&Win> {
         })
 }
 
+fn empty_status_key(account: &Account) -> &'static str {
+    if account.readable {
+        "usage_signed_in"
+    } else {
+        "usage_unreadable"
+    }
+}
+
 fn fetch_usage() -> anyhow::Result<Usage> {
     let value = crate::control::call("usage.get", serde_json::json!({}))?;
     Ok(serde_json::from_value(value)?)
@@ -514,7 +520,7 @@ impl FennecWindow {
             } else {
                 width += text_width("—");
                 group = group.child("—");
-                tip.push_str(&format!(" · {}", t("usage_unreadable")));
+                tip.push_str(&format!(" · {}", t(empty_status_key(a))));
             }
             // Keep each percentage and its countdown together, with room for +N.
             let overflow = if hidden > 1 {
@@ -869,6 +875,12 @@ const PAD: f32 = 11.0;
 /// slot, so the names still line up.
 pub(super) fn logo(provider: &str) -> AnyElement {
     if let Some(mark) = plan_mark(provider) {
+        if matches!(provider, "copilot" | "github-copilot") {
+            return gpui::img(SharedString::from(mark))
+                .size(px(ICON))
+                .flex_none()
+                .into_any_element();
+        }
         return svg()
             .path(SharedString::from(mark))
             .size(px(ICON))
@@ -890,7 +902,7 @@ pub(super) fn logo(provider: &str) -> AnyElement {
 /// The mark of a provider that isn't an agent, by Magpie's provider id.
 fn plan_mark(provider: &str) -> Option<&'static str> {
     match provider {
-        "copilot" | "github-copilot" => Some("programs/copilot.svg"),
+        "copilot" | "github-copilot" => Some("programs/copilot-color.svg"),
         "gemini" | "google" => Some("programs/gemini.svg"),
         "zai" => Some("agents/zai.svg"),
         "devin" => Some("agents/devin.svg"),
@@ -927,14 +939,15 @@ fn account_view(i: usize, a: &Account, controls: Option<AnyElement>) -> AnyEleme
             )
         })
         .child(div().flex_1())
-        .when(muted, |d| {
+        .when(a.windows.is_empty(), |d| {
+            let status = if muted { "unavailable" } else { "signed-in" };
             d.child(
                 div()
-                    .debug_selector(move || format!("usage-unavailable-{i}"))
+                    .debug_selector(move || format!("usage-{status}-{i}"))
                     .flex_none()
                     .text_size(px(WINDOW_SIZE))
                     .text_color(c("f_muted"))
-                    .child(t("usage_unreadable")),
+                    .child(t(empty_status_key(a))),
             )
         });
     let mut controls = controls;
@@ -1204,6 +1217,34 @@ mod tests {
     }
 
     #[test]
+    fn native_agy_without_quota_keeps_its_status_icon() {
+        let usage: Usage = serde_json::from_str(
+            r#"{"providers":[{"provider":"agy","name":"Antigravity CLI","plan":"Agent Platform","windows":[]},{"provider":"google","windows":[]}]}"#,
+        )
+        .unwrap();
+        let rows = accounts(&usage);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].plan, "Agent Platform");
+        assert!(rows[0].readable);
+        assert_eq!(super::empty_status_key(&rows[0]), "usage_signed_in");
+        assert!(super::status_window(&rows[0]).is_none());
+    }
+
+    #[test]
+    fn agy_distinguishes_zero_quota_from_errors() {
+        let mut usage: Usage =
+            serde_json::from_str(r#"{"providers":[{"provider":"agy","windows":[{"left":0}]}]}"#)
+                .unwrap();
+        let rows = accounts(&usage);
+        assert_eq!(super::status_window(&rows[0]).unwrap().left, 0.0);
+        usage.providers[0].error = "invalid_account".into();
+        let rows = accounts(&usage);
+        assert!(!rows[0].readable);
+        assert!(rows[0].windows.is_empty());
+        assert_eq!(super::empty_status_key(&rows[0]), "usage_unreadable");
+    }
+
+    #[test]
     fn status_preserves_distinct_subscriptions_in_provider_order() {
         let reading = |provider: &str, account: &str| ProviderUsage {
             provider: provider.into(),
@@ -1219,6 +1260,7 @@ mod tests {
                 reading("codex", "team"),
                 reading("gemini", "personal"),
                 reading("cursor", "work"),
+                reading("agy", "native"),
                 ProviderUsage {
                     provider: "google".into(),
                     ..Default::default()
@@ -1234,12 +1276,17 @@ mod tests {
         };
         assert_eq!(
             visible(&usage),
-            ["pro", "team", "claude", "personal", "github", "work"]
+            [
+                "pro", "team", "claude", "personal", "native", "github", "work"
+            ]
         );
         usage.providers[2].error = "offline".into();
         assert_eq!(visible(&usage)[0], "team");
         usage.providers.retain(|row| row.provider != "codex");
-        assert_eq!(visible(&usage), ["claude", "personal", "github", "work"]);
+        assert_eq!(
+            visible(&usage),
+            ["claude", "personal", "native", "github", "work"]
+        );
     }
 
     #[test]
@@ -1513,6 +1560,7 @@ mod tests {
         for provider in [
             "copilot",
             "github-copilot",
+            "agy",
             "gemini",
             "google",
             "claude",
@@ -1535,6 +1583,18 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn copilot_usage_uses_the_native_color_logo() {
+        assert_eq!(
+            super::plan_mark("copilot"),
+            Some("programs/copilot-color.svg")
+        );
+        assert_eq!(
+            super::plan_mark("github-copilot"),
+            Some("programs/copilot-color.svg")
+        );
     }
 
     #[test]

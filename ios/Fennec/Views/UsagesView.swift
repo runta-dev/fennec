@@ -59,8 +59,8 @@ struct SubscriptionUsage: Decodable, Equatable {
         for (index, p) in (providers ?? []).enumerated() {
             let err = p.error ?? ""
             let rawWindows = p.windows ?? []
-            let readable = err.isEmpty && !rawWindows.isEmpty
-            if !readable && err.isEmpty { continue }
+            let readable = err.isEmpty
+            if readable && rawWindows.isEmpty && p.provider != "agy" { continue }
             let plan = Self.planLabel(p.plan ?? "")
             let windows = readable ? Self.glance(rawWindows) : []
             let resets = (readable && (p.provider == "codex" || p.provider == "zai")) ? p.resets : nil
@@ -79,7 +79,7 @@ struct SubscriptionUsage: Decodable, Equatable {
             }
             out.append(item)
         }
-        let priority = ["codex", "claude", "gemini", "google"]
+        let priority = ["codex", "claude", "gemini", "google", "agy"]
         return out.sorted { lhs, rhs in
             if lhs.readable != rhs.readable { return lhs.readable }
             let left = priority.firstIndex(of: lhs.provider) ?? priority.count
@@ -399,12 +399,12 @@ struct UsagesView: View {
                         .lineLimit(1)
                 }
                 Spacer(minLength: 8)
-                if muted {
-                    Text(L10n.text("desktop.usage_unreadable"))
+                if muted || (account.provider == "agy" && account.windows.isEmpty) {
+                    Text(L10n.text(muted ? "desktop.usage_unreadable" : "desktop.usage_signed_in"))
                         .font(.system(size: 13))
                         .foregroundStyle(Theme.fg3)
                         .lineLimit(1)
-                        .accessibilityIdentifier("usage-unavailable-\(index)")
+                        .accessibilityIdentifier(muted ? "usage-unavailable-\(index)" : "usage-signed-in-\(index)")
                 }
             }
 
