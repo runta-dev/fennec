@@ -7,10 +7,10 @@ import (
 	"encoding/json"
 	"fennec/internal/gateway"
 	"fennec/internal/localssh"
+	"fennec/internal/magpieweb"
 	"fennec/internal/placement"
 	"fennec/internal/runtime"
 	"fennec/internal/setup"
-	"fennec/internal/subscriptions"
 	"fennec/internal/tailnet"
 	"fmt"
 	"path/filepath"
@@ -19,14 +19,18 @@ import (
 
 // Operate validates one operation and hands it to the package that owns it.
 func Operate(ctx context.Context, r *runtime.LocalRuntime, o Operation) (json.RawMessage, error) {
+	return operate(ctx, r, o, nil)
+}
+
+func operate(ctx context.Context, r *runtime.LocalRuntime, o Operation, panel *magpieweb.Cloud) (json.RawMessage, error) {
 	if err := o.Validate(); err != nil {
 		return nil, err
 	}
 	switch o.Kind {
 	case "usage":
-		return json.Marshal(subscriptions.Store{Home: r.Home}.SubscriptionUsage(ctx))
+		return subscriptionUsage(ctx, r.Home, panel, nil)
 	case "usage_reset":
-		return marshal((subscriptions.Store{Home: r.Home}).ResetSubscriptionUsage(ctx, *o.UsageReset))
+		return subscriptionUsage(ctx, r.Home, panel, o.UsageReset)
 	case "connector_health":
 		if err := localssh.ProbeMac(ctx, r.Home, *o.Health); err != nil {
 			return nil, err
@@ -246,5 +250,9 @@ func marshal[T any](value T, err error) (json.RawMessage, error) {
 
 // Operator binds Operate to one runtime, for terminalstream's server.
 func Operator(r *runtime.LocalRuntime) func(context.Context, Operation) (json.RawMessage, error) {
-	return func(ctx context.Context, o Operation) (json.RawMessage, error) { return Operate(ctx, r, o) }
+	return OperatorWithPanel(r, nil)
+}
+
+func OperatorWithPanel(r *runtime.LocalRuntime, panel *magpieweb.Cloud) func(context.Context, Operation) (json.RawMessage, error) {
+	return func(ctx context.Context, o Operation) (json.RawMessage, error) { return operate(ctx, r, o, panel) }
 }

@@ -87,6 +87,7 @@ func spanOf(name string) int64 {
 type ProviderUsage struct {
 	Provider string        `json:"provider"`
 	Name     string        `json:"name"`
+	Kind     string        `json:"-"`
 	Plan     string        `json:"plan,omitempty"`
 	Account  string        `json:"account,omitempty"`
 	Windows  []UsageWindow `json:"windows"`
@@ -124,6 +125,11 @@ type Usage struct {
 	Error string `json:"error,omitempty"`
 	// Accounts identifies the set of accounts included in this reading.
 	Accounts string `json:"accounts,omitempty"`
+}
+
+type SubscriptionAccountSnapshot struct {
+	Started   time.Time
+	Providers map[string]map[string]bool
 }
 
 // magpieQuota is the part of Magpie's /v1/magpie/quotas entries used here.
@@ -176,7 +182,7 @@ func parseMagpieQuotas(body []byte) ([]ProviderUsage, error) {
 		if q.Kind != "" && q.Kind != "subscription" && q.Kind != "plan" {
 			continue
 		}
-		p := ProviderUsage{Provider: q.Provider, Name: q.Name, Plan: q.Plan, Account: q.User, Error: q.Error, ReadAt: q.ReadAt, Windows: []UsageWindow{}}
+		p := ProviderUsage{Provider: q.Provider, Name: q.Name, Kind: q.Kind, Plan: q.Plan, Account: q.User, Error: q.Error, ReadAt: q.ReadAt, Windows: []UsageWindow{}}
 		if q.Provider == "codex" && q.Error == "" && q.Resets != nil && q.Resets.Count != nil && *q.Resets.Count >= 0 {
 			p.Resets = &UsageResets{Count: *q.Resets.Count}
 			if p.Resets.Count > 0 && q.User != "" && len(q.Resets.Each) > 0 {
@@ -290,6 +296,7 @@ type usageReader struct {
 	// accounts is the set of accounts in Magpie's stores (usage_accounts.go);
 	// nil in tests. seen is the stamp the last reading was taken at.
 	accounts *accountSet
+	snapshot *SubscriptionAccountSnapshot
 	seen     string
 	names    []string // the account names of seen
 	// retryGap is Magpie's own limit on a refresh of one card (its
@@ -332,8 +339,19 @@ func newUsageReader(url string) *usageReader {
 // stops waiting (ctx) gets the last reading and leaves the read to finish
 // for the next caller, so a prompt built in a hurry doesn't spoil it.
 func (u *usageReader) read(ctx context.Context) Usage {
+	return u.readAccounts(ctx, nil)
+}
+
+func (u *usageReader) readAccounts(ctx context.Context, snapshot *SubscriptionAccountSnapshot) Usage {
 	stamp, names := u.accounts.stampNames()
 	u.mu.Lock()
+	if snapshot != nil && (u.snapshot == nil || !snapshot.Started.Before(u.snapshot.Started)) {
+		u.snapshot = snapshot
+	}
+	if u.snapshot != nil {
+		names = slices.Concat(names, snapshotNames(u.snapshot))
+		stamp = namesKey(names)
+	}
 	ttl := usageTTL
 	if !u.ok {
 		ttl = usageFailTTL
@@ -342,7 +360,7 @@ func (u *usageReader) read(ctx context.Context) Usage {
 	// make it stale whatever its age, and Magpie is asked to read again.
 	moved := !u.at.IsZero() && stamp != u.seen
 	if !u.at.IsZero() && !moved && u.now().Sub(u.at) < ttl {
-		v := u.last
+		v := u.visible()
 		u.mu.Unlock()
 		return v
 	}
@@ -363,7 +381,13 @@ func (u *usageReader) read(ctx context.Context) Usage {
 	}
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	return u.last
+	return u.visible()
+}
+
+func (u *usageReader) visible() Usage {
+	result := u.last
+	result.Providers = filterSubscriptionAccounts(result.Providers, u.snapshot)
+	return result
 }
 
 // refresh reads Magpie once and closes done. With fresh, Magpie reads every
@@ -484,11 +508,59 @@ func (u *usageReader) fetch(ctx context.Context) ([]ProviderUsage, error) {
 	return parseMagpieQuotas(body)
 }
 
-type Store struct{ Home string }
+type Store struct {
+	Home     string
+	Accounts *SubscriptionAccountSnapshot
+}
 
 var ErrInvalid = errors.New("invalid usage reset")
 
-func (Store) SubscriptionUsage(ctx context.Context) Usage { return usage.read(ctx) }
+func (s Store) SubscriptionUsage(ctx context.Context) Usage {
+	return usage.readAccounts(ctx, s.Accounts)
+}
+
+func snapshotNames(snapshot *SubscriptionAccountSnapshot) []string {
+	names := []string{"snapshot"}
+	for id, logins := range snapshot.Providers {
+		names = append(names, "snapshot-provider\x00"+id+"\x00"+strconv.FormatBool(logins != nil))
+		for user, enabled := range logins {
+			names = append(names, "snapshot-login\x00"+id+"\x00"+user+"\x00"+strconv.FormatBool(enabled))
+		}
+	}
+	sort.Strings(names)
+	return names
+}
+
+func filterSubscriptionAccounts(providers []ProviderUsage, snapshot *SubscriptionAccountSnapshot) []ProviderUsage {
+	if snapshot == nil {
+		return providers
+	}
+	out := make([]ProviderUsage, 0, len(providers))
+	for _, usage := range providers {
+		if usage.Kind != "" && usage.Kind != "subscription" {
+			out = append(out, usage)
+			continue
+		}
+		logins, accountProvider := snapshot.Providers[usage.Provider]
+		if !accountProvider {
+			continue
+		}
+		if logins == nil {
+			out = append(out, usage)
+			continue
+		}
+		user := strings.TrimSpace(usage.Account)
+		enabled, exact := logins[user]
+		if !exact {
+			base, suffix, found := strings.Cut(user, " · ")
+			enabled = found && strings.EqualFold(suffix, usage.Plan) && logins[base]
+		}
+		if enabled {
+			out = append(out, usage)
+		}
+	}
+	return out
+}
 
 var DefaultModelOrder = []string{"claude", "codex"}
 

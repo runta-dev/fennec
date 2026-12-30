@@ -175,6 +175,10 @@ let nativeModelStates = new Map();
 let nativeAccountStates = new Map();
 let nativeAccountPending = new Set();
 function loadNativeAccount(agent,location,refresh=false){const key=agent+':'+location;if(nativeAccountPending.has(key))return;nativeAccountPending.add(key);send('get-agent-account:'+JSON.stringify({agent,location,refresh}));}
+function loadNativeAgyProviderAccount() {
+  if (!authorized) return;
+  loadNativeAccount('agy', takeoverAgents.has('agy') ? 'cloud' : 'local');
+}
 function closeNativeAccountMenus(){
   document.querySelectorAll('.native-account-menu-list').forEach(list=>{list.hidden=true;});
   document.querySelectorAll('.native-account-menu-button').forEach(button=>button.setAttribute('aria-expanded','false'));
@@ -228,7 +232,12 @@ function tab(name) {
     document.querySelector('#session-output').textContent='';
   }
   if (name === "account") send("load-billing");
-  if (name === "providers") { send("load-providers"); loadProviderManagement(); }
+  if (name === "providers") {
+    send("load-providers");
+    loadProviderManagement();
+    loadNativeAgyProviderAccount();
+    window.renderProviders();
+  }
   document.querySelector('.header-login').setAttribute('aria-pressed', String(name === 'account'));
   if (name === "computers") send("load-metrics");
   if (name === "agents") window.onAgentsTabOpened?.();
@@ -305,14 +314,25 @@ window.renderProviders = value => {
   const addFocus = providerAddSheet?.contains(document.activeElement) ? document.activeElement : null;
   const addSelection = addFocus?.matches('input') ? [addFocus.selectionStart, addFocus.selectionEnd] : null;
   list.replaceChildren();
+  const location = takeoverAgents.has('agy') ? 'cloud' : 'local';
+  const nativeRow = window.nativeAgentProviderRow({
+    location,
+    state: nativeAccountStates.get('agy:' + location),
+    loading: nativeAccountPending.has('agy:' + location),
+    usage: location === 'cloud' ? providers.find(account => account.provider === 'agy') : null
+  }, () => window.openAgentsTab('agy'));
+  const magpieProviders = (providerManagement?.providers || []).filter(window.isMagpieManagedProvider);
   const groups = new Map();
-  const configured = providerManagement ? new Set(providerManagement.providers.map(provider => provider.id)) : null;
+  const configured = providerManagement ? new Map(magpieProviders.map(provider => [provider.id, provider])) : null;
   for (const account of providers) {
-    if (configured && !configured.has(account.provider)) continue;
+    if (account.provider === 'agy') continue;
+    const provider = configured?.get(account.provider);
+    if (configured && (!provider || provider.off)) continue;
+    if (!providerLoginEnabled(provider?.account?.logins, account)) continue;
     if (!groups.has(account.provider)) groups.set(account.provider, []);
     groups.get(account.provider).push(account);
   }
-  for (const provider of providerManagement?.providers || []) {
+  for (const provider of magpieProviders) {
     const key = providerUsageKey(provider);
     if (!groups.has(key)) groups.set(key, [{provider:key, name:provider.name, windows:[]}]);
   }
@@ -327,7 +347,7 @@ window.renderProviders = value => {
   // provider's models are not usable. Empty until the account list has loaded,
   // never a guess.
   const pickable = new Set();
-  for (const provider of providerManagement?.providers || []) {
+  for (const provider of magpieProviders) {
     if (provider.off) continue;
     (Array.isArray(provider.models) ? provider.models : []).forEach((model, index) => { if (model.on) pickable.add(model.id || provider.id + '#' + index); });
   }
@@ -339,14 +359,14 @@ window.renderProviders = value => {
     status.className = 'runtime-note';
     status.textContent = translate('[[i18n:ui.providers_unavailable]]');
     if (providerManagementError) status.append(' ', providerButton('retry', () => loadProviderManagement()));
-  } else if (groups.size === 0 && (!providerManagement || !providerUsage || providerManagementLoading)) {
+  } else if (!nativeRow && groups.size === 0 && (!providerManagement || !providerUsage || providerManagementLoading)) {
     isProvidersLoading = true;
     status.hidden = true;
     status.className = 'runtime-note';
     status.replaceChildren();
     list.setAttribute('aria-busy', 'true');
     renderProvidersSkeleton(list);
-  } else if (groups.size === 0 && !providerAddOpen) {
+  } else if (groups.size === 0 && !providerAddOpen && !nativeRow) {
     list.setAttribute('aria-busy', 'false');
     status.hidden = true;
     status.className = 'runtime-note';
@@ -382,6 +402,7 @@ window.renderProviders = value => {
   }
   const remaining = left => translate('[[i18n:ui.provider_remaining]]').replace('{percent}', Math.round(Math.max(0, Math.min(100, left))));
   for (const [provider, accounts] of groups) {
+    if (nativeRow && !nativeRow.parentNode && providerRank(provider) >= PROVIDER_FIRST.length) list.append(nativeRow);
     const row = document.createElement('div');row.className = 'provider-row';
     const head = document.createElement('button');head.type = 'button';head.className = 'agent-head provider-head';head.dataset.provider = provider;
     head.setAttribute('aria-expanded', String(expandedProviders.has(provider)));
@@ -441,7 +462,8 @@ window.renderProviders = value => {
     row.append(head, detail);list.append(row);
     if (focused === provider) head.focus({preventScroll:true});
   }
-  if (groups.size > 0 || providerAddOpen) appendProviderAdd(list);
+  if (nativeRow && !nativeRow.parentNode) list.append(nativeRow);
+  if (groups.size > 0 || providerAddOpen || nativeRow) appendProviderAdd(list);
   if (addFocus?.isConnected) {
     addFocus.focus({preventScroll:true});
     if (addSelection) addFocus.setSelectionRange(...addSelection);
@@ -2138,8 +2160,8 @@ window.renderRouteResults = results => {
   window.renderAgents(detectedAgents);
 };
 
-window.renderNativeAccount = state => {if(!state?.agent||!state?.location)return;const key=state.agent+':'+state.location;nativeAccountPending.delete(key);nativeAccountStates.set(key,state);window.renderAgents(detectedAgents);};
-window.resetNativeAccountViews = () => {modelSaving=false;agentEffortEditing=false;nativeAccountStates.clear();nativeAccountPending.clear();nativeModelStates.clear();nativeModelRequests.clear();};
+window.renderNativeAccount = state => {if(!state?.agent||!state?.location)return;const key=state.agent+':'+state.location;nativeAccountPending.delete(key);nativeAccountStates.set(key,state);window.renderAgents(detectedAgents);if(state.agent==='agy'&&!document.querySelector('#providers').hidden)window.renderProviders?.();};
+window.resetNativeAccountViews = () => {modelSaving=false;agentEffortEditing=false;nativeAccountStates.clear();nativeAccountPending.clear();nativeModelStates.clear();nativeModelRequests.clear();if(!document.querySelector('#providers').hidden)window.renderProviders?.();};
 window.renderLocalModel = state => {if(!state?.agent)return;localGatewayPending.delete(state.agent);localGatewayModels.set(state.agent,{...localGatewayModels.get(state.agent),...state});window.renderAgents(detectedAgents);};
 window.renderNativeModelFailure = agent => {nativeModelRequests.set(agent,'failed');window.renderAgents(detectedAgents);};
 window.renderNativeModels = state => { if(!state || (magpieEnabled && !magpieOffAgents.has(state.agent) && state.agent!=='cursor') || !Array.isArray(state.models))return;nativeModelStates.set(state.agent,state);window.renderAgents(detectedAgents); };
@@ -2499,8 +2521,13 @@ function confirmChatGPT(copy, proceed) {
 }
 
 window.renderTakeover = value => {
+ const wasCloud = takeoverAgents.has('agy');
   takeoverSelectionKnown=value.selectionKnown===true;
  takeoverAgents=new Set(value.agents||[]);activeTakeoverAgents=new Set(value.activeAgents||[]);takeoverChanging=!!value.changing;
+ if (wasCloud !== takeoverAgents.has('agy') && !document.querySelector('#providers').hidden) {
+   loadNativeAgyProviderAccount();
+   window.renderProviders();
+ }
  window.renderAgents(detectedAgents);
 };
 

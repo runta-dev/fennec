@@ -29,6 +29,52 @@ function providersTab(host) {
 
 const SURFACES = ['chat', 'responses', 'anthropic', 'gemini'];
 
+test('a late quota response cannot restore a disabled login', async () => {
+  const logins = [{user: 'personal', on: true}, {user: 'work', on: false}];
+  const provider = {id: 'codex', name: 'ChatGPT', account: {agent: 'codex', user: 'personal', logins}};
+  const panel = providersTab({catalog: {providers: [provider], plugins: [], presets: []}, usage: []});
+  await panel.open();
+  const usage = logins.map(login => ({
+    provider: 'codex', account: login.user, windows: [{name: login.user, left: 50}],
+  }));
+  panel.window.renderProviders({providers: usage});
+  assert.deepEqual(panel.list.querySelectorAll('.provider-window-name').map(item => item.textContent), ['personal']);
+  assert.equal(panel.list.querySelectorAll('.provider-management').length, 1);
+});
+
+test('native AGY follows the selected host without creating a Magpie provider', async () => {
+  const providers = ['copilot', 'google', 'codex'].map(id => ({id, name: id, models: []}));
+  const panel = providersTab({
+    catalog: {providers, presets: [], plugins: []},
+    usage: [{provider: 'agy', plan: 'Agent Platform', windows: []}],
+  });
+  await panel.open();
+  const rows = () => panel.list.querySelectorAll('.native-agent-provider');
+  assert.equal(rows().length, 0);
+  const account = (location, email) => panel.window.renderNativeAccount({
+    agent: 'agy', location, status: email ? 'signed_in' : 'signed_out', accounts: email ? [{email}] : [],
+  });
+  panel.context.translate = token => token.includes('provider_signed_in_as') ? '{account}' : token.includes('provider_remaining') ? '{percent}%' : token;
+  account('local', 'local@example.test');
+  account('cloud', 'cloud@example.test');
+  assert.equal(rows().length, 1);
+  assert.match(rows()[0].textContent, /local@example\.test/);
+  panel.window.renderTakeover({agents: ['agy'], selectionKnown: true});
+  assert.equal(rows().length, 1);
+  assert.match(rows()[0].textContent, /cloud@example\.test/);
+  assert.equal(rows()[0].querySelector('.provider-billing'), null);
+  panel.window.renderProviders({providers: [{provider: 'agy', windows: [{left: 87}, {left: 0}]}]});
+  assert.equal(rows()[0].querySelector('.provider-billing').textContent, '0%');
+  assert.deepEqual(panel.list.querySelectorAll('.provider-head:not(.provider-add-head)').map(head => head.dataset.provider || 'agy'),
+    ['codex', 'google', 'agy', 'copilot']);
+  let opened;
+  panel.window.openAgentsTab = id => { opened = id; };
+  rows()[0].onclick();
+  assert.equal(opened, 'agy');
+  account('cloud', '');
+  assert.equal(rows().length, 0);
+});
+
 // presetCase builds a preset that a key alone adds, or one of the kinds the
 // Add panel never lists: a Magpie sponsor (kind partner), another kind, one
 // that needs Magpie's full editor, or one with no API surface.

@@ -59,6 +59,7 @@ pub(crate) const FILES: &[(&str, &[u8])] = &[
     ("programs/codex.svg", include_bytes!("../assets/programs/codex.svg")),
     ("programs/command-code.svg", include_bytes!("../assets/programs/command-code.svg")),
     ("programs/composer.svg", include_bytes!("../assets/programs/composer.svg")),
+    ("programs/copilot-color.svg", include_bytes!("../../native/macos/UI/icons/copilot-color.svg")),
     ("programs/copilot.svg", include_bytes!("../assets/programs/copilot.svg")),
     ("programs/crush.svg", include_bytes!("../assets/programs/crush.svg")),
     ("programs/curl.svg", include_bytes!("../assets/programs/curl.svg")),

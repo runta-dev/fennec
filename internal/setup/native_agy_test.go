@@ -12,6 +12,39 @@ import (
 
 const agyTestToken = `{"token":{"access_token":"ya29.mac","token_type":"Bearer","refresh_token":"1//mac","expiry":"2026-11-25T10:00:00Z"},"auth_method":"consumer","extra":"dropped"}`
 
+func TestAgyUsageIdentityRequiresMatchingSignIn(t *testing.T) {
+	home := t.TempDir()
+	synced := filepath.Join(home, ".local/fennec/native", agyAuthFile)
+	local := agyTokenPath(home)
+	write := func(path, token string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(token), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(synced, agyTestToken)
+	if _, ok := AgyUsageIdentity(home); ok {
+		t.Fatal("accepted missing CLI identity")
+	}
+	write(local, agyTestToken)
+	before, ok := AgyUsageIdentity(home)
+	if !ok {
+		t.Fatal("rejected matching sign-in")
+	}
+	other := strings.Replace(agyTestToken, "1//mac", "1//other", 1)
+	write(local, other)
+	if _, ok := AgyUsageIdentity(home); ok {
+		t.Fatal("accepted mismatched CLI identity")
+	}
+	write(synced, other)
+	if after, ok := AgyUsageIdentity(home); !ok || before == after {
+		t.Fatal("cache identity did not follow account switch")
+	}
+}
+
 func TestAgyTokenReadsKeychainAndFileForms(t *testing.T) {
 	keyring := agyKeyringPrefix + base64.StdEncoding.EncodeToString([]byte(agyTestToken))
 	for _, raw := range []string{agyTestToken, keyring, keyring + "\n"} {

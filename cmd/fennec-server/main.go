@@ -596,7 +596,7 @@ func run() (int, error) {
 			return terminal, cmd, nil
 		}, func(ctx context.Context, reference cloudruntime.LocalTerminal) (cloudruntime.LocalTerminal, error) {
 			return runtime.Stop(ctx, reference.Address, reference.ID)
-		}, cloudops.Operator(runtime), func(ctx context.Context, target string) (net.Conn, error) {
+		}, cloudops.OperatorWithPanel(runtime, panel), func(ctx context.Context, target string) (net.Conn, error) {
 			if target == terminalstream.SocketPreview {
 				return (preview.Store{Home: home}).Dial(ctx)
 			}

@@ -3,6 +3,26 @@ import XCTest
 @testable import Fennec
 
 final class UsageTests: XCTestCase {
+    func testNativeAccountWithoutQuotaRemainsVisible() throws {
+        let json = #"{"providers":[{"provider":"agy","name":"Antigravity CLI","plan":"Agent Platform","windows":[]},{"provider":"google","name":"Google","windows":[]}]}"#
+        let usage = try JSONDecoder().decode(SubscriptionUsage.self, from: Data(json.utf8))
+        XCTAssertEqual(usage.displayAccounts().count, 1)
+        let row = try XCTUnwrap(usage.displayAccounts().first)
+        XCTAssertEqual(row.provider, "agy")
+        XCTAssertEqual(row.plan, "Agent Platform")
+        XCTAssertTrue(row.readable)
+        XCTAssertTrue(row.windows.isEmpty)
+    }
+
+    func testNativeZeroQuotaAndAccountErrorStayDistinct() throws {
+        let json = #"{"providers":[{"provider":"agy","name":"Antigravity CLI","windows":[{"name":"Daily","used":100,"left":0}]},{"provider":"agy","name":"Antigravity CLI","windows":[],"error":"invalid_account"}]}"#
+        let usage = try JSONDecoder().decode(SubscriptionUsage.self, from: Data(json.utf8))
+        let rows = usage.displayAccounts()
+        XCTAssertEqual(rows.count, 2)
+        XCTAssertEqual(try XCTUnwrap(rows.first).windows.first?.left, 0)
+        XCTAssertFalse(try XCTUnwrap(rows.last).readable)
+    }
+
     func testDisplayAccountsMatchesDesktopFilteringAndGlanceSelection() {
         let usage = SubscriptionUsage(
             providers: [
@@ -75,9 +95,10 @@ final class UsageTests: XCTestCase {
             reading("gemini", "pro", 80),
             reading("codex", "team", 100),
             reading("cursor", "pro", 75),
+            reading("agy", "personal", 60),
         ])
         let rows = usage.displayAccounts()
-        XCTAssertEqual(rows.map(\.provider), ["codex", "codex", "claude", "gemini", "copilot", "cursor"])
+        XCTAssertEqual(rows.map(\.provider), ["codex", "codex", "claude", "gemini", "agy", "copilot", "cursor"])
         XCTAssertEqual(rows.prefix(2).map(\.plan), ["Pro", "Team"])
         XCTAssertEqual(rows.prefix(2).compactMap { $0.windows.first?.left }, [65, 100])
     }

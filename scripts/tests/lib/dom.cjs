@@ -192,7 +192,7 @@ function loadPanel({ onMessage } = {}) {
     // What locale.js, loaded later, provides.
     language: 'en-US', translate: token => token,
   });
-  panelScripts ||= ['providers.js', 'panel.js'].map(name => new vm.Script(fs.readFileSync('native/macos/UI/' + name, 'utf8'), { filename: name }));
+  panelScripts ||= ['native-agent-provider.js', 'providers.js', 'panel.js'].map(name => new vm.Script(fs.readFileSync('native/macos/UI/' + name, 'utf8'), { filename: name }));
   for (const script of panelScripts) script.runInContext(context);
   const dispatch = (type, init = {}) => {
     const event = { type, target: body, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, isComposing: false, defaultPrevented: false, ...init };
