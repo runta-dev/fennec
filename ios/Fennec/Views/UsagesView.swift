@@ -79,7 +79,13 @@ struct SubscriptionUsage: Decodable, Equatable {
             }
             out.append(item)
         }
-        return out
+        let priority = ["codex", "claude", "gemini", "google"]
+        return out.sorted { lhs, rhs in
+            if lhs.readable != rhs.readable { return lhs.readable }
+            let left = priority.firstIndex(of: lhs.provider) ?? priority.count
+            let right = priority.firstIndex(of: rhs.provider) ?? priority.count
+            return left < right
+        }
     }
 
     /// At most two windows: shortest timed windows first (e.g. 5 hours then 7 days),
@@ -380,10 +386,8 @@ struct UsagesView: View {
         let muted = !account.readable
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                if let kind = AgentKind(launcherID: account.provider) {
-                    AgentIcon(agent: kind, size: 16)
-                        .opacity(muted ? 0.5 : 1)
-                }
+                ProviderIcon(provider: account.provider, size: 16)
+                    .opacity(muted ? 0.5 : 1)
                 Text(account.name)
                     .font(.system(size: 15, weight: .medium))
                     .foregroundStyle(muted ? Theme.fg2 : Theme.fg)
