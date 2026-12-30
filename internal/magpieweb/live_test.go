@@ -1,4 +1,4 @@
-package magpieweb
+package magpieweb_test
 
 import (
 	"context"
@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"fennec/internal/magpieweb"
 	"fennec/internal/terminalstream"
 )
 
@@ -45,7 +46,7 @@ func TestLivePanelThroughResident(t *testing.T) {
 	if !transport.Supports(terminalstream.CapabilityMagpieWeb) {
 		t.Fatal("missing panel capability")
 	}
-	local := &Local{}
+	local := &magpieweb.Local{}
 	defer local.Close()
 	link, err := local.URL(ctx, func(ctx context.Context) (net.Conn, error) {
 		return transport.DialSocket(ctx, terminalstream.SocketMagpieWeb, "")
