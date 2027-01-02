@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fennec/internal/agentcli"
 	"fennec/internal/agylog"
 	"fennec/internal/builddispatch"
 	"fennec/internal/chatlog"
@@ -354,6 +355,9 @@ func run() (int, error) {
 		}
 	}
 	runtime := cloudruntime.NewLocalRuntime(home)
+	if len(os.Args) >= 2 && os.Args[1] == "agent" {
+		return 0, agentcli.Command(ctx, runtime, os.Args[2:], os.Stdin, os.Stdout)
+	}
 	if len(os.Args) == 2 && os.Args[1] == "refresh-magpie" {
 		return 0, setup.RefreshMagpieProcess(ctx, home)
 	}

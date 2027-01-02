@@ -242,6 +242,39 @@ worker, use `fennec-server run --platform macos -- go test ./...`. Fennec syncs
 the working tree to the selected worker and returns output and exit status.
 See `fennec-server run --help` for platform, worker and wait options.
 
+### Control an agent from the cloud computer
+
+`fennec-server agent` works with interactive Fennec agent terminals on this
+cloud computer. Each new session gets its own `~/.fen/<session_id>` directory
+and stays open between turns. Keep the `session_id` from the JSON receipt.
+
+```sh
+session_id=$(fennec-server agent create codex --prompt 'Review the last commit in /path/to/repo.' | jq -r .session_id)
+fennec-server agent list
+fennec-server agent status "$session_id"
+fennec-server agent stream "$session_id"                 # Ctrl+C stops watching
+fennec-server agent steer "$session_id" 'Focus on error handling.'
+fennec-server agent follow-up "$session_id" --prompt - < next-task.txt
+fennec-server agent read "$session_id"                   # visible screen
+fennec-server agent stop "$session_id"                   # end the terminal
+```
+
+- `create` defaults to Codex. Omit the prompt to open an empty session.
+  `--model` selects a model for this Codex or Claude Code session only.
+  Use `--prompt -` for multiline input on stdin, up to 16,384 UTF-8 bytes.
+- Use `steer` while the agent reports `working`. Use `follow-up` after the
+  turn finishes. A blocked dialog needs attention in the terminal. The
+  receipt's `input.status` is the state when the text went in. Agents that
+  do not report activity can accept a follow-up with `input.started: null`,
+  but cannot confirm a working turn for `steer`. Check `read` before
+  resending an unconfirmed message.
+- `stream` writes newline-delimited JSON. Each `status` event describes the
+  session. Each `transcript` event contains a batch of parsed `items` and
+  the next byte `offset`. Pass `--offset N` to resume the same log. Discard
+  earlier items when `reset` is true. Use `--once` to read what is available
+  now. Use `--screen` for changing screen snapshots, the default for Grok,
+  OpenCode and ZCode. Screen streams have no byte offsets.
+
 ### For Agent (Grok Bot, Muse, Dots &amp; other personal agents)
 
 Send the prompt below to your personal agent (Grok Bot, Muse, Dots) or any agent that can run shell commands. It installs `fen` and sends you a sign-in link to approve.

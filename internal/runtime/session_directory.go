@@ -1,11 +1,38 @@
 package runtime
 
 import (
+	"fennec/internal/sessionid"
 	"fennec/internal/setup"
 	"fmt"
 	"os"
 	"path/filepath"
 )
+
+// AllocateSessionDirectory reserves a fresh cloud directory for a launch
+// without a Mac-allocated ID. A retired launch still owns its name even if
+// someone removed the directory. Only retry collisions before any launch.
+func AllocateSessionDirectory(home string, request LocalLaunch) (string, error) {
+	for attempt := 0; attempt < 64; attempt++ {
+		id, err := sessionid.Random()
+		if err != nil {
+			return "", err
+		}
+		if _, err := os.Lstat(filepath.Join(home, ".local/fennec/launches", id+".json")); err == nil {
+			continue
+		} else if !os.IsNotExist(err) {
+			return "", err
+		}
+		request.ID = id
+		cloud, created, err := ensureSessionDirectory(home, request)
+		if err != nil {
+			return "", err
+		}
+		if created {
+			return cloud, nil
+		}
+	}
+	return "", fmt.Errorf("cloud session name allocation exhausted")
+}
 
 func prepareSessionDirectory(home string, request LocalLaunch) (string, error) {
 	dir, _, err := ensureSessionDirectory(home, request)

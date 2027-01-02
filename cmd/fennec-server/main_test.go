@@ -25,7 +25,7 @@ func TestMain(m *testing.M) {
 	}
 	if len(os.Args) >= 2 {
 		switch os.Args[1] {
-		case "run", "traffic-broker", "receive-project", "workload-exec", "sftp-stdio", "session-download":
+		case "agent", "run", "traffic-broker", "receive-project", "workload-exec", "sftp-stdio", "session-download":
 			main()
 			return
 		}

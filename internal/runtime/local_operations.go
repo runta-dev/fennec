@@ -46,10 +46,12 @@ func IsLoneEnter(text string) bool {
 	return text == "\r" || text == "\n" || text == "\r\n"
 }
 
-// ValidSendInput reports whether text is valid input for Send: either a
-// single lone Enter or non-blank text up to 16384 bytes without NUL.
+// MaxSendBytes bounds one terminal input, including messages read from stdin.
+const MaxSendBytes = 16 << 10
+
+// ValidSendInput accepts a lone Enter or non-blank text without NUL.
 func ValidSendInput(text string) bool {
-	if len(text) > 16384 || strings.ContainsRune(text, 0) {
+	if len(text) > MaxSendBytes || strings.ContainsRune(text, 0) {
 		return false
 	}
 	return IsLoneEnter(text) || strings.TrimSpace(text) != ""

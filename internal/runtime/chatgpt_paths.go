@@ -251,24 +251,13 @@ func (filter *chatgptPathFilter) directoryForProject(mac string) (string, error)
 			return prepareSessionDirectory(filter.home, request)
 		}
 	}
-	for attempt := 0; attempt < 64; attempt++ {
-		id, err := sessionid.Random()
-		if err != nil {
-			return "", err
-		}
-		request.ID = id
-		cloud, created, err := ensureSessionDirectory(filter.home, request)
-		if err != nil {
-			return "", err
-		}
-		if !created {
-			continue
-		}
-		paths[cloud] = mac
-		saveChatGPTPaths(filter.home, paths)
-		return cloud, nil
+	cloud, err := AllocateSessionDirectory(filter.home, request)
+	if err != nil {
+		return "", err
 	}
-	return "", fmt.Errorf("cloud session name allocation exhausted")
+	paths[cloud] = mac
+	saveChatGPTPaths(filter.home, paths)
+	return cloud, nil
 }
 
 // sessionDirectory prepares the cloud session directory for a Mac directory.
